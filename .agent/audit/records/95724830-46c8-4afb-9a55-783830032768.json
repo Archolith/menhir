@@ -1,0 +1,488 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.1 invariants I1-I9"
+    ],
+    "files": [
+      {
+        "blob": "8c5c549f3b4a18148882749e71725eec898418fa",
+        "path": "src/menhir/core/backend_client_ops_queue.py"
+      },
+      {
+        "blob": "f9e93f29c791987d6798d3a487b2b04d0721e334",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "f754c1ec53aee99301cc61cea09d8cb5b0e3e696",
+        "path": "src/menhir/domain/episode_nodes.py"
+      },
+      {
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b",
+        "path": "src/menhir/domain/turn_role.py"
+      },
+      {
+        "blob": "f3a0856f446b6d17504df9ce0baf2602ed363bf5",
+        "path": "src/menhir/domain/verbatim_skip_status.py"
+      },
+      {
+        "blob": "982106ab5db0e9ae57d3ae4f665d35ba46a0c833",
+        "path": "src/menhir/infrastructure/episode_lifecycle.py"
+      },
+      {
+        "blob": "d7e8a2c4b53ce35e0936b0c8c7df3ed7257059fb",
+        "path": "src/menhir/infrastructure/episode_lifecycle_claim.py"
+      },
+      {
+        "blob": "90c25f78efec5e5055faa09efa140e7c157ee7f0",
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py"
+      },
+      {
+        "blob": "6a88b13d73f11e14f6362abbc9c1fb9fb4dc23cc",
+        "path": "src/menhir/infrastructure/episode_lifecycle_embedding.py"
+      },
+      {
+        "blob": "f5711615ece683d6cf993308215b9c6874fc871b",
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py"
+      },
+      {
+        "blob": "b60bace4ba69f1478aa8d22a3b77ced25f440eec",
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py"
+      },
+      {
+        "blob": "b0a452e398c0c3bec9ab1e1e3451f96b6548ae98",
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py"
+      },
+      {
+        "blob": "2160c525c1351d10fa9482ab10030c6d7c92e610",
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py"
+      },
+      {
+        "blob": "db3e2b62f7d85aca400cc8f9771436cb2c651ae0",
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py"
+      },
+      {
+        "blob": "6be950e55cfb6e3d48f7aeb2502c8199ff6bded1",
+        "path": "src/menhir/infrastructure/episode_maintenance.py"
+      },
+      {
+        "blob": "2fcf2bbb1349d70379917d86572e56ea75ec5ca2",
+        "path": "src/menhir/infrastructure/episode_repository.py"
+      },
+      {
+        "blob": "08733582b9481a1cb6bbb33daefb2d8e5d54f47a",
+        "path": "src/menhir/infrastructure/episode_stamping.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "96433a348514f12e1e96d5c86b1c676dffb8f152",
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py"
+      },
+      {
+        "blob": "778bc79ccce6a3f5e412bedce2e884a6ec344cd6",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py"
+      },
+      {
+        "blob": "e1456aacd650c394f9d5973256854fab75abe6da",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py"
+      },
+      {
+        "blob": "7c5e8f5ab84261eb01023338a584bd54e29c001f",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py"
+      },
+      {
+        "blob": "91bbf998d7f3d04d1fba0210f0baf21877b197d0",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py"
+      },
+      {
+        "blob": "a70e52495da1ef8b72e834c8907cd9b9f9e6483d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "15ccab87c8889ce4cdef970827e0c741e67fb4d3",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "2c847f734ffdb9dc058086c66feeba9dedad0cc1",
+        "path": "src/menhir/mcp/formatters_episode.py"
+      },
+      {
+        "blob": "5fafb3ce5d99d6e20a76899869517c57ee3232fd",
+        "path": "src/menhir/mcp/formatters_queue.py"
+      },
+      {
+        "blob": "5bb4bf10689d0237b26c130c574b0c1ecdf650cf",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "ec6fb1eb432ed0a62aef56cf58b759f6cf32cbcc",
+        "path": "src/menhir/mcp/tools/ops/force_reenrich.py"
+      },
+      {
+        "blob": "bf0f80ffcff8db85360f611e179878492164cecf",
+        "path": "src/menhir/mcp/tools/ops/force_release_lease.py"
+      },
+      {
+        "blob": "4d2784aec42c763cb248e4268c12e89b50dc3884",
+        "path": "src/menhir/mcp/tools/ops/get_enrichment_status.py"
+      },
+      {
+        "blob": "ae09eb77996cb4c48cbe2d998a5203933fd590da",
+        "path": "src/menhir/mcp/tools/ops/list_enrichment_queue.py"
+      },
+      {
+        "blob": "51d434f9853d805f66aa28e1ed4e980fdbb9a0ad",
+        "path": "src/menhir/mcp/tools/ops/repair_stale_enrichment.py"
+      },
+      {
+        "blob": "41c6822c6dde871230b4464e6a08439cfd948f51",
+        "path": "src/menhir/mcp/tools/ops/watch_enrichment.py"
+      },
+      {
+        "blob": "52a57c0690c24712bf848de6883b1d89f12881dc",
+        "path": "src/menhir/services/ingest_gate.py"
+      },
+      {
+        "blob": "5f0bb487d8c7be8daf31941fe2d437ee106e259d",
+        "path": "src/menhir/services/ingest_queue.py"
+      },
+      {
+        "blob": "b84b68bd30f5eadc6e0eb05d473a7287cbd5b089",
+        "path": "src/menhir/services/ingest_service.py"
+      },
+      {
+        "blob": "9c6e28a529c317bc04290695031b1902cc3ec6ef",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df",
+        "path": "src/menhir/services/scheduler_lease.py"
+      },
+      {
+        "blob": "6a24f04c9624bf9afdc40e729859c0907390f111",
+        "path": "tests/test_905_906_878_publish_ready.py"
+      },
+      {
+        "blob": "28546b12a26057eb3013a999dee186ea24a816e3",
+        "path": "tests/test_cf261_verbatim_skip_reporters.py"
+      },
+      {
+        "blob": "d701b84d6987a6557a33e59ee350e8e898d8c9a1",
+        "path": "tests/test_episode_lifecycle.py"
+      },
+      {
+        "blob": "c33ec4948a3b0355832e6c165eff7f2487752bd5",
+        "path": "tests/test_heartbeat_lease_renewal.py"
+      },
+      {
+        "blob": "61d32cb53a3d147358ead7eb82f4c3a95dfdd930",
+        "path": "tests/test_high_wave1_remediation.py"
+      },
+      {
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90",
+        "path": "tests/test_ingest_gate.py"
+      },
+      {
+        "blob": "87d748a7ba42532068438699df2c2d884456e580",
+        "path": "tests/test_intake_status_880_879.py"
+      },
+      {
+        "blob": "a1ee71e86c44858ebcbc49f79753d4d9021c6cff",
+        "path": "tests/test_mcp_server.py"
+      },
+      {
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034",
+        "path": "tests/test_regression_state_machines.py"
+      },
+      {
+        "blob": "f18598c492853047980d95a63ff6d1f9add8ab6d",
+        "path": "tests/test_verbatim_skip_status.py"
+      },
+      {
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73",
+        "path": "tests/test_verbatim_skip_worker.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/explorer.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/explorer.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_pending.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_905_906_878_publish_ready.py tests/test_cf261_verbatim_skip_reporters.py tests/test_episode_lifecycle.py tests/test_heartbeat_lease_renewal.py tests/test_high_wave1_remediation.py tests/test_ingest_gate.py tests/test_intake_status_880_879.py tests/test_mcp_server.py tests/test_regression_state_machines.py tests/test_verbatim_skip_status.py tests/test_verbatim_skip_worker.py (isolated MENHIR_HOME: 285 passed, 29 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "offline AST check: confirmed 4 nested dead test_* functions in tests/test_episode_lifecycle.py:218-261",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "015731a9a43a42576b051cb45e2f496a1948ff0c61cdb8d6d0b3cdf5055a991a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A09",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F01",
+      "status": "open",
+      "summary": "Startup resume_pending_episodes() is always skipped under require_scheduler_lease=True because runtime_init.py:166 calls it BEFORE await _start_scheduler(built) at :211."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F02",
+      "status": "open",
+      "summary": "force_reset_failed_episode (episode_maintenance.py:128-153) fails to clear retry_after, transient_retries, fenced_requeues, processing_substage, processing_llm_active_*, and retry_parked_*, so force_reenrich on transient-exhausted or backoff-parked rows immediately re-fails or skips."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F03",
+      "status": "open",
+      "summary": "Uncaught graph exception in _recover_stale_episode_leases inside except asyncio.TimeoutError (ingest_worker.py:111-126) kills the enrichment worker loop permanently; N concurrent workers also all run the 5-query recovery sweep every 5s when idle."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F04",
+      "status": "open",
+      "summary": "fetch_relevant_pending_episodes (episode_lifecycle_processing.py:224-281) omits EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, menhir_queue_episode_cypher, non_structural_memory_cypher, and uses n.namespace = $namespace instead of tenant_scope_cypher."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F05",
+      "status": "open",
+      "summary": "Backend admin ops (fetch_episode_processing, force_reset_failed_episode, force_release_episode_lease, enqueue_pending_episode in backend_runtime_admin_ops.py:144-216) lack namespace ownership guards (guarded only in MCP tool wrappers)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F06",
+      "status": "open",
+      "summary": "skip_projection_lookup_cypher uses Neo4j 5.23+ 'CALL (n) { ... }' syntax unconditionally, breaking list_episode_processing on FalkorDB and Neo4j < 5.23 (verbatim_skip_status.py:90-106, episode_maintenance.py:221)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F07",
+      "status": "open",
+      "summary": "Four context-window unit tests in tests/test_episode_lifecycle.py:212-267 are indented 4 spaces inside test_pending_projection_retry_lookup_returns_none_when_absent and never execute (reproduced via AST)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F08",
+      "status": "open",
+      "summary": "IngestQueueMixin.shutdown() (ingest_queue.py:457-473) can release worker leases while remaining workers are still running if an earlier worker died with a non-CancelledError exception (violating I5)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F09",
+      "status": "open",
+      "summary": "Missing EPISODE_NOT_ERASED on reset_zero_extraction_episodes, cleanup_orphan_episodes, mark_episode_verbatim_skipped (also missing EPISODE_NOT_MARKED on projection p), reenable_verbatim_skips, mark_episode_failed, mark_episode_pending, and legacy touch_episode_processing_heartbeat."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F10",
+      "status": "open",
+      "summary": "Multiple unfenced/race-prone state updates: increment_episode_llm_usage (unfenced on ENRICHING/worker_id), update_episode_processing (no claim_started_at), mark_episode_pending (ignores claim_started_at when transient_requeue=False), unlocked _job_llm_call_counts, and sync SQLite/graph I/O on async loop (#1271)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F11",
+      "status": "open",
+      "summary": "Heartbeat renewal can extend lease up to lease_seconds past max_enrichment_seconds without clamping (episode_stamping.py:367-368); _find_fence_exception only walks __cause__, missing __context__ (ingest_worker.py:90-99)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F12",
+      "status": "open",
+      "summary": "_native_not_marked_query inserts 'OPTIONAL MATCH ... WITH n, _em' before 'WHERE n.uuid = $episode_uuid', preventing UUID index pushdown on FalkorDB (episode_lifecycle_core.py:345-355); claim_pending_episode runs diagnostic precheck unconditionally on every claim."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F13",
+      "status": "open",
+      "summary": "list_episode_processing uses coalesce(n.namespace, 'default') = $namespace (missing n.namespace=''), lacks menhir_queue_episode_cypher, and orders ASC despite 'newest work first' docstring (episode_maintenance.py:204-231)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "95724830-46c8-4afb-9a55-783830032768/F14",
+      "status": "open",
+      "summary": "formatters_queue._node_sort_key compares ISO timestamps lexicographically as strings (formatters_queue.py:59-63); fetch_orphan_episode_uuids bypasses self._execute() (episode_maintenance.py:344); fetch_exhausted_pending_episodes is dead (#1272)."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "95724830-46c8-4afb-9a55-783830032768",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.1 at 71908833. Ran offline unit suite with isolated MENHIR_HOME/USERPROFILE (sandbox denies ~/.menhir/.env). Linked existing #1271, #1272, #1314.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.1",
+  "unknowns": [
+    "Live Neo4j/Falkor query plan impact of _native_not_marked_query WITH barrier."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Startup resume_pending_episodes unreachable under require_scheduler_lease=True; 4 nested dead tests; dead fetch_exhausted_pending_episodes (#1272) and _session_llm_budget_lock.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "force_reset_failed_episode incomplete reset; CALL (n) breaks FalkorDB; _find_fence_exception misses __context__; hardcoded circuit_breaker_requeue substage; missing valid_at IS NULL on sweeps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I3/I4/I5/I7 have edge-case gaps (heartbeat clamp, __context__, startup lease order, shutdown race, driver errors in raw capture #1314).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Idle recovery exception kills worker; shutdown lease release race; unfenced increment_episode_llm_usage/update_episode_processing; sync I/O on async loop (#1271).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Startup resume skipped; force_reenrich fails on transient-exhausted/retry_after rows; idle recovery kills worker; raw-capture catches only (OSError, RuntimeError).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Stale worker overwrites READY episode via increment_episode_llm_usage; Graphiti twins matched by queue sweeps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Backend admin ops missing namespace ownership guard; min_age_days dropped on adapter; unbounded timeout_for.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "runtime_init calls resume_pending_episodes before _start_scheduler; CALL (n) wired into FalkorDB path; fetch_orphan_episode_uuids bypasses _execute.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "_native_not_marked_query defeats UUID index on FalkorDB; unconditional claim precheck; N workers all running 5-query idle recovery; unbounded _session_llm_call_times.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "4 nested dead context-window tests in tests/test_episode_lifecycle.py:212-267; missing tests for F01-F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "20+ unused imports across ingest_*.py; duplicate 7-line comment in episode_lifecycle_claim.py:277-290.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "list_episode_processing 'newest work first' vs ASC; stale docstrings; namespace missing from 5 ops tool docstrings.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "fetch_relevant_pending_episodes can return evidence projections/structural nodes.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Hardcoded circuit_breaker_requeue substage for budget cap; repair_stale_enrichment silent 0/0 without lease.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Missing EPISODE_NOT_ERASED/EPISODE_NOT_MARKED on fetch_relevant_pending_episodes and 7 lifecycle/maintenance mutations.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Backend admin ops lack ownership guards; fetch_relevant_pending_episodes and list_episode_processing miss default ''/NULL spellings.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "formatters_queue._node_sort_key compares ISO timestamps lexicographically.",
+      "verdict": "fail"
+    }
+  ]
+}

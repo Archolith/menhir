@@ -1,0 +1,334 @@
+{
+  "audits": [
+    "A01",
+    "A05",
+    "A06",
+    "A07",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.3.5 invariants I1-I7"
+    ],
+    "files": [
+      {
+        "blob": "67561b64af24bc76fd45fd7475f7f69f2d8d8bf4",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "33d90df0711791c95825f419e984032734cb5a3a",
+        "path": "src/menhir/infrastructure/erasure_subjects.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "593ac2bb4757f0c3f08ae43b08fe55a2f4622b38",
+        "path": "src/menhir/infrastructure/falkor_backend/memory_reads.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "21fe896de4731e870612ef7349a6e7c8808ef7b0",
+        "path": "src/menhir/infrastructure/llm.py"
+      },
+      {
+        "blob": "67613f7cdf4afe3f966143d06b83b4a5569df0d5",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0",
+        "path": "src/menhir/infrastructure/memory_queries.py"
+      },
+      {
+        "blob": "da089ee6555ffd65ed56a031f04ad4b0e886d02e",
+        "path": "src/menhir/infrastructure/memory_queries_core.py"
+      },
+      {
+        "blob": "07907e900cb9a2ecc242091617576b4a7ce566c6",
+        "path": "src/menhir/infrastructure/memory_queries_derived.py"
+      },
+      {
+        "blob": "6f4be4fb326b8b9d136a8e73dbb22cf0b884d1ba",
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py"
+      },
+      {
+        "blob": "fd0755b8b884ce70a5f14837411037dad19c928d",
+        "path": "src/menhir/infrastructure/memory_queries_rederive.py"
+      },
+      {
+        "blob": "ed65b416a3195264238ed27290429d3f7372a795",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "a374d86c2e4cad9048cdb9981a47fe088a4f6571",
+        "path": "src/menhir/infrastructure/neo4j_backend/memory_reads.py"
+      },
+      {
+        "blob": "1083c1bbc3bc9611d05c614b446a9883d464d5f6",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "8948324135e6ce91227b751f9e59c252254b3006",
+        "path": "src/menhir/services/derived_rederive.py"
+      },
+      {
+        "blob": "fdb60f435ec98044c8b2a84849ae02ad7b59bbd6",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "c739d37f85bc98479df86ef856b46b340c283e98",
+        "path": "src/menhir/services/erasure_fence_registry.py"
+      },
+      {
+        "blob": "b1f72888b3412a14cf37e58b6960f39aab21f44f",
+        "path": "src/menhir/services/erasure_veto.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "94451f651f2ced37d4c50d706a09bdb91aace0e4",
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py"
+      },
+      {
+        "blob": "1f0b0af7134452db52de720ed364574a1fc347c4",
+        "path": "tests/infrastructure/test_derived_erasure_dialect.py"
+      },
+      {
+        "blob": "a42e26e4ffc46cb0eba4608a3d7ab518e94398a8",
+        "path": "tests/test_derived_rederive_1005.py"
+      },
+      {
+        "blob": "569e37e4765941b06157f638e9b243cfb418b76c",
+        "path": "tests/test_derived_rederive_1005_live.py"
+      },
+      {
+        "blob": "541fe936abeafd235b30db6bc315fc8b86b59bbc",
+        "path": "tests/test_derived_rederive_874.py"
+      },
+      {
+        "blob": "2242bfe8f36cbdd3307e0211f4791a7d2ac17303",
+        "path": "tests/test_derived_rederive_defer_live.py"
+      },
+      {
+        "blob": "168813a9be7e2bed08ab071546e9c8e75202ad64",
+        "path": "tests/test_derived_rederive_unit.py"
+      },
+      {
+        "blob": "61e936071e5fbc779f909aef722ada9b7b9283bd",
+        "path": "tests/test_erasure_derived_cleanup.py"
+      },
+      {
+        "blob": "7daa0a1c76fb0ef66fa2b5e399158737e09539e8",
+        "path": "tests/test_erasure_inflight_race.py"
+      },
+      {
+        "blob": "80927d1557e8f1b1e21c08b1f3569e8e3952c304",
+        "path": "tests/test_erasure_rederive_online.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_derived_erasure_dialect.py tests/test_derived_rederive_1005.py tests/test_derived_rederive_874.py tests/test_derived_rederive_unit.py tests/test_erasure_derived_cleanup.py tests/test_erasure_inflight_race.py (70 passed, 20 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_derived_rederive_1005_live.py, test_derived_rederive_defer_live.py, test_erasure_rederive_online.py (live/online Neo4j & LLM tests)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "c62f46f254a46e8be6e895e244fc11ba17ac749a777317ee839409ec1d83f4aa"
+  },
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; rewrite correctness is revisited when the pilot expands beyond recovery and privacy."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are review prompts here; the invariant audit itself is not in the pilot assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Repair-write ordering is examined through recovery (A05) in the pilot and must be revisited for full coverage."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend adapter agreement sits behind the watched memory_queries surface until a later assignment owns it."
+    },
+    {
+      "audit": "A09",
+      "reason": "Scheduler wiring is watched here, not owned; wiring belongs to a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for rederive repairs exists yet."
+    },
+    {
+      "audit": "A11",
+      "reason": "Direct tests are listed for the unit; the test-gap audit is not in the pilot assignment."
+    },
+    {
+      "audit": "A12",
+      "reason": "The godfile split is proceeding independently; maintainability re-mapping follows its merge."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented erasure promises are checked through privacy (A07) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Observability of repair failures is recorded in the invariants and revisited beyond the pilot."
+    }
+  ],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F01",
+      "status": "open",
+      "summary": "load_derived_rederive_item (memory_queries_rederive.py:43-99) reads source episodes with NO erasure fence (no ErasureMarker, erasing_ops, erased_at/deleted_by_user, or ErasureVeto), and apply_derived_rederive (:101-188) is Gate.UNFENCED (no G-copy, no fence lock, no epoch/erasing_ops/marker check), violating I1/I6 (supersedes 4b7fd77e/F02)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F02",
+      "status": "open",
+      "summary": "load_derived_rederive_item and apply_derived_rederive have ZERO namespace fencing on item or source-episode reads/writes (rr.namespace is ignored in derived_rederive.py:260-270 and omitted from list_embed_pending_derived_rederive), violating I7."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F03",
+      "status": "open",
+      "summary": "delete_namespace_with_scalar_cascade (memory_queries_core.py:48-78, memory_queries_namespace_erase.py:27-34,192-407) never deletes DerivedRederiveRepair nodes, leaving repair metadata naming erased namespaces permanently in the graph, violating I7 (supersedes 4b7fd77e/F03)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F04",
+      "status": "open",
+      "summary": "LLMAdapter._chat_text (llm.py:213-265,437-445) logs raw provider exceptions/bodies during derived_rederive (violating I4; supersedes 4b7fd77e/F05), and rederive_from_sources (llm.py:419-427) injects non-empty current_text into <current_fact> prompt for facts."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F05",
+      "status": "open",
+      "summary": "load_derived_rederive_item uses 'ep.content IS NOT NULL ... LIMIT 20' in Cypher and drops empty '' in Python (memory_queries_rederive.py:77-99): 20 empty-string episodes consume LIMIT 20 and drive sources=[] -> false fact deletion, and >20 episodes silently truncate evidence."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F06",
+      "status": "open",
+      "summary": "MERGE (rr:DerivedRederiveRepair) ON CREATE SET (memory_queries_derived.py:114-124,170-182,356-362) is a no-op if a prior repair reached done/obsolete/failed before erasure replay, permanently stranding re-flagged items hidden from recall."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F07",
+      "status": "open",
+      "summary": "Outer except Exception in run_derived_rederive (derived_rederive.py:404-417) discards exhaustion status (counts['failed'] stays 0, no rederive_attempts_exhausted event); _reembed_pending misclassifies GraphOperationNotImplemented as item embed failure; malformed repair rows starve queue limit=25."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F08",
+      "status": "open",
+      "summary": "apply_derived_rederive CAS permanently livelocks (cas_failed forever) if rederive_flagged_at is NULL (toString(null)=null); stale embed_pending repairs re-embed newer text; holder scrub drops content_embedding permanently without re-embedding."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F09",
+      "status": "open",
+      "summary": "Entity rederive cannot handle LLM UNSUPPORTED verdict (llm.py:448-457 returns None -> burns MAX_ATTEMPTS into 'failed' instead of clearing summary to '', violating I3)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F10",
+      "status": "open",
+      "summary": "valid_at/invalid_at/expired_at from erased episodes survive rederive untouched, anchored-time attributes are stripped and never rebuilt, and source episode timestamps are omitted from load_derived_rederive_item and rederive_from_sources."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2/F11",
+      "status": "open",
+      "summary": "Watched ErasureVeto still has no production caller (#1165, supersedes 4b7fd77e/F01); backend delegation in memory_queries_rederive.py is asymmetric (only 2/9 methods route via self._backend); _ENTITY_SCRUB_KEEP_KEYS lists 5 non-property names."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": "4b7fd77e-2f03-44f7-a0ea-52f874a418b9",
+  "repository": "Archolith/menhir",
+  "review_uuid": "c6cfe6d1-0889-4538-8dc2-667a1cca25f2",
+  "reviewed_at": "2026-12-14T19:55:00Z",
+  "reviewed_commit": "72bf9a3f0c6f7ee40836b5ece42715b20914da1f",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Re-review of S1.3.5 at 71908833 across all 8 assigned audits (including widened X01/X02/X03), superseding stale/unknown pilot record 4b7fd77e-2f03-44f7-a0ea-52f874a418b9. Live/online Neo4j/LLM tests not run locally.",
+  "supersedes_review_uuid": "4b7fd77e-2f03-44f7-a0ea-52f874a418b9",
+  "unit": "S1.3.5",
+  "unknowns": [
+    "Live Neo4j/Falkor read-committed CAS interleaving and live provider prompt-echo behavior."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Watched ErasureVeto still unwired (#1165); asymmetric GraphBackend delegation (2/9); 5 non-property names in _ENTITY_SCRUB_KEEP_KEYS.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "ON CREATE SET strands re-flagged items on replay; outer except drops exhaustion count/telemetry; _reembed_pending burns attempts on GraphOperationNotImplemented; malformed rows starve queue.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "LIMIT 20 + empty-string filtering can falsely delete supported facts; NULL rederive_flagged_at CAS livelock; stale embed_pending; holder content_embedding lost.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "LLMAdapter._chat_text logs raw provider exceptions/bodies during rederive; non-empty current_text sent in <current_fact> prompt; repair nodes outlive namespace erase.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Entity UNSUPPORTED verdict burns attempts into 'failed' instead of clearing to ''; LIMIT 20 truncation; temporal bounds/timestamps lost.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "load_derived_rederive_item has zero erasure fence; apply_derived_rederive is Gate.UNFENCED (no G-copy/fence lock/epoch/marker checks).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "load_derived_rederive_item and apply_derived_rederive have zero namespace fencing; namespace erase leaves DerivedRederiveRepair nodes behind.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "valid_at/invalid_at/expired_at from erased episodes survive rederive untouched; source episode timestamps omitted from LLM prompt.",
+      "verdict": "fail"
+    }
+  ]
+}

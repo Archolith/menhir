@@ -1,0 +1,361 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.3.1 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "a643e65d29847767244d9b502670b8f0513f0cde",
+        "path": "src/menhir/domain/memory_types.py"
+      },
+      {
+        "blob": "f9cf0fd0c64c83367ab7a3214e5f8fc2358e11f1",
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+      },
+      {
+        "blob": "b96dfa7b14ad09b1d1e89af5c55c9ffb3bbd9a53",
+        "path": "src/menhir/infrastructure/consolidation_queries_decay.py"
+      },
+      {
+        "blob": "d69bd954953b80e38616b14016a7ffa1f7ddaaf5",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py"
+      },
+      {
+        "blob": "3ab5e1d67978e0e7d38b3ad3dc3d5dd11ae88920",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py"
+      },
+      {
+        "blob": "5be2c33299827a9bb25886e2b57e73877b7038e3",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+      },
+      {
+        "blob": "0473e7fe4d59403c6663e1ae8636963c987c3130",
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+      },
+      {
+        "blob": "323145b6ad720e38c3f698ecdd71e8f9d4364d61",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py"
+      },
+      {
+        "blob": "b4132e87bb01f00c9ef8d821d26c202c6498a7da",
+        "path": "src/menhir/infrastructure/pending_actions.py"
+      },
+      {
+        "blob": "416b16a0f3dd59eb6e447de8db8727b63f5941bf",
+        "path": "src/menhir/mcp/tools/ingest/close_memory.py"
+      },
+      {
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e",
+        "path": "src/menhir/services/auto_mutation_policy.py"
+      },
+      {
+        "blob": "06e5942d84fd58e3e5ca8015d39d6b3479dda420",
+        "path": "src/menhir/services/delete_coordinator.py"
+      },
+      {
+        "blob": "4e57ed705978f44122326da4392b77f57ecec1c4",
+        "path": "src/menhir/services/enrichment_steps_stamp.py"
+      },
+      {
+        "blob": "30049516c6966e6b71923a9885fd41f61fb50c05",
+        "path": "src/menhir/services/lifecycle_decay.py"
+      },
+      {
+        "blob": "9ae99af7045dbdfc2dd6690ca26c7e8d55f3bf36",
+        "path": "src/menhir/services/lifecycle_models.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "74d69f9849054eb261c25ae9caf7d66852c5b7b7",
+        "path": "src/menhir/services/recall_support_rehydration.py"
+      },
+      {
+        "blob": "295f4543b68ff59ede6a3bf12af8ceb87c371fb8",
+        "path": "tests/services/test_lifecycle_skip_guard.py"
+      },
+      {
+        "blob": "fed278d5af5ac8466f9b0165ba4da49ed3c54c7f",
+        "path": "tests/test_decay_delete_bridges_live.py"
+      },
+      {
+        "blob": "c9d22de6b676b7fcb76db1eb34b62d6b9ca39ac4",
+        "path": "tests/test_decay_delete_census.py"
+      },
+      {
+        "blob": "5f09f753d867f181923e06afeccd45416931c26a",
+        "path": "tests/test_decay_delete_saga.py"
+      },
+      {
+        "blob": "f5b380966106985f9f683f176e5ee40d3ac53d70",
+        "path": "tests/test_decay_logic.py"
+      },
+      {
+        "blob": "853c3d7c72ade17b2abedc5e5c19a3c5e93bbcf5",
+        "path": "tests/test_decay_rehydrate_base.py"
+      },
+      {
+        "blob": "4bab13ff9226271f0874d1cb4f2dc3218f3af314",
+        "path": "tests/test_decay_rehydrate_online.py"
+      },
+      {
+        "blob": "ede7d5ec21d167cb8258cb7b28be6cc1e550dfa7",
+        "path": "tests/test_erasure_r2_lifecycle_online.py"
+      },
+      {
+        "blob": "14716862c139e08f5b0d4c90ef4dc048cde17b31",
+        "path": "tests/test_lifecycle_service.py"
+      },
+      {
+        "blob": "6475d665c870cb7a7d21e5525dcbd1aa8de1b0b7",
+        "path": "tests/test_llm_compression.py"
+      },
+      {
+        "blob": "fac81ba36fda71b01d1ad1875627cfb88ab5d664",
+        "path": "tests/test_memory_type_policy.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/explorer_app_router.py",
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/services/auto_mutation_policy.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/scheduler_protocols.py",
+      "src/menhir/services/scoring_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/services/test_lifecycle_skip_guard.py tests/test_decay_delete_census.py tests/test_decay_delete_saga.py tests/test_decay_logic.py tests/test_decay_rehydrate_base.py tests/test_lifecycle_service.py tests/test_llm_compression.py tests/test_memory_type_policy.py (168 passed, 6 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_decay_delete_bridges_live.py, test_decay_rehydrate_online.py, test_erasure_r2_lifecycle_online.py (online/live Neo4j tests)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline repro: MEMORY_TYPE_POLICIES['SEMANTIC'].should_compress({'edge_count': None, 'last_accessed_days_ago': 60}) raised TypeError",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "98d5da9854fb9f45d162ab97ea314c0446b6c11ab7f613dfb1f33c456c1acac5"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F01",
+      "status": "open",
+      "summary": "Neo4j rehydrate_node passes read_epoch=None before first namespace erasure (head(COLLECT {...}) is None), silently disabling the epoch fence inside execute_copy_fenced (consolidation_queries_decay.py:236-238, lifecycle_decay.py:191,201,281)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F02",
+      "status": "open",
+      "summary": "_run_decay writes pre-erase raw content and LLM summary to SQLite memory_revisions BEFORE compress_node's erasure fence check runs, persisting erased peer text even when compress_node is vetoed (lifecycle_decay.py:373-395)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F03",
+      "status": "open",
+      "summary": "rehydrate_node flips rederive_pending nodes to ACTIVE on contextless rehydration (when $updated_content IS NULL) and falls back to untrusted oldest memory_revisions / unmasked metadata and invokes self.llm.merge_content on contextful rehydration (lifecycle_decay.py:188-242, consolidation_queries_decay.py:285-295)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F04",
+      "status": "open",
+      "summary": "Relationship fingerprint check in _decay_delete_gate_cypher (both backends) uses deduplicated signatures + total count, missing parallel-edge swaps for a new peer (delete_coordinator.py:66-76, consolidation_queries_decay.py:328-332)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F05",
+      "status": "open",
+      "summary": "Falkor bridge_and_delete_falkor runs 4+ non-atomic statements without cross-writer locking, neighbor locking, or SAGA_MUTATION_TIMEOUT_S, allowing concurrent mutation after gate check and partial bridge leaks on crash (_consolidation_cypher_gates.py:138-240)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F06",
+      "status": "open",
+      "summary": "MemoryTypePolicy.should_compress crashes with TypeError ('int(None)') when edge_count is None (reproduced offline), aborting the entire _run_decay sweep after rotating 500 candidates (memory_types.py:62-139, lifecycle_decay.py:326-405)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F07",
+      "status": "open",
+      "summary": "_run_decay computes last_accessed_days_ago from last_accessed alone (ignoring recency/created_at); Falkor decay queries compare decay_last_selected_at/created_at/last_accessed/target_date lexicographically as strings (_consolidation_cypher_decay.py:74-107)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F08",
+      "status": "open",
+      "summary": "TEMPORAL memories with edge_count >= 5 are excluded by fetch_decay_candidates contradicting MemoryTypePolicy; compress_node passes _DEFAULT_COMPRESS_DAYS (7d) for all memory types; n.decay_exempt=true is ignored by fetch_decay_candidates, compress_node, and MemoryTypePolicy."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F09",
+      "status": "open",
+      "summary": "Contextless rehydration logs record_memory_revision(..., changed_by='decay') with old_value=summary, polluting the decay archive used by get_original_content (lifecycle_decay.py:205-212)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F10",
+      "status": "open",
+      "summary": "should_delete is constant False yet _run_decay still queries and stamps decay_last_selected_at on up to 500 COMPRESSED nodes every sweep; pending_actions max_attempts is never consulted by _run_decay; sync SQLite/graph I/O on async event loop."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6/F11",
+      "status": "open",
+      "summary": "Zero FalkorDBLite tests for decay/compression/rehydration/bridge_and_delete_falkor; no tests for 0->1 Neo4j rehydrate epoch bump, peer-erasure SQLite revision leak, edge_count=None, or _MAX_CONSECUTIVE_LLM_FAILURES breaker."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "32e628ea-8fb4-412f-8ae3-a9ac46fc5bf6",
+  "reviewed_at": "2026-12-14T19:55:00Z",
+  "reviewed_commit": "72bf9a3f0c6f7ee40836b5ece42715b20914da1f",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.3.1 at 71908833. Online/live Neo4j decay/rehydrate tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.3.1",
+  "unknowns": [
+    "Live Neo4j/Falkor execution of bridge_and_delete and rehydrate_node across 0->1 epoch bump."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Dead delete loop body in _run_decay; dead _compress_content and unused DECAY_BATCH_SIZE.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "MemoryTypePolicy int(None) crash (reproduced); last_accessed vs recency; TEMPORAL pre-filter mismatch; 7d compress re-check; decay_exempt ignored; Falkor string sort.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I2/I4/I5 violated: SQLite archive before fence, rederive_pending flipped ACTIVE + LLM leak, Neo4j read_epoch=None skips epoch fence.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Falkor bridge_and_delete_falkor non-atomic without cross-writer/neighbor locks; sync SQLite/graph I/O on async loop; enrichment_steps_stamp rehydration loop lacks per-node fence check.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Partial bridges on Falkor crash; unisolated compression loop abort; stale PendingActionStore._initialized_paths.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Parallel-edge swap bypasses delete fingerprint; duplicate/partial Falkor bridges; contextless rehydration pollutes decay archive with summary.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Erased text written to SQLite memory_revisions before fence; erased/scrubbed text sent to LLM; CloseMemoryTool existence oracle.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "TEMPORAL policy vs Cypher mismatch; hardcoded trigger='manual' in rehydrate_node; DeleteCoordinator.delete_decayed_node lacks internal auto_delete_mode() check.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "pending_actions max_attempts disconnected from _run_decay; sync telemetry calls on async paths.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "500-node COMPRESSED read/write churn every sweep despite should_delete=False; unbounded compression retries.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero FalkorDBLite decay/rehydrate tests; missing F01/F02/F04/F06/F10/breaker tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "25+ unused imports; duplicate helpers in falkor_backend/consolidation.py; hardcoded _DEFAULT_* thresholds.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Stale should_delete, lifecycle_models, pending_actions, and lifecycle_decay:375 comments.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Untrusted oldest-row fallback can lose absorbed content; summary stored as decay old_value.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "apply_decay emits no failure record_mcp_event; hardcoded trigger='manual'; silent Falkor CopyFenced.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Neo4j rehydrate read_epoch=None skips epoch fence; pre-fence SQLite archive; rederive_pending bypass.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "CloseMemoryTool existence oracle and unscoped complete_temporal; pending_actions lacks namespace.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "last_accessed ignores recency/created_at; Falkor lexicographic timestamp comparisons.",
+      "verdict": "fail"
+    }
+  ]
+}

@@ -1,0 +1,301 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.5 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0",
+        "path": "src/menhir/config/snapshot_mode.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "47cb73517058658b3d53e138647a52617f3c2c71",
+        "path": "src/menhir/mcp/lifecycle.py"
+      },
+      {
+        "blob": "3eb3e1c94e14b4d9fea17c061c7440aeeadde2e6",
+        "path": "src/menhir/mcp/server.py"
+      },
+      {
+        "blob": "b93b50bab53d6a7f2d546b0bd6d5afe1afbf9750",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "8eb291d75101c248d455f31aaea546510f0f84df",
+        "path": "src/menhir/mcp/tools/__init__.py"
+      },
+      {
+        "blob": "fa67e8e062d6e51408000ae3e3285684a1b917f9",
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py"
+      },
+      {
+        "blob": "0397d8802bd7b6e214850146330c8d0fbf0196f8",
+        "path": "src/menhir/snapshot/protocol.py"
+      },
+      {
+        "blob": "884d2f05fbb9fd136465bdb7d2b250125d93d4c9",
+        "path": "src/menhir/snapshot/protocol_digest.py"
+      },
+      {
+        "blob": "7be1f93fc9701a08fa1abe999b111167289b6915",
+        "path": "src/menhir/snapshot/receive.py"
+      },
+      {
+        "blob": "aee030176d2b0cfb0159425230fb2afbcafc8696",
+        "path": "src/menhir/snapshot/receive_records.py"
+      },
+      {
+        "blob": "57f66fb52f77ae9dd73b15726ffe22356611b590",
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py"
+      },
+      {
+        "blob": "a37b3c56a44c41889319c1cc7d9748a76735de6e",
+        "path": "tests/snapshot/test_root_sweep_online.py"
+      },
+      {
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac",
+        "path": "tests/snapshot/test_snapshot_provenance.py"
+      },
+      {
+        "blob": "7b50c338f7ae599b0ac0502b9f264dd1e7ec414f",
+        "path": "tests/snapshot/test_snapshot_receive.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/snapshot/test_receiver_and_bundler_guards.py tests/snapshot/test_snapshot_provenance.py tests/snapshot/test_snapshot_receive.py (73 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/snapshot/test_root_sweep_online.py (online Neo4j test)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline repros: declared_bytes=1 received 100 bytes SEALED; declared_bytes=0 stuck RECEIVING; non-hex dir crashed sweep() with ReceiveError",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "1f803de4afa16a347783810ea57e4a0426ebc4b3590da69d69cb384abf1b79a5"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F01",
+      "status": "open",
+      "summary": "BeginProjectSnapshotTool declares scope=ToolScope.NAMESPACED and accepts namespace, then ignores it completely; UploadRecord has no namespace field and ToolScope.OBJECT tools check only _principal()=session.user_id (snapshot_staging.py:99-106,142-183; receive.py:134-143,200-210)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F02",
+      "status": "open",
+      "summary": "_verify_reservation() counts only RECEIVING declared_bytes and ignores existing SEALED/FAILED/orphan bytes on disk, allowing concurrent begin() calls to exceed disk_budget_bytes (4 GiB) (receive.py:197,247,265)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F03",
+      "status": "open",
+      "summary": "put_chunk() never enforces declared_bytes, max_compressed_bytes, or exact chunk-size equality for non-final chunks (reproduced offline: declared_bytes=1 accepted 100 bytes and SEALED; short non-final chunks NUL-pad blob) (receive.py:276-291,356-365)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F04",
+      "status": "open",
+      "summary": "begin() has no minimum chunk_bytes bound; chunk_bytes=1 on 64 MiB sets total_chunks=67M and _record_json evaluates record.missing twice (~1.1 GB RAM OOM/DoS) (receive.py:186, receive_records.py:118-119, snapshot_staging.py:119-120)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F05",
+      "status": "open",
+      "summary": "put_chunk() calls base64.b64decode(data_b64) before checking encoded length against b64_encoded_len(declared_len) (receive.py:284-300); chunk_bytes=0 silently falls back to default via falsiness instead of raising ERR_SIZE (receive.py:185, snapshot_staging.py:179)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F06",
+      "status": "open",
+      "summary": "put_chunk() has read-modify-write races with concurrent put_chunk(), abort(), and sweep() (losing chunk receipts or resurrecting ABORTED/EXPIRED uploads), and _write_record uses a shared 'record.json.tmp' filename causing torn records (receive.py:115-121,273-382)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F07",
+      "status": "open",
+      "summary": "_reclaim_orphans() deletes in-flight begin() directories with zero grace period, and any non-hex subdirectory under staging_root permanently crashes begin() and sweep() via _read_record->_dir (reproduced offline) (receive.py:108-113,145-153,408-420)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F08",
+      "status": "open",
+      "summary": "sweep() is only invoked inside begin() and never wired to background lifecycle, put_chunk(), status(), or abort(), allowing idle >24h uploads to be revived and terminal/conflict blobs to leak indefinitely (receive.py:178,273-382; mcp/lifecycle.py)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F09",
+      "status": "open",
+      "summary": "Zero-byte uploads (declared_bytes=0) stay stuck in UploadState.RECEIVING forever (reproduced offline: total_chunks=0, complete=True, put_chunk rejects index=0), holding a concurrency slot until aborted or swept (receive.py:204-207,276,362-363)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F10",
+      "status": "open",
+      "summary": "abort() mutates terminal EXPIRED/FAILED uploads into ABORTED and resets updated_at, _drop_blob() silently swallows OSError, and _read_record fails to catch AttributeError on corrupted JSON (receive.py:129-132,376-382,422-426; NaN timestamps bypass TTL)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F11",
+      "status": "open",
+      "summary": "All four MCP endpoints in snapshot_staging.py execute synchronous rglob/iterdir/base64/sha256/file-write I/O directly on the async event loop (snapshot_staging.py:157-284)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F12",
+      "status": "open",
+      "summary": "apply_loopback_profile in mcp/server.py:67-75 iterates ALL_TOOLS instead of registered_tools(), leaving SNAPSHOT_STAGING_TOOLS advertised under keyless loopback when receive mode is enabled; stale MODE_OFF/MODE_STAGING constants."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "3f85a2b0-9ab3-4242-b64b-1421242d1d85/F13",
+      "status": "open",
+      "summary": "Zero tests in the 4 S1.1.5 test files exercise snapshot_mode.py, snapshot_staging.py, or tools/__init__.py registration; test_root_sweep_online.py tests Neo4j P4 sweep rather than staging sweep."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3f85a2b0-9ab3-4242-b64b-1421242d1d85",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.1.5 at 71908833. test_root_sweep_online.py requires Neo4j and is not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.5",
+  "unknowns": [
+    "Multi-process uvicorn race timings on live host."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "sweep() is unwired outside begin(); chunk_bytes=0 guard unreachable.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "declared_bytes=0 stuck RECEIVING forever; positional call_payload drops metadata; bool->int coercion and raw ValueError.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I3/I4/I5 violated: put_chunk exceeds declared_bytes/max_compressed_bytes, b64decode before length check, disk_budget bypass, TTL/retention not enforced.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "_verify_reservation ignores non-RECEIVING bytes; put_chunk/abort/sweep RMW races; shared record.json.tmp; _reclaim_orphans vs begin race.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Non-hex dir bricks begin()/sweep(); torn record.json.tmp; _read_record misses AttributeError; abort mutates EXPIRED/FAILED; _drop_blob swallows OSError.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Short non-final chunks NUL-pad blob and SEAL; received_bytes exceeds declared_bytes.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Namespace dropped in BeginProjectSnapshotTool and _principal() uses only session.user_id.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "ToolScope.NAMESPACED contract violated; BeginProjectSnapshotTool description exact-chunk-size claim unenforced.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No background sweep wiring; apply_loopback_profile skips SNAPSHOT_STAGING_TOOLS.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "chunk_bytes=1 OOM via UploadRecord.missing (~1.1 GB RAM); sync disk/crypto I/O on async event loop.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero unit tests for snapshot_mode.py and snapshot_staging.py; missing concurrency/boundary tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Stale P2A/staging comments in snapshot_staging.py:287, protocol.py, snapshot/__init__.py.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "ERR_CHUNK_CONFLICT leaves blob on disk; _drop_blob swallows OSError; no sweep when mode is off.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "BeginProjectSnapshotTool drops namespace; UploadRecord has no namespace; _load_owned checks only session.user_id.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "24h idle TTL and 1h terminal retention not checked on put_chunk/status/abort between sweeps; NaN timestamps bypass TTL.",
+      "verdict": "fail"
+    }
+  ]
+}

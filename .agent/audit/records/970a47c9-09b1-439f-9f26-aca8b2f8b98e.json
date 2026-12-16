@@ -1,0 +1,418 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.2 invariants I1-I8"
+    ],
+    "files": [
+      {
+        "blob": "f24340bcc84505501027d1554a255ee18e2e2284",
+        "path": "src/menhir/api/routes_ingest.py"
+      },
+      {
+        "blob": "d8e846238c8a88236addb4fa1d781dd51fb3615e",
+        "path": "src/menhir/api/routes_support.py"
+      },
+      {
+        "blob": "480d170f07b84c60a8becfee8d58adb163fb5c06",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "ddddb87074503c2914d3b4e4fe7550334bf74b03",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "5553efd3d17559226bbd439cce2f0c2909f5f041",
+        "path": "src/menhir/cli/turn_capture.py"
+      },
+      {
+        "blob": "fccd1a8cf25fe32562de53a4da789355692137b4",
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "5ee1c42cc2284d229141560bfe8985ca59b2716a",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "31ecdce5c5ac040311aa38c3c49ceaac952c25bb",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b",
+        "path": "src/menhir/domain/turn_role.py"
+      },
+      {
+        "blob": "b57ee725b3fc971685ea9a86c288ba993e33dbd4",
+        "path": "src/menhir/infrastructure/base/graph_reads.py"
+      },
+      {
+        "blob": "ed3ee022300594bfb16235f086b5b4e85886b53d",
+        "path": "src/menhir/infrastructure/base/graph_writes.py"
+      },
+      {
+        "blob": "f5711615ece683d6cf993308215b9c6874fc871b",
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py"
+      },
+      {
+        "blob": "2160c525c1351d10fa9482ab10030c6d7c92e610",
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py"
+      },
+      {
+        "blob": "3cd57a85a848287fa4b844b0b8c954d6e02638c6",
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py"
+      },
+      {
+        "blob": "0174379712b0295211fadfd215501942483c36ee",
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py"
+      },
+      {
+        "blob": "7b1134a67fbe0b20ca8f7fbad45b707954e5f9c2",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py"
+      },
+      {
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545",
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py"
+      },
+      {
+        "blob": "15c4be6b5a67f382ad272ccebcaf6f9d43019e32",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py"
+      },
+      {
+        "blob": "8cefcb67fbf7a0d406e92e080be49fe1c2181e12",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py"
+      },
+      {
+        "blob": "78a8ffb8f9949d0a1dba9a6722413081513e0e8a",
+        "path": "src/menhir/services/ingest_intake.py"
+      },
+      {
+        "blob": "fb3a0d889e044b4223853a24335d72b0d52302d3",
+        "path": "tests/infrastructure/test_falkor_tier3.py"
+      },
+      {
+        "blob": "d2d53d40d362a8a979d999d71803e81ab80e983c",
+        "path": "tests/test_agent_quoted_evidence.py"
+      },
+      {
+        "blob": "92b22bf2516560fa87690d429cd52f2746c5abfc",
+        "path": "tests/test_agent_quoted_repeat_evidence.py"
+      },
+      {
+        "blob": "3213455ab329322ad013c0271cb4e45c6f19879c",
+        "path": "tests/test_backend_record_turn_evidence.py"
+      },
+      {
+        "blob": "b8c432db6b3743e026a32ea0d2f42010ad61d25c",
+        "path": "tests/test_cf165_turn_evidence_direct.py"
+      },
+      {
+        "blob": "5bc2c8baf5c43bee12684c48140185ec4648365d",
+        "path": "tests/test_codex_turn_evidence.py"
+      },
+      {
+        "blob": "e16f1ed8c5b8daa7049fc42149a10097b4aa49c9",
+        "path": "tests/test_evidence_projection.py"
+      },
+      {
+        "blob": "baa1442b8d9a7941d20c1ba90f452a25599800d8",
+        "path": "tests/test_evidence_projection_live.py"
+      },
+      {
+        "blob": "c62cd8f06bd9e9645339a24aeab57258f5938ce7",
+        "path": "tests/test_memory_admission_hook.py"
+      },
+      {
+        "blob": "86f1a8abe36b50ad176925ed97285141034a3e23",
+        "path": "tests/test_opencode_turn_evidence.py"
+      },
+      {
+        "blob": "aa8242a751b5b86caf037e305182b32db48bd0fc",
+        "path": "tests/test_turn_capture.py"
+      },
+      {
+        "blob": "001a669bc495635b9b72d0abacd4c9d8c221eaee",
+        "path": "tests/test_turn_evidence.py"
+      },
+      {
+        "blob": "333fa0146e3a8cf8a09071728e5b5c2bdcee907a",
+        "path": "tests/test_turn_role_extraction_policy.py"
+      },
+      {
+        "blob": "5a0d9dd0a06fe67c7d6abac2024aa178d4cdc9e5",
+        "path": "tests/test_turn_role_ingest.py"
+      },
+      {
+        "blob": "d14f928c8663045dc28e31ff509c5e1709bfb46d",
+        "path": "tests/test_turn_role_lifecycle_live.py"
+      },
+      {
+        "blob": "f73daf3ae33cd4b129d9da76cf7f5f86407c0fcc",
+        "path": "tests/test_turn_role_resolution.py"
+      },
+      {
+        "blob": "a1c75cdc5b068f6a6f72041256bd8826dcf9a4a8",
+        "path": "tests/test_turn_role_wiring.py"
+      },
+      {
+        "blob": "6c742059745cc81c1cf9013e4d93fcc8912c7c7b",
+        "path": "tests/test_turn_stash.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/hook.py",
+      "src/menhir/domain/self_identity.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/personal_memory_queries.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_falkor_tier3.py tests/test_agent_quoted_evidence.py tests/test_agent_quoted_repeat_evidence.py tests/test_backend_record_turn_evidence.py tests/test_cf165_turn_evidence_direct.py tests/test_codex_turn_evidence.py tests/test_evidence_projection.py tests/test_memory_admission_hook.py tests/test_opencode_turn_evidence.py tests/test_turn_capture.py tests/test_turn_evidence.py tests/test_turn_role_extraction_policy.py tests/test_turn_role_ingest.py tests/test_turn_role_resolution.py tests/test_turn_role_wiring.py tests/test_turn_stash.py (300 passed, 4 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_evidence_projection_live.py and tests/test_turn_role_lifecycle_live.py (live Neo4j tests)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline repro: evaluate_user_tier_claim(declarant='assistant') -> granted=True, effective_source='user'",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "59554eded9a37aa8db8b2394a0ac1ab8933cb1c925730188d93ab0e6972bebd4"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F01",
+      "status": "open",
+      "summary": "evaluate_user_tier_claim never checks declarant == 'user' (only role == 'user' and not is_agent_quoted); offline repro confirms role='user', declarant='assistant' grants effective_source='user' (admission_gate.py:111-132)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F02",
+      "status": "open",
+      "summary": "evaluate_user_tier_claim skips namespace equality when either namespace is None/empty (admission_gate.py:136-155; duplicate of #1273)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F03",
+      "status": "open",
+      "summary": "link_episode_admission allows cross-namespace :ADMITTED_ON edges when namespace=None (e.g., unpinned POST /api/episode-admission) without requiring e and t to share a silo (episode_lifecycle_evidence.py:226-242, routes_ingest.py:232-238)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F04",
+      "status": "open",
+      "summary": "coalesce(x.namespace, 'default') in create_evidence_projection and link_episode_admission misses legacy namespace='' rows and stamps '' onto projections (episode_lifecycle_evidence.py:121,144,230,232)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F05",
+      "status": "open",
+      "summary": "FalkorTurnEvidenceRepository.evidence_stats() returns completely different keys (total_turns, by_role, ...) than Neo4j TurnEvidenceRepository.evidence_stats() (total_turn_evidence, user_evidence, ...) (falkor_backend/turn_evidence.py:604-652; unassigned mixed file tracked in #1314)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F06",
+      "status": "open",
+      "summary": "write_turn_evidence locks EvidenceNamespaceFence without checking erasing_ops or ErasureMarker, and ON MATCH SET overwrites evidence_generation across erasure boundaries (base/graph_writes.py:55-95)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F07",
+      "status": "open",
+      "summary": "link_episode_admission, TurnEvidence readers (fetch_by_uuid, load_preceding_context, load_user_evidence), and mark_episode_verbatim_skipped's projection p lack ErasureMarker/erasure-fence checks (episode_lifecycle_evidence.py:199-242, turn_evidence_repository_record.py:109-207, episode_lifecycle_ready.py:263-274)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F08",
+      "status": "open",
+      "summary": "PRECEDING_TURN_QUERY compares normalized current.namespace against unnormalized $namespace parameter, returning [] for '' or whitespace-padded namespaces (base/graph_reads.py:19-20, turn_evidence_repository_record.py:175-179)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F09",
+      "status": "open",
+      "summary": "ingest_intake.py:374-433 discards link_episode_admission's bool return value and still calls create_evidence_projection on link failure, and lacks pending-projection enqueue recovery unlike routes_ingest.py:262-272."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F10",
+      "status": "open",
+      "summary": "sanitize_silo_params_falkor maps null-namespace sentinel '\\x00null' to '__nul__null', which is a legal namespace under _GROUP_ID_SAFE_PATTERN and collides with real namespaces (_turn_evidence_cypher_evidence.py:50-63, namespace.py:47)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F11",
+      "status": "open",
+      "summary": "Falkor evidence_stats compares timestamps lexicographically as strings (falkor_backend/turn_evidence.py:624-625) and evaluation_receipt_cypher_falkor matches recorded_at by exact string equality (_turn_evidence_cypher_evidence.py:22)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F12",
+      "status": "open",
+      "summary": "TurnEvidenceRequest.text and metadata have no max_length bounds (#1274); evidence_exists() omits declarant='user'/non-empty text and does full label scan 'RETURN count(t) AS c LIMIT 1' (turn_evidence_repository_record.py:109-115)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F13",
+      "status": "open",
+      "summary": "declarant is unvalidated in record_turn_evidence/POST /api/turn-evidence (whitespace '   ' stored verbatim); load_user_evidence does not clamp negative/zero limit; turn_capture.py coerces non-string prompt via str(prompt) (turn_capture.py:136-143)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "970a47c9-09b1-439f-9f26-aca8b2f8b98e/F14",
+      "status": "open",
+      "summary": "No unit tests cover declarant='assistant' in admission_gate, unpinned /api/episode-admission cross-ns link, namespace='' projections, Falkor/Neo4j evidence_stats parity, erasure fences on turn writes/reads, or load_preceding_turn_evidence_context_with_ids."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "970a47c9-09b1-439f-9f26-aca8b2f8b98e",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.1.2 at 71908833 (mixed Falkor files falkor_backend/turn_evidence.py noted as unassigned per #1314). Live Neo4j tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.2",
+  "unknowns": [
+    "Live Neo4j execution of write_turn_evidence ON MATCH and FalkorDBLite C-extension behavior on live containers."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "sanitize_silo_params_falkor '__nul__null' collision; unvalidated declarant; unclamped limit; non-string prompt coercion in turn_capture.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I4/I5 violated: admission_gate omits declarant='user' check (reproduced offline); link_episode_admission allows cross-ns edges when namespace=None.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "write_turn_evidence ON MATCH SET mutates evidence_generation and lacks erasing_ops guard.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "ingest_intake projects even after link_episode_admission fails and lacks pending-projection enqueue recovery.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Cross-namespace :ADMITTED_ON edges and unvalidated declarant / __nul__null sentinel collision.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Cross-namespace user-tier grounding (#1273) and declarant='assistant' apex-tier bypass.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Falkor vs Neo4j evidence_stats schema divergence; uuid4().hex vs randomUuid(); ingest_intake vs routes_ingest projection gating.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Unbounded TurnEvidenceRequest (#1274); evidence_exists full label scan with count(t) LIMIT 1.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Multiple invariant negative cases untested (declarant, cross-ns link, namespace='', erasure fences, with_ids).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicated key/cypher helpers in falkor_backend/turn_evidence.py (#1314); hardcoded role tuple in routes_ingest.py:155.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Stale routes_support.py:256 ref and non-optional namespace: str annotation in episode_lifecycle_evidence.py:46,73.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "write_turn_evidence, link_episode_admission, TurnEvidence readers, and mark_episode_verbatim_skipped projection p lack erasure fences.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "admission_gate (#1273), link_episode_admission(namespace=None), coalesce('default') on '', PRECEDING_TURN_QUERY unnormalized $namespace.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lexicographic timestamp comparison in Falkor evidence_stats and exact string match on recorded_at in evaluation_receipt_cypher_falkor.",
+      "verdict": "fail"
+    }
+  ]
+}

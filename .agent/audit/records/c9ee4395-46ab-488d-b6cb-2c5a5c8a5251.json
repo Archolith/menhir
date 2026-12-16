@@ -1,0 +1,298 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.6 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "51ba3d42efb44869ecc5cc71ad23da810a6bcdb6",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "e66e3fde9e17669f5aa05678e9f15fb0d01ce807",
+        "path": "src/menhir/infrastructure/episode_lifecycle_self.py"
+      },
+      {
+        "blob": "6af897b8738163c1cce5822d9cef20b966f7d673",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py"
+      },
+      {
+        "blob": "47b30e59ed0c8ec9b2063e859ac2bcf6e7f73011",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py"
+      },
+      {
+        "blob": "937a7963269a4258709cdc1f3284fc5904b08fe7",
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py"
+      },
+      {
+        "blob": "20db4df4ce2cf900fd1bb29dbb5246ae3d641c83",
+        "path": "src/menhir/infrastructure/self_binding.py"
+      },
+      {
+        "blob": "7e010bca610875fd312521070cf7d377f55e005e",
+        "path": "src/menhir/services/enrichment_steps_failure.py"
+      },
+      {
+        "blob": "46c5bf33bdb2828c0d769fae7965fe7418e1aad3",
+        "path": "src/menhir/services/typed_scalar_rules_binding.py"
+      },
+      {
+        "blob": "8324b00ff90a3d7e34cf59bab690dd1296898ac4",
+        "path": "tests/test_canonical_self_automatic_memory.py"
+      },
+      {
+        "blob": "cbe2bae7320eaaf42f085df3ba343678bbf6e324",
+        "path": "tests/test_inferred_self_tier.py"
+      },
+      {
+        "blob": "1d2d99dcb678c7c368a07ad3419a0ac23e8120cd",
+        "path": "tests/test_self_binding.py"
+      },
+      {
+        "blob": "8aa371c7661010c4dcdd20c7a898845bde2ae57c",
+        "path": "tests/test_self_binding_corpus.py"
+      },
+      {
+        "blob": "0da5a5df76aa8921290d75b9aae3bd50c04c6fdf",
+        "path": "tests/test_self_endpoint_collision.py"
+      },
+      {
+        "blob": "0db02ef6c6d6e2db9d3d201fcbe9e356803ea3cc",
+        "path": "tests/test_self_identity_producer_census.py"
+      },
+      {
+        "blob": "b6bcdd078feba5016dbe5da38e57c2306c452092",
+        "path": "tests/test_self_resolver_bypass.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/recall_provenance.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/recall_pipeline_core.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_canonical_self_automatic_memory.py tests/test_inferred_self_tier.py tests/test_self_binding.py tests/test_self_binding_corpus.py tests/test_self_endpoint_collision.py tests/test_self_identity_producer_census.py tests/test_self_resolver_bypass.py (264 passed, 1 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repro: is_inferred_self_attributes({'self_tier': 'anchored'}) == True",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "bd0f150cd30b360c8eadc0f03c3bc46c31fd79fd5e74dfd7cd3bb87560ebb98f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F01",
+      "status": "open",
+      "summary": "EpisodeSelfMixin.link_self_tiers (episode_lifecycle_self.py:145-169) runs MERGE (a)-[:INFERRED_VIEW_OF]->(i) with NO fence_lock_cypher erasure fence, NO warn_if_on_event_loop, and completely ignores its executor kwarg."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F02",
+      "status": "open",
+      "summary": "_quarantine_inferred_markers (graphiti_extraction_policy_self_binding.py:114-130) keys by str(node.uuid or ''), deleting unrelated non-marker nodes on blank/duplicate UUIDs (the exact error path that triggers it), undercounting removals, and leaving marker text in non-incident edge fact/name."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F03",
+      "status": "open",
+      "summary": "bind_inferred_self rollback skips restoring keeper.attributes when originally None, leaving inferred-self markers permanently stamped on a rolled-back node (self_binding.py:527-543,563-572)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F04",
+      "status": "open",
+      "summary": "add_episode_with_timeout does not validate group_id against self_subject_endpoint/inferred_subject_endpoint namespace before Graphiti dispatch (enrichment_steps_failure.py:169-240); ensure_self_entity stamps raw unnormalized namespace (including whitespace) and fails open on empty query result (episode_lifecycle_self.py:91-132)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F05",
+      "status": "open",
+      "summary": "is_inferred_self_attributes returns True for ANY non-None self_tier (reproduced offline: {'self_tier': 'anchored'} -> True) (self_identity.py:388-393); eligible_self_evidence fails open on unrecognized evidence_kind (self_identity.py:662-672); inferred_subject_endpoint_for_claim ignores claimed['turn_evidence_role'] when turn_role='unknown'."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F06",
+      "status": "open",
+      "summary": "_existing_canonical_node (graphiti_resolution_policy.py:161-195) lacks stored-node marker checks and skips group_id check if identity is None; fetch_linked_entity_uuids_for_episode(s) omits non_derived_view_cypher (episode_lifecycle_self.py:31-72)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F07",
+      "status": "open",
+      "summary": "Watched MenhirIdentityGateHook logs raw entity names and 120 chars of raw episode.content (graphiti_resolution_policy.py:424-433); watched typed_scalar_rules_binding._resolve_subject binds SELF_TOKENS by name without SelfIdentityContext."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F08",
+      "status": "open",
+      "summary": "add_episode_with_timeout leaks _extraction_receipt on CancelledError and handle_enrichment_failure runs sync Neo4j I/O on async event loop (enrichment_steps_failure.py:71-86,259-349)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F09",
+      "status": "open",
+      "summary": "_record_inferred_binding emits zero warning/telemetry when quarantining stray markers without an active endpoint; first_person_unresolved is always 0 on BOUND/WOULD_BIND/AMBIGUOUS outcomes (self_binding.py:339-345,453-462)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251/F10",
+      "status": "open",
+      "summary": "test_self_identity_producer_census.py omits all inferred-tier producers (InferredSubjectEndpointEnvelope, inferred_subject_endpoint_for_claim, bind_inferred_self); zero tests for link_self_tiers, ensure_self_entity, detect_self_forks, or attributes=None rollback."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.6 at 71908833.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.6",
+  "unknowns": [
+    "Live Neo4j/Falkor execution of ensure_self_entity and link_self_tiers under concurrent erasure."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "executor kwarg in EpisodeSelfMixin.link_self_tiers is unread.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "_quarantine_inferred_markers blank/duplicate UUID bug; bind_inferred_self attributes=None rollback; ensure_self_entity unnormalized namespace & empty-row fail-open; detect_self_forks whitespace; turn_evidence_count bool coercion.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I2/I4/I5 caveats: is_inferred_self_attributes({'self_tier':'anchored'})==True (reproduced); eligible_self_evidence fails open; group_id vs namespace unvalidated in add_episode_with_timeout.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "CancelledError leaks _extraction_receipt; sync Neo4j I/O in handle_enrichment_failure; link_self_tiers missing warn_if_on_event_loop.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "bind_inferred_self rollback fails on attributes=None; CancelledError leaves stale receipt.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "_quarantine_inferred_markers deletes non-marker nodes & leaks prose markers; _existing_canonical_node lacks marker checks; fetch_linked_entity_uuids returns derived Views.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Watched MenhirIdentityGateHook logs raw entity names and episode.content[:120].",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "link_self_tiers ignores executor kwarg; is_inferred_self_attributes overly broad; add_episode_with_timeout omits inferred_bind_mode check.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Unwired executor param in link_self_tiers; group_id unvalidated at Graphiti dispatch.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Producer census omits inferred-tier producers; zero tests for link_self_tiers, ensure_self_entity, detect_self_forks, blank/dup quarantine, attributes=None rollback.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicated rewrite/rollback code between bind_canonical_self and bind_inferred_self caused drift; resolve_entity_record_group_id duplicates namespace mapping.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "4 stale docstrings/comments (SelfBindMode default OFF, removed _absorb_self_entity_forks, census docstring).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Prose-only inferred markers survive quarantine; derived Views returned by fetch_linked_entity_uuids.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Silent stray-marker quarantine; first_person_unresolved always 0 on BOUND/WOULD_BIND/AMBIGUOUS.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "link_self_tiers has no erasure fence; ensure_self_entity fails open on empty query result.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "group_id unvalidated against endpoint namespace; ensure_self_entity stamps raw namespace; detect_self_forks & resolve_entity_record_group_id whitespace gaps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

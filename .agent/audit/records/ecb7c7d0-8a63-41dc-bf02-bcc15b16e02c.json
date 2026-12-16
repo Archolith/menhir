@@ -1,0 +1,337 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.4 invariants I1-I3"
+    ],
+    "files": [
+      {
+        "blob": "da0791b0d17ed382ef8c79337e52eae872176331",
+        "path": "src/menhir/infrastructure/edge_containment.py"
+      },
+      {
+        "blob": "a3f5e55ae3f519ba90d74d5e4ef06734d2f0ff4d",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "48ef902259e6cf458bfd185c4fee45a18e28a8b8",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py"
+      },
+      {
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+      },
+      {
+        "blob": "32957405281499d3c3ed607f8d9ea8074cdc1f89",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py"
+      },
+      {
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py"
+      },
+      {
+        "blob": "166ec22bb7c6b06b02605fc339f7e1eb1fe486bd",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py"
+      },
+      {
+        "blob": "4db4cce3dd012903c32f2f52ad83936c792ec7c1",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py"
+      },
+      {
+        "blob": "441855656e37829bff28d5a5c987371d4a0b55e9",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py"
+      },
+      {
+        "blob": "6af897b8738163c1cce5822d9cef20b966f7d673",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py"
+      },
+      {
+        "blob": "9725687d94cc864a82a8c0574c642a324061ffe8",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py"
+      },
+      {
+        "blob": "47b30e59ed0c8ec9b2063e859ac2bcf6e7f73011",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py"
+      },
+      {
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d",
+        "path": "src/menhir/infrastructure/graphiti_helpers.py"
+      },
+      {
+        "blob": "937a7963269a4258709cdc1f3284fc5904b08fe7",
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py"
+      },
+      {
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc",
+        "path": "src/menhir/infrastructure/model_profiles.py"
+      },
+      {
+        "blob": "89b67d3bb2fa678710403f570717fa2bc5a3276e",
+        "path": "src/menhir/services/enrichment_steps_extraction.py"
+      },
+      {
+        "blob": "7e010bca610875fd312521070cf7d377f55e005e",
+        "path": "src/menhir/services/enrichment_steps_failure.py"
+      },
+      {
+        "blob": "9c6e28a529c317bc04290695031b1902cc3ec6ef",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "ff5cb9148de8ef2c14cd0829bd9307f6831324cb",
+        "path": "tests/infrastructure/test_edge_containment.py"
+      },
+      {
+        "blob": "a24ac29ef23cd059c2a25d774be6bf42178de5cc",
+        "path": "tests/infrastructure/test_edge_containment_polarity.py"
+      },
+      {
+        "blob": "317d2ffb5245562624555e35689339146324dfe5",
+        "path": "tests/infrastructure/test_edge_containment_subject.py"
+      },
+      {
+        "blob": "4565dac333f79e84265e19dd2dd4dc3e1117ad62",
+        "path": "tests/test_combined_extraction_shape_483.py"
+      },
+      {
+        "blob": "5d484810d3a543337d0080f92d23d4295049db78",
+        "path": "tests/test_graphiti_combined_extraction_closure.py"
+      },
+      {
+        "blob": "e6f3848cd4c0cf8b3830668ce941bbe7546a4005",
+        "path": "tests/test_graphiti_combined_extraction_patch.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+      "src/menhir/infrastructure/graphiti_llm_adapter.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_edge_containment.py tests/infrastructure/test_edge_containment_polarity.py tests/infrastructure/test_edge_containment_subject.py tests/test_combined_extraction_shape_483.py tests/test_graphiti_combined_extraction_closure.py tests/test_graphiti_combined_extraction_patch.py (202 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repro: fact_markers('User bought a blue T-shirt') == frozenset({'not'})",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "548ca2fd5872585dd4500fc8dac55cd9f241187a259a9643a44d6ec8e6ff7caa"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F01",
+      "status": "open",
+      "summary": "Eager relationless_repair_context_loader() call before Pass 1 on self_subject_endpoint episodes runs synchronous graph DB I/O directly on the async event loop AND populates receipt.repair_turn_ids before Pass 1 even uses repair context, persisting bogus READ_CONTEXT edges on happy-path Pass 1 (graphiti_extraction_policy_clients.py:153-157, repair_context.py:89-91)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F02",
+      "status": "open",
+      "summary": "Author-endpoint correction retry injects repair_context_texts into previous_episodes without _RELATIONLESS_REPAIR_CONTEXT_INSTRUCTIONS and without _edge_has_current_message_anchor guard when relationless_repair_attempted is False, and corrupts receipt counts/flags after relationless repair (graphiti_extraction_policy_clients.py:278-301, payload.py:228-233)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F03",
+      "status": "open",
+      "summary": "_sanitize_combined_payload coerces non-list extracted_entities/edges in dict responses to [], masking malformed JSON objects as policy-valid empty extractions that mark episodes READY with 0 facts (graphiti_extraction_policy_payload.py:146-149,398-399)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F04",
+      "status": "open",
+      "summary": "_sanitize_combined_edge does not strip whitespace (unlike _sanitize_combined_entity), and edge marker guards use .startswith() without .strip() while entity guards use substring 'in' (endpoints.py:35-52,184,197; payload.py:165-194)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F05",
+      "status": "open",
+      "summary": "AddEpisodeMixin._add_episode_owned checks menhir_resolution_hooks_installed only for self_bind_mode=='enforce', omitting inferred_bind_mode=='enforce' (graphiti_client_add_episode.py:398-405); _model_profile_for_clients reads llm.model without falling back to llm.config.model (repair_context.py:41-49)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F06",
+      "status": "open",
+      "summary": "add_episode_with_timeout does not clear _extraction_receipt on asyncio.CancelledError/BaseException (enrichment_steps_failure.py:319-349); MenhirExtractionHook returns SEPARATE when edge_types is truthy, bypassing receipt counts, payload sanitation, self-binding, and anchored time (anchored_time.py:137-154)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F07",
+      "status": "open",
+      "summary": "parse_titled_list / titled-list synthesis can mint _NON_SYNTHESIZABLE_ENDPOINTS or reserved marker prefixes as container entities after marker guards (payload.py:322-346); policy_empty_reason misses multi-reason 100% suppression and matches raw_edge_count==0 on unresolved_author_suppressed (receipt.py:151-171)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F08",
+      "status": "open",
+      "summary": "edge_containment.fact_markers treats standalone 't' tokens ('T-shirt', 'AT&T') as negation 'not' (reproduced offline: fact_markers('User bought a blue T-shirt') == frozenset({'not'})) (edge_containment.py:37,98-102); _current_message_anchor_tokens drops 2-char non-digit tokens ('Go', 'AI')."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F09",
+      "status": "open",
+      "summary": "orphan_nodes_dropped undercounts when titled-list container or self-like 'user' entities are added; subject_marker_edges_suppressed omitted from sanitation log; assert receipt is not None stripped under -O (clients.py:142,314-319; payload.py:372-396)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c/F10",
+      "status": "open",
+      "summary": "Unit tests omit the synthetic-as-keeper half of I3, malformed dict field types for I2, eager loader + repair_turn_ids on Pass 1, correction retry with repair context, and CancelledError receipt cleanup."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.4 at 71908833.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.4",
+  "unknowns": [
+    "Live Graphiti fork behavior when context.edge_types is passed."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Correction retry unguarded context; non-list dict fields coerced to []; unstripped edge endpoints; fact_markers 't'->'not' (reproduced); 2-char anchor tokens dropped.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I3 gaps: CancelledError receipt leak, dict non-list coercion, missing llm.config.model fallback, edge_types SEPARATE bypass.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Eager sync DB I/O on event loop in _load_relationless_repair_context; sync record_lifecycle_event on async paths.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "add_episode_with_timeout leaks receipt on CancelledError; assert receipt is not None stripped under -O.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Premature repair_turn_ids persisted on Pass 1; edge marker whitespace bypass; titled-list container bypass; policy_empty_reason gaps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Non-list dict fields masked; unstripped edge vs stripped entity; type annotation mismatch in enrichment_steps_failure.py:170.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "inferred_bind_mode missing menhir_resolution_hooks_installed check; edge_types SEPARATE bypass; llm.config.model fallback missing.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Eager graph reads on every self_subject_endpoint episode; up to 3 full extraction passes if repair + correction fire.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Missing tests for synthetic-as-keeper (I3), malformed dict fields (I2), Pass 1 repair_turn_ids, CancelledError cleanup.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicated marker transport validation; hardcoded role set vs TURN_ROLES; ~100 private symbols in facade __all__.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "receipt.py:97-98 contradicts eager loader at clients.py:154; stale _ClientsView and resolve_entity_record_group_id docstrings.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Unguarded context in correction retry; silent empty READY on bad dict fields; 2-char anchor tokens dropped.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No correction retry receipt flag/log; orphan_nodes_dropped undercount; subject_marker_edges_suppressed not logged.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "inferred_bind_mode=ENFORCE lacks hook-installation check at graphiti_client_add_episode.py:398.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}
