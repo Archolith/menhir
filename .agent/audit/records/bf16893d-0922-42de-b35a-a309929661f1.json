@@ -1,0 +1,301 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "2ec1e9ac44867b268dca5f8a353115a8a54fbc53",
+        "path": "src/menhir/core/backend_client_ops_candidates.py"
+      },
+      {
+        "blob": "3c36917dc7273b53141862105be8dd3267a0b50a",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "966684e94171ac76487e0995a7f6dd5264e56dce",
+        "path": "src/menhir/infrastructure/candidate_repository.py"
+      },
+      {
+        "blob": "260da4963b71c140de0db484bc5afffbf204cf2e",
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py"
+      },
+      {
+        "blob": "cfa375895e9ded349f35164923cfc35bb29cb45e",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "8eaddac96872c3125141d84c358555d5c283bee8",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py"
+      },
+      {
+        "blob": "508e1366606d5b3b5df640a0e55557cae4faa39d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "e9144fa6ec55b88067deee6154af9a7dc14504a1",
+        "path": "src/menhir/mcp/tools/ingest/add_candidate.py"
+      },
+      {
+        "blob": "a1aa3ac1d0d3272485ed57ac3fef1c6b711cf2da",
+        "path": "src/menhir/mcp/tools/ingest/list_candidates.py"
+      },
+      {
+        "blob": "f5f1db69116c5767a252326043ee4feaa68ac594",
+        "path": "src/menhir/mcp/tools/ingest/review_candidate.py"
+      },
+      {
+        "blob": "f7c28cf8c85140e96b1aa9e84b495e9b25098fc4",
+        "path": "src/menhir/mcp/tools/ops/review_inbox.py"
+      },
+      {
+        "blob": "6fba9d83587391fd6e46060d70a78e6d36f0625f",
+        "path": "src/menhir/services/candidate_service.py"
+      },
+      {
+        "blob": "c99c3a3bb9ba94835e1bf91f7244b2d099f1f7bb",
+        "path": "tests/test_add_candidate_tool.py"
+      },
+      {
+        "blob": "be0f6e43cecc6c18378028f8a1889e76f6dd2d3e",
+        "path": "tests/test_candidate_namespace_scope.py"
+      },
+      {
+        "blob": "a68982487f66cf3dd4cc6e8007a48fe9ae7c77a3",
+        "path": "tests/test_candidate_repository.py"
+      },
+      {
+        "blob": "d4ef801553ed4139325d490db03c1805f063cea9",
+        "path": "tests/test_candidate_review_431.py"
+      },
+      {
+        "blob": "20359f7ab7805116e001acb2009eba31a3a36482",
+        "path": "tests/test_candidate_service.py"
+      },
+      {
+        "blob": "c8e8aeeca31e7cad9bcc4ab2ad34b8adb21941dc",
+        "path": "tests/test_issue_926_candidate_merge_key.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/server_support.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/mcp/tools/ingest/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_candidate_repository.py tests/test_candidate_service.py tests/test_candidate_review_431.py tests/test_issue_926_candidate_merge_key.py tests/test_candidate_namespace_scope.py tests/test_add_candidate_tool.py [83 passed, 6 skipped, 1 warning in 3.45s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "4e7db9bb20a9d20e770a2034ef1d0662a530a48a0ec1ed0abc80615f2791aab0"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F01",
+      "status": "open",
+      "summary": "re-emit after approval rewrites candidate_* fields on PERSISTENT node and tool says \"held for review; not recalled until approved\" (candidate_repository.py:260-265, (src/menhir/infrastructure/candidate_repository.py:230-265,297-298; src/menhir/mcp/tools/ingest/add_candidate.py:136-140) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F02",
+      "status": "open",
+      "summary": "source/type/evidence_strength not scrubbed/validated (src/menhir/infrastructure/candidate_repository.py:122-139; src/menhir/mcp/tools/ingest/list_candidates.py:100) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F03",
+      "status": "open",
+      "summary": "ensure_scrubbed(name) at candidate_service.py:68 runs before the try at :71, docstring says embed is best-effort (src/menhir/services/candidate_service.py:12-14,59-83) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F04",
+      "status": "open",
+      "summary": "Falkor promote passes whitespace namespace un-stripped (lifecycle_and_repairs.py:178) vs Neo4j strip (candidate_repository.py:326,343) (src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py:178 vs src/menhir/infrastructure/candidate_repository.py:326,343) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F05",
+      "status": "open",
+      "summary": "fetch_candidate omits memory_type that list_candidates returns (src/menhir/infrastructure/candidate_repository.py:391-407 vs :425-440) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F06",
+      "status": "open",
+      "summary": "service test fake lacks namespace kwarg (tests/test_candidate_service.py:23-37,122-133) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F07",
+      "status": "open",
+      "summary": "Cypher duplicated across backends (src/menhir/infrastructure/candidate_repository.py:233-296,327-367 vs src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py:80-196) [P3]; related #1225"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F08",
+      "status": "open",
+      "summary": "stale docstrings (key, namespace stamping, sequencing) (src/menhir/infrastructure/candidate_repository.py:12-13,172,187-188,316-317; src/menhir/mcp/tools/ingest/add_candidate.py:27-40,95-108; src/menhir/services/candidate_service.py:12-14) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F09",
+      "status": "open",
+      "summary": "future-dated first_seen/last_seen stored verbatim (src/menhir/infrastructure/candidate_repository.py:133-134,408) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F10",
+      "status": "open",
+      "summary": "embed-failure log lacks uuid (candidate_service.py:81) (src/menhir/services/candidate_service.py:81,125) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "bf16893d-0922-42de-b35a-a309929661f1/F11",
+      "status": "open",
+      "summary": "service forwards whitespace namespace, repo widens to unscoped (src/menhir/services/candidate_service.py:54,93,141; src/menhir/infrastructure/candidate_repository.py:326,343,354,365) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "bf16893d-0922-42de-b35a-a309929661f1",
+  "reviewed_at": "2026-12-16T07:45:26Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.1.1 at c49df407. Lanes (S4.1.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.1.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 6 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Tools registered with tiers/scopes (add_candidate.py:64-74, list_candidates.py:49-57, review_candidate.py:33-41); backend surfaces exercised in tests/test_candidate_review_431.py:96-176 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #1, #2, #6",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1 (Falkor lock missing); Neo4j lock/recheck at candidate_repository.py:39-46,332,360 is sound",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Namespace pin reaches tools/dispatch per tests/test_candidate_review_431.py:331-360 and tests/test_candidate_namespace_scope.py:135-164 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Bounded: repo limit clamp 1..500 (candidate_repository.py:383), tool cap+1 (list_candidates.py:73-81), embed timeout 10s (candidate_service.py:41,76-78), notes/content caps No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F02, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #5",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}

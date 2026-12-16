@@ -1,0 +1,282 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6",
+        "path": "src/menhir/domain/__init__.py"
+      },
+      {
+        "blob": "be47e8683bc0c9b2099206bbcaeda63fedba0d49",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "5dfab64e7ffe845e9922fea1e6ba5d89b3c362b7",
+        "path": "src/menhir/domain/self_reinforcement.py"
+      },
+      {
+        "blob": "c1320050f7c82fbba1025f1b72bf1ed233227a53",
+        "path": "src/menhir/domain/truth/__init__.py"
+      },
+      {
+        "blob": "d41ef34a6759070bcc513c247df9662eb6f439e1",
+        "path": "src/menhir/domain/truth/attestation.py"
+      },
+      {
+        "blob": "2952dec131bf7883bb1ebe6925e7828f76365121",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "09a0d228750d7e79c0f200cbe1c29ef9a62e7d9a",
+        "path": "src/menhir/domain/truth/labels.py"
+      },
+      {
+        "blob": "8eadc72d0680dbe2766e367733a91e3d081eb9dc",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "73b42dcbf143464bbfe3127a04ef7567d3379a2e",
+        "path": "src/menhir/infrastructure/structure_queries_core.py"
+      },
+      {
+        "blob": "77888a3c6a3e8c81ba30e60e023419bf31bcbb3a",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "a6693c58fa80d4dcc073963c071ad815dac15261",
+        "path": "tests/domain/test_evidence_kind_registry.py"
+      },
+      {
+        "blob": "08e7563ad20b041f6743acc966310b739f776f1f",
+        "path": "tests/domain/test_truth.py"
+      },
+      {
+        "blob": "c193d0c4620799ab8d0a82334457cf53e1bf721f",
+        "path": "tests/test_source_confidence_ssot.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/domain/recall.py",
+      "src/menhir/domain/retrieval_trace_models.py",
+      "src/menhir/domain/self_reinforcement.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/domain/utils.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/explorer/recall_lab.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_truth.py tests/domain/test_evidence_kind_registry.py tests/test_source_confidence_ssot.py [59 passed, 1 warning in 1.27s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "73d734efe5408a4d58b36291ae6a9400a63456e869d94744b22efd15d98ccc12"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F01",
+      "status": "open",
+      "summary": "kinds.py:12-16 docstring names domain/belief_evidence.py and structure_queries.py consumers (src/menhir/domain/truth/kinds.py:12-16) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F02",
+      "status": "open",
+      "summary": "TruthAttestation/ReviewState have no production consumer; docstring calls it the canonical envelope (src/menhir/domain/truth/attestation.py:3-6, 122-133, 188-210) [P3]; related #857"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F03",
+      "status": "open",
+      "summary": "DIVERSITY_FAMILY imported as _FRONTIER_DIVERSITY_FAMILY in recall_policies.py:24 and recall_service.py:17 but never used (src/menhir/services/recall_policies.py:24; src/menhir/services/recall_service.py:17; src/menhir/domain/truth/kinds.py:291-299) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F04",
+      "status": "open",
+      "summary": "NaN/out-of-range confidence stored unclamped in TruthAttestation (src/menhir/domain/truth/attestation.py:68-86, 176-186, 203-210) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F05",
+      "status": "open",
+      "summary": "TruthAttestation has no validation (src/menhir/domain/truth/attestation.py:122-154) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F06",
+      "status": "open",
+      "summary": "has_external_anchor does not normalize; diversity_family not lowercased (src/menhir/domain/truth/kinds.py:119-122, 171-182; kinds.py:70-74) [P3]; related #857"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F07",
+      "status": "open",
+      "summary": "module dict projections are mutable shared state (src/menhir/domain/truth/kinds.py:284, 295, 299) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F08",
+      "status": "open",
+      "summary": "missing tests for I1 validation branches (tests/domain/test_evidence_kind_registry.py:125-156; tests/domain/test_truth.py:54-98) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "0f1e9497-808e-41b2-8047-755a9459363b/F09",
+      "status": "open",
+      "summary": "\"test\" is an anchor kind in kinds.py but excluded from the confidence ladder (utils.py:83-86) (src/menhir/domain/truth/kinds.py:200-206, 311-313; src/menhir/domain/utils.py:81-88 (watch)) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "0f1e9497-808e-41b2-8047-755a9459363b",
+  "reviewed_at": "2026-12-16T07:46:27Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.1.3 at c49df407. Lanes (S4.1.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.1.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Frozen dataclasses and pure functions; no competing operations in this lane (shared-dict risk is #8 under A03) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable steps, IO, or restart surface in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No logging, serialization, or disclosure of content/secrets in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No backend adapter or Neo4j/FalkorDB interface in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. with_definition wiring reaches no production decision; DIVERSITY_FAMILY imports are dead (#2, #4)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Bounded in-memory vocabulary (13 kinds); no repeated external work No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. self_reinforcement duplicates registry resolution/guard logic instead of delegating (#10)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F02, F03, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No observability surface; validation failures raise typed errors, nothing is logged No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No reads feeding a model/rewrite/export; no erasure-marker surface in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace-scoped reads or writes in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No time values; confidence thresholds are not effective-time logic No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

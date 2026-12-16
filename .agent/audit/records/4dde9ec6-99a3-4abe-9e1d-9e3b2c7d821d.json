@@ -1,0 +1,238 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e0d7b006074b164eaba1f360f2d9c354bac2d03c",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "dd37afde7fea0023d7355ae56c1405abef8b051e",
+        "path": "src/menhir/domain/truth/admission_gate.py"
+      },
+      {
+        "blob": "8d4f5313eca95284f328a60962bfc469f75a7fc2",
+        "path": "src/menhir/domain/truth/assertion_spans.py"
+      },
+      {
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b",
+        "path": "src/menhir/domain/turn_role.py"
+      },
+      {
+        "blob": "8eadc72d0680dbe2766e367733a91e3d081eb9dc",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "dfc1a3284aecc44488f4dd5a43b37386974b59f9",
+        "path": "src/menhir/infrastructure/temporal_repository.py"
+      },
+      {
+        "blob": "4eb70890651eb2d6ed832cfcac33c87ee9bb67ef",
+        "path": "src/menhir/services/ingest_intake.py"
+      },
+      {
+        "blob": "1f87e8a49a03ae1382822c38fd4c585b6d3b1224",
+        "path": "tests/domain/test_admission_gate.py"
+      },
+      {
+        "blob": "87b559a6197ab651a80f286ce85dc7a7faca4148",
+        "path": "tests/domain/test_assertion_spans.py"
+      },
+      {
+        "blob": "d2d53d40d362a8a979d999d71803e81ab80e983c",
+        "path": "tests/test_agent_quoted_evidence.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/services/ingest_intake.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_admission_gate.py tests/domain/test_assertion_spans.py tests/test_agent_quoted_evidence.py [78 passed, 1 warning in 1.47s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "20af31ab624e7080686f9a488750bc91bee255017eca43ef98d43742d50f1b33"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F01",
+      "status": "open",
+      "summary": "missing source_kind is not agent-quoted, so it grants (src/menhir/domain/truth/admission_gate.py:136; src/menhir/domain/turn_role.py:28-30) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F02",
+      "status": "open",
+      "summary": "grant with missing turn_id yields turn_evidence_uuid=None (src/menhir/domain/truth/admission_gate.py:111, :177-182) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F03",
+      "status": "open",
+      "summary": "role/declarant exact-case compare (src/menhir/domain/truth/admission_gate.py:112-113, :117, :125) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F04",
+      "status": "open",
+      "summary": "docstring omits agent-quoted denial (src/menhir/domain/truth/admission_gate.py:79-89 (docstring) vs :133-142 (code)) [P3]; related #1279"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F05",
+      "status": "open",
+      "summary": "dead `_normalize_text` alias (admission_gate.py:39) (src/menhir/domain/truth/admission_gate.py:39) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F06",
+      "status": "open",
+      "summary": "missing one-sided namespace/session tests (tests/domain/test_admission_gate.py:159-176; tests/test_agent_quoted_evidence.py:65-73) [P3]; related #1273"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d/F07",
+      "status": "open",
+      "summary": "effective_source returned verbatim (' USER ') (src/menhir/domain/truth/admission_gate.py:91-100, :177-182) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4dde9ec6-99a3-4abe-9e1d-9e3b2c7d821d",
+  "reviewed_at": "2026-12-16T07:46:56Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.1.4 at c49df407. Lanes (S4.1.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.1.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points are called by ingest_intake and temporal_repository and covered by the three test files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Apex tier reachable without full fencing/provenance: findings #1, #2, #3",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Gate and span extractor are pure, stateless, deterministic functions; no shared mutable state No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #7",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Verdict reasons carry role/declarant/session/namespace values but never claim or evidence text No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Callers persist `effective_source` and derive confidence from it (ingest_intake.py:307-308; temporal_repository.py:172) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is one split/scan of the turn text per evaluation; no repeated or unbounded loops in this lane No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1 (evidence subject/session not bound when one side is absent)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Each denial has a distinct reason and denial verdicts are audit-recorded by both callers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Gate copies only the evidence UUID into the verdict; spans are derived at comparison time and never persisted here No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Gate inputs carry no timestamps; no time-bounding logic exists in this lane to check",
+      "verdict": "not_run"
+    }
+  ]
+}

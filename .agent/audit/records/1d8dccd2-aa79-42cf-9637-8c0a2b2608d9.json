@@ -1,0 +1,245 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6",
+        "path": "src/menhir/domain/__init__.py"
+      },
+      {
+        "blob": "be47e8683bc0c9b2099206bbcaeda63fedba0d49",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "d41ef34a6759070bcc513c247df9662eb6f439e1",
+        "path": "src/menhir/domain/truth/attestation.py"
+      },
+      {
+        "blob": "2952dec131bf7883bb1ebe6925e7828f76365121",
+        "path": "src/menhir/domain/truth/kinds.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "d93c7098e17477451612df6edf0485832c473ead",
+        "path": "tests/domain/test_belief.py"
+      },
+      {
+        "blob": "34d7e155bcbadd3a1da9f2350b77ec2484f6d474",
+        "path": "tests/domain/test_belief_currentness.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/__init__.py",
+      "src/menhir/domain/truth/attestation.py",
+      "src/menhir/domain/truth/kinds.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/services/assertion_pipeline.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_belief.py tests/domain/test_belief_currentness.py [13 passed, 1 warning in 0.83s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "df1fa4a4d381ee3dcb003a659c8e85336afaf6c62c87bd8e43c903cb4e520784"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F01",
+      "status": "open",
+      "summary": "scorer/currentness policy has no production consumer, docstring implies baseline in use (src/menhir/domain/belief.py:1-5, 189-416; src/menhir/domain/__init__.py:3-14) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F02",
+      "status": "open",
+      "summary": "NaN strength accepted, saturates to SAFE_TO_ASSERT (src/menhir/domain/belief.py:151-153, 218, 235) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F03",
+      "status": "open",
+      "summary": "build_recall_packet drops HISTORICAL_ONLY/ANERGIC_CURRENT/BLOCKED scores (src/menhir/domain/belief.py:280-296) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F04",
+      "status": "open",
+      "summary": "empty signal_weights falls back to defaults (src/menhir/domain/belief.py:196-197, 218) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F05",
+      "status": "open",
+      "summary": "SUPERSEDED head at p=0.6 returns MENTION_WITH_UNCERTAINTY (src/menhir/domain/belief.py:308-318) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F06",
+      "status": "open",
+      "summary": "no score/evidence pairing validation (src/menhir/domain/belief.py:156-167, 386-403) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F07",
+      "status": "open",
+      "summary": "weights dict aliased, not copied (src/menhir/domain/belief.py:106-128, 196-197) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F08",
+      "status": "open",
+      "summary": "missing boundary tests (tests/domain/test_belief.py:1-198; tests/domain/test_belief_currentness.py:1-126) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9/F09",
+      "status": "open",
+      "summary": "supersession polarity/strength/time agnostic (src/menhir/domain/belief.py:334-347, 141-149) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "1d8dccd2-aa79-42cf-9637-8c0a2b2608d9",
+  "reviewed_at": "2026-12-16T07:48:25Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.1.7 at c49df407. Lanes (S4.1.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.1.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F04, F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure deterministic functions over frozen dataclasses, no I/O or ordering hazards; shared-dict aliasing is finding 7. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable steps, restart, retry, or terminal state in this module.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Free-text evidence notes are copied verbatim into LLM-facing rationale with no subject/erasure fields (finding 8).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No backend adapter or interface agreement surface (no Neo4j/FalkorDB/storage calls).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is bounded O(n log n) sorting/scoring and the sigmoid clamp prevents overflow (belief.py:235, 267, 280, 406). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory read feeds a model/rewrite/export here; types carry no erasure markers (finding 8).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace field and no read/write to fence in this pure domain module.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}
