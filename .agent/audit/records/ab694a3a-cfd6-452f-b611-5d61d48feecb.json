@@ -209,7 +209,7 @@
       "summary": "no namespace on artifact create/find/fetch (src/menhir/infrastructure/base/artifact_create.py:37-49, 62-76; src/menhir/infrastructure/artifact_repository.py:84, 90, 211-216, 242-243; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 58, 163-168, 193-194) [P3]; duplicate of #1295"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -218,7 +218,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S4.3.7 at c49df407. Lanes (S4.3.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S4.3.7 at c49df407. Lanes (S4.3.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S4.3.7",
   "unknowns": [

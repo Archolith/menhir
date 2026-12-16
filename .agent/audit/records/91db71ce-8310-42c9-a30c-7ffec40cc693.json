@@ -161,7 +161,7 @@
       "summary": "facade docstring claims rebuild_scalar_projections clears projection_pending; audit details embed raw scalar value/retired_value (rebuild.py:69-70,93, (src/menhir/services/scalar_state_service.py:16-18) [P3]"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -170,7 +170,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S2.2.3 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S2.2.3 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S2.2.3",
   "unknowns": [
@@ -255,7 +255,7 @@
     },
     {
       "audit": "X01",
-      "notes": "No erasure-marker handling in owned files; rebuilds fold durable assertions only \u2014 erasure honoured upstream, not verifiable here.",
+      "notes": "No erasure-marker handling in owned files; rebuilds fold durable assertions only — erasure honoured upstream, not verifiable here.",
       "verdict": "not_run"
     },
     {

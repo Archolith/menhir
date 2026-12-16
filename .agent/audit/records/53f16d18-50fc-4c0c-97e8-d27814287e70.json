@@ -184,7 +184,7 @@
       "summary": "scalar lane passes no write_guard; only guard is the per-anchor ErasureMarker predicate in typed_assertion_models.py:58-79 (both backends); seal_names (src/menhir/services/typed_scalar_service.py:145, 268-274, 339); duplicate of #927"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -193,7 +193,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S2.1.4 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S2.1.4 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S2.1.4",
   "unknowns": [

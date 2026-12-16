@@ -288,7 +288,7 @@
       "summary": "apply(), locator lookups, collision probe, audit tool and relocate path carry no namespace (duplicate of #1295 _source_uuid_at_locator / apply scope) (src/menhir/services/artifact_reconciliation_service.py:333-349; src/menhir/infrastructure/base/work_artifact_base_sources.py:104-112,164-183 | src/menhir/mcp/tools/ops/audit_artifact_corpus.py:33-35,68-74;...) [P2]; duplicate of #1295"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -297,7 +297,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S4.3.4 at c49df407. Lanes (S4.3.4-L1, S4.3.4-L2, S4.3.4-L3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S4.3.4 at c49df407. Lanes (S4.3.4-L1, S4.3.4-L2, S4.3.4-L3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S4.3.4",
   "unknowns": [

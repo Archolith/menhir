@@ -138,7 +138,7 @@
       "summary": "`resolve_file_reference` docstring says absolute only (structural_anchoring.py:78) (src/menhir/infrastructure/structural_anchoring.py:78) [P3]"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -147,7 +147,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S5.3.1 at c49df407. Lanes (S5.3.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S5.3.1 at c49df407. Lanes (S5.3.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S5.3.1",
   "unknowns": [

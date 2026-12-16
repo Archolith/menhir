@@ -270,7 +270,7 @@
       "summary": "docstrings promise a drain that does not exist; raise_fence/lower_fence have no src caller (structure_write_fence.py:19-23,603-616) (src/menhir/infrastructure/structure_write_fence.py:19-23, 603-616) [P3]; duplicate of #1299"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -279,7 +279,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S5.1.4 at c49df407. Lanes (S5.1.4-L1, S5.1.4-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S5.1.4 at c49df407. Lanes (S5.1.4-L1, S5.1.4-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S5.1.4",
   "unknowns": [

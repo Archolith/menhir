@@ -184,7 +184,7 @@
       "summary": "frequency unit not singularized outside the interval-normalizer path; `_canon_modifier` (source.py:154-157) only lowercases/joins, so 'weeks' vs 'week (src/menhir/services/typed_scalar_rules_parse.py:219-223,254-255,302-307,419-421) [P3]"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -193,7 +193,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S2.1.1 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S2.1.1 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S2.1.1",
   "unknowns": [
@@ -248,7 +248,7 @@
     },
     {
       "audit": "A10",
-      "notes": "Work is bounded by episodes \u00d7 rows; no unbounded loops in the lane. No kept findings.",
+      "notes": "Work is bounded by episodes × rows; no unbounded loops in the lane. No kept findings.",
       "verdict": "pass"
     },
     {

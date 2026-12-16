@@ -98,7 +98,7 @@
       "summary": "resolve holds gate without heartbeat over classify (src/menhir/services/saga_operator.py:171-202; src/menhir/services/saga_reconcile_gate.py:40, 89-137, 154-206) [P3]; see also S6.4.8 F04 (same defect (resolve holds the reconciliation gate without a heartbeat))"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -107,7 +107,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S6.3.5 at c49df407. Lanes (S6.3.5; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S6.3.5 at c49df407. Lanes (S6.3.5; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S6.3.5",
   "unknowns": [

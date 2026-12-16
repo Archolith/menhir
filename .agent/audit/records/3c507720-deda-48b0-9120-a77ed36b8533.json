@@ -243,7 +243,7 @@
       "summary": "explorer_app_helpers.py:267-293 / routes_support_core.py:24-30 tier floor passes when no tier bound (src/menhir/explorer/explorer_app_helpers.py:267-293; src/menhir/api/routes_support_core.py:24-30; src/menhir/explorer/app.py:209-218) [P3]; duplicate of #1079"
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
@@ -252,7 +252,7 @@
   "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
   "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
   "schema": 1,
-  "scope_notes": "Review of S6.3.6 at c49df407. Lanes (S6.3.6-L1, S6.3.6-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "scope_notes": "Review of S6.3.6 at c49df407. Lanes (S6.3.6-L1, S6.3.6-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
   "supersedes_review_uuid": null,
   "unit": "S6.3.6",
   "unknowns": [
