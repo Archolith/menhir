@@ -12,6 +12,7 @@
     "src/menhir/domain/payload_scrub.py",
     "src/menhir/domain/recall_secret_guard.py",
     "src/menhir/domain/secret_scrub.py",
+    "src/menhir/infrastructure/secret_scan_queries.py",
     "src/menhir/services/secret_scan.py"
   ],
   "watches": [
@@ -102,6 +103,10 @@
     {
       "id": "I12",
       "text": "src/menhir/services/secret_scan.py: `scan_namespace` pages the namespace through graph.secret_scan_page in BATCH=500 pages keyed by the last uuid and stops on an empty or short page (49-71, 17); each node's non-empty string values in the 14 `_TEXT_FIELDS` are scanned with detect_secrets and only the set of kinds per node is counted, so a node with several hits of one kind counts once (18-21, 57-68). ScanReport holds counts only and no value ever leaves the function (23-39); the module writes nothing."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/secret_scan_queries.py: three read-only Cypher queries feed the credential scan, `NODE_SCAN_QUERY` for Entity, Episodic, TurnEvidence, Todo, WorkArtifact and TypedAssertion nodes, `EVIDENCE_SCAN_QUERY` for Evidence nodes reached through SUPPORTED_BY, and `EDGE_SCAN_QUERY` for RELATES_TO edges with a non-null fact (33-69). Each is tenant-scoped, keeps rows with scan key greater than `$after`, and returns them ordered by key with `LIMIT $batch` (26-27). The node and edge queries skip rows with `erased_at` set or processing_substage `deleted_by_user` (17); the node query also skips nodes matched by an ErasureMarker whose subject_uuid equals the node's uuid, turn_id, assertion_id, episode_uuid or subject_uuid (40-43); the evidence query applies the erased test and the marker test to the owner, not to the Evidence node (47-58); the edge query has no marker check (61-67). `secret_scan_page` runs all three queries with the namespace normalized by `normalize_namespace`, sorts the merged rows by `str(uuid)` and returns the first `limit` (72-89). Callers are `src/menhir/infrastructure/falkor_backend/reads_provenance.py` (393) and `src/menhir/infrastructure/neo4j_backend/timeline_replay.py` (125)."
     }
   ],
   "audits": [

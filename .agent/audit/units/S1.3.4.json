@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_cypher.py",
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/infrastructure/graph_text_inventory.py",
     "src/menhir/services/erasure_fence_registry.py",
@@ -101,6 +102,10 @@
     {
       "id": "I15",
       "text": "src/menhir/services/subject_export.py: `_export` (231-351) withholds nodes whose uuid or namespace is in the suppression set (236-244) and exports a relationship only when neither endpoint is suppressed and both endpoints are in the exported node set (270-279). `_export_sidecar` (354-410) drives table selection from `CONTENT_COLUMNS`, omits under a namespace filter any table with no resolvable key column and names it in the manifest (391-396), and adds `_suppression_clauses` (437-456) so rows addressed by a suppressed node, namespace, episode or session are excluded. Embedding properties are dropped from every row (`EXCLUDED_PROPERTIES` 66-68, `_clean` 107-108)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/erasure_fence_cypher.py: the module imports only `__future__` and builds Cypher text for the erasure fence; `erasure_fence.py` re-exports its names (1-6, 19). `fence_key_cypher(var)` takes the first non-null of `var.namespace` and `var.group_id` (else an empty string), trims it, and maps a blank result to `'default'` (16-23). `marker_native_match_cypher` emits an `OPTIONAL MATCH` of an `ErasureMarker` whose subject_uuid equals `var.<id_prop>` (default `uuid`), for the caller to follow with a null test (26-33). `fence_idle_match_cypher` emits an `OPTIONAL MATCH` of the `EvidenceNamespaceFence` node whose namespace_key equals `fence_key_cypher(var)`, and `fence_idle_cypher` is true when `size(erasing_ops)` coalesces to 0, which includes a missing fence node (36-48). Importers in src/menhir: `erasure_fence.py` (19), `src/menhir/infrastructure/base/graph_reads.py` (3), `src/menhir/infrastructure/base/graph_writes.py` (6) and `src/menhir/infrastructure/turn_evidence_repository_record.py` (14)."
     }
   ],
   "audits": [

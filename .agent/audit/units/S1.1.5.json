@@ -7,7 +7,9 @@
   "risk": "high",
   "owns": [
     "src/menhir/config/snapshot_mode.py",
+    "src/menhir/mcp/tools/ingest/observation_staging.py",
     "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+    "src/menhir/snapshot/observation_envelope.py",
     "src/menhir/snapshot/receive.py",
     "src/menhir/snapshot/receive_records.py"
   ],
@@ -49,6 +51,14 @@
     {
       "id": "I5",
       "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:343-378`, `src/menhir/snapshot/receive_records.py:90-109`)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/mcp/tools/ingest/observation_staging.py: the five observation tools require the agent tier and `menhir:write` and are listed in `OBSERVATION_STAGING_TOOLS` (279-284, 665-671). `begin_project_observation` refuses a schema, scanner, policy or languages digest that differs from `observation_contract()`, an envelope `validate_envelope` rejects, and a project key outside `[A-Za-z0-9_-]{1,128}`, declared bytes outside 1..MAX_OBSERVATION_BYTES, chunk size outside 1..max_chunk_bytes or more than MAX_OBSERVATION_CHUNKS chunks, before reserving anything (356-398). `_stage` runs under the module `_LOCK` with a `StagingReceiver` rooted at `state_dir() / 'observation-staging'`; a SEALED record is decoded by `_validate_sealed_payload` outside the lock, which checks the blob length and every chunk digest and calls `decode_observation` unless the persisted `validated` marker is already true (93-100, 150-172, 212-250). A validation failure rewrites a record that is still SEALED as FAILED with `observation.invalid` and drops its blob; a pass writes `validated` and the payload digest only if the record is still SEALED and unmarked, and a SEALED record is reported as state VALIDATED (252-276). `ApplyProjectObservationTool` claims an upload in `_apply_begin` (475-543): it returns a stored `applied` or `refused` verdict without applying again, refuses one that is `applying`, and otherwise requires a SEALED record with the four envelope keys, a readable blob and a validated marker whose digest equals the blob's sha256, then writes apply status `applying`. The endpoint decodes the blob again, calls `apply_project_observation` on the backend, clears the claim and re-raises on any backend exception, and on return stores `applied` or `refused` by `result['applied']` and drops the blob (545-583, 613-662). An undecodable blob at apply time fails the record (584-593, 637-644)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/snapshot/observation_envelope.py: `validate_envelope` requires `remote_host(host_label)` to accept the label, which matches `[a-z0-9][a-z0-9.-]{0,63}` (`src/menhir/domain/remote_host.py` 15, 25), else `observation.host_label`; root_path must be a non-empty `str` of at most 1024 characters with no character below 32 or equal to 127, else `observation.root_path`; a None or empty name defaults to the last path component after stripping trailing `/` and backslash (so a root of `/` gives an empty default that then fails the name rule), and the name must be a `str` matching `[A-Za-z0-9._-]{1,128}` and not `.` or `..`, else `observation.name`; scan_started_at must be an exact `int`, not a bool, and positive, else `observation.scan_started_at` (66-94). It returns a frozen `ObservationEnvelope` holding the label as given, with no case folding (96-101). `default_host_label` lowercases the hostname, replaces characters outside `[a-z0-9.-]` with `-`, strips leading `-` and `.`, cuts to 64 characters and falls back to `client` (46-58). The module does no filesystem access. Importers in src/menhir are `observation_staging.py` (35), `src/menhir/cli/sync.py` (25) and `src/menhir/snapshot/upload_client.py` (423)."
     }
   ],
   "audits": [

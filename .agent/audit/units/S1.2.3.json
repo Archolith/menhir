@@ -6,6 +6,7 @@
   "parent": "S1.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/fence_reasons.py",
     "src/menhir/services/enrichment_failures.py",
     "src/menhir/services/scheduler_tasks_conflicts.py",
     "src/menhir/services/scheduler_tasks_core.py",
@@ -89,6 +90,10 @@
     {
       "id": "I12",
       "text": "src/menhir/services/scheduler_tasks_queue.py: `observe_queue_health` fetches the memory overview in a thread and warns on stale pending conflicts only when the oldest parsed timestamp exceeds `_PENDING_CONFLICT_WARN_S` (`observe_queue_health` (76-100)). If grouping failed-episode error signatures raises, it logs a warning and returns the already-built result without classification fields (`observe_queue_health` (102-108)). Budget-parked counting requires both a budget refusal and a never-retried classification, and the stuck-backlog warning is emitted only when the stuck total is positive and a worst never-retried signature was tracked (`observe_queue_health` (110-149))."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/fence_reasons.py: `fence_reason_class` returns 'permanent' for a reason in `PERMANENT_FENCE_REASONS` (seven reasons), then 'transient' for one in `TRANSIENT_FENCE_REASONS` (nine reasons), and 'unknown' for any other string, including `twin_missing` and `twin_erasure_marker`, which the module docstring names as deliberately in neither set (1-11, 24-50, 73-79). The module imports only `__future__` and `typing.Literal`. `REASON_EVIDENCE` holds one text for each of those 16 reasons; nothing else in src/menhir references it (53-70). The importers are `src/menhir/services/enrichment_failures.py` (`PERMANENT_FENCE_REASONS`, line 7) and `src/menhir/services/ingest_worker.py` (`fence_reason_class`, line 58)."
     }
   ],
   "audits": [

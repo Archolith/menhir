@@ -9,6 +9,8 @@
     "src/menhir/cli/sync.py",
     "src/menhir/snapshot/archive_plan.py",
     "src/menhir/snapshot/bundler.py",
+    "src/menhir/snapshot/observation.py",
+    "src/menhir/snapshot/observation_scan.py",
     "src/menhir/snapshot/policy.py",
     "src/menhir/snapshot/protocol.py",
     "src/menhir/snapshot/protocol_digest.py",
@@ -76,6 +78,14 @@
     {
       "id": "I10",
       "text": "src/menhir/snapshot/protocol_records.py: the wire record types are frozen dataclasses with as_json and no validation of their own: FileRecord (122-137), Omission (140-148), and GitProvenance (31-78), with OmissionReason as a plain constants class (105-119). `GitProvenance.from_mapping` parses untrusted input, returns defaults for a non-mapping, treats blank strings as absent and always forces quality back to self_reported so a client cannot claim trusted_automation (80-102, 94, 27-28); dirty is bool() of the raw value (93), so any truthy non-boolean such as the string 'false' reads as dirty. Provenance is a claim, never authorization, and tree_digest is the authoritative statement about the uploaded bytes (22-26, 57-62)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/snapshot/observation.py: `_validate` raises `ObservationError('observation.invalid')` through `_require` unless the key set equals `_FIELDS`, schema, scanner and policy equal the current versions, commit is empty or 40 or 64 lowercase hex, every cell fits its column kind and cap, flat and row tables are in non-decreasing order, closed-set labels, runners and stack roots are allowed, paths pass `_validate_paths`, symbol, endpoint, truncated and unread rows name scanned files, the parser set is `python` plus tree-sitter and tree-sitter-language-pack only when a file has a parser language, and coverage satisfies discovered >= eligible >= indexed == file count (134-136, 261-310). `encode_observation` validates, appends a sha256 digest of the canonical JSON and refuses a payload over MAX_OBSERVATION_BYTES (32 MiB); `decode_observation` requires bytes equal to the re-canonicalised JSON, a matching digest and a passing `_validate`; both map their failures to `observation.invalid` (313-338). `_parser_versions` raises `observation.parser_unavailable` when a parser package is not installed, and `encode_observation` calls it through `_project` before its try block, so that code is not rewritten to `observation.invalid` (178-185, 313-323). `observation_to_scan` re-validates the body and rebuilds a `ProjectScanResult` with the receiver's name and root_path (341-390)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/snapshot/observation_scan.py: `scan_observation` resolves the path strictly, requires a directory and refuses a `.gitignore` that is a symlink or larger than `_MAX_FILE_BYTES`, runs `ProjectScanner().scan`, then `_check_transfer_limits` refuses a scan with more discovered files than `PROVISIONAL_LIMITS.max_file_count`, a running sum of selected file sizes above `max_total_bytes`, or a file whose language has no available tree-sitter parser (28-49, 52-58). `ScanSelectionRefused` is re-raised as `ObservationScanError` with its own message, and `OSError`, `ScanReadError` and `ValueError` as `ObservationScanError('Could not scan project: ...')` (59-64). The module imports no staging or network code. Its one caller in src/menhir is `src/menhir/cli/sync.py` (215), by a function-local import."
     }
   ],
   "audits": [

@@ -15,7 +15,8 @@
     "src/menhir/infrastructure/project_scanner_symbols.py",
     "src/menhir/infrastructure/git_binding.py",
     "src/menhir/infrastructure/path_containment.py",
-    "src/menhir/infrastructure/text_io.py"
+    "src/menhir/infrastructure/text_io.py",
+    "src/menhir/infrastructure/project_scanner_selection.py"
   ],
   "watches": [
     "src/menhir/infrastructure/polyglot_treesitter.py",

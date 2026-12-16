@@ -12,7 +12,10 @@
     "src/menhir/domain/project_id_file.py",
     "src/menhir/infrastructure/project_identity_binding.py",
     "src/menhir/infrastructure/structure_write_fence.py",
-    "src/menhir/infrastructure/repo_topology.py"
+    "src/menhir/infrastructure/repo_topology.py",
+    "src/menhir/domain/remote_host.py",
+    "src/menhir/domain/repository_identity.py",
+    "src/menhir/infrastructure/hosted_repository_registry.py"
   ],
   "watches": [
     "src/menhir/core/backend_runtime_data_ops_ingest.py",

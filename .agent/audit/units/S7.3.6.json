@@ -6,6 +6,7 @@
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/config/loopback.py",
     "src/menhir/config/result_settings.py",
     "src/menhir/config/settings.py",
     "src/menhir/config/settings_helpers.py",

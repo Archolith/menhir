@@ -11,7 +11,8 @@
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
     "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
     "src/menhir/infrastructure/turn_evidence_repository.py",
-    "src/menhir/infrastructure/turn_evidence_repository_record.py"
+    "src/menhir/infrastructure/turn_evidence_repository_record.py",
+    "src/menhir/services/evidence_projection.py"
   ],
   "watches": [
     "src/menhir/api/routes_ingest.py",
@@ -118,6 +119,10 @@
     {
       "id": "I15",
       "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (189-218) and `list_dirty_evidence_namespaces` (120-140) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (199-216); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (124-138); `fetch_by_uuid` (142-159) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (112-118) is a global count of any role='user' evidence used only by the scalar visibility gate."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/evidence_projection.py: `project_admitted_turn` calls `adapter.create_evidence_projection` with a fresh uuid4 projection uuid and the name `evidence-projection-<turn_evidence_uuid>`, and a truthy return becomes `ProjectionOutcome(str(created_uuid), True)` (37-63). When creation returns a falsy value it looks up `find_pending_evidence_projection_uuid` with `getattr`: an adapter without that method gives `ProjectionOutcome(None, False)`, otherwise the finder's uuid is returned with `created=False`, or None when the finder returns a falsy value (64-68). The function does not enqueue anything and does not check that the admission link landed; both are left to its callers, `src/menhir/api/routes_ingest.py` and `src/menhir/services/ingest_intake.py`, the only importers in src/menhir."
     }
   ],
   "audits": [

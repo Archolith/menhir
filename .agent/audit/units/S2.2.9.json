@@ -23,6 +23,7 @@
     "src/menhir/infrastructure/projection_lifecycle_repository_schema.py",
     "src/menhir/infrastructure/projection_lifecycle_repository_writes.py",
     "src/menhir/infrastructure/projection_lifecycle_types.py",
+    "src/menhir/infrastructure/projection_queue_reads.py",
     "src/menhir/services/projection_operator.py",
     "src/menhir/services/projection_reconciliation.py",
     "src/menhir/services/projection_upgrade.py"
@@ -207,6 +208,10 @@
     {
       "id": "I39",
       "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py: `_quarantine_pending_generation` (22-48) is one MATCH/SET statement guarded on the exact version, generation, target and review state (25-32); unlike the Neo4j version it does not bump coordination_epoch first and never logs. `_resolve_retained_work` (90-169) requires an older token of the same definition (101-107), takes the definition lock, and in one statement verifies the retained generation, target and non-quarantine before removing the review markers and advancing the generation (118-141); no row raises StaleProjectionWorkError (163-166). `reconcile_all_targets` (171-305) mirrors the Neo4j diff of present and absent targets and applies additions and removals in one statement (249-295); its `retained` computation (258-260) has no quarantine exclusion, so a quarantined retained generation raises StaleProjectionWorkError (300-303) instead of being superseded."
+    },
+    {
+      "id": "I40",
+      "text": "src/menhir/infrastructure/projection_queue_reads.py: `ProjectionQueueReads` is a mixin whose subclasses in src/menhir are `ProjectionPendingMixin` in `falkor_backend/projection_lifecycle_pending.py` and `_ProjectionLifecycleReadsMixin` in `projection_lifecycle_repository_reads.py`, and the base `_projection_reader` raises NotImplementedError (26-28); `_quarantine_pending_generation` is defined in `projection_lifecycle_repository_reads.py` (281) and `falkor_backend/projection_lifecycle_reconcile.py` (22). `pending` requires an integer limit of at least 1 and a definition_version, when given, of at least 1 with a definition_id (30-64). Without a definition_id `_pending_unscoped` reads all dirty work oldest first and raises `ProjectionLifecycleCorruptionError` on a bad row (88-110). With one, `_pending_scoped` pages through rows, remembers seen work keys, quarantines a generation whose token fails `_pending_token` and keeps scanning, raises when a row has no usable work_key or belongs to another definition, and raises when the seen-key count reaches max(1000, limit * 10) with fewer than `limit` tokens (112-186); a version-scoped query keeps only work whose version and the current definition version both equal it (135-138). `_pending_token` requires a current definition version and accepts a different work version only for retained-for-review work with an older version (66-86). `assess_freshness` returns state `unavailable` for `definition_not_published` and `target_not_registered`, and `_assess_registered` returns `stale` with `version_review_required` for retained work, `unavailable` with `projection_state_unavailable` when the current hash is None, `stale` with the comma-joined failing checks and `_receipt_mismatches` reasons when any check fails, and `fresh` with `certified_current` only when none fail (188-265, 267-365, 395-418)."
     }
   ],
   "audits": [

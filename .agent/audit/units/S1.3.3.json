@@ -8,6 +8,7 @@
   "owns": [
     "src/menhir/domain/erase_target.py",
     "src/menhir/domain/erasure.py",
+    "src/menhir/infrastructure/erasure_receipts.py",
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
     "src/menhir/infrastructure/memory_queries_erasure.py",
     "src/menhir/infrastructure/memory_queries_namespace_erase.py",
@@ -138,6 +139,10 @@
     {
       "id": "I19",
       "text": "src/menhir/infrastructure/turn_evidence_repository_purge.py: `purge_namespace` (23-243) is one Neo4j statement that locks the fence and bumps generation, scrubs dependent views, retires current ones with ViewProjectionRepair receipts, resets watermarks and DETACH DELETEs doomed assertions, heads and turns; scope fragments are substituted into the query at 228-234 and it returns the doomed count `c` or 0 (243). `count_namespace` (15-21) matches `t.namespace` exactly, unlike the purge, which matches by tenant scope. `evidence_stats` (245-322) runs three server-side aggregations, with the source_kind top-10 truncation kept server-side (299-303)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/erasure_receipts.py: `receipt_clause(deleted, flagged)` returns a Cypher FOREACH that merges `ErasurePurgeReceipt {op_id: $receipt_op, target_uuid: $node_uuid}` only when `$receipt_op` is not null and at least one of the two expressions coalesces to a non-empty list, and appends both lists to `receipt.deleted` and `receipt.flagged`; the two expression strings are interpolated into the query text unescaped (21-41). `read_receipt` matches every receipt node with the op_id, unions their `deleted` and `flagged` lists into sets through `_uuid_list` (None gives an empty list, a list, tuple or set gives its items as strings, any other value gives a one-item list) and removes deleted uuids from flagged, so a uuid in both is reported as deleted only (52-80). `clear_receipt` deletes the receipt nodes of that op_id and nothing else (83-86). The `Store` protocol needs only `execute(query, params)` (14-18). Importers in src/menhir: `erasure_fence.py` (`Store`, `read_receipt`, `clear_receipt`), `memory_queries_derived.py`, `memory_queries_erasure.py` and `memory_queries_namespace_erase.py` (`receipt_clause`), and `memory_queries_rederive.py` (`Store`)."
     }
   ],
   "audits": [

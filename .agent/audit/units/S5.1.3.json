@@ -10,7 +10,9 @@
     "src/menhir/mcp/tools/ingest/ingest_project.py",
     "src/menhir/services/scheduler_tasks_structure.py",
     "src/menhir/core/backend_runtime_data_ops_ingest.py",
-    "src/menhir/core/backend_runtime_data_ops_structure.py"
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/services/remote_projects.py",
+    "src/menhir/services/observation_apply.py"
   ],
   "watches": [
     "src/menhir/core/backend_runtime_data_ops.py",
