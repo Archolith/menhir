@@ -14,10 +14,15 @@ from menhir.infrastructure.graphiti_helpers import (
     SYNTHETIC_FACT_PREFIX,
     strip_synthetic_prefix,
 )
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
 )
+
+#: A hung repair LLM call must not hold a published episode; only the model call is bounded, the
+#: graph write after it is never cancelled. Tests monkeypatch this module global.
+_POST_PUBLISH_CALL_TIMEOUT_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +77,15 @@ async def _repair_synthetic_edge_facts(
             })
 
         try:
-            repaired = await ctx.llm.repair_edge_facts(episode_content, stubs)
+            repaired = await await_with_backoff_aware_timeout(
+                ctx.llm.repair_edge_facts(episode_content, stubs),
+                timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.warning(
+                "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
+            )
+            repaired = [None] * len(synthetic_edges)
         except Exception:
             logger.debug("Edge fact repair LLM call failed", exc_info=True)
             repaired = [None] * len(synthetic_edges)

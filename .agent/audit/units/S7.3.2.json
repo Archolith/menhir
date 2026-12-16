@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "S7.3.2",
+  "title": "Event, failure, task, lab-run and LLM-usage records",
+  "responsibility": "The telemetry sidecar's record-and-read tables for MCP events, failure events (with the episode/attempt dedup), episode task events, recall-lab and extraction-lab runs, and LLM usage events with its cost summary, plus the read-only tool-usage query used by the CLI and explorer and the episode task-id builder. Owns event_store.py, event_store_failures.py, event_store_episodes.py, event_store_lab_runs.py, llm_usage_store.py, tool_usage_query.py and task_ids.py under src/menhir/infrastructure/telemetry/.",
+  "parent": "S7.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/telemetry/event_store.py",
+    "src/menhir/infrastructure/telemetry/event_store_episodes.py",
+    "src/menhir/infrastructure/telemetry/event_store_failures.py",
+    "src/menhir/infrastructure/telemetry/event_store_lab_runs.py",
+    "src/menhir/infrastructure/telemetry/llm_usage_store.py",
+    "src/menhir/infrastructure/telemetry/task_ids.py",
+    "src/menhir/infrastructure/telemetry/tool_usage_query.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/store.py",
+    "src/menhir/infrastructure/telemetry/recorders.py",
+    "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/cli/tool_usage.py",
+    "src/menhir/services/ingest_worker.py",
+    "src/menhir/explorer/explorer_app_router.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/telemetry/event_store.py#TelemetryEventStoreMixin",
+    "src/menhir/infrastructure/telemetry/event_store_failures.py#_EventStoreFailuresMixin",
+    "src/menhir/infrastructure/telemetry/event_store_episodes.py#_EventStoreEpisodesMixin",
+    "src/menhir/infrastructure/telemetry/event_store_lab_runs.py#_EventStoreLabRunsMixin",
+    "src/menhir/infrastructure/telemetry/llm_usage_store.py#TelemetryLLMUsageStoreMixin",
+    "src/menhir/infrastructure/telemetry/llm_usage_store.py#initialize_llm_usage_schema",
+    "src/menhir/infrastructure/telemetry/tool_usage_query.py#fetch_tool_usage_readonly",
+    "src/menhir/infrastructure/telemetry/tool_usage_query.py#fetch_oldest_started_at_readonly",
+    "src/menhir/infrastructure/telemetry/task_ids.py#build_episode_task_id"
+  ],
+  "tests": [
+    "tests/test_cli_tool_usage.py",
+    "tests/test_cli_tool_usage_followups.py",
+    "tests/test_llm_usage_cost_fields.py",
+    "tests/test_concurrent_schema_add_column.py",
+    "tests/test_recall_lab.py",
+    "tests/test_services_pipeline.py",
+    "tests/test_mcp_telemetry.py",
+    "tests/test_cf165_persistence_boundary.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/telemetry/event_store.py: TelemetryEventStoreMixin (20-24) composes the lab-run, failure and episode mixins and adds record (25-98), which inserts one mcp_events row. The caller resolves the CF-29 identity columns (client_name, client_id, session_id, tier) and stage because this layer has no request scope (docstring 46-52). fetch_recent (100-116) clamps the limit through _clamp_fetch_limit (114)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/telemetry/event_store_failures.py: _clamp_fetch_limit (12-13) caps reads at _MAX_FETCH_LIMIT = 500 (9). record_failure (17-99) dedups under BEGIN IMMEDIATE (40-65) only when both episode_uuid and processing_attempt are set, and returns False for a duplicate (65); fetch_recent_failures (101-127) is the read side."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/telemetry/event_store_episodes.py: fetch_episode_task_events (56-73) bounds the limit to 1..100 (71); fetch_episode_task_events_map (75-110) returns the latest events per episode through a window function (86-100) with the per-episode limit clamped to 1..20 (104)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/telemetry/event_store_lab_runs.py: record_recall_lab_run (28-90) stores the run as produced and relies on read-time redaction (docstring 36-39); record_extraction_lab_run (141-205) falls back namespace, then source_namespace, then '__extraction_lab_unscoped__' (176-180). The fetch_* readers clamp their limits to 1..500 (106, 220); fetch_recall_lab_run (118-139) and fetch_extraction_lab_run (229-250) read one run."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/telemetry/llm_usage_store.py: initialize_llm_usage_schema (18-61) builds the table; record_llm_usage_event (67-133) validates the error-code and service-tier shapes (_ERROR_CODE_SHAPE 12, _SERVICE_TIER_SHAPE 15; checks at 93-96), uses INSERT OR IGNORE (101) so a replayed call_id is not double counted, and returns cursor.rowcount > 0 (133). fetch_llm_usage_summary (135-190) is the cost read."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/tool_usage_query.py: the query opens the sidecar read-only through a mode=ro URI (_readonly_uri 13-21), so the CLI and explorer cannot create or migrate the database. fetch_tool_usage_readonly (38-107) buckets calls as ok, failed, denied or timeout (82-89) using STAGE_DENIED and STAGE_TIMEOUT imported from menhir.mcp.telemetry.tracker (56) and reuses TelemetryRetentionStatsMixin._percentile (import at 10, use at 104)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/telemetry/task_ids.py: build_episode_task_id (6-12) builds 'memory-<episode>--<provider>-<action>': the episode keeps only alphanumerics, provider and action map other characters to '-', and every empty part becomes 'unknown' (9-11). Its one production caller is services/ingest_worker.py (import 37, call 597)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

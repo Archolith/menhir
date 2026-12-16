@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "id": "S6.4.1",
+  "title": "Scheduler construction, startup and lease supervision",
+  "responsibility": "Owns the maintenance scheduler build/start/stop path, lease supervision and standby behavior, and the MCP pause/resume/force-takeover scheduler tools. `_start_scheduler` in src/menhir/core/runtime_scheduler.py builds and starts the scheduler; `MaintenanceScheduler` composes the startup, lease, runloop and job mixins. The MCP tools require the operator tier and mutate scheduler run/lease state through the backend.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_core.py",
+    "src/menhir/services/maintenance_scheduler_startup.py",
+    "src/menhir/services/maintenance_scheduler_lease.py",
+    "src/menhir/mcp/tools/ops/pause_scheduler.py",
+    "src/menhir/mcp/tools/ops/resume_scheduler.py",
+    "src/menhir/mcp/tools/ops/force_scheduler_takeover.py"
+  ],
+  "watches": [
+    "src/menhir/services/projection_reconciliation.py",
+    "src/menhir/services/projection_upgrade.py",
+    "src/menhir/services/verifier_sync.py",
+    "src/menhir/core/runtime_startup.py",
+    "src/menhir/core/runtime_saga.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/runtime_scheduler.py#_start_scheduler",
+    "src/menhir/core/runtime_scheduler.py#_stop_scheduler",
+    "src/menhir/services/maintenance_scheduler.py#MaintenanceScheduler._start_locked",
+    "src/menhir/services/maintenance_scheduler_startup.py#MaintenanceStartupMixin.stop",
+    "src/menhir/services/maintenance_scheduler_lease.py#MaintenanceLeaseMixin._lease_is_provable",
+    "src/menhir/mcp/tools/ops/pause_scheduler.py#pause_scheduler",
+    "src/menhir/mcp/tools/ops/resume_scheduler.py#resume_scheduler",
+    "src/menhir/mcp/tools/ops/force_scheduler_takeover.py#force_scheduler_takeover"
+  ],
+  "tests": [
+    "tests/test_cf240_scheduler_stop_start_race.py",
+    "tests/test_cf241_force_takeover_overlap.py",
+    "tests/test_scheduler_lease_wiring.py",
+    "tests/test_scheduler_lease_standby.py",
+    "tests/test_high_wave6_scheduler_authz.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/core/runtime_scheduler.py: `_start_scheduler` (23) builds the scheduler from settings; if `scheduler.start()` raises it calls `stop()` under `suppress` and re-raises (175-180), and it spawns the initial structure scan only when the status snapshot shows the scheduler is running (181-195)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/maintenance_scheduler.py: `_start_locked` (340) takes the lease with `force_acquire` (352-362) or `try_acquire` (372-377); `acquire_started` is sampled before the store call (350) and the proof deadline is stamped from it (395), then the local scheduler is registered (396)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/maintenance_scheduler.py: a failed acquire sets `_lease_blocked_reason` and returns False without creating the loop task (379-391); src/menhir/services/maintenance_scheduler_startup.py: `start()` (23-44) spawns standby only when not lost, not after a lost lease (35-41)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/maintenance_scheduler_startup.py: `stop()` (81-135) holds `_state_lock` for the whole sequence, including awaiting the task and releasing the lease (102-134), the CF-240 fix."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/maintenance_scheduler_lease.py: `_lease_is_provable` (140-156) is a monotonic-deadline check, not a flag; `_mark_lease_lost` (158-167) zeroes the deadline, clears the local registration, and sets both the lost event and `_stop_event`."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/maintenance_scheduler_lease.py: after a force takeover, job execution is deferred until the displaced owner's `lease_expires_at` has passed (`_block_jobs_until_displaced_owner_expires`, 67-108); an unreadable expiry falls back to a full `lease_duration_s` (99-102)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/maintenance_scheduler_lease.py: a heartbeat renewal exception is treated as ownership unproven, not loss (`_heartbeat_loop`, 181-194); the loop keeps ticking and the monotonic deadline decides."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/maintenance_scheduler.py: projection lanes use lease name `{lease_name}:projection:{definition_id}:v{definition_version}` (330), and duplicate projection workers raise ValueError (318-319)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/maintenance_scheduler_core.py: `_LeaseLostDuringJob` (26-36) is distinct from a job failure: the process lost the right to mutate, nothing went wrong with the work."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/mcp/tools/ops/pause_scheduler.py: `pause_scheduler` (9) is exposed by `PauseSchedulerTool` with `required_tier = \"operator\"` (26) and mutates scheduler run state by calling `backend.scheduler_pause()` (36)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/mcp/tools/ops/resume_scheduler.py: `resume_scheduler` (9) is exposed by `ResumeSchedulerTool` with `required_tier = \"operator\"` (25) and mutates scheduler run state by calling `backend.scheduler_resume()` (35), possibly restarting the standby lease acquire."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/mcp/tools/ops/force_scheduler_takeover.py: `force_scheduler_takeover` (9) is exposed by `ForceSchedulerTakeoverTool` with `required_tier = \"operator\"` (25) and mutates lease ownership by calling `backend.scheduler_force_takeover(reason)` (35); this owner's jobs are then deferred until the displaced owner's lease expires (src/menhir/services/maintenance_scheduler.py:67-108)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

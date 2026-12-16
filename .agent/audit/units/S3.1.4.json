@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S3.1.4",
+  "title": "Source-memory episode lane and recall_memories compact bounding",
+  "responsibility": "Build the additive raw source-memory episode section by cosine over episode content embeddings, with namespace/source filtering, session spreading and neighbor expansion, bounded truncation and fail-soft degradation, and bound that section in recall_memories compact mode without fusing it into ranked results.",
+  "parent": "S3.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/source_memory_spread.py",
+    "src/menhir/infrastructure/memory_queries_episode_search.py",
+    "src/menhir/mcp/tools/recall/recall_memories.py",
+    "src/menhir/services/recall_pipeline_sources.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/api/routes_support_recall.py",
+    "src/menhir/core/backend_client_ops_recall.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+    "src/menhir/services/recall_pipeline_history.py",
+    "src/menhir/services/recall_pipeline_notes.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/timeline_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/source_memory_spread.py#spread_by_session",
+    "src/menhir/infrastructure/memory_queries_episode_search.py#EpisodeEmbeddingSearchMixin.search_episode_embeddings",
+    "src/menhir/mcp/tools/recall/recall_memories.py#RecallMemoriesTool.endpoint",
+    "src/menhir/services/recall_pipeline_sources.py#_build_source_memories"
+  ],
+  "tests": [
+    "tests/test_recall_memories_tool.py",
+    "tests/test_source_memory_controls_171.py",
+    "tests/test_source_memory_lane.py",
+    "tests/test_source_memory_latency_171.py",
+    "tests/test_source_memory_rank_p7.py",
+    "tests/test_source_memory_session_window.py",
+    "tests/test_source_memory_source_filter.py",
+    "tests/test_source_memory_spread.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "_build_source_memories builds the raw episodes as a separate SourceMemory section, not as ranked candidates: the effective limit is tuning.source_memory_limit when source_memory_limit is None and enable_source_memories is on, else 0, while an explicit limit is max(0,int(...)) and enables the lane for that call even if the flag is off; limit <=0 or include_session=False returns (None,None,0). It embeds the query, searches episode embeddings by namespace only (no session_id filter, so other sessions in the namespace can surface), whitespace-collapses content, skips blank uuids, truncates to the tuning char cap, assigns rank by descending cosine (stable for ties), then display-sorts by (reference_time, content, uuid)."
+    },
+    {
+      "id": "I2",
+      "text": "In search_episode_embeddings/_search_episode_embeddings_impl, namespace=None is unscoped: namespace_spellings(None) is None so no tenant_scope_prefilter_cypher is inserted, and the always-appended tenant_scope_cypher is a no-op because tenant_scope_params(None) makes $tenant_namespaces IS NULL; it does not mean the default silo. A non-None namespace inserts the index-friendly prefilter as a superset and tenant_scope_cypher decides membership over coalesce(namespace,group_id,'') against namespace_spellings (both default spellings for the default silo). The same None rule applies in the resolved-episode filter and session-neighbor queries. Hits must also have a same-dimension content_embedding, be queue episodes with processing_state, not erased/marked (marked handled natively), non-structural, and pass default_recall_visibility (retired hidden unless include_retired), with model/legacy-model filtering only when a model is supplied."
+    },
+    {
+      "id": "I3",
+      "text": "With source_memory_spread on, the lane fetches pool_size(limit)=max(1,min(50,3*limit)) cosine hits, drops blank-uuid rows, then spread_by_session drops normalized-content repeats (whitespace-collapsed, case-folded; empty content never repeats), takes each session's best row first in cosine order (a sessionless row is its own session via episode:uuid), then fills remaining slots from the rest in cosine order up to limit (limit<=0 yields []); with spread off it fetches exactly effective_limit. Session-window neighbors are appended only when window>0, spread is on, the spread filled the limit across distinct sessions, the adapter offers get_session_episode_neighbors, and the top hit has session_id+uuid; neighbors are de-duplicated by uuid and normalized text, marked _is_neighbor, capped by min(source_memory_max_chars, source_memory_neighbor_max_chars), and can therefore make the section exceed effective_limit."
+    },
+    {
+      "id": "I4",
+      "text": "sources is a filter, not an enabler: _build_source_memories passes it to search_episode_embeddings (and to neighbor reads) only when it is not None, where it becomes n.source IN $sources before LIMIT, so it does not turn the lane on and an empty collection would match nothing at the Cypher layer; validation to 1-20 distinct non-blank <=200-char strings lives in normalize_source_memory_sources at the API/backend boundaries, not in the lane builder. Bounds are layered: RetrievalTuningConfig validates source_memory_limit 1-50, source_memory_max_chars and neighbor max 100-4000, and session_window 0-5; the episode search clamps limit to 1-50 and the neighbor window to 0-5; lane content is cut as text[:max_chars]+'…' (neighbors use the tighter min cap)."
+    },
+    {
+      "id": "I5",
+      "text": "Failure degrades the lane, not recall: _build_source_memories catches Exception from embedding/search/spread/neighbor expansion and returns (None,'Source-memory lane unavailable',elapsed_ms), logging at info for a circuit-open cause and error otherwise; a non-GraphOperationNotImplemented neighbor failure is logged as a warning and expansion is skipped with the main rows kept, while GraphOperationNotImplemented from neighbors is re-raised into the outer catch and thus also degrades the whole lane to the same note. The episode search itself does not swallow errors except for the native mixed-dimension fallback, which pages in 256-row batches and scores in Python when the vector index reports a dimension mismatch."
+    },
+    {
+      "id": "I6",
+      "text": "RecallMemoriesTool.endpoint compact bounding applies only to source_memories and only in compact mode (explicit compact wins, else MENHIR_RECALL_COMPACT 1/true/yes): with no explicit source_memory_limit it asks the backend for min(5,deployment frontier_source_memory_limit) when that deployment limit is known in-process, or lets the server apply its own limit and then locally keeps the 5 highest-cosine entries in server order when unknown; an explicit source_memory_limit keeps its count. Independently, _bound_source_memories copies entries and cuts content over 1000 chars to 999 chars plus '…' with truncated=true, and a source_memories_note is emitted only when the count was reduced or content was cut."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

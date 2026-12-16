@@ -1,0 +1,331 @@
+{
+  "schema": 1,
+  "id": "S1.2.1",
+  "title": "Enrichment queue, claims, leases and operator tools",
+  "responsibility": "Keep the durable PENDING/ENRICHING/FAILED/READY queue: worker claim, heartbeat, stale-lease recovery, shutdown release, and the operator tools that inspect and force it.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/episode_nodes.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/episode_lifecycle.py",
+    "src/menhir/infrastructure/episode_lifecycle_claim.py",
+    "src/menhir/infrastructure/episode_lifecycle_core.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/episode_maintenance.py",
+    "src/menhir/infrastructure/episode_repository.py",
+    "src/menhir/infrastructure/episode_stamping.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+    "src/menhir/mcp/formatters_episode.py",
+    "src/menhir/mcp/formatters_queue.py",
+    "src/menhir/mcp/tools/ops/force_reenrich.py",
+    "src/menhir/mcp/tools/ops/force_release_lease.py",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py",
+    "src/menhir/services/ingest_gate.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/services/ingest_service.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.resume_pending_episodes",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.enqueue_pending_episode",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.shutdown",
+    "src/menhir/services/ingest_worker.py#IngestWorkerMixin._process_pending_episode",
+    "src/menhir/infrastructure/episode_lifecycle_claim.py#EpisodeClaimMixin.claim_pending_episode",
+    "src/menhir/infrastructure/episode_stamping.py#EpisodeStampingRepository.touch_episode_processing_heartbeat",
+    "src/menhir/mcp/tools/ops/force_reenrich.py#ForceReenrichTool.endpoint",
+    "src/menhir/mcp/tools/ops/force_release_lease.py#ForceReleaseEnrichmentLeaseTool.endpoint",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py#GetEnrichmentStatusTool.endpoint",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py#ListEnrichmentQueueTool.endpoint",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py#RepairStaleEnrichmentTool.endpoint",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py#WatchEnrichmentTool.endpoint"
+  ],
+  "tests": [
+    "tests/test_heartbeat_lease_renewal.py",
+    "tests/test_regression_state_machines.py",
+    "tests/test_episode_lifecycle.py",
+    "tests/test_ingest_gate.py",
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_verbatim_skip_worker.py",
+    "tests/test_high_wave1_remediation.py",
+    "tests/test_mcp_server.py",
+    "tests/test_verbatim_skip_status.py",
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_intake_status_880_879.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A claim succeeds only from PENDING or FAILED, for a non-erased and unmarked episode, after its retry time and below the attempt cap (a context-window failure may use a larger cap)."
+    },
+    {
+      "id": "I2",
+      "text": "The heartbeat renews only the owning claim in ENRICHING and does not extend the lease once the enrichment window is over."
+    },
+    {
+      "id": "I3",
+      "text": "A lost publish fence requeues the episode without spending an attempt or writing FAILED."
+    },
+    {
+      "id": "I4",
+      "text": "Enrichment and lease recovery run only in the scheduler-lease holder; an enqueue in a process with no consumer reports False and leaves the durable row for recovery."
+    },
+    {
+      "id": "I5",
+      "text": "The in-memory queue deduplicates episode ids, and shutdown cancels workers before releasing their leases."
+    },
+    {
+      "id": "I6",
+      "text": "The claim delegate forwards reserved_twin_uuid only when one is set, and ready-with-receipt returns 'ready' or 'not_owner' and raises FenceLost when an erase intervened, so the adapter adds no state transition of its own (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:74-92`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:125-160`)."
+    },
+    {
+      "id": "I7",
+      "text": "Raw-capture creation is best effort on trust metadata: the entity is created first, then stamped through stamp_ingest_metadata, and an OSError or RuntimeError while stamping is logged and the uuid is still returned. Exhausting PENDING episodes only marks them FAILED and writes no raw-capture copy (#662) (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:208-259`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:265-271`)."
+    },
+    {
+      "id": "I8",
+      "text": "Every lease-recovery delegate (stale reset, orphan reset, force release, per-worker release) takes a required keyword max_attempts, so a reset or release requeues against the attempt cap and never against a default (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:23-54`)."
+    },
+    {
+      "id": "I9",
+      "text": "The heartbeat delegate passes claim_started_at, lease_seconds and max_enrichment_seconds through unchanged, so the repository can refuse to extend a lease past the enrichment window (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:110-125`)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/episode_nodes.py: `menhir_queue_episode_cypher` (14-18) raises ValueError unless the variable is a non-empty Cypher identifier and otherwise returns the variable followed by `.valid_at IS NULL`. The module states `valid_at IS NULL` is the discriminator because Graphiti always sets `valid_at` on its episode while Menhir never writes it on its queue node, whereas `processing_state` does not distinguish them after the node-defaults migration stamps queue fields onto every unstamped `:Episodic` (1-8)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/verbatim_skip_status.py: `is_verbatim_skipped` (172-177) is true only for READY plus substage `verbatim_skipped` plus a truthy `extraction_skipped_for`, and `verbatim_skipped_cypher` (80-87) mirrors that predicate with `coalesce(..., '') <> ''`. `skip_projection_lookup_cypher` (90-105) pays for the `:Episodic {uuid}` lookup only when `extraction_skipped_for IS NOT NULL` and uses `head(collect(...))` to keep one row per node, while `_identifier` (74-77) rejects non-identifier node, projection and field names in the Cypher helpers."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/verbatim_skip_status.py: `effective_processing_row` (180-217) returns None and non-skip rows unchanged, copies the projection's resolved episode only when the client lacks one plus its touch counts and completion time when the projection is READY, copies only `_IN_FLIGHT_FIELDS` (53-71) and clears completion time when it is PENDING or ENRICHING, and otherwise reports PENDING with substage `verbatim_skip_projection_lost`. The in-flight copy deliberately excludes owner, lease and attempts so a READY client never looks ENRICHING to work fences, which keep reading the raw row while reporting and waiting paths read the effective row (3-8, 51-52)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/episode_lifecycle.py: `EpisodeLifecycleRepository` (88-89) composes PendingEpisodeMixin, EpisodeTwinMixin, EpisodeEmbeddingMixin, EvidenceProjectionMixin, EpisodeClaimMixin, EpisodeReadyMixin, EpisodeProcessingMixin and EpisodeSelfMixin over `_EpisodeGraphTime`, preserving the original public surface (1-6, 42-49). The facade re-exports the core constants and helpers including private names listed in `__all__` (11-41, 54-85)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/episode_lifecycle_claim.py: `claim_pending_episode` (162-356) runs a precheck read first (172-185) so a failed claim can log missing, wrong-state, attempts-exhausted or predicate-miss reasons (337-356), and it mints `reserved_twin_uuid` with uuid4 when the caller supplies none (315-319). Its claim SET stamps `publish_protocol = 2` and `publish_protocol_claimed_at` from the statement clock to bind the protocol flag to this claim (226-233), and the same lease-acquiring query computes `subject_endpoint_eligible` and returns namespace, reference_time and extraction_mode so later steps do not reconstruct them (251-299)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/episode_lifecycle_claim.py: `linked_twin_artifact` (35-104) returns None for a marked queue node, a missing link or a missing twin, deduplicates entity and edge uuids with `dict.fromkeys`, and uses the Falkor-specific completed expression only on FalkorLiteRepository (47-51, 79-88). `clear_uncompleted_twin_link` (106-160) clears only the named still-uncompleted link and deletes the twin only when it is unprocessed, solely this queue node's, uncited by MENTIONS or RELATES_TO episodes lists, unreferenced by other queue nodes, and connected only by its own outgoing READ_CONTEXT edges (130-155)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `READY_QUEUE_CYPHER` (63-83) updates only an unmarked ENRICHING queue node whose owner matches and whose `processing_started_at` epochSeconds and nanosecond equal `$claim_started_at`, then sets READY and clears owner, lease, error and active LLM fields. `_NOT_OWNER_REASONS` (105-108) names exactly queue_node_missing, not_enriching, owner_changed and claim_instant_changed as the queue-guard failures treated as not-owner rather than erase."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `source_embedding_population_cypher` (127-147) restricts source vectors to non-empty queue episodes with a processing state that are not erased, not marked, non-structural and recall-visible including retired rows, and `VECTOR_RECEIPT_CURRENT_CYPHER` (153-158) requires the embedding version, a 64-hex sha256, a non-null receipt time and receipt time equal to `content_embedding_at`. `twin_link_completed` (221-230) trusts an explicit `completed` key and otherwise falls back to naming an entity or edge, while `_RETRY_TIER` (238-246) orders retry candidates tier 0 through 3 so recheck-due rows cannot crowd out fresh or completed-twin rows."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `is_recoverable_context_window_error` (249-259) matches only the local operator-clearable markers (169-176) that earn the extended budget, whereas `is_context_window_error_text` (262-279) also matches hosted-provider markers (181-185) for terminal classification without that budget. `_EpisodeGraphTime` (282-372) selects FalkorDB native instant parameters and deadline expressions versus Neo4j `datetime()` expressions, inserts the ErasureMarker OPTIONAL MATCH only after a `MATCH (n:Episodic...)` pattern for FalkorDB, but replaces `EPISODE_NOT_MARKED` with `_em IS NULL` in any query that contains it (348-359), and applies that rewrite in `_execute` only for FalkorLiteRepository (288-324, 326-372)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `mark_episode_failed` (38-114) and `mark_episode_pending` (116-183) both require either the legacy unfenced form (`worker_id` null and not transient) or ENRICHING ownership by `$worker_id`, with the transient form additionally requiring a non-null claim instant matching `processing_started_at`. A transient requeue increments `transient_retries` and decrements `processing_attempts` floored at zero while a non-transient transition leaves attempts unchanged, and both clear owner, lease and active LLM fields (72-98, 146-168)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `fetch_episode_processing` (185-229) returns the raw row for work fences plus `extraction_skipped_for`, `skip_projection` and a `source_search_eligible` flag gated on queue-node, not-erased, not-marked, non-structural and recall-visibility predicates (200-221). `fetch_relevant_pending_episodes` (231-292) tokenizes with `_PENDING_EPISODE_TOKEN_PATTERN`, falls back to the whole normalized query, returns [] when no token remains, clamps limit to 1-10, and filters to PENDING or ENRICHING rows matching namespace and session-scope rules while excluding retired rows (235-269)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_ready` (61-137) fences on the claim instant only when both `claim_started_at` and `worker_id` are supplied, requires ENRICHING ownership in that case, and always writes `policy_empty_reason` including null so a READY label cannot leak from an earlier attempt (74-95, 117). `mark_episode_ready_with_receipt` (139-238) treats the twin receipt as reusable only when `capture_id` matches the twin's `pending_capture_id`, no `unavailable_reason` is present and `observation_sha256` is set, otherwise writing unavailable with `FINALIZE_INTERRUPTED` when the capture id is missing or does not match the twin's `pending_capture_id`, else the supplied `unavailable_reason` or `observation_not_staged` (195-200), and nulling reusable fields (188-230)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_verbatim_skipped` (240-333) returns None without a worker or claim instant and requires an unmarked ENRICHING owner-claimed client that is not itself a projection, has no diff or resolved twin, is not revoked, has non-empty content equal to its single admitted turn's text (252-289). It then requires exactly one matching evidence projection for that turn in PENDING, ENRICHING or READY with equal content and normalized namespace, and sets READY with substage `verbatim_skipped`, zero touch counts and `extraction_skipped_for` pointing at that projection (290-322)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_store_only` (335-393) returns False without a worker or claim instant and writes READY only for the current ENRICHING owner on a row whose durable `extraction_mode` is store-only or when `by_turn_role` is set, writing the mode in the same SET as READY (349-382). `reenable_verbatim_skips` (402-443) returns READY skipped clients to PENDING only when their projection is FAILED or gone, revokes the skip, resets attempts to zero, and clamps the batch limit to 1-500 (413-441)."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `reset_stale_enriching_episodes` (51-80) targets ENRICHING rows with an expired or missing lease and distinguishes lease_missing from lease_expired in both substage and error, while `reset_orphaned_enriching_episodes` (82-95) targets ENRICHING rows with a null or blank owner. `fail_exhausted_pending_episodes` (97-133) fails only unmarked PENDING rows at or over the attempt cap and preserves a non-empty existing error, and `force_reset_failed_episode` (135-160) resets only unmarked, unerased FAILED or PENDING rows to PENDING with attempts zeroed. `force_release_episode_lease` (174-186) acts only on an ENRICHING row and `release_worker_episode_leases` (188-202) only on ENRICHING rows owned by the named worker, both through the reset-or-fail query builder."
+    },
+    {
+      "id": "I25",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `reset_zero_extraction_episodes` (276-314) resets only READY rows with no Entity edge, at most one node touched, zero edges touched, no policy-empty reason, no live verbatim skip and non-store-only mode, resetting attempts to zero. `_orphan_episode_query` (321-348) is the shared predicate for preview and cleanup requiring SESSION, READY, unflagged, edgeless, empty-content, unmarked rows at least seven days old, and `cleanup_orphan_episodes` (358-413) counts only under dry_run otherwise detach-deletes while logging the deleted uuids captured from the mutation. `list_episode_processing` (204-246) clamps its limit to 1-200, uppercases state filters, and applies the namespace filter whenever namespace is not None (an empty string selects the default silo, although the docstring says empty does not filter), while `fetch_stale_enriching_episodes` (248-274) clamps its limit to 1-500 and includes missing-lease rows only when `include_missing_lease` is true."
+    },
+    {
+      "id": "I26",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `create_raw_capture_entity` (415-539) scrubs name and content with the non-refusing policy, MERGEs idempotently on `raw_capture_for`, refuses erased or deleted_by_user episodes, stamps both `group_id` and `namespace`, and runs under the copy fence returning None on fence refusal or OSError/RuntimeError (458-539). `mark_raw_capture_superseded` (541-565) sets matching raw captures to GONE and swallows OSError/RuntimeError as False, while `fetch_exhausted_pending_episodes` (567-604) bounds the sweep by its limit, orders oldest queued first, and reads the fence epoch together with the content it guards."
+    },
+    {
+      "id": "I27",
+      "text": "src/menhir/infrastructure/episode_repository.py: `EpisodeRepository` (32-42) is a `@graph_operations('episodes')` dataclass composing EpisodeLifecycleRepository, EpisodeMaintenanceRepository and EpisodeStampingRepository in that order over a `Neo4jRepository` with an optional kw-only `_backend` defaulting to None. Its `__all__` re-exports `PolicyStampResult`, both context-window classifiers and `_PENDING_EPISODE_TOKEN_PATTERN` (13-29)."
+    },
+    {
+      "id": "I28",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `record_retention_sources` (34-92) returns 0 for an empty entity list, raises ValueError for an empty source or entity uuid, deduplicates entities, and MERGEs `RETENTION_SOURCE_RELATIONSHIP` with `direct = true` only for in-tenant semantic entities from an in-tenant source. After the write it raises ValueError when the source is missing or out of tenant or when any semantic entity is missing or ineligible, while structural entities are skipped rather than treated as invalid (55-92)."
+    },
+    {
+      "id": "I29",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `stamp_ingest_metadata` (94-234) deduplicates node and edge uuids, stamps Episodic scope, source, confidence, session, user and namespace while preserving existing `created_at` and `last_accessed` via coalesce, on Entity nodes coalesce-fills scope, user_flagged, created_at and last_accessed regardless of lock, and fills source, source_confidence, session_id, user_id and namespace only when not locked by PERSISTENT or PROMOTED scope, and stamps edges only through the typed `EDGE_LABELS` pattern with coalesced scope, weight, source and created_at (24-26, 118-232). It returns `PolicyStampResult` counts of distinct nodes and edges touched (16-21, 234)."
+    },
+    {
+      "id": "I30",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `update_episode_processing` (236-329) writes the supplied fields plus `processing_heartbeat_at` (the `heartbeat` argument defaults to True, 251 and 309-310), clamps progress to 0-100, steps_total to at least 1 and steps_completed to the supplied or stored total, preserves `processing_substage_started_at` when the substage is unchanged, returns False when no SET is built, and even unfenced requires `erased_at` null and unmarked (253-329). `touch_episode_processing_heartbeat` (331-400) raises ValueError unless claim instant, lease and enrichment window are supplied together with a worker, renews only the ENRICHING owner's lease inside the window while still stamping the heartbeat past it, and otherwise falls back to the legacy heartbeat-only form. `increment_episode_llm_usage` (402-466) returns False for a zero-delta started phase, increments attempts only on started while adding delta to total on every processed phase, and never stamps erased or marked rows."
+    },
+    {
+      "id": "I31",
+      "text": "src/menhir/mcp/formatters_episode.py: `_collect_episode_status` polls `fetch_episode_processing` (backend method if present else `graph_adapter.fetch_episode_processing`) after `effective_processing_row`, breaks on None or READY/FAILED, and appends history only when the signature tuple changes (14-35, 37-59, 90-95). Its deadline is `perf_counter() + max(0.0, timeout_s)`, it sleeps `max(0.05, poll_interval_s)`, and queue depth uses awaited `backend.get_queue_depth()` if present else sync `backend.ingest_service.get_queue_depth()` (21, 72-76, 92-97)."
+    },
+    {
+      "id": "I32",
+      "text": "src/menhir/mcp/formatters_episode.py: `_episode_status_guidance` states None/not-found does not prove a write failed or source was deleted and must not trigger resubmission, READY is not a recall guarantee, and FAILED is not proof of deletion or exhausted retries (100-120). For non-terminal states a timeout note says the wait expiry does not cancel the queued write and directs callers to same-episode `get_enrichment_status(wait=True)` or `watch_enrichment` without broadening permissions (122-137). `_format_episode_status` returns `status: not_found` early for a None row and adds source-search guidance only when `source_search_status` is PENDING, defaulting an unknown reason to the `missing` guidance (159-170, 197-200)."
+    },
+    {
+      "id": "I33",
+      "text": "src/menhir/mcp/formatters_queue.py: `_require_episode_uuid` strips input and canonicalizes via `UUID`, raising ValueError naming the original input on failure (13-18). `_resolve_queue_state_filter` defaults empty to active=`ACTIVE` [PENDING, ENRICHING], `all` to `ALL`/None, single states to `[mapped]`, and otherwise raises ValueError listing allowed values (21-47). `_resolve_conflict_status_filter` defaults to `unresolved`, allows only unresolved/resolved/auto-resolved/all, and returns the upper-case label plus normalized value or None for all (50-57)."
+    },
+    {
+      "id": "I34",
+      "text": "src/menhir/mcp/formatters_queue.py: `_node_sort_key` puts dated members first by ISO `node_created_at` and undated members last by uuid (60-64). `_coerce_conflict_members` copies dict members only when `members` is a list (else empty list) and sorts them with that key (67-71). `_count_unresolved_members` returns 0 for a None row and counts members whose status is exactly `unresolved` (74-78)."
+    },
+    {
+      "id": "I35",
+      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `ForceReenrichTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (46-57). Its endpoint maps invalid UUID to `invalid_argument` and a `foreign_object_refusal` (lazy `fetch_memory_by_uuid` lookup) to `outside_namespace` before any reset (80-99). Only then it calls `force_reset_failed_episode`; false yields `not_found` for no FAILED/PENDING episode, true proceeds to `enqueue_pending_episode`, and both calls receive the namespace when one is set (101-110)."
+    },
+    {
+      "id": "I36",
+      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `timeout_for` returns `max(60, int(timeout_s)+10)` when wait else 30 and absorbs extra endpoint kwargs (59-70). With `wait=False` it returns submitted vs reset-ok-not-queued recovery text based solely on the queued boolean, without polling (112-125). With wait it polls via `_collect_episode_status` and formats via `_format_episode_status` (127-138)."
+    },
+    {
+      "id": "I37",
+      "text": "src/menhir/mcp/tools/ops/force_release_lease.py: `ForceReleaseEnrichmentLeaseTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (23-34). Its endpoint maps invalid UUID to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before releasing (39-58). It calls `force_release_episode_lease` with `max_attempts=await backend.get_max_enrichment_attempts()` and maps false to `not_found` for no ENRICHING episode (62-72)."
+    },
+    {
+      "id": "I38",
+      "text": "src/menhir/mcp/tools/ops/force_release_lease.py: On successful release it records the lifecycle `completed` event with the requeue flag before fetching the row or attempting requeue (73-79). It enqueues only when `requeue` is true and the post-release state is PENDING; otherwise queue_result is `not_requested`, `not_queued_pending_queue_recovery`, or `skipped_state_<state>` (81-89). The result reports state, attempts, and error from the fetched row or missing defaults (90-98)."
+    },
+    {
+      "id": "I39",
+      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: `GetEnrichmentStatusTool` is NAMESPACED, readonly tier, `menhir:read`, and read-only (48-59). `timeout_for` returns `max(30, int(timeout_s)+5)` when wait else 30 and absorbs extra kwargs (61-72). Invalid UUID maps to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before any fetch or poll (82-101)."
+    },
+    {
+      "id": "I40",
+      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: The wait path delegates to `_collect_episode_status`/`_format_episode_status` and propagates its timed_out flag (102-114). The non-wait path does one `effective_processing_row(await backend.fetch_episode_processing(...))`, builds at most one history entry including awaited queue depth when a row exists, and formats with `timed_out=False` (116-151)."
+    },
+    {
+      "id": "I41",
+      "text": "src/menhir/mcp/tools/ops/list_enrichment_queue.py: `_reported_row` returns the original row when the effective row is None or identical, and when the effective state is PENDING/ENRICHING (not `PROJECTION_LOST_SUBSTAGE`) with a Mapping projection it overlays projection owner, lease expiry, and attempts onto a copy (34-57). That overlay is display-only for the stale hint and nothing acts on it (34-40)."
+    },
+    {
+      "id": "I42",
+      "text": "src/menhir/mcp/tools/ops/list_enrichment_queue.py: `ListEnrichmentQueueTool` is NAMESPACED readonly `menhir:read` because rows carry tenant-identifying operational metadata (60-72). Its endpoint maps invalid state to `invalid_argument`, passes `namespace` kwarg only when truthy, and passes limit through to `list_episode_processing` (74-87). It preserves raw `queue_state` before `_reported_row`, emits `filter_on: queue_state`, adds a projected note only when reported state differs, and computes the stale hint on the reported row (90-114)."
+    },
+    {
+      "id": "I43",
+      "text": "src/menhir/mcp/tools/ops/repair_stale_enrichment.py: `RepairStaleEnrichmentTool` is GLOBAL, operator tier, `menhir:admin`, with no namespace parameter (24-35). With default `dry_run=True` it fetches stale rows and reports them without calling recovery (35-62). With `dry_run=False` it calls `recover_stale_enrichment_leases(limit)`, re-fetches stale rows for the remaining count, and reports `stale_reset`/`requeued_pending` from the recovery dict (64-74)."
+    },
+    {
+      "id": "I44",
+      "text": "src/menhir/mcp/tools/ops/watch_enrichment.py: `WatchEnrichmentTool` is NAMESPACED readonly `menhir:read`, and `timeout_for` unconditionally returns `max(30, int(timeout_s)+5)` while absorbing extra kwargs (39-62). Invalid UUID maps to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before polling (71-90). The endpoint always delegates to `_collect_episode_status` then `_format_episode_watch`, with no wait flag or single-fetch path (91-102)."
+    },
+    {
+      "id": "I45",
+      "text": "src/menhir/services/ingest_gate.py: `IngestGate.__init__` raises ValueError for concurrency < 1 and defaults to 1 (36-40). `acquire` keys on `group_id or __default__`, takes the per-group lock THEN the global semaphore so a same-namespace waiter holds no global slot, and returns the group lock in `finally` (32-33, 49-59)."
+    },
+    {
+      "id": "I46",
+      "text": "src/menhir/services/ingest_gate.py: `_checkout_group_lock` under `_map_lock` creates or shares one lock per key and increments its refcount before the caller waits (61-70). `_return_group_lock` decrements under the same lock and prunes lock plus refcount only at <= 0 (72-79). `active_group_count` is `len(_group_locks)`, including waiting acquirers (81-83)."
+    },
+    {
+      "id": "I47",
+      "text": "src/menhir/services/ingest_service.py: `IngestService` is a dataclass composing `IngestQueueMixin`, `IngestWorkerMixin`, and `IngestIntakeMixin` (59-60). `require_scheduler_lease` defaults False, with workers gated on a provable lease only when True (67-69). Defaults include max attempts 3, context-window attempts 6, lease 900s, max enrichment 10800s, heartbeat 5.0s, Graphiti timeout 300s, max tokens 12000, and ingest concurrency 1 (71-98)."
+    },
+    {
+      "id": "I48",
+      "text": "src/menhir/services/ingest_service.py: Session-budget defaults are 50 calls per 900s window and 10 per enrichment job (115-117). `_session_llm_call_lock` is a threading.Lock rather than an asyncio lock because the LLM usage callback fires on worker threads via `asyncio.to_thread` where an asyncio lock cannot be taken (105-114). `_enrichment_enabled`, `_source_memories_enabled`, and `_assistant_turns_store_only` default True as configure test seams (122-130)."
+    },
+    {
+      "id": "I49",
+      "text": "src/menhir/services/ingest_queue.py: `configure` applies only non-None values, clamping timeout to >=1.0, tokens to >=0, and budget/concurrency fields to >=1 (87-108, 115-121). When concurrency changes it sets `_ingest_gate_obj=None` for lazy rebuild, intended at bootstrap before workers start (115-121). `_gate` lazily constructs `IngestGate(self._ingest_concurrency)` once (131-135)."
+    },
+    {
+      "id": "I50",
+      "text": "src/menhir/services/ingest_queue.py: `_enrichment_allowed` delegates to `enrichment_allowed(strict=self.require_scheduler_lease)` with one uncached read, and `_enrichment_gate_passes` logs only on open/closed transitions (180-196). `_ensure_enrichment_worker` returns False when disabled or gate-failing, prunes done tasks, and tops up shared-queue loops to `_ingest_concurrency` (198-216). `_enqueue_pending_episode` dedups via `_queued_episode_ids`, adds before `queue.put`, and discards plus re-raises on BaseException (218-228)."
+    },
+    {
+      "id": "I51",
+      "text": "src/menhir/services/ingest_queue.py: `_recover_stale_episode_leases` returns zero counts when the gate fails (241-245). Its order is fail-exhausted-pending, fail-transient-exhausted, reset-orphaned, reset-stale, then `reenable_verbatim_skips` regardless of mode (exception logged and swallowed for next pass) before listing PENDING (246-272). It then lists pending uuids with `max_attempts` and limit, enqueues counting only newly queued ids, and returns (stale+orphaned resets, enqueued) (273-307)."
+    },
+    {
+      "id": "I52",
+      "text": "src/menhir/services/ingest_queue.py: `session_budget_key` is the single definition `session_id or episode:<uuid>` so the pre-attempt gate and per-call reservation agree (60-63). `_session_window_retry_after` is read-only (it no longer appends), trims entries aged >= window under the threading lock, and returns `max(1.0, window-(now-oldest))` at cap (327-347). `reserve_session_llm_call` trims the same window, returns False at cap else appends now and returns True, so the ledger counts calls not attempts (330-337, 349-368)."
+    },
+    {
+      "id": "I53",
+      "text": "src/menhir/services/ingest_queue.py: `resume_pending_episodes` returns 0 skipped when enrichment is disabled or the gate fails after ensuring workers, else delegates to `_recover_stale_episode_leases` and returns its queued count (370-406). Public `recover_stale_enrichment_leases` returns zero counts when disabled, ensures workers, then delegates (408-416). `enqueue_pending_episode` requires enabled plus row state PENDING plus worker-ensure success plus not already queued, else False leaving the durable row; `requeue_failed_episode` mirrors this for FAILED only (418-448)."
+    },
+    {
+      "id": "I54",
+      "text": "src/menhir/services/ingest_queue.py: `shutdown` cancels worker tasks, awaits them suppressing CancelledError, and in `finally` releases this worker's leases via `asyncio.to_thread` with `max_attempts=self._max_enrichment_attempts` (450-470). Only after that does it clear `_worker_tasks`, set `_pending_queue=None`, clear `_queued_episode_ids`, record completion, and return released (471-480)."
+    },
+    {
+      "id": "I55",
+      "text": "src/menhir/services/ingest_worker.py: `_enrichment_worker_loop` polls with `_lease_recovery_poll_s` timeout and on timeout runs `_recover_stale_episode_leases(limit=100)`, but re-raises `CancelledError` when `task.cancelling()` is set instead of swallowing the timeout (123-146). `ReplayMiss`/`ReplayDiverged` from `_process_pending_episode` are caught, logged, and released as FAILED via `_release_replay_failure` so the loop survives, while the `finally` always discards the queued id and calls `task_done()` (151-179)."
+    },
+    {
+      "id": "I56",
+      "text": "src/menhir/services/ingest_worker.py: `_process_pending_episode` claims with `max_attempts`, `context_retry_attempts`, `worker_id` and `lease_seconds`, forwarding `reserved_twin_uuid` only under an active replay with a reference, and returns skipped when the claim is `None` (199-221). It builds a `ClaimFence` only when the claim carries `reserved_twin_uuid`, then runs store-only, finalize-from-link, preflight, session-budget, embed, verbatim-skip and extraction inside one `asyncio.timeout(_max_enrichment_seconds)`, converting only an expired deadline to `EnrichmentDeadlineExceeded` (229-238, 306-376). `CircuitOpenError` requeues transiently for 30s, or `max(30, min(900, cooldown_remaining_s))` on a hard-open reason, with the original `claim_started_at` (377-402)."
+    },
+    {
+      "id": "I57",
+      "text": "src/menhir/services/ingest_worker.py: `_find_fence_exception` walks the `__cause__` chain with a seen-set to find `PublishFenced`/`FenceLost`, and the worker requeues via `requeue_fenced` only when a fence exception and a `claim_fence` are both present, otherwise re-raising setup failures when `ctx is None` before calling `handle_enrichment_failure` (91-119, 403-443). `_record_episode_llm_usage` reserves per-job then session budget on `started` events and raises `LlmBudgetExceeded` before dispatch unless `report_only`, in which case it warns and falls through to the usage write; the per-job counter is incremented (572) but a refused session reservation does not debit the window, because `reserve_session_llm_call` returns False before appending (ingest_queue.py:365-366), contrary to the code comment at 573-574 (tracked in issue #1340) (515-595). `_processing_heartbeat_loop` breaks when a fenced touch returns false, uses an unfenced touch only without `claim_started_at`, and logs heartbeat exceptions without ending the loop (663-721). The `finally` resets the usage callback, clears the extraction receipt, pops the per-job counter, and cancels and awaits the heartbeat task (407-416)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

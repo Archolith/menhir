@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "S4.3.3",
+  "title": "Artifact reconciliation planner",
+  "responsibility": "Given scanned corpus entries, graph source snapshots, work-artifact identities, and Git renames, decide what each ArtifactSource record should become (refresh, relocate, adopt repository, attach, register, mark unresolved, conflict, or noop), report lane/lifecycle contradictions, and emit a digest over the premises and conclusions. Pure; no I/O.",
+  "parent": "S4.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/artifact_reconciliation.py",
+    "src/menhir/domain/artifact_reconciliation_metadata.py",
+    "src/menhir/domain/artifact_reconciliation_model.py",
+    "src/menhir/domain/artifact_reconciliation_plan_passes.py",
+    "src/menhir/domain/artifact_reconciliation_plan_renames.py",
+    "src/menhir/domain/artifact_reconciliation_plan_state.py",
+    "src/menhir/domain/artifact_reconciliation_plan_uuid.py",
+    "src/menhir/domain/artifact_reconciliation_planner.py",
+    "src/menhir/domain/artifact_reconciliation_routing.py"
+  ],
+  "watches": [
+    "src/menhir/services/artifact_reconciliation_service.py",
+    "src/menhir/infrastructure/artifact_corpus_scanner.py",
+    "src/menhir/domain/work_artifact.py",
+    "src/menhir/infrastructure/work_artifact_repository.py",
+    "src/menhir/infrastructure/schema.py",
+    "src/menhir/mcp/tools/ops/audit_artifact_corpus.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/artifact_reconciliation_planner.py#plan_reconciliation",
+    "src/menhir/domain/artifact_reconciliation_planner.py#compute_plan_digest",
+    "src/menhir/domain/artifact_reconciliation_metadata.py#parse_frontmatter",
+    "src/menhir/domain/artifact_reconciliation_metadata.py#read_document_metadata",
+    "src/menhir/domain/artifact_reconciliation_model.py#locator_key",
+    "src/menhir/domain/artifact_reconciliation_model.py#observation_from_action",
+    "src/menhir/domain/artifact_reconciliation_routing.py#route_for_path",
+    "src/menhir/domain/artifact_reconciliation_routing.py#medium_for_path",
+    "src/menhir/domain/artifact_reconciliation_routing.py#is_index_document"
+  ],
+  "tests": [
+    "tests/test_artifact_reconciliation.py",
+    "tests/test_artifact_reconciliation_live.py",
+    "tests/test_artifact_source_reconciliation_io.py",
+    "tests/test_cf134_duplicate_frontmatter_key.py",
+    "tests/test_u14_delta_audit_fixes.py",
+    "tests/test_work_artifact.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Pass order is fixed and documented: plan_reconciliation runs _plan_duplicate_locators, _plan_declared_uuids, _plan_unscoped_path_conflicts, _plan_git_renames, _plan_exact_locators, _plan_hash_matches, _plan_registrations, _plan_unresolved_sources, then _plan_remaining_unscoped_sources (src/menhir/domain/artifact_reconciliation_planner.py:75-83), and its docstring describes this as strongest-evidence-first: a declared UUID beats Git history, Git history beats a stale path, a path beats a matching hash (:54-58). The module is pure: it takes collected values and returns actions (src/menhir/domain/artifact_reconciliation.py:10-12, and the planner docstring at src/menhir/domain/artifact_reconciliation_planner.py:52). artifact_reconciliation.py is a re-export facade over the sibling modules (:31-33)."
+    },
+    {
+      "id": "I2",
+      "text": "Duplicate declared UUIDs are conflicts: _plan_declared_uuids groups unclaimed entries by declared UUID and, when a UUID groups more than one entry, emits CONFLICT with conflict_kind DUPLICATE_DECLARED_UUID for every entry in the group (src/menhir/domain/artifact_reconciliation_plan_uuid.py:27-48); the kind is declared in the model (src/menhir/domain/artifact_reconciliation_model.py:100)."
+    },
+    {
+      "id": "I3",
+      "text": "Hash matching is deliberately narrow: _plan_hash_matches considers only entries without a declared_uuid (src/menhir/domain/artifact_reconciliation_plan_passes.py:107) and only unclaimed sources that carry an integrity hash and whose (repository, path) is not on disk (:108-112; paths_on_disk is built from the entries at src/menhir/domain/artifact_reconciliation_plan_state.py:53-55). It groups both by hash (:114-119); when more than one entry or more than one source shares a hash it emits CONFLICT/AMBIGUOUS_CONTENT_MATCH for every candidate entry with reason content_hash_matches_more_than_one_candidate (:125-147); only exactly one entry and one source reach _relocate_or_refresh with MatchBasis.UNIQUE_CONTENT_SHA256, skipped when the destination is already claimed (:149-156)."
+    },
+    {
+      "id": "I4",
+      "text": "A rename destination claimed twice is a conflict: _plan_git_renames indexes renames by new_path (src/menhir/domain/artifact_reconciliation_plan_renames.py:32-36) and, when the group of renames targeting an entry's path is not exactly one, reserves CONFLICT with conflict_kind AMBIGUOUS_GIT_RENAME and reason multiple_git_renames_claim_destination, detail listing the old paths (:38-66; kind declared at src/menhir/domain/artifact_reconciliation_model.py:103)."
+    },
+    {
+      "id": "I5",
+      "text": "SAFE_ACTION_KINDS excludes CONFLICT and NOOP: the model defines ActionKind.NOOP (:56) and ActionKind.CONFLICT (:63) but SAFE_ACTION_KINDS contains only REFRESH_SOURCE, RELOCATE_SOURCE, ADOPT_SOURCE_REPOSITORY, ATTACH_SOURCE, REGISTER_ARTIFACT, and MARK_SOURCE_UNRESOLVED (src/menhir/domain/artifact_reconciliation_model.py:68-77), and ReconciliationReport.safe_actions filters on that set (:349-352)."
+    },
+    {
+      "id": "I6",
+      "text": "Plan digest covers premises, not only conclusions: compute_plan_digest hashes repository, commits, evidence flags, schema, all sources, unscoped sources, artifact identities, all entries, and action projections (src/menhir/domain/artifact_reconciliation_planner.py:209-286); plan_reconciliation passes the current entries, snapshots, identities, unscoped sources, and actions into it (:88-99)."
+    },
+    {
+      "id": "I7",
+      "text": "Locator key is repository|medium|path: locator_key returns f\"{repository}|{medium}|{path}\" with repository and path defaulted to empty string and stripped (src/menhir/domain/artifact_reconciliation_model.py:372-380), and the graph uniqueness constraint is on ArtifactSource.current_locator_key (src/menhir/infrastructure/schema.py:64-65). The key carries no namespace leg."
+    },
+    {
+      "id": "I8",
+      "text": "Lane contradictions are reported, never resolved: _lane_contradictions is documented as a report line, not a transition (src/menhir/domain/artifact_reconciliation_planner.py:113-114). It looks only at entries whose matched action is NOOP, REFRESH_SOURCE or RELOCATE_SOURCE (:116-126), skips sources with no status (:128-130), and appends a LaneContradiction for an ARCHIVE-lane entry whose status is not in _TERMINALISH (:131-142) or an EXECUTABLE_LANES entry (ACTIVE, BACKLOG; src/menhir/domain/artifact_reconciliation_model.py:52) whose status is terminal (:143-154). _TERMINALISH is IMPLEMENTED, COMPLETE, SUPERSEDED, DEFERRED (:160-167); the result is sorted by (repository, path) (:155)."
+    },
+    {
+      "id": "I9",
+      "text": "Metadata parsing refuses instead of guessing: DocumentMetadata carries errors rather than raising so one malformed record cannot abort a scan (src/menhir/domain/artifact_reconciliation_metadata.py:65-70, :79-83). parse_frontmatter is a small parser that returns no mapping when the text does not start with a --- line (:95-100), reports frontmatter_not_terminated (:107-108), and treats a repeated key as ambiguous: it records duplicate_frontmatter_key:<key>, pops the value and refuses to rebind it, including on a third occurrence (:111-115, :145-150). read_document_metadata refuses a list-valued or non-UUID artifact_uuid with invalid_artifact_uuid (:198-209), an unknown artifact_type (:211-216), a route/declared type disagreement (:217-218), a status that is invalid for the effective type or has no type (:221-229), and a derived key declared by the author (:194-196). sha256_bytes hashes raw bytes with no line-ending normalization (:260-267)."
+    },
+    {
+      "id": "I10",
+      "text": "Routing is by direct directory only: route_for_path matches the file's parent directory against CORPUS_ROUTES with equality, so a subdirectory is outside the corpus unless it is itself declared (src/menhir/domain/artifact_reconciliation_routing.py:22-26, :96-107). plans/backlog is listed before plans (the comment at :36 says longest-first, but the tuple is not sorted by directory length overall) (:38-41); archive routes set preserve_existing_type (:47-74) and the reference route has no type and requires a declared type (:75-81). README.md and index.md are index documents excluded from the corpus (:84-86, :110-112), and medium_for_path maps only .md, .pdf and .html (:88-93, :115-120)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

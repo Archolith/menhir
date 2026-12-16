@@ -17,6 +17,7 @@ from menhir.infrastructure.falkor import (
     encode_instant,
 )
 from menhir.infrastructure.cypher import (
+    EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
     Cypher,
 )
@@ -85,6 +86,7 @@ class EpisodeReadyMixin:
             .match("(n:Episodic)")
             .where(
                 "n.uuid = $episode_uuid",
+                EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
                 "($required_state IS NULL OR n.processing_state = $required_state)",
                 "($worker_id IS NULL OR (n.processing_state = 'ENRICHING'"

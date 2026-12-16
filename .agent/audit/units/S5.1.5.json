@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "S5.1.5",
+  "title": "Structure graph writer",
+  "responsibility": "The Cypher writer that publishes one ProjectScanResult into the structure graph: StructureGraphWriter and its write mixins (project write order and completion marker, document writes, indexed-binding refresh, mtime reads, identity-keyed owner arms, stale-entity and stale-edge pruning, batch entity/symbol/edge MERGEs, inferred cross-project edges), plus the Falkor backend mixin that admits a structure writer under the fence before delegating to it. The structure_queries_reads mixin the facade composes is the 13 query modes and belongs to S5.2; the identity settle/fence/transfer machinery belongs to S5.1.4.",
+  "parent": "S5.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/structure_queries.py",
+    "src/menhir/infrastructure/structure_queries_core.py",
+    "src/menhir/infrastructure/structure_queries_project.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/structure_queries_cleanup.py",
+    "src/menhir/infrastructure/structure_queries_writes.py",
+    "src/menhir/infrastructure/falkor_backend/structure_writes.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/structure_queries_reads.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+    "src/menhir/infrastructure/falkor.py",
+    "src/menhir/infrastructure/structure_write_fence.py",
+    "src/menhir/infrastructure/project_scanner.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/structure_queries.py#StructureGraphWriter",
+    "src/menhir/infrastructure/structure_queries_project.py#ProjectWriteMixin.write_project",
+    "src/menhir/infrastructure/structure_queries_index.py#IndexMixin.write_document",
+    "src/menhir/infrastructure/structure_queries_index.py#IndexMixin.refresh_indexed_binding",
+    "src/menhir/infrastructure/structure_queries_index.py#IndexMixin._owner_arms",
+    "src/menhir/infrastructure/structure_queries_writes.py#StructureWritesMixin._write_symbols",
+    "src/menhir/infrastructure/structure_queries_cleanup.py#CleanupMixin._delete_stale_role_entities",
+    "src/menhir/infrastructure/falkor_backend/structure_writes.py#StructureWritesMixin.write_project_structure",
+    "src/menhir/infrastructure/falkor_backend/structure_writes.py#StructureWritesMixin.write_document"
+  ],
+  "tests": [
+    "tests/test_structure_queries.py",
+    "tests/test_structure_edges_c2.py",
+    "tests/infrastructure/test_cf99_prune_identity_keying.py",
+    "tests/infrastructure/test_cf257_detached_write_identity.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade composition: StructureGraphWriter is a dataclass over neo4j and a keyword-only _backend, composed from ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin and StructureWritesMixin (structure_queries.py:84-90). The re-exported names in __all__ (structure_queries.py:58-81) are what existing callers and tests import, including private helpers, so removing one is a breaking change. Production constructors include StructureGraphWriter(self._store, _backend=self) in falkor_backend/fences_factories.py:113-116 and neo4j_backend/backend_reads.py:46-49, StructureGraphWriter(self._store) in falkor_backend/structure_writes.py:110 and :139 and StructureGraphWriter(ReadCapture()) and StructureGraphWriter(repository) in falkor.py:796 and :827, and StructureGraphWriter(tx) inside the Neo4j transaction callbacks (neo4j_backend/schema_structure.py:178, 231, 268)."
+    },
+    {
+      "id": "I2",
+      "text": "write_project order and completion marker: it reads stored mtimes keyed by identity (structure_queries_project.py:51-52), merges the project, directory, file, dependency and endpoint entities (:96-292), then the CONTAINS, DEPENDS_ON, TESTS, IMPORTS and EXPOSES edges (:316-359), CALLS and CONTAINS_REPO edges (:362-387), symbols (:391-401) and intra-project CALLS (:405-410). The scan fingerprint, scanner schema, file counts, partial_index and the indexed commit/repository/dirty binding are stamped last, by a statement that matches the project node by name AND structure_project_id, and the write raises RuntimeError unless exactly one node was updated (:415-443). A scan with no project_id therefore cannot publish a fingerprint. Whether the surrounding statements commit atomically is the backend's property (the comment at :412-414), not something this module establishes."
+    },
+    {
+      "id": "I3",
+      "text": "Capacity is not absence: every stale-entity prune in write_project is skipped when scan.partial_index is set, namely the incremental file prune (structure_queries_project.py:75-83), directories (:141-156), files (:193-214), scanner documents (:227-240), dependencies (:264), endpoints (:303) and CONTAINS_REPO edges (:378). The derived TESTS/IMPORTS edge prune is not gated on partial_index; it is bounded by a sources list that omits files the scan listed but could not read (:342-352) and by scanned targets (structure_queries_cleanup.py:114-148). An empty keep-list is deliberate and differs by prune: _delete_stale_role_entities deletes every entity of the role (structure_queries_cleanup.py:30-66), while _delete_stale_role_entities_multi and _delete_stale_directories delete nothing (:81-82, :194-195)."
+    },
+    {
+      "id": "I4",
+      "text": "Identity-keyed ownership: _owner_arms addresses rows by structure_project_id, plus rows with no id stamp that carry the display name; a row stamped with another project's id is reachable by neither arm (structure_queries_index.py:347-391). It is used by the mtime read (:410-438), every prune in structure_queries_cleanup.py (:14-210) and the symbol deletes (structure_queries_writes.py:82-109). When project_id is absent it degrades to the display name alone (structure_queries_index.py:386-387), a residual hole the docstring records. identity_action=\"new\" therefore leaves the previous silo's rows in place (:378-384). The MERGE key of every entity and symbol write is (structure_project, structure_path), not the identity (structure_queries_writes.py:199, 239, 285)."
+    },
+    {
+      "id": "I5",
+      "text": "Display-name-only matching, possible-issue #1301: _increment_heat matches entities by structure_project = $project with no identity (structure_queries_cleanup.py:212-222, called at structure_queries_project.py:84-85); the symbols_truncated mark matches by structure_project = $project (structure_queries_writes.py:116-125); and _write_edges_batch matches both endpoints by structure_project = $project and structure_path (structure_queries_writes.py:365-369). Two projects that share a display name are not separated by these statements. The #99 owner arms cover the prunes and mtime reads (I4) but not these three writes."
+    },
+    {
+      "id": "I6",
+      "text": "Document writes and binding refresh carry identity: IndexMixin.write_document refuses an empty structure_project_id and scrubs content before writing (structure_queries_index.py:68-73). _merge_entity on a native dialect requires a claim whose project_id equals the target and prepends the publication guard, and raises StaleStructureScan when the guard returns no row (structure_queries_writes.py:176-178, 219-230); on a non-native dialect it merges with no guard, and admission is the caller's job (I7). refresh_indexed_binding is a compare-and-set on the stored fingerprint and, on native, also requires a claim and a positive scan generation (structure_queries_index.py:293-345)."
+    },
+    {
+      "id": "I7",
+      "text": "Falkor writer admission: write_project_structure refuses a scan with no project_id (falkor_backend/structure_writes.py:33-40) and one with no graph-issued scan_generation (:47-52), builds the IdentityClaim from scan.root_path, identity_generation and the host (:41-46), admits the writer, publishes through self._store.publish_project and releases in a finally (:55-64). write_document refuses an empty project_id, identity_root or generation and admits and releases the same way (:88-116); refresh_indexed_binding admits with the caller's claim (:118-145). Whether publish_project itself checks the scan generation against the graph was not read for this unit and is not claimed."
+    },
+    {
+      "id": "I8",
+      "text": "Writer helpers: _scrub_signature returns an empty signature unchanged and passes any other through ensure_scrubbed, which follows the configured scrub policy (structure_queries_core.py:118-127). _set_properties omits a None-valued property rather than stringifying it (:130-139). STRUCTURE_SOURCE_CONFIDENCE is derived from source_confidence_for(STRUCTURE_SOURCE), not restated (:142-148). _symbol_path delegates to the shared symbol_structure_path (:226-232). _inferred_project_id is a uuid5 over a frozen namespace, so the CALLS and CONTAINS_REPO writers allocate the same placeholder identity (:155-160). The shell-quoted runner commands (_command_for, _suite_command, _cd) are built here from the stored stack root and test runner, and _test_selection (:46-59) takes only the test path (:34-105)."
+    },
+    {
+      "id": "I9",
+      "text": "Cross-project edges: _write_calls_edge and _write_contains_repo_edge splice _INFERRED_PROJECT_TARGET_CYPHER, which reuses an existing project entity found by display name and structure_path '.', or merges a placeholder with identity_source 'inferred' keyed on the uuid5 id (structure_queries_core.py:163-209; structure_queries_writes.py:378-451). CONTAINS_REPO is deliberately not CONTAINS so blast_radius cannot cross a repository boundary (structure_queries_writes.py:422-427). The stale prune deletes only the CONTAINS_REPO edge, never the child project (structure_queries_cleanup.py:150-175). The legacy lookup matches the target by display name, so a display-name collision resolves to whichever project entity collect() returns first."
+    },
+    {
+      "id": "I10",
+      "text": "Wrappers with no production caller, possible-issue #1301: StructureGraphWriter.get_project_coverage and which_paths_indexed only forward to the backend's structure_reads (structure_queries_index.py:94-114), and a grep of src finds no caller of them on a writer (graph_structure_reads.py:160 and :696 call the reads class's own methods). The methods that production does call are write_project (neo4j_backend/schema_structure.py:178; the planner subclass in falkor.py:814-836), write_document (schema_structure.py:231; falkor_backend/structure_writes.py:110) and refresh_indexed_binding (schema_structure.py:268; falkor_backend/structure_writes.py:139). Callers of get_beacon_evidence_guard and get_beacon_evidence_guard_by_id go through the beacon evidence reader protocol and were not traced for this unit."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.1.1",
+    "S5.1.3",
+    "S5.1.4"
+  ],
+  "exclusions": []
+}

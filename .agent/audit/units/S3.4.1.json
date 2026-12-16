@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "S3.4.1",
+  "title": "Warden verdict model and chain",
+  "responsibility": "Define the assertion-boundary warden contract (WardenDecision, WardenVerdict, WardenContext, the Warden protocol), the concrete wardens ScopeWarden, OracleAdmissionWarden, ContradictionWarden and ExhaustionWarden, and WardenChain, which combines their verdicts into one most-restrictive-wins decision with a multiplied attenuation factor. Wardens only decide and explain; they do not score or write.",
+  "parent": "S3.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/warden.py"
+  ],
+  "watches": [
+    "src/menhir/domain/exhaustion.py",
+    "src/menhir/domain/scope.py",
+    "src/menhir/domain/oracles.py",
+    "src/menhir/domain/belief.py",
+    "src/menhir/domain/truth/labels.py",
+    "src/menhir/domain/truth/attestation.py",
+    "src/menhir/explorer/recall_lab.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/services/recall_support_frontier.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/warden.py#WardenChain.evaluate",
+    "src/menhir/domain/warden.py#ScopeWarden.evaluate",
+    "src/menhir/domain/warden.py#OracleAdmissionWarden.evaluate",
+    "src/menhir/domain/warden.py#ContradictionWarden.evaluate"
+  ],
+  "tests": [
+    "tests/domain/test_warden.py",
+    "tests/test_assertion_pipeline.py",
+    "tests/test_conflict_recall_flags.py",
+    "tests/test_warden_safety_matrix.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "WardenChain.evaluate runs every warden in self.wardens over the same WardenContext and picks the winner with max(verdicts, key=_RESTRICTIVENESS[v.decision]), where ADMIT=0, FLAG=1, ATTENUATE=2, REFUSE=3. max returns the first of equally restrictive verdicts, so on a tie the earlier warden in the list supplies the label. The result is a new WardenVerdict with warden='chain', the winner's decision and label, and reason='; '.join(f'{warden}:{decision.value}') over all verdicts in list order. An empty chain returns ADMIT with warden='chain' and reason='no wardens'."
+    },
+    {
+      "id": "I2",
+      "text": "The chain factor is the product of every verdict's factor (not only the winner's), rounded to 6 places. A warden's factor is 1.0 unless it set one; only ExhaustionWarden sets a factor (its attenuation, default 0.4, on ATTENUATE). So the factor is applied by the caller whatever the winning decision is, and a REFUSE winner can still carry a factor below 1.0 if another warden attenuated. The chain has no error handling of its own: an exception from any warden's evaluate propagates out of WardenChain.evaluate."
+    },
+    {
+      "id": "I3",
+      "text": "ScopeWarden.evaluate returns ADMIT with reason 'scope unknown' when either ctx.query_scope or ctx.candidate_scope is None. Otherwise it calls scope_conflict(query_scope, candidate_scope) from the watched domain/scope.py and returns REFUSE with reason 'wrong scope: <dims joined by \", \">' on a conflict, else ADMIT 'same scope'. It never FLAGs or attenuates. The AssertionPipeline always passes two non-None MemoryScope objects (all-None fields when nothing is known), so the None branch is reached only by direct callers; unknown dimensions inside a MemoryScope are handled by scope_conflict."
+    },
+    {
+      "id": "I4",
+      "text": "OracleAdmissionWarden.evaluate checks in this order, first match wins: no ctx.oracle_packet -> ADMIT 'no oracle packet'; packet.role_logits.get('blocked', 0.0) > 0.0 -> REFUSE 'blocked logit > 0' (under every intent); a CURRENTNESS/CONTRADICT result and ctx.intent is CURRENT -> REFUSE 'superseded under current intent'; any CONFLICT/CONTRADICT result -> FLAG 'oracle conflict' with WardenLabel.CONFLICT (under every intent, including when currentness is also contradicted under a non-current intent); HISTORICALITY/SUPPORT and intent CURRENT -> FLAG 'historical under current intent' with WardenLabel.HISTORICAL; otherwise ADMIT 'oracle-clean'. The class docstring lists the cases in a different order than the code runs them, and a currentness contradiction under historical intent is not refused (it falls through to the later checks)."
+    },
+    {
+      "id": "I5",
+      "text": "ContradictionWarden._contradicted is true when ctx.recorded_conflict is set or the packet has a CONFLICT/CONTRADICT result. When contradicted: intent CURRENT -> REFUSE 'contradiction interrupts current assertion' with no label; any other intent (HISTORICAL) -> FLAG 'contradiction under historical intent' with WardenLabel.CONFLICT. This is stricter than OracleAdmissionWarden's FLAG for the same oracle conflict, and REFUSE wins in the chain when both fire."
+    },
+    {
+      "id": "I6",
+      "text": "ContradictionWarden checks pending before unsettled, and only when not contradicted: ctx.pending_conflict -> FLAG with WardenLabel.POSSIBLE_CONFLICT and reason 'possible conflict, not yet reviewed'; then ctx.unsettled_conflict -> FLAG with WardenLabel.UNSETTLED_CONFLICT and reason 'contradiction confirmed earlier, auto-resolved without a decision'; neither -> ADMIT 'no contradiction'. These two FLAGs apply under every intent and are never a REFUSE. If a context is contradicted and also pending, the contradicted branch wins and the pending label is not used (test_unresolved_unchanged)."
+    },
+    {
+      "id": "I7",
+      "text": "The module is decision-only. Every evaluate returns a frozen WardenVerdict built from the WardenContext and performs no I/O, graph read, mutation or scoring; WardenVerdict.label is a WardenLabel (set on every FLAG this module produces, None on ADMIT, REFUSE and ATTENUATE). WardenContext defaults are intent=QueryIntent.CURRENT, no stats, no scopes, no packet, and all three conflict booleans False."
+    },
+    {
+      "id": "I8",
+      "text": "ExhaustionWarden is defined here but not wired into production: no src module other than this one imports domain/exhaustion.py, no src code instantiates ExhaustionWarden, and nothing in src sets WardenContext.retrieval_stats. Only tests/domain/test_warden.py exercises the warden (#1289). Its default attenuation 0.4 duplicates exhaustion._ATTENUATION_FACTOR in the unowned domain/exhaustion.py, which also stays in the baseline as unwired, and the module docstring still lists ExhaustionWarden as the only concrete warden. When ExhaustionWarden is used, stats None -> ADMIT 'no retrieval stats'; exhaustion_decision SUPPRESS -> REFUSE 'retrieval loop'; ATTENUATE -> ATTENUATE with factor self.attenuation; otherwise ADMIT."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any
 
 
@@ -18,20 +18,23 @@ class MemoryType(str, Enum):
     SPATIAL = "SPATIAL"
 
 
-class NodeScope(str, Enum):
+# NodeScope/FreshnessState/ProcessingState are StrEnum, not (str, Enum): on Python 3.12 the latter
+# str()s/formats as "NodeScope.SESSION", so `str(row.get("scope") or NodeScope.SESSION) != "SESSION"` and
+# every fail-open/closed scope check built on it silently misfired (S3.1.5/F01, S3.2.3/F03).
+class NodeScope(StrEnum):
     CANDIDATE = "CANDIDATE"
     SESSION = "SESSION"
     PERSISTENT = "PERSISTENT"
     PROMOTED = "PROMOTED"
 
 
-class FreshnessState(str, Enum):
+class FreshnessState(StrEnum):
     ACTIVE = "ACTIVE"
     COMPRESSED = "COMPRESSED"
     GONE = "GONE"
 
 
-class ProcessingState(str, Enum):
+class ProcessingState(StrEnum):
     """Episode processing lifecycle state."""
 
     PENDING = "PENDING"

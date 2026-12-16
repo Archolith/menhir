@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "S3.4.2",
+  "title": "Memory scope identity and conflict check",
+  "responsibility": "Define MemoryScope (the identity scope of a memory or a query: repo, project, branch, namespace) and the pure scope_conflict self/non-self test that ScopeWarden and ScopeOracle share. It is distinct from NodeScope, the lifecycle tier.",
+  "parent": "S3.4",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/scope.py"
+  ],
+  "watches": [
+    "src/menhir/domain/warden.py",
+    "src/menhir/services/retrieval_oracles.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/domain/oracles.py",
+    "src/menhir/infrastructure/cypher.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scope.py#scope_conflict",
+    "src/menhir/domain/scope.py#MemoryScope"
+  ],
+  "tests": [
+    "tests/domain/test_scope.py",
+    "tests/domain/test_warden.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "SCOPE_DIMENSIONS is the tuple ('repo', 'project', 'branch', 'namespace'), and scope_conflict iterates it in that order, so the conflicting dimensions are reported in that fixed order whatever the caller's argument order. MemoryScope is a frozen dataclass with exactly those four optional fields, each defaulting to None. Adding a field to MemoryScope without adding it to SCOPE_DIMENSIONS would leave it unchecked."
+    },
+    {
+      "id": "I2",
+      "text": "A dimension conflicts only when getattr(query, dim) and getattr(candidate, dim) are both truthy and differ (q and c and q != c). None and the empty string are both 'unspecified' and never conflict; the comparison is exact, case-sensitive string inequality with no normalization, so 'Menhir' and 'menhir' conflict. Values are not coerced to str here, so a non-string value that compares unequal conflicts."
+    },
+    {
+      "id": "I3",
+      "text": "scope_conflict returns a (bool, tuple[str, ...]) pair where the bool is True exactly when the tuple is non-empty; no conflict returns (False, ()). It is pure: no I/O, no mutation, no exceptions for well-formed MemoryScope arguments."
+    },
+    {
+      "id": "I4",
+      "text": "scope_conflict is the single conflict test behind two consumers: ScopeWarden.evaluate (domain/warden.py) turns a conflict into REFUSE 'wrong scope: <dims>', and ScopeOracle.evaluate (services/retrieval_oracles.py) turns it into a CONTRADICT result with note 'scope_conflict=<dims>'. A change to its semantics changes both the oracle ranking and the warden gate in the same way. The oracle's candidate-side values come from its own _s helper (str(value), or None for None or ''), and the pipeline's _candidate_scope does the same, so both build equivalent MemoryScope values from candidate metadata."
+    },
+    {
+      "id": "I5",
+      "text": "In the recall paths only project and namespace can ever differ. The frontier and shadow QueryContext constructions set only text, namespace, project, files and as_of fields, never repo or branch, and the candidate metadata fetch (ENTITY_METADATA_FIELDS) supplies namespace (coalesced to 'default') but no project, repo or branch; project is added by the frontier's derived provenance, and repo and branch are never supplied. So repo and branch conflicts are reachable only from direct callers and tests (tests/test_assertion_pipeline.py and tests/domain/test_warden.py pass repo=...)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -173,6 +173,8 @@ class IngestBackend(Protocol):
         """
         ...
 
-    async def enqueue_pending_episode(self, episode_uuid: str) -> bool:
+    async def enqueue_pending_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
         """Re-queue a pending episode for enrichment processing."""
         ...

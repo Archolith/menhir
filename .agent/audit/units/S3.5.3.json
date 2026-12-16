@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "S3.5.3",
+  "title": "recall_history tool",
+  "responsibility": "Expose the MCP recall_history tool: clamp the requested limit, call the history pipeline for the query, and shape the oldest-first dated memory list into the JSON payload (time, content, uuid, source, retired flag, optional note and namespace note) with a recall receipt. The ordering, content truncation and retired-row inclusion are enforced by the watched history pipeline.",
+  "parent": "S3.5",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/tools/recall/recall_history.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_history.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/namespace_note.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/recall/recall_history.py#recall_history"
+  ],
+  "tests": [
+    "tests/test_recall_history.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The tool clamps limit to max(1, min(int(limit), 50)) (recall_history.py:63; RECALL_HISTORY_MAX = 50 at :12) and sets limit_applied in the payload only when the applied value differs from the request (:89-90). The pipeline clamps again (enforced in watched services/recall_pipeline_history.py:173)."
+    },
+    {
+      "id": "I2",
+      "text": "Error mapping: an McpToolRefusal from lower layers is re-raised unchanged, and a ValueError (for example an empty query, enforced in watched recall_pipeline_history.py:172) becomes McpToolRefusal(code='invalid_argument') (recall_history.py:71-74). Namespace '' becomes None (:68)."
+    },
+    {
+      "id": "I3",
+      "text": "Payload shape (recall_history.py:75-88): count, and per memory time, content, uuid and source, with retired: true present only when the row is retired. note is present only when the pipeline set one, namespace_note only when the namespace is empty (:93-97). The payload goes through render_recall_json, which mints a recall receipt."
+    },
+    {
+      "id": "I4",
+      "text": "Retired rows are always included (include_retired=True, enforced in watched recall_pipeline_history.py:189), content is whitespace-collapsed and cut at 4000 characters plus an ellipsis (:33, :198-200), and the order is (reference_time or '', content, uuid) (:209, #1161). The sort runs after the cosine top-N limit, so the result is 'oldest first among the best N matches', not the N oldest; rows with no time sort first."
+    },
+    {
+      "id": "I5",
+      "text": "An embedding failure with a breaker note yields a degraded empty result carrying the pipeline's note rather than an error (enforced in watched recall_pipeline_history.py:175-182); an empty result carries a fixed note (:213). The tool does not distinguish these from a genuinely empty history except through note."
+    },
+    {
+      "id": "I6",
+      "text": "RecallService.recall_history is an alias to run_recall_history (watched services/recall_service.py:153) and the backend entry is core/backend_runtime_data_ops_recall.py:93-102, so the tool's clamp and the pipeline's clamp are the only limit controls on this path."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

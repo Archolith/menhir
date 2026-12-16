@@ -91,7 +91,10 @@ def _flagged_pin_filter(
     where = ["(n:Entity OR n:Episodic)",
              "coalesce(n.user_flagged, false) = true",
              "n.bootstrap_scope IN $allowed_scopes",
-             non_structural_memory_cypher("n")]
+             non_structural_memory_cypher("n"),
+             # S3.5.2/F01: property-only erase fence (the ErasureMarker half needs an online-proven
+             # shape on FalkorDB, so it is not added here).
+             EPISODE_NOT_ERASED]
     if include_visibility:
         where.append(default_recall_visibility_cypher("n", native=False))
     params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
@@ -108,7 +111,8 @@ def _flagged_twin_exclusion_cypher(render_native=False) -> str:
     queue twin ``_q`` (``_q.resolved_episode_uuid = n.uuid``) is itself in the
     pin set: flagged, scope in ``$allowed_scopes``, non-structural, same tenant
     and visible. A pin held only by ``n`` (or whose queue twin is out of scope)
-    therefore stays listed.
+    therefore stays listed. The exception is an erased ``_q``: it is not listed itself, but it still
+    suppresses ``n``, whose text is the erased content.
 
     The visibility predicate is projected per node (``_qv``) rather than put in
     the OPTIONAL MATCH WHERE: FalkorDB does not evaluate its pattern

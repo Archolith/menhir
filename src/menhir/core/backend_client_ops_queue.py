@@ -174,9 +174,10 @@ class BackendQueueMemoryMixin:
     async def reset_namespace(self, namespace: str, *, force: bool = False) -> dict[str, Any]:
         return await self._request("reset_namespace", {"namespace": namespace, "force": force})
 
-    async def enqueue_pending_episode(self, episode_uuid: str) -> bool:
-        return bool(
-            await self._request(
-                "enqueue_pending_episode", {"episode_uuid": episode_uuid}
-            )
-        )
+    async def enqueue_pending_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
+        body: dict[str, Any] = {"episode_uuid": episode_uuid}
+        if namespace is not None:
+            body["namespace"] = namespace
+        return bool(await self._request("enqueue_pending_episode", body))

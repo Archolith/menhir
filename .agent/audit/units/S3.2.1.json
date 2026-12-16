@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "S3.2.1",
+  "title": "Relevance scoring and retrieval trace record",
+  "responsibility": "Apply the preset-weighted relevance formula to recall candidates behind a source-aware similarity floor with a deterministic tie-break order, record every candidate into the opt-in ScoringTrace, define the neutral frozen trace data types, and build the per-result ranking explain rows.",
+  "parent": "S3.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/scoring_service.py",
+    "src/menhir/domain/retrieval_trace_models.py",
+    "src/menhir/services/ranking_explain.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_pipeline_core.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/domain/memory_types.py",
+    "src/menhir/services/recall_support_frontier.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scoring_service.py#ScoringService.score_candidates",
+    "src/menhir/services/ranking_explain.py#build_ranking_rows"
+  ],
+  "tests": [
+    "tests/domain/test_cf60_scoring_constants_owned_by_domain.py",
+    "tests/test_recall_ranking_strategies.py",
+    "tests/test_recall_trace_boundaries.py",
+    "tests/test_retrieval_trace.py",
+    "tests/test_scoring_service.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "score_candidates returns [] for no candidates. Otherwise final_score = similarity + alpha*adjacency + beta*recency + gamma*prominence + delta*conflict_signal + type_boost, with (alpha, beta, gamma, delta) from PRESET_WEIGHTS[preset] and type_boost and the recency lambda from get_policy(memory_type). recency = exp(-lambda * days_ago) clamped to [0, 1]; prominence = log(1 + max(0, edge_count)) divided by the largest such value among the candidates that survived the floor (0.0 when that maximum is 0); adjacency is clamped to [0, 1]; conflict_signal is 1.0 for an unresolved conflict, 0.5 for any other conflict and 0.0 for none. NaN or infinite similarity, days_ago and adjacency inputs are coerced to 0.0 before use."
+    },
+    {
+      "id": "I2",
+      "text": "The floor drops a candidate before scoring only when its source is not in FLOOR_EXEMPT_SOURCES, its similarity is finite, and the similarity is below min_similarity (default MIN_SIMILARITY_THRESHOLD). A non-finite similarity always survives, and is then coerced to 0.0 in scoring. If every candidate is floored the result is []."
+    },
+    {
+      "id": "I3",
+      "text": "Result order is deterministic (#1161): final_score descending, then the retrieval_score_kind value, then retrieval_score descending, then name, content and uuid. Retrieval scores are compared only inside one kind, so across kinds a final_score tie falls to the kind name. The order never depends on input arrival order."
+    },
+    {
+      "id": "I4",
+      "text": "Tracing is opt-in: with trace=None nothing is recorded and the scoring path is unchanged. With a ScoringTrace every input candidate is recorded exactly once: survivors first, in ranked order, with survived_floor=True, score_parts (the RelevanceBreakdown), final_score and a 0-based rank; floored candidates after them with survived_floor=False and score_parts, final_score and rank left None, because they were never scored. The rank and final_score recorded are those of this call, before any later rerank or frontier reorder."
+    },
+    {
+      "id": "I5",
+      "text": "KNOWN GAP (#1285): survived_floor only reports the min_similarity this call was given. When the cross-encoder rerank runs, recall_pipeline_run (watched) passes the trace to a call with min_similarity=-inf, so every candidate is recorded with survived_floor=True and a rank from the pre-rerank formula, including tail candidates that its separate untraced min_similarity=MIN_SIMILARITY_THRESHOLD pass (tail_kept) later removes. The trace therefore does not show the floor decision or the final order for a reranked recall."
+    },
+    {
+      "id": "I6",
+      "text": "retrieval_trace_models is pure data and one-way: it imports only domain.retrieval_tuning (CandidateSource) and domain.truth.labels (WardenLabel), never domain.recall, and tests/test_recall_trace_boundaries.py asserts both that import boundary and the serialized shape of RetrievalTrace and CandidateTrace. All trace types are frozen dataclasses except ScoringTrace, the mutable collector that scoring appends to."
+    },
+    {
+      "id": "I7",
+      "text": "build_ranking_rows returns one RankingExplainRow per result, in result order, with a 1-based rank. rerank_logit is the logit from the rerank mapping, or None when the uuid is absent (past rerank_top_n or no rerank). role_logits, weights, contributions, ranking_score and rationale are filled only when the frontier recorded a packet for that uuid, and combiner_rank, decision, reason and label only when it recorded a decision; otherwise they are empty, None or the empty string."
+    },
+    {
+      "id": "I8",
+      "text": "KNOWN GAP (#1286): the module constant _DEFAULT_RECENCY_LAMBDA = 0.1 in scoring_service.py is referenced nowhere in src or tests; the recency lambda comes only from the memory-type policy, so the constant is dead."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

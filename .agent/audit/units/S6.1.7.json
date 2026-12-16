@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "S6.1.7",
+  "title": "REST route handlers and shared route support",
+  "responsibility": "The REST /api routes registered on the shared router: health and readiness, recall, memory deletion and flagging, stats, the phase 3 evaluation surface, the internal backend-invoke endpoint, and the support layer they share (tier checks, namespace resolution, backend construction, request and response models). Not owned: routes_bootstrap, routes_ingest, routes_tool_events, routes_support_admin and routes_support_tool_events. The client-admin handlers (mint_client_impl, list_clients_impl, revoke_client_impl and the /admin/clients routes) sit in this unit's files but belong to S6.2.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/routes.py",
+    "src/menhir/api/routes_core.py",
+    "src/menhir/api/routes_system.py",
+    "src/menhir/api/routes_admin.py",
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_support.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/api/routes_support_recall.py",
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/api/routes_support_status.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_bootstrap.py",
+    "src/menhir/api/routes_ingest.py",
+    "src/menhir/api/routes_tool_events.py",
+    "src/menhir/api/routes_support_admin.py",
+    "src/menhir/api/routes_support_tool_events.py",
+    "src/menhir/api/route_tools.py",
+    "src/menhir/api/scrub_route.py",
+    "src/menhir/mcp/service_access.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/routes_system.py#health",
+    "src/menhir/api/routes_system.py#ready",
+    "src/menhir/api/routes_recall.py#recall",
+    "src/menhir/api/routes_mutations.py#delete_memory",
+    "src/menhir/api/routes_mutations.py#phase3_run",
+    "src/menhir/api/routes_admin.py#backend_invoke",
+    "src/menhir/api/routes_handlers.py#backend_invoke_impl",
+    "src/menhir/api/routes_support_core.py#_resolve_namespace",
+    "src/menhir/api/routes_support_recall.py#RecallRequest",
+    "src/menhir/api/routes_support_context.py#TurnEvidenceRequest"
+  ],
+  "tests": [
+    "tests/test_api_routes.py",
+    "tests/test_api_tier_enforcement.py",
+    "tests/test_cf95_backend_invoke_body_not_logged.py",
+    "tests/test_ready_stats_contract.py",
+    "tests/test_recall_query_log.py",
+    "tests/test_phase3_run_lane_failure.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade and router: src/menhir/api/routes.py is a compatibility facade that re-imports the support helpers (:37-93) and the handler modules (:99-114) and lists them in __all__ (:116-240); importing a handler module registers its routes on the single router created in src/menhir/api/routes_core.py:16-20 (prefix /api, ScrubbingAPIRoute, enforce_route_tool_allowlist dependency). _INTERNAL_BACKEND_PREFIX is /internal/backend (routes_core.py:23). src/menhir/api/routes_support.py is the matching facade for the support models and helpers (:27-44, __all__ :46-139) and its __all__ also lists the stray name 'annotations' (:115)."
+    },
+    {
+      "id": "I2",
+      "text": "Health and readiness: src/menhir/api/routes_system.py health reports status 'ok' only once a runtime context exists, otherwise 'starting' (:14-27). ready returns status 'starting' with startup_mode 'unavailable' when capabilities are missing (:34-40), and 'ready' only when enrichment is ready and neither a provider auth failure nor quota exhaustion is recorded, otherwise 'degraded' (:41-55)."
+    },
+    {
+      "id": "I3",
+      "text": "Tier and namespace helpers: src/menhir/api/routes_support_core.py _require_tier raises 403 only when a tier is bound and ranks below the requirement (:24-30), so a request with no tier passes. _resolve_namespace applies the server-side pin first, logs and overrides a mismatching body or header namespace, and otherwise falls back to the body then the x-menhir-namespace header, returning None for the unscoped legacy behaviour (:141-174). _caller_header reads only x-menhir-<suffix> (:132-138). _get_backend wraps a RuntimeProvider built from the runtime context and the resolved caller session with wrap_backend (:111-129) and _require_runtime_context answers 503 when no runtime exists (:55-59). _try_record_destructive_op_rest swallows telemetry failures (:33-48)."
+    },
+    {
+      "id": "I4",
+      "text": "Recall routes: src/menhir/api/routes_recall.py recall passes limit_is_explicit only when the body set limit (:53-54), resolves the namespace through _resolve_namespace (:69), maps InvalidQueryPresetError to 422 (:81-82) and logs the query only when telemetry_record_recall_queries is set, never raising (:19-46, :83). recall_history and recall_timeline map ValueError to 422 (:155-156, :198-199). The scalar authority and scalar view routes require the readonly tier, answer 503 without a graph adapter and cap limit at 50 (:213-263); contributors drop turn_text from each row (:234-240)."
+    },
+    {
+      "id": "I5",
+      "text": "Mutation routes: src/menhir/api/routes_mutations.py delete_memory and delete_namespace require the operator tier, record the destructive op, and delete_namespace maps ValueError to 400 and records only when not a dry run (:18-55). flag_memory and unflag_memory require the agent tier (:58-89). stats requires a runtime context and reads operation stats, enrichment rate, queue depth and the scheduler snapshot through the backend (:92-115). The phase3 routes delegate to the *_impl handlers (:118-176)."
+    },
+    {
+      "id": "I6",
+      "text": "Phase 3 handlers: src/menhir/api/routes_handlers.py phase3_run_impl requires the agent tier (:59), answers 503 when settings or the synchronous chat client are missing (:62-63, :87-91), refuses a pinned caller that names a different namespace rather than forcing the pin, because the run mutates, while a missing namespace gets the caller's pin (require_namespace_target, core/tenancy.py:136-160) (:93-96) and maps provider-unavailable errors to 503 (:127-136). phase3_status_impl and phase3_views_impl force the pinned namespace (:207, :223). phase3_reset_impl requires the operator tier, records the destructive op, calls delete_namespace, maps ValueError to 400 and then purges the turn evidence (:248-275). src/menhir/api/routes_support_status.py _require_phase3_adapter answers 503 without a graph adapter (:141-147)."
+    },
+    {
+      "id": "I7",
+      "text": "Backend invoke: src/menhir/api/routes_handlers.py _refuse_restricted_client refuses a client with a tool allowlist or policy with 403 and refuses a pinned client any operation that takes no namespace unless it is in PINNED_GLOBAL_OPERATIONS (:281-322). _pin_backend_invoke_namespace forces the pin only for methods that declare namespace (:325-371). backend_invoke_impl records destructive ops for operator-tier operations (:435-436), maps InvalidQueryPresetError to 422, StructureNameConflict to 409, PermissionError to 403 and ValueError to 400 (:439-455), logs only the body key names (:456-470) and returns background warnings in the x-menhir-bg-warnings header (:471-477). src/menhir/api/routes_admin.py backend_invoke forwards to it with the support helpers (:20-34)."
+    },
+    {
+      "id": "I8",
+      "text": "Possible issue (#1306): src/menhir/api/routes_handlers.py backend_invoke_impl raises RuntimeError for an unknown operation (:388-389), which the generic handler turns into a 500 rather than a 404 or 400. Related to I3: _require_tier lets a request with no bound tier through (routes_support_core.py:26), so the guarantee rests on the auth middleware always binding a tier. The always-visible tool list is duplicated in src/menhir/api/mcp_remote.py:94-105 and src/menhir/mcp/server.py:38-50 (see S6.1.8)."
+    },
+    {
+      "id": "I9",
+      "text": "Possible issue (#1282, #1274): request models that carry caller text have no length bound. src/menhir/api/routes_support_recall.py RecallRequest.query is a bare str (:15) and src/menhir/api/routes_support_context.py TurnEvidenceRequest.text is a bare str (:99), while MemoryRequest.episode is bounded by MAX_EPISODE_CHARS (:40) and diff by MAX_DIFF_CHARS (:46). Only the body size limit applied elsewhere constrains them."
+    },
+    {
+      "id": "I10",
+      "text": "Models: src/menhir/api/routes_support_recall.py RecallRequest bounds limit to 1..MAX_EXPLICIT_RECALL_RESULTS and the source and counted verdict limits to 0..50, defaults include_session to True and normalizes source_memory_sources (:14-52). src/menhir/api/routes_support_context.py MemoryRequest requires a non-empty bounded episode and accepts an optional idempotency_key that is 1..256 chars when supplied (:39-63), and EpisodeAdmissionRequest carries two caller-supplied ids that the server cannot verify (:126-141)."
+    },
+    {
+      "id": "I11",
+      "text": "S6.2 strays: mint_client_impl, list_clients_impl and revoke_client_impl (routes_handlers.py:480-554, all operator tier, bootstrap mint closed with 409 once a token exists at :501-508) and the /admin/clients routes (routes_admin.py:37-67) are client-admin behaviour owned by S6.2 in function but located in this unit's files."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.6",
+    "S6.1.8"
+  ],
+  "exclusions": []
+}

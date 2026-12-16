@@ -127,13 +127,13 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     include_session=True,
                     wait_for_pending=True,
                     **({"include_warden_status": True} if include_warden_status else {}),
-                    namespace=namespace or None,
+                    namespace=ns,
                 )
             except InvalidQueryPresetError as exc:
                 raise McpToolRefusal(str(exc)) from exc
             for scored in relevant.get("results", []):
                 raw_row = await backend.fetch_memory_by_uuid(
-                    str(scored.get("uuid") or ""), namespace=namespace or None
+                    str(scored.get("uuid") or ""), namespace=ns
                 )
                 if raw_row is not None and bool(raw_row.get("user_flagged", False)):
                     continue
@@ -159,7 +159,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
         else:
             recent_rows = await backend.fetch_recent_memories(
                 limit=recent_limit * 3,
-                namespace=namespace or None,
+                namespace=ns,
             )
         seen_uuids = {str(row.get("uuid") or "") for row in relevant_rows}
         non_flagged_recent: list[dict[str, object]] = []
@@ -178,7 +178,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
         # Check for stale todos and include a warning if any exist
         stale_warning = ""
         try:
-            todos = await backend.list_todos(status="open", limit=200, namespace=namespace or None)
+            todos = await backend.list_todos(status="open", limit=200, namespace=ns)
             stale_count = sum(1 for t in todos if t.get("stale"))
             if stale_count:
                 stale_warning = f"\n⚠️ {stale_count} open todo(s) are >30 days old. Run list_todos to review."
@@ -189,7 +189,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
         ns_note = None
         if not relevant_rows and not non_flagged_recent:
             # #671: an empty result under a namespace that holds nothing is not "no history".
-            ns_note = await namespace_note(backend, namespace)
+            ns_note = await namespace_note(backend, ns or "")
         return self.render_recall_json(
             {
                 "reader_id": normalized_reader_id,
@@ -211,5 +211,5 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 **({"operator_warnings": operator_warnings} if operator_warnings else {}),
                 **({"namespace_note": ns_note} if ns_note else {}),
             },
-            log_context={"namespace": namespace or None, "limit": limit},
+            log_context={"namespace": ns, "limit": limit},
         )

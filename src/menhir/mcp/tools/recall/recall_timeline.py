@@ -153,6 +153,8 @@ class RecallTimelineTool(BaseJsonTool):
                                 {
                                     "fact": f.get("fact"),
                                     "valid_at": f.get("valid_at"),
+                                    **{k: f[k] for k in ("invalid_at", "expired_at", "time_basis")
+                                       if f.get(k)},
                                 }
                                 for f in (e.get("facts") or [])
                             ]
@@ -190,6 +192,7 @@ class RecallTimelineTool(BaseJsonTool):
                             **({"operation": he.get("operation")} if he.get("operation") else {}),
                             **({"time_basis": he.get("time_basis")} if he.get("time_basis") else {}),
                             **({"quote": he.get("quote")} if he.get("quote") else {}),
+                            **({"episode_uuid": he.get("episode_uuid")} if he.get("episode_uuid") else {}),
                         }
                         for he in (h.get("entries") or [])
                     ],

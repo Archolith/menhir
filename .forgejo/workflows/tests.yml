@@ -154,6 +154,32 @@ jobs:
         working-directory: menhir
         run: python scripts/quality_ratchet.py
 
+  # Report-only (section audits P4 step 1): writes a step summary and never blocks. Gating waits
+  # for a maintainer decision (P4 step 2), so no other job may list this one in `needs`.
+  # fetch-depth: 0 because `impact` compares the PR/merge-group/push base and head commits,
+  # which a shallow checkout does not contain.
+  section-audit:
+    if: github.event_name != 'schedule' && !inputs.e2e_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout menhir
+        uses: actions/checkout@v4
+        with:
+          path: menhir
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Section audit report (never fails)
+        working-directory: menhir
+        run: python -m scripts.section_audit ci-report --event-name "${{ github.event_name }}" --event-path "$GITHUB_EVENT_PATH" --summary "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
   offline-tests:
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
@@ -233,7 +259,7 @@ jobs:
       # on .github/scripts/pr_scope.sh.
       - name: Run offline tests
         working-directory: menhir
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
@@ -328,7 +354,7 @@ jobs:
       - name: Run offline tests
         if: steps.scope.outputs.code == 'true'
         working-directory: menhir
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
@@ -419,7 +445,7 @@ jobs:
         working-directory: menhir
         env:
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
-        run: pytest -v -m "not timing" -n auto --dist loadfile
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       # Timing tests run only on shard 1/2, without MENHIR_TEST_SHARD, so they run once per
