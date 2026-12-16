@@ -1,0 +1,381 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "be2c5d7cb4c4463287766bc8afbcfb2f30cfef8d",
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py"
+      },
+      {
+        "blob": "5940920c78c1351bd785eea170c452a661c02d5c",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "bfe006b8ad6d5d3ac7124f84da8b3b45e5735878",
+        "path": "src/menhir/domain/project_id_file.py"
+      },
+      {
+        "blob": "8269c0458f4baea01ca2ac4645170be7dd708609",
+        "path": "src/menhir/domain/project_identity.py"
+      },
+      {
+        "blob": "1e189b9e713dee61baef8cbc3bc36e61587841bd",
+        "path": "src/menhir/domain/project_identity_resolution.py"
+      },
+      {
+        "blob": "a2d37d7d9f5dbcf0d90670ded1e3c4b6b487bbe2",
+        "path": "src/menhir/domain/remote_host.py"
+      },
+      {
+        "blob": "c6838a79e4d1e5476bc9c427c5399cdec6ee41fb",
+        "path": "src/menhir/domain/repository_identity.py"
+      },
+      {
+        "blob": "1ccbef9dd471d34fbb32c1fa781fcf27e6007726",
+        "path": "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"
+      },
+      {
+        "blob": "b510d62d4c7802d85351839a164d04f19c81068b",
+        "path": "src/menhir/infrastructure/falkor_backend/structure_writes.py"
+      },
+      {
+        "blob": "653d1f96e8f91dd4f65b5c6aa9438a87dc7b0d1c",
+        "path": "src/menhir/infrastructure/hosted_repository_registry.py"
+      },
+      {
+        "blob": "ae1df2d8196f7528157ceaf4c862d3775161e5af",
+        "path": "src/menhir/infrastructure/project_identity_binding.py"
+      },
+      {
+        "blob": "452ab0b25f8d3f4890a81cd5a9baebc10f944e11",
+        "path": "src/menhir/infrastructure/repo_topology.py"
+      },
+      {
+        "blob": "4a057e54726e6315a800d753b470a70f7a248b02",
+        "path": "src/menhir/infrastructure/structure_queries_writes.py"
+      },
+      {
+        "blob": "25f9e368edfab53849bda1220a7ca30e671d53d0",
+        "path": "src/menhir/infrastructure/structure_write_fence.py"
+      },
+      {
+        "blob": "da755f97816481e9cb08336cd4f5f99756d92271",
+        "path": "src/menhir/services/project_identity_service.py"
+      },
+      {
+        "blob": "1767c9284eda5a3fad38c3c6bba77db68f1ecf8d",
+        "path": "src/menhir/services/scheduler_tasks_structure.py"
+      },
+      {
+        "blob": "40106778ff17541b3826ef49b93edd1ad5079eaf",
+        "path": "tests/infrastructure/test_cf257_identity_transfer.py"
+      },
+      {
+        "blob": "bfc4a4a75ae64916b7228e1f7b17286b2a6d3e23",
+        "path": "tests/infrastructure/test_cf257_phase1_identity.py"
+      },
+      {
+        "blob": "b638d7167147ab5571fcd6aed64afbd2cefc4d99",
+        "path": "tests/infrastructure/test_cf257_scan_root_identity.py"
+      },
+      {
+        "blob": "9637d41df6f55573483d8b34a741f0879c64ac22",
+        "path": "tests/infrastructure/test_cf257_stale_claim.py"
+      },
+      {
+        "blob": "0ff4f93f549860191a5a2d692ee6885ac3444667",
+        "path": "tests/infrastructure/test_cf257_structure_write_fence.py"
+      },
+      {
+        "blob": "df53aaf8baed20b0a71eefd54843ab16a2a37683",
+        "path": "tests/infrastructure/test_identity_graph_only.py"
+      },
+      {
+        "blob": "d0b3e78207a892e6f3ac6a1da4c0155fc730e0e1",
+        "path": "tests/test_scan_symlink_containment.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+      "src/menhir/infrastructure/falkor_backend/structure_writes.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/schema.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/mcp/tools/ingest/ingest_project.py",
+      "src/menhir/services/beacon_evidence.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/services/remote_projects.py",
+      "src/menhir/services/scheduler_tasks_structure.py",
+      "src/menhir/snapshot/observation_envelope.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_cf257_identity_transfer.py tests/infrastructure/test_cf257_structure_write_fence.py tests/infrastructure/test_cf257_scan_root_identity.py tests/infrastructure/test_cf257_phase1_identity.py tests/infrastructure/test_cf257_stale_claim.py tests/infrastructure/test_identity_graph_only.py tests/test_scan_symlink_containment.py [114 passed, 14 skipped, 1 warning in 5.88s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "f565284d34150257929e5364012130ac87a2c9466fb0070b018bd3673d96f9b8"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F01",
+      "status": "open",
+      "summary": "non-rebind bind MERGEs a new ProjectIdentity (root_key stamped) before _active_rivals runs; a rival with null root_key escapes the constraint, the refusal leaves the new (src/menhir/infrastructure/project_identity_binding.py:246-275, 332-339) [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F02",
+      "status": "open",
+      "summary": "candidate lookup failure becomes empty list and `directory_not_bound_no_candidate` (service.py:54-61,171-180) (src/menhir/services/project_identity_service.py:54-61, 171-180) [P2]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F03",
+      "status": "open",
+      "summary": "FalkorDB publish has no StructureNameLock (structure_write_fence.py:345-348,496-512) (src/menhir/infrastructure/structure_write_fence.py:345-348, 496-512) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F04",
+      "status": "open",
+      "summary": "future observation_at becomes last_observation_at watermark with no upper bound (fence.py:265-276) (src/menhir/infrastructure/structure_write_fence.py:265-267, 273-276) [P2]; see also S5.1.3 F04 (same defect (future scan_started_at / observation_at becomes an unbounded watermark))"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F05",
+      "status": "open",
+      "summary": "dead writer entries block identity transfer; stale classification is only in fence_status (fence.py:542-567,635-660) (src/menhir/infrastructure/structure_write_fence.py:19-23, 72-75, 542-567, 635-660) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F06",
+      "status": "open",
+      "summary": "_scrub_raw returns the raw URL on parse failure and for no-scheme input (hosted_repository_registry.py:69-85,155) (src/menhir/infrastructure/hosted_repository_registry.py:69-85, 155) [P2]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F07",
+      "status": "open",
+      "summary": "fake-graph tests cannot catch backend divergence or watermark poisoning (tests/infrastructure/test_cf257_structure_write_fence.py:42-105, 208-226) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F08",
+      "status": "open",
+      "summary": "invalid-UTF-8 identity file raises UnicodeDecodeError not MalformedIdentityFile (project_id_file.py:70-73) (src/menhir/domain/project_id_file.py:70-73) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F09",
+      "status": "open",
+      "summary": "unknown identity_action raises raw enum ValueError (project_identity_service.py:150) (src/menhir/services/project_identity_service.py:150) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F10",
+      "status": "open",
+      "summary": "ADOPT accepts any non-empty id without candidate membership check (project_identity_resolution.py:125-134) (src/menhir/domain/project_identity_resolution.py:125-134; src/menhir/services/project_identity_service.py:168-196) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F11",
+      "status": "open",
+      "summary": "docstring says override checked FIRST but MISSING/UNRESOLVABLE refusals run before (project_identity.py:130-159) (src/menhir/domain/project_identity.py:130-133, 135-159) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F12",
+      "status": "open",
+      "summary": "read_binding/clear_conflict have no src caller; read_binding returns claim_generation 0 (binding.py:631-666) (src/menhir/infrastructure/project_identity_binding.py:631-666) [P3]; related #1299"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F13",
+      "status": "open",
+      "summary": "root lookups scan all bindings for the host (src/menhir/infrastructure/project_identity_binding.py:179-196, 578-595, 605-628; src/menhir/services/project_identity_service.py:54-56, 82-94) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F14",
+      "status": "open",
+      "summary": "ensure_binding_constraint unused; _normalized alias (src/menhir/infrastructure/project_identity_binding.py:153-162; src/menhir/domain/project_identity.py:79-80) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F15",
+      "status": "open",
+      "summary": "`modules` anywhere in gitdir.parts classifies a worktree as SUBMODULE (repo_topology.py:209-219) (src/menhir/infrastructure/repo_topology.py:209-219) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F16",
+      "status": "open",
+      "summary": "re-host resets hosted_at/hosted_by despite \"idempotent\" docstring (registry.py:165-171) (src/menhir/infrastructure/hosted_repository_registry.py:137-145, 165-171) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F17",
+      "status": "open",
+      "summary": "empty structure_name skips name ownership; malformed writer entry raises on diagnosis path (fence.py:509-512,557-558,650-651) (src/menhir/infrastructure/structure_write_fence.py:509-512, 557-558, 650-651) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "552b9162-1bcd-47f0-81b3-953d662e321a/F18",
+      "status": "open",
+      "summary": "docstrings promise a drain that does not exist; raise_fence/lower_fence have no src caller (structure_write_fence.py:19-23,603-616) (src/menhir/infrastructure/structure_write_fence.py:19-23, 603-616) [P3]; duplicate of #1299"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "552b9162-1bcd-47f0-81b3-953d662e321a",
+  "reviewed_at": "2026-12-16T13:49:45Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.1.4 at c49df407. Lanes (S5.1.4-L1, S5.1.4-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.1.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 14 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F12, F14, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F08, F09, F10, F15, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F02, F10, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S5.1.4-L1] settle_project_identity and settle_remote_checkout have observable production callers; identity constraints are wired through schema.py [S5.1.4-L2] hosted registry is reached via backend.hosted_repositories() from admin ops and project_identity_service; remote_host/classify_root have callers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F12, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F11, F16, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S5.1.4-L1] Memory-quality evidence is outside this lane’s identity-binding files [S5.1.4-L2] no memory-subject evidence in these files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F05, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S5.1.4-L2] no reads here feed a model, rewrite, export or recall No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S5.1.4-L1] Local and remote bindings are host-scoped in the code read; no cross-host binding path was found in this lane [S5.1.4-L2] fence and hosted registry are deliberately global operator/migration state, not per-namespace memory No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}

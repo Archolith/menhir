@@ -1,0 +1,423 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "be2c5d7cb4c4463287766bc8afbcfb2f30cfef8d",
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py"
+      },
+      {
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9",
+        "path": "src/menhir/core/ingest_guard.py"
+      },
+      {
+        "blob": "8eadc72d0680dbe2766e367733a91e3d081eb9dc",
+        "path": "src/menhir/domain/utils.py"
+      },
+      {
+        "blob": "0ee041489ab36568fb1c757721cf936f92d57ce9",
+        "path": "src/menhir/infrastructure/artifact_corpus_scanner.py"
+      },
+      {
+        "blob": "7edb1b156cfac909d0207a5b7a4e3a05575d6032",
+        "path": "src/menhir/infrastructure/git_binding.py"
+      },
+      {
+        "blob": "26774935660dccd22c6544e36766f662ed416be1",
+        "path": "src/menhir/infrastructure/path_containment.py"
+      },
+      {
+        "blob": "209915a81ecdac7d167b0544a35fb3f989232e13",
+        "path": "src/menhir/infrastructure/polyglot_treesitter.py"
+      },
+      {
+        "blob": "805798401db4d7f9b2be9dc2ad3611ee8aaf62c7",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "3853ed956a3118e71f3eb7331718f5db5a06d87a",
+        "path": "src/menhir/infrastructure/project_scanner_classification.py"
+      },
+      {
+        "blob": "cda063f496f62eb84f879f9ddb673f0f10bbb7b4",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "b620e0b0f614f0314e7124f9de9a47ef1deb5834",
+        "path": "src/menhir/infrastructure/project_scanner_dependencies.py"
+      },
+      {
+        "blob": "3fa81dc60305fe9d82503065d5bce0c549c55324",
+        "path": "src/menhir/infrastructure/project_scanner_edges.py"
+      },
+      {
+        "blob": "f457b4ef96a4e03a7af1618831d212ef1d1e3730",
+        "path": "src/menhir/infrastructure/project_scanner_imports.py"
+      },
+      {
+        "blob": "2f855f566948735f4caad271d4950205b08e3b65",
+        "path": "src/menhir/infrastructure/project_scanner_selection.py"
+      },
+      {
+        "blob": "c280b2dcc13db2018848c5ecda3d51b200bf7f36",
+        "path": "src/menhir/infrastructure/project_scanner_symbols.py"
+      },
+      {
+        "blob": "4a057e54726e6315a800d753b470a70f7a248b02",
+        "path": "src/menhir/infrastructure/structure_queries_writes.py"
+      },
+      {
+        "blob": "8f5a421a1ec33778ebd5b769d17d20e43b349687",
+        "path": "src/menhir/infrastructure/text_io.py"
+      },
+      {
+        "blob": "f6827a800f6e54ea5a857d3bb6a08d49f2e8a273",
+        "path": "src/menhir/services/beacon_evidence.py"
+      },
+      {
+        "blob": "da755f97816481e9cb08336cd4f5f99756d92271",
+        "path": "src/menhir/services/project_identity_service.py"
+      },
+      {
+        "blob": "43d7463e1dbd52fc7e57b32abc40a166c437894e",
+        "path": "src/menhir/services/project_ingest.py"
+      },
+      {
+        "blob": "1767c9284eda5a3fad38c3c6bba77db68f1ecf8d",
+        "path": "src/menhir/services/scheduler_tasks_structure.py"
+      },
+      {
+        "blob": "c39fcd87dbf1b724f01be3699e3e2ac1af70c0d4",
+        "path": "tests/test_beacon_provider.py"
+      },
+      {
+        "blob": "719275e53cfefe063f12c52e791874a8964b3d9e",
+        "path": "tests/test_polyglot_treesitter_scanner.py"
+      },
+      {
+        "blob": "c86c3ab8cea05beb2062b45492f302459cb1a63c",
+        "path": "tests/test_project_scanner.py"
+      },
+      {
+        "blob": "d0b3e78207a892e6f3ac6a1da4c0155fc730e0e1",
+        "path": "tests/test_scan_symlink_containment.py"
+      },
+      {
+        "blob": "51de6e54fd8d08dd8c7f8cdf98d1888417ee4b96",
+        "path": "tests/test_scanner_agent_docs.py"
+      },
+      {
+        "blob": "fe6afe6d5c3fbc6bbd76e7a849aa03e6a70ce5b0",
+        "path": "tests/test_signature_literal_elision.py"
+      },
+      {
+        "blob": "5c8a3411ddb72923b29736670c279711429e1233",
+        "path": "tests/test_text_io.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/wiki_ingest.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/core/backend_shared.py",
+      "src/menhir/core/ingest_guard.py",
+      "src/menhir/domain/project_id_file.py",
+      "src/menhir/infrastructure/artifact_corpus_scanner.py",
+      "src/menhir/infrastructure/polyglot_treesitter.py",
+      "src/menhir/infrastructure/polyglot_treesitter_core.py",
+      "src/menhir/infrastructure/polyglot_treesitter_imports.py",
+      "src/menhir/infrastructure/polyglot_treesitter_resolve.py",
+      "src/menhir/infrastructure/polyglot_treesitter_symbols.py",
+      "src/menhir/infrastructure/structure_queries_core.py",
+      "src/menhir/infrastructure/structure_queries_project.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/services/beacon_evidence.py",
+      "src/menhir/services/project_identity_service.py",
+      "src/menhir/services/project_ingest.py",
+      "src/menhir/services/scheduler_protocols.py",
+      "src/menhir/services/scheduler_tasks_structure.py",
+      "src/menhir/snapshot/observation.py",
+      "src/menhir/snapshot/observation_scan.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/shadow_scan.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_project_scanner.py tests/test_scan_symlink_containment.py tests/test_text_io.py tests/test_scanner_agent_docs.py tests/test_polyglot_treesitter_scanner.py tests/test_beacon_provider.py tests/test_signature_literal_elision.py [161 passed, 14 skipped, 1 warning in 13.36s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "5f42f6b1c13aae63a6bd169b90f417ae70437beb94dc2f830837807e5ebc3787"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F01",
+      "status": "open",
+      "summary": "package.json with non-object top level crashes the scan (src/menhir/infrastructure/project_scanner_dependencies.py:105-119) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F02",
+      "status": "open",
+      "summary": "empty .agent/README.md short-circuits the README fallback (src/menhir/infrastructure/project_scanner_classification.py:190-213) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F03",
+      "status": "open",
+      "summary": "nested .gitignore ignored in walk mode (classification.py:31) (src/menhir/infrastructure/project_scanner.py:263, src/menhir/infrastructure/project_scanner_classification.py:30-56) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F04",
+      "status": "open",
+      "summary": "single-quoted pyproject deps not parsed (src/menhir/infrastructure/project_scanner_dependencies.py:49-66) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F05",
+      "status": "open",
+      "summary": "TOCTOU on root .gitignore symlink swap (src/menhir/infrastructure/project_scanner_classification.py:34-49) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F06",
+      "status": "open",
+      "summary": "non-git fingerprint is computed before the reads and each pass re-reads files, so one scan can describe or mix different content versions (src/menhir/infrastructure/project_scanner.py:363-378, 462-521, 533-538 | src/menhir/infrastructure/project_scanner_imports.py:251-264; src/menhir/infrastructure/project_scanner_symbols.py:191-196, 267-272, 303-309;...) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F07",
+      "status": "open",
+      "summary": ".git vanishing mid-scan is not marked dirty (src/menhir/infrastructure/project_scanner.py:533-538) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F08",
+      "status": "open",
+      "summary": "`_is_root_level` accepts depth 1 subdirs (src/menhir/infrastructure/project_scanner_classification.py:106, 127-128) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F09",
+      "status": "open",
+      "summary": "directory named pyproject.toml detected as python stack (src/menhir/infrastructure/project_scanner_classification.py:179-183) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F10",
+      "status": "open",
+      "summary": "symbol cap overshoots and truncated flag fires at exactly 200 (project_scanner_symbols.py:340-344) (src/menhir/infrastructure/project_scanner_symbols.py:340-344) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F11",
+      "status": "open",
+      "summary": "_file_ok has no regular-file check and getsize/listdir are unguarded (project_scanner_selection.py:146-163,188-200) (src/menhir/infrastructure/project_scanner_selection.py:146-163, 188-200) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F12",
+      "status": "open",
+      "summary": "malformed ls-files --stage entry raises ValueError not ScanSelectionRefused (src/menhir/infrastructure/project_scanner_selection.py:68-72) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F13",
+      "status": "open",
+      "summary": "omitted-count semantics differ walk vs git mode; OSError swallowed silently in edges (src/menhir/infrastructure/project_scanner_selection.py:181-186, 202-211; src/menhir/infrastructure/project_scanner_edges.py:99-102, 163-166, 179-182, 195-198) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F14",
+      "status": "open",
+      "summary": "secret-shaped literal in an annotation survives into the stored signature (src/menhir/infrastructure/project_scanner_symbols.py:379-390, 393-400) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F15",
+      "status": "open",
+      "summary": "`import b as bb` drops the alias so calls via bb get no CALLS edge (src/menhir/infrastructure/project_scanner_imports.py:47-49, 225-228) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F16",
+      "status": "open",
+      "summary": "endpoint name regex window of 500 chars can pick the next class's name (src/menhir/infrastructure/project_scanner_edges.py:104-113) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F17",
+      "status": "open",
+      "summary": "endpoint/cross-project passes read each file unguarded multiple times (src/menhir/infrastructure/project_scanner_edges.py:90-102, 142-204; src/menhir/infrastructure/text_io.py:35-41) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F18",
+      "status": "open",
+      "summary": "git binding is three separate git calls (src/menhir/infrastructure/git_binding.py:120-144) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F19",
+      "status": "open",
+      "summary": "unused `stack` param, in-place sort, document role ranked low, Windows host-path fence POSIX-only (src/menhir/infrastructure/project_scanner_edges.py:90; src/menhir/infrastructure/project_scanner_symbols.py:102-130; src/menhir/infrastructure/path_containment.py:19-30) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F20",
+      "status": "open",
+      "summary": "gitignore negation unhandled and `build/` matches a file named build (project_scanner_classification.py:50-81) (src/menhir/infrastructure/project_scanner_classification.py:50-56, 59-81) [P3]; duplicate of #1299"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F21",
+      "status": "open",
+      "summary": "polyglot reads skip the 2 MB cap (project_scanner.py:445-473) (src/menhir/infrastructure/project_scanner.py:445-447, 469-473, 506-509) [P3]; duplicate of #1299"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "953cdca0-1abf-4422-8521-655ba9a8758c/F22",
+      "status": "open",
+      "summary": "dead port/shared-DB blocks still read every .env (src/menhir/infrastructure/project_scanner_edges.py:156-169, 188-202) [P3]; duplicate of #1299"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "953cdca0-1abf-4422-8521-655ba9a8758c",
+  "reviewed_at": "2026-12-16T13:48:15Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.1.1 at c49df407. Lanes (S5.1.1-L1, S5.1.1-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.1.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 14 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S5.1.1-L1] ProjectScanner.scan (project_scanner.py:244-253) is the supported entry point and sets the scan-root/selection contextvars consumed by _refuse_uncontained (core:47-74). [S5.1.1-L2] Lane functions are imported cross-module (symbols imports `_analyze_python_imports` imports.py:26; selection imports `run_git` selection.py:24); no orphan entry point found in lane No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03, F04, F09, F10, F11, F12, F15, F16, F20, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F07, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06, F10, F13, F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F14, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "[S5.1.1-L1] ScanPathRefused is an OSError subclass (core:31-36) so existing absent-file handling applies; ScanReadError deliberately is not. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S5.1.1-L1] SCANNER_SCHEMA_VERSION=14 (core:272) is folded into the fingerprint (project_scanner.py:377-378), so rule changes observably force re-scan. [S5.1.1-L2] finding #5",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06, F17, F18, F19, F21.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F19, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08, F10, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F16, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S5.1.1-L1] Erasure markers are applied downstream of the scan result, not in these files. [S5.1.1-L2] no erasure-marker handling in lane files; reads feed structure graph via callers outside lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S5.1.1-L1] Containment is enforced by _refuse_uncontained/check_contained_regular_file (core:47-74) with the documented root-.gitignore exception (finding #7). [S5.1.1-L2] containment/selection fence reads to scan root (path_containment.py:71-74, selection.py:188-200); sibling-name listing in edges.py:207-219 reads names only, by design No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S5.1.1-L1] No effective-time logic in these files. [S5.1.1-L2] no time-valued facts produced in lane files",
+      "verdict": "not_run"
+    }
+  ]
+}
