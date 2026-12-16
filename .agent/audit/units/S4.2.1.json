@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S4.2.1",
+  "title": "Conflict scan, LLM confirmation and stale auto-resolve",
+  "responsibility": "Scan PERSISTENT entities for similarity conflicts, confirm pending_llm_review pairs with the LLM one member at a time (confirmed members move to unresolved by compare-and-set, fully rejected members leave as false_positive with suppression rows), auto-resolve stale unresolved groups older than the cutoff, and expose the scan_for_conflicts, run_llm_conflict_review and requeue_conflicts_for_llm_review operator tools.",
+  "parent": "S4.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/lifecycle_conflicts.py",
+    "src/menhir/mcp/tools/conflict/scan_conflicts.py",
+    "src/menhir/mcp/tools/conflict/run_llm_review.py",
+    "src/menhir/mcp/tools/conflict/requeue_for_review.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_protocol_structure.py",
+    "src/menhir/core/backend_client_ops_conflicts.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+    "src/menhir/infrastructure/telemetry/store.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/lifecycle_conflicts.py#LifecycleConflictMixin",
+    "src/menhir/mcp/tools/conflict/scan_conflicts.py#ScanConflictsTool",
+    "src/menhir/mcp/tools/conflict/run_llm_review.py#RunLLMReviewTool",
+    "src/menhir/mcp/tools/conflict/requeue_for_review.py#RequeueForReviewTool"
+  ],
+  "tests": [
+    "tests/test_conflict_tools.py",
+    "tests/test_conflict_namespace_scope.py",
+    "tests/test_cf120_stale_conflict_starvation.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "scan_for_conflicts clamps page_size to max(1, min(limit, 2000)) (src/menhir/services/lifecycle_conflicts.py:84), calls _check_contradictions_batch(candidates) (:89; defined in src/menhir/services/lifecycle_consolidation.py:459), then sets next_cursor to the last candidate uuid or None (:90) and done to len(candidates) < page_size (:97), comparing against the clamped size not the caller limit (:95-96). All three tools are NAMESPACED, operator tier, read_only_hint=False and destructive_hint=False (src/menhir/mcp/tools/conflict/scan_conflicts.py:40-46; src/menhir/mcp/tools/conflict/run_llm_review.py:32-38; src/menhir/mcp/tools/conflict/requeue_for_review.py:41-47), with open_world_hint=True only for run_llm_review (:40) because it sends pairs to the external LLM. Each tool forwards namespace only when truthy (scan_conflicts.py:58; run_llm_review.py:49; requeue_for_review.py:62), so an unpinned caller omits the kwarg entirely."
+    },
+    {
+      "id": "I2",
+      "text": "confirm_pending_conflicts returns {'confirmed': 0, 'cleared': 0, 'skipped_no_llm': 1, 'errors': 0} when self.llm is None (src/menhir/services/lifecycle_conflicts.py:125-126). Otherwise it lists groups with status, limit, namespace, include_all_members=True and oldest_first=True (:130-139), caches verdicts per unordered pair in a frozenset-keyed dict (:142, :149-151, :163), and sets calls_left = max(1, int(limit)) (:143), decremented only on a cache miss in _verdict (:152). The budget gate is checked at member start (:199-206), not inside the pair loop (:210-214), so _verdict itself can decrement past zero for a multi-partner member. A single-member group is cleared without an LLM call via resolve_conflict_group keep_both/false_positive and counted cleared unconditionally (:174-182)."
+    },
+    {
+      "id": "I3",
+      "text": "A confirmed partner moves the member to unresolved only by compare-and-set: set_conflict_member_status(from_status=status, to_status='unresolved') (src/menhir/services/lifecycle_conflicts.py:236-240), and a failed CAS is skipped with continue (:241-243); when status is already 'unresolved' no write is made and the member still counts confirmed (:235, :244). A None verdict sets unanswered and leaves the member in place with group_error (:215-216, :258-261); removal happens only in the elif rejected branch (:270), calling remove_conflict_member with reviewed_uuids = rejected uuids plus sorted(removed) (:271-277), skipping suppression when outcome['removed'] is false (:278-285), and otherwise writing a false_positive/llm suppression row per rejected pair (:289-294). Removed partners are excluded from later pair loops (:212)."
+    },
+    {
+      "id": "I4",
+      "text": "Provider-quota exhaustion stops the run: on a None verdict from a fresh LLM call (called=True), last_provider_quota_exhaustion() with kind='chat' sets stop=True and breaks the pair loop (src/menhir/services/lifecycle_conflicts.py:215-227), and the member and group loops then break (:167-168, :305-306), leaving remaining groups pending. An LLM exception is logged and converted to a None verdict (:160-163), so it follows the same unanswered path unless the quota check fires; a cached None verdict (called=False) does not re-trigger the quota check (:220)."
+    },
+    {
+      "id": "I5",
+      "text": "auto_resolve_stale_conflicts lists unresolved groups with include_all_members=True, created_before = now - max_age_days and oldest_first=True (src/menhir/services/lifecycle_conflicts.py:332-343), fails closed when parse_iso8601(created_at) is None (:359-362), re-checks age in Python (:365-366), and skips any group with a member whose status is not 'unresolved' (a missing status defaults to 'unresolved') (:373-375) before calling auto_resolve_settled_conflict_group (:376) and suppressing every pair as auto-resolved/auto (:380-386). The method signature takes only max_age_days and limit (:317-322), so this listing is not namespace-scoped by the method itself. The listing delegate it relies on is the watched facade in src/menhir/infrastructure/memory_graph_adapter_conflicts.py:19-36, which forwards unchanged to the consolidation repository."
+    },
+    {
+      "id": "I6",
+      "text": "_record_suppression is best-effort (src/menhir/services/lifecycle_conflicts.py:390-410): it returns early on an empty uuid (:401-402), calls telemetry_store.record_conflict_resolution (:404-408) and swallows any Exception with a debug log (:409-410). Callers therefore do not roll back a removal or an auto-resolve when the SQLite suppression write fails; in confirm_pending_conflicts suppression is written only after a successful removal (:286-294)."
+    },
+    {
+      "id": "I7",
+      "text": "Possible-issue #1293: src/menhir/services/lifecycle_conflicts.py imports names that occur only on their import line in this file: dataclass and field (:7), perf_counter (:9), uuid4 (:11), get_policy (:13), FreshnessState and NodeScope (:14), namespace_to_group_ids (:15), days_ago (:17), MemorySettings (:18), GraphitiClient (:19), LLMAdapter (:20), UnavailableGraphitiClient and UnavailableLLMAdapter (:23), CorrelationService (:24; its only other occurrence is the docstring at :61), MemoryGraphAdapter (:25), PendingActionStore (:27), record_lifecycle_action, record_memory_revision and record_mcp_event (:28), and the lifecycle_models names CONSOLIDATION_BATCH_SIZE, DECAY_BATCH_SIZE, DEMOTE_TTL_DAYS, ORPHAN_MAX_AGE_HOURS, PERSISTENT_EDGE_PROMOTE_THRESHOLD, SHARPNESS_COSINE_FLOOR, SHARPNESS_PROMOTE_THRESHOLD, ConsolidationResult, DecayResult, ProgressCallback, _DEFAULT_COMPRESS_DAYS, _DEFAULT_COMPRESS_EDGE_COUNT, _DEFAULT_GONE_DAYS, _DEFAULT_GONE_EDGE_COUNT and _DEFAULT_GONE_SHARPNESS (:34-48)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

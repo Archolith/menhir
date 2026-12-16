@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "id": "S6.3.5",
+  "title": "Operator saga CLI",
+  "responsibility": "The `menhir saga` operator command group in src/menhir/cli/saga_ops.py: list/show/attest/resolve/clear-review for stranded saga journal rows. list is read-only and loads no env; resolve is a dry run unless --apply; attest requires --owner-token; _emit exits 0 only when the result is ok.",
+  "parent": "S6.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/cli/saga_ops.py"
+  ],
+  "watches": [
+    "src/menhir/services/saga_operator.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/saga_reconcile_gate.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/saga_ops.py#list_cmd",
+    "src/menhir/cli/saga_ops.py#show_cmd",
+    "src/menhir/cli/saga_ops.py#attest_cmd",
+    "src/menhir/cli/saga_ops.py#resolve_cmd",
+    "src/menhir/cli/saga_ops.py#clear_review_cmd"
+  ],
+  "tests": [
+    "tests/test_saga_operator.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "_emit in src/menhir/cli/saga_ops.py prints the result as JSON and exits 0 only when result.get(\"ok\") is true, otherwise exit 1 (42-44)."
+    },
+    {
+      "id": "I2",
+      "text": "list_cmd in src/menhir/cli/saga_ops.py is read-only: it lists PREPARED and NEEDS_REVIEW rows with ownership classification via saga_operator.list_operations, using _journal() (GraphOperationsJournal) without load_menhir_env (47-54)."
+    },
+    {
+      "id": "I3",
+      "text": "show_cmd and resolve_cmd in src/menhir/cli/saga_ops.py use _wiring(), which load_menhir_env() then builds full memory services, the saga dispatcher and ReconciliationGate (57-63, 83-93)."
+    },
+    {
+      "id": "I4",
+      "text": "resolve_cmd in src/menhir/cli/saga_ops.py is a dry run by default and writes only when --apply is passed, applying through saga_operator.resolve with the gate (83-93)."
+    },
+    {
+      "id": "I5",
+      "text": "attest_cmd in src/menhir/cli/saga_ops.py requires --owner-token, recorded on the row via saga_operator.attest, and is meaningful only when the writer process is gone (66-80)."
+    },
+    {
+      "id": "I6",
+      "text": "clear_review_cmd in src/menhir/cli/saga_ops.py moves a NEEDS_REVIEW row to a terminal state (FAILED, COMMITTED or REVERSED) stamped with the operator's --by name (96-105)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

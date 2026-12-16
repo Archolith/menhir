@@ -129,7 +129,7 @@ this section is the operating contract for the registry that P0/P1 built.
 
 | Path | Responsibility |
 |---|---|
-| `taxonomy.json` | A01–A15 audit codes, reachability values, and E01–E10 end-to-end paths (participating units are mapped incrementally; empty means pending, never covered) |
+| `taxonomy.json` | A01–A15 and X01–X03 audit codes, reachability values, and E01–E10 end-to-end paths (participating units are mapped incrementally; empty means pending, never covered) |
 | `units/Sx.y.z.json` | One review unit: responsibility, risk, parent, `owns`/`watches`/`entry_points`, tests, invariants, assigned audits and exclusions |
 | `baseline.json` | Temporary sorted list of tracked source paths not yet assigned to a unit, each with a reason. Seeded once from the audited base in `base_ref`; never rewritten by `validate` |
 | `history.json` | Retired unit IDs with last parent, reason and successors. IDs are never reused |
@@ -153,9 +153,19 @@ python -m scripts.section_audit baseline-proposal --format json
 python -m scripts.section_audit snapshot S1.3.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit impact --base <sha> --head <sha>
+python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
 python -m pytest -q tests/section_audit/
 python -m pytest -q -m section_audit_live tests/section_audit/  # live-tree checks; deselected in CI until P4
 ```
+
+`ci-report` is the report-only CI entry point (P4 step 1). It reads the event
+payload (pull_request base/head SHAs, never the merge commit; merge_group
+`base_sha`/`head_sha`; push `before`/`after`), runs `validate` and the coverage
+counts at the head ref and `impact` base..head when the base commit exists,
+and prints one markdown section (also appended to `--summary`). It always
+exits 0; errors become notices. The `section-audit` job in
+`.github/workflows/tests.yml` (and its Forgejo copy) runs it with
+`fetch-depth: 0` and no secrets, and no job may `needs` it.
 
 `--ref` and `--root` are global options and precede the subcommand. Exit
 codes: `0` valid, `1` registry contract violations, `2` invalid command or
@@ -184,6 +194,10 @@ the report instead.
   reason (`exclusions`) — no silent N/A. An exclusion is a mapping/scheduling
   decision for the current assignment, not a permanent claim that an audit can
   never apply; revisit it when expanding the unit.
+- `X` codes (X01 erasure fence, X02 namespace isolation, X03 effective time) are
+  cross-cutting invariants that every unit must assign or exclude with a reason.
+  They work exactly like `A` codes (same validation, snapshot rows, coverage
+  cells and report columns); a code is `A` or `X` plus two digits.
 - An empty `tests` list requires `tests_reason` and keeps `A11` assigned, so
   the coverage gap stays an active audit instead of a footnote.
 - Invariants are statements to test during a review, seeded from traced code
@@ -217,6 +231,60 @@ the report instead.
    [`../README.md`](../README.md#issue-priority), one finding per issue, only
    when authorized; otherwise keep the draft with the review. Fixes land
    separately from the review that found them.
+4. Record the review: run `snapshot` **before** assigning finding IDs and use
+   its `review_uuid` as the `<review-uuid>/Fnn` prefix. Pass every extra file
+   the review actually read with `--evidence` (not files only grepped), so the
+   fingerprint covers what was reviewed. A record names a `unit` or an
+   `end_to_end_path`, never both; each `test_results` item is
+   `{command, result}` with `pass`, `fail` or `not_run`.
+
+### Filing a finding
+
+No `section/*` or `audit/*` labels exist (decided 2026-12-14): an issue gets
+`bug`, one existing priority (`P1`-`P3`) and the existing `area:*` label, and
+the section and audit go in the body, so issue search on `Unit: S3.6.1` or
+`Audit: A06` finds them. An observation that is not yet confirmed (noticed
+while mapping or outside a review's scope) is filed with `possible-issue` and
+an `area:*` label, no priority, a title starting `Possible:` and a first line
+saying it is unconfirmed; it gets a priority once someone confirms it. One
+finding per issue:
+
+```markdown
+**Trigger.** <input or state that reaches the defect>
+
+**Observed.** <file:line evidence and the smallest repro>
+
+**Expected.** <the contract that should hold>
+
+**Impact.** <who sees what; say what reach is unconfirmed>
+
+**Acceptance check.** <the test that fails now and passes after the fix>
+
+Unit: <Sx.y.z> (parent <Sx.y>). Related units: <ids or none>.
+Audit: <Axx or Xxx> <name>. Finding: `<review-uuid>/Fnn`.
+Review: `.agent/reviews/<file>.md`. Reviewed at `<sha>`.
+Evidence level: <confirmed from code / offline repro / live engine>.
+```
+
+### Writing a unit (lessons from the P3 pilots)
+
+All three pilot scopes found the core but missed the code that decides the
+outcome. When defining or widening a unit, watch:
+
+- the **dispatch site** that actually runs the entry point (scheduler run loop,
+  recall step, CLI), not only the module that registers it;
+- the **consumer chain** to an observable effect (recall, MCP, REST, context);
+  a producer with no consumer, or the reverse, is the most likely A01 finding;
+- the **query or read that feeds a decision** (a pure decider is only as
+  correct as its inputs), on both backends;
+- every **test that pins an invariant**, found by searching for the invariant's
+  symbols, including live tests the CI lane skips. Drop listed tests that do
+  not touch the unit.
+
+Write invariants for the negative cases a reviewer would otherwise skip:
+namespace fencing, time bounds ("in effect now"), intent misclassification and
+erasure windows. Thin watches on large shared files are acceptable; they are
+navigation hints, not ownership.
 
 ### Updating ownership after a split
 
@@ -250,6 +318,19 @@ derive per-unit/per-audit coverage (`current` / `stale` / `unknown` /
 `never_reviewed` / `justified_na`, with competing records requiring an
 explicit superseding link), `report` renders that coverage and findings
 (byte-identical, no timestamp), and `impact` compares two pinned trees for
-changed paths, affected units and new callers to inspect. P3 (pilot
-reviews), P4 (CI checks) and P5 (complete ownership) are not implemented
-yet; do not claim review coverage from this registry alone.
+changed paths, affected units and new callers to inspect. P3 is done:
+the three pilots are reviewed under `../reviews/menhir-section-audit-<unit>-pilot-2026-12-14.md`
+with records `093f1326-…` (S8.1.1), `4b7fd77e-…` (S1.3.5) and
+`b0014f80-…` (S3.5.1); confirmed findings became issues #1251-#1254, with
+S1.3.5/F01 a duplicate of #1165. The units were then widened per the
+pilots' registry feedback, so those records now read `stale` until a
+re-review against the wider scope. The section-map revision (2026-12-14)
+then moved S8.1.1 to `S2.3.1` (S8.1 dissolved) and S3.5.1 to `S3.6.1` (new
+S3.6 Scalar Authority & Suppression); both old IDs are retired in
+`history.json` with their successors, their records and findings stay as
+history, and the successors start `never_reviewed`. P4 step 1 (the report-only
+`ci-report` CI job) is implemented and verified on a real PR (#1258). Decided
+2026-12-14: gating (step 2) waits until P5 has mapped the existing files, so the
+job stays report-only until then; labels (step 4) are not created, and findings
+use the template under "Filing a finding". P5 (complete ownership) is not implemented yet; do not claim review coverage from this
+registry alone.

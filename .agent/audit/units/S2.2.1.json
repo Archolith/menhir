@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "id": "S2.2.1",
+  "title": "Typed assertion model and store",
+  "responsibility": "Define the TypedAssertion identity and value contract and persist it atomically per source claim, with monotonic upgrades, binding and erasure fencing, reconciliation, and repair queries.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/typed_assertion.py",
+    "src/menhir/infrastructure/typed_assertion_models.py",
+    "src/menhir/infrastructure/typed_assertion_reconciliation.py",
+    "src/menhir/infrastructure/typed_assertion_repair_repository.py",
+    "src/menhir/infrastructure/typed_assertion_repository.py",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+    "src/menhir/services/recall_support_frontier.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.record_assertion",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance",
+    "src/menhir/infrastructure/typed_assertion_reconciliation.py#TypedAssertionReconciliationMixin.activate_scalar_state",
+    "src/menhir/domain/assertion_operations.py#semantics_of"
+  ],
+  "tests": [
+    "tests/test_assertion_operations.py",
+    "tests/test_assertion_operations_fail_closed.py",
+    "tests/test_cf56_scalar_value_identity.py",
+    "tests/test_typed_assertion_repository.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Recording merges the head by binding-stable source_key in one statement; a different assertion becomes current only on a strictly higher perceiver rank (and read-marker current, with no binding mismatch), while same-rank disagreement stays non-current. On an idempotent re-write, evidence tier and absolute semantics only upgrade (ordinary to correction, never down), and never on a binding mismatch."
+    },
+    {
+      "id": "I2",
+      "text": "Scalar-state activation is exact-match fresh-only: any TypedAssertionHead or TypedAssertion whose identity_version is unstamped, older or newer than the current contract raises ScalarStateActivationError before any DDL runs."
+    },
+    {
+      "id": "I3",
+      "text": "An ErasureMarker for the episode or turn anchor blocks the record write entirely, and GROUNDS, FOUNDS and HAS_ASSERTION edges (plus pending-to-bound adoption and binding_pending recomputation) are drawn only when there is no binding mismatch against the head's existing current owner."
+    },
+    {
+      "id": "I4",
+      "text": "An operation missing from the assertion_operations table resolves to UNKNOWN, so every predicate (sets, adjusts, ends, counts, approximates, listed-in-history, demotes) defaults to false and the row neither folds nor lists in history."
+    },
+    {
+      "id": "I5",
+      "text": "Stored TypedAssertion rows are not immutable: in place they mutate _created, superseded/superseded_by/expired_at, binding_pending, projection_pending, activation_pending/activation_claimed_at, evidence_tier/evidence_rank, absolute_semantics, subject_uuid/subject_display/claim_key on pending-to-bound adoption and subject_uuid on rebind, count_status/count_attempts/count_decided_at/count_reason/count_target_id/count_merge_op_id, binding_repair_attempted_at, orphan_repair_attempted_at, rebound_at, and name_embedding/embed_version."
+    },
+    {
+      "id": "I6",
+      "text": "suppressible_provenance matches the assertion namespace and the scalar_state View group_id by the caller's raw namespace spelling only, with no normalize_namespace or default/empty spelling expansion, so rows stored under the other default spelling are missed (#1277)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/assertion_operations.py: `OperationSemantics` is a frozen dataclass with no field defaults, so every entry must decide all eight predicate fields (28-49). The table `_ENTRIES` holds exactly absolute, delta, expire (scalar lane), occurrence (counting lane) and approximate (52-87); approximate has writer_lane scalar but model_emittable False, so it is in OPERATIONS and excluded from MODEL_OPERATIONS (81-86, 175-179). `semantics_of` returns the UNKNOWN entry, which sets, adjusts, ends and counts nothing, for any non-string or unlisted name, and `_note_unknown` logs each distinct label once, at most 64 labels, under a lock (95-122). The lane, value-claim, sets-value, occurrence and history sets are derived from the table by `operations_where` (169-193). `cypher_list` sorts names and raises ValueError for any name not in the table or not matching [a-z_]+, and the four *_OPS_CYPHER literals are built from it at import (198-211)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/typed_assertion.py: IDENTITY_VERSION is 2, the source_key-anchored contract (51); VALUE_KINDS, NUMERIC_KINDS and COUNTABLE_KINDS (count, money) are domain-owned allow-lists (56-72). `perceiver_rank` packs major, minor and patch into fixed 6-digit fields and returns 0 for non-SemVer, more than three components, or any component outside [0, 10^6), so such a version never supersedes (109-132). `build_source_key` hashes only episode_uuid, span_start, span_end and claim_ordinal with NUL separators and no subject_uuid, and is the single definition used by both the assertion and the proposal (135-145). `normalize_scalar` renders booleans as true/false and collapses a degenerate range [N, N] to N after per-endpoint normalization, leaving a genuine range joined by a dash (205-225)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/typed_assertion.py: `validate_value` raises ValueError only; occurrence requires a countable kind and a positive finite number (integral for count), approximate requires a numeric kind and a finite number, delta requires a numeric kind and a finite number (integral for count), and each of these branches returns before the kind-specific checks for boolean, weekday, clock_time (00:00-23:59), status and numeric kinds (228-282). `TypedAssertion.__post_init__` fails closed on a blank subject_uuid, attribute, stated_span or episode_uuid, an unknown value_kind, operation, evidence_tier, time_basis or absolute_semantics, importance on a non-counting operation (or an invalid one on an occurrence), count_object/item/action off occurrences, a half-known span, span_end before span_start and a negative claim_ordinal, then validates the value (338-381)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/typed_assertion.py: `source_key` delegates to build_source_key (394-401); `claim_key` includes subject_uuid and is therefore not rebinding-stable (403-420); `assertion_key` is built from source_key plus perceiver_version, attribute, scope, value_kind, unit, operation and normalized value, lowercased where stated, with no subject_uuid, evidence tier or absolute_semantics (422-446). `slot_of` is the single slot-key definition shared with `slot_key` (285-299, 383-392); `evidence_rank` returns -1 for an unknown tier (101-106)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/typed_assertion_models.py: `ScalarStateActivationError` carries the incompatible head and assertion counts and its message names the exact-match identity_version rule and `purge_scalar_state_nodes` (38-56). `_record_cypher` (58-227) builds the single record statement: it is gated on the grounding anchor having no ErasureMarker, through an OPTIONAL MATCH count on Falkor and `marker_absent_for_param_cypher` on Neo4j, so a marked anchor writes nothing (66-79). It then MERGEs the head by source_key, MERGEs the turn read marker for ordinal-0 claims, and computes `read_current` as true for a non-agent tier, a non-zero ordinal, or a perceiver rank at or above the marker (85-97). `binding_mismatch` is computed from the pre-existing CURRENT row before any MERGE of the assertion (106-111)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/typed_assertion_models.py: the assertion is MERGEd by assertion_key with all properties set ON CREATE only (111-144), including activation_pending for a future valid_at and the embedding, so a re-write never overwrites an existing embedding (139-143). A mismatch blocks every later step: the correction upgrade, the evidence-tier upgrade (strictly higher rank only), supersession, the CURRENT move, pending-to-bound adoption, the binding_pending recompute and the GROUNDS, FOUNDS and HAS_ASSERTION links (149-156, 164-170, 205-223). A new assertion becomes current only when there is no current, it strictly out-ranks the current and read_current holds, or it is the current (157-170); a superseded prior gets superseded_by, expired_at and a SUPERSEDES edge and loses its CURRENT edge (172-175). Newly bound rows get projection_pending set in the same statement (205-208). `_RECORD_CYPHER` is the non-native default (230)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/typed_assertion_repository.py: composition facade only. `TypedAssertionRepository` inherits TypedAssertionWriteMixin, TypedAssertionReconciliationMixin and TypedAssertionRepairMixin under @graph_operations('typed_assertions') (15-19), and imports ScalarStateActivationError and _RECORD_CYPHER from typed_assertion_models so existing import paths keep working (4-7); it adds no behaviour."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/typed_assertion_reconciliation.py: `rebind_assertions` raises ValueError on a blank absorbed or survivor uuid or a blank merge_op_id, and returns zero when the two uuids are equal (34-39). It MERGEs one :AssertionRebind per moved assertion keyed op + '::' + assertion_id, so a replay does not duplicate the journal (47-51); it re-arms moved counting-occurrence operations that already have a count_status (count_attempts 0, projection_pending true) and demotes a counted one to uncertain with reason merged (53-58), moves heads only for the moved source_keys (63-67), and an optional namespace limits the move to one silo (40, 44). `restore_rebound_assertions` requires a merge_op_id, works only from that op's rebind records (optionally one namespace), restores subject_uuid and HAS_ASSERTION, re-arms moved occurrences and survivor rows that were repeat or same_event of a moved row, and deletes the op's records in the same statement, so a replay finds none (79-133)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/typed_assertion_reconciliation.py: reconcile receipts are keyed by (operation_id, kind, namespace) through `_receipt_key`, which uses Falkor's repair_key on FalkorLiteRepository and otherwise a US-separated key with an explicit NUL-prefixed null sentinel so None never collides with a silo named 'null' (203-211); kinds are limited to ENTITY_MERGE and ENTITY_UNMERGE and anything else raises ValueError (138, 155-156, 189-190). `record_reconcile_receipt` writes complete on create and on match (140-170); `record_reconcile_intent` creates a pending marker only, with no ON MATCH, so a replay never downgrades a complete receipt (172-201). `reconcile_complete` is namespace-scoped unless any_namespace=True, which is for observability only (213-232)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/typed_assertion_reconciliation.py: `incompatible_identity_nodes_exist` counts heads and assertions whose identity_version is null or not IDENTITY_VERSION (245-270); `assert_scalar_state_activatable` raises ScalarStateActivationError when either count is non-zero (272-281); `activate_scalar_state` calls that gate before any DDL, delegates to Falkor activation on FalkorLiteRepository, and otherwise executes the activation queries and waits for the new rules to come online (283-303). `purge_scalar_state_nodes` is the destructive operator path: it DETACH DELETEs assertions, heads, rebinds, reconcile receipts, projection repairs, scalar_state and scalar_history Views, `scalar:` read markers (not `event:`) and both consolidation watermarks (305-350)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/typed_assertion_repair_repository.py: `head_uuids_for_source_key` returns every head for a source_key, so a caller must fail closed on more than one (27-36). `orphaned_subject_uuids` and `orphaned_assertions` consider only current, not binding_pending assertions whose subject Entity no longer exists, and `orphaned_assertions` returns (subject_uuid, namespace) items ordered unattempted-first then least-recently attempted, with an optional namespace allow-list under one global limit (43-58, 242-274). `mark_orphan_repair_attempted` stamps by (subject_uuid, namespace) with a null-safe namespace match and does nothing on an empty list (276-300). `entity_exists` is uuid-global with no namespace predicate and is false for a blank uuid (163-177)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/typed_assertion_repair_repository.py: `pending_advisory_assertions` selects current rows that are binding_pending or projection_pending, optionally filtered by a namespace allow-list, under a single global limit, ordered unattempted-first, then by binding_repair_attempted_at, learned_at and assertion_id, and hydrates each row (60-122). `mark_binding_repair_attempted` stamps every examined row whatever the outcome and does nothing on an empty list (124-142); `mark_projection_complete` clears projection_pending and does nothing on an empty list (144-161). `namespaces_for_operation` unions the op's rebind-record namespaces with current assertions on the absorbed uuid and excludes survivor-native rows, and `namespaces_for_unmerge` unions the merge's surviving rebind records with the unmerge's own ScalarReconcile markers, order-preserving and de-duplicated (179-240)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/typed_assertion_repair_repository.py: `_scalar_value_json` stores values with dumps_exact so Decimal scale survives, while identity uses the normalized form (18-23). `_to_params` builds the record parameters, lowercasing attribute, scope, value_kind, unit, operation and absolute_semantics and stamping identity_version (318-351). `_hydrate` decodes value_json, parses money values as Decimal, and leaves the row unchanged on a decode error (353-365). `current_for_claim` looks the head up by claim_key and returns at most one row (302-314). The removed `backfill_head_source_keys` migration is deliberately absent because the fresh-only gate forbids it (38-41)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/typed_assertion_write_repository.py: `_execute` on FalkorLiteRepository injects assertion_now and encodes the as_of and at instants, and otherwise delegates unchanged (40-55). `record_assertion` runs the one `_RECORD_CYPHER` statement, switching to the native Falkor variant and encoded valid_at and learned_at on Falkor, and returns assertion_id, created, superseded_prior, binding_pending and binding_mismatch, so the caller can see a refused rebind (59-87). `backfill_assertion_embeddings` selects only rows with a stated_span and a missing or version-mismatched embedding, in batches ordered by assertion_id, skips a falsy vector, writes the rest in one UNWIND and reports the remaining count (89-148)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/typed_assertion_write_repository.py: `assertions_for_entity` excludes superseded rows unless include_superseded, excludes binding_pending rows when materializable_only, scopes by tenant only when a namespace is given, orders by valid_at then learned_at, derives episode_uuid from an admitted episode or a finalized, non-quarantined TurnEvidence (the assertion's own episode_uuid when it has no TurnEvidence), and normalizes each row's namespace (152-212); `materializable_assertions_for_entity` is the materializable_only alias (214-221). `pending_projection_repairs` returns pending receipts oldest first, resolves a null-namespace TIME_ACTIVATION receipt from its assertion only when exactly one claim matches, and canonicalizes the allow-list (223-273). `claim_due_scalar_activations` selects due, current, bound rows, falls back to valid_at > recorded_at when activation_pending is absent, clears activation_pending and MERGEs the TIME_ACTIVATION receipt in one statement (275-324)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/typed_assertion_write_repository.py: `fetch_assertion_contributors` de-duplicates ids in order, clamps the limit to 1-50, returns an empty page without querying when no ids remain, and sets next_offset only when more ids exist than the bounded page (326-369). `mark_projection_repair_complete` moves only a pending receipt to complete and returns whether one changed (371-382). `suppressible_provenance` is read-only, returns [] without querying for an empty candidate list, joins candidates to assertions through the shared source episode and a current scalar_state View, and takes the value and tier from the latest same-slot assertion (384-456)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

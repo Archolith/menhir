@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S4.3.6",
+  "title": "Todo location normalization",
+  "responsibility": "Normalize a todo author's free-text code_ref into an ordered list of ParsedLocation values (project/path/kind/line/symbol, or unresolved with a reason and never a fabricated path), provide the shared bare-filename Cypher predicate for structural-file matching, and single-source the DEFAULT_TODO_NAMESPACE alias and the TODO_LINK_RELATIONS whitelist {mentions, addresses} consumed by the Neo4j todo repository and the MCP link tool.",
+  "parent": "S4.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/todo_location.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/todo_repository_core.py",
+    "src/menhir/infrastructure/todo_repository_links.py",
+    "src/menhir/infrastructure/todo_repository_create.py",
+    "src/menhir/mcp/tools/ops/link_memory_to_todo.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/todo_location.py#ParsedLocation",
+    "src/menhir/domain/todo_location.py#parse_code_ref",
+    "src/menhir/domain/todo_location.py#code_ref_file_predicate"
+  ],
+  "tests": [
+    "tests/test_todo_location.py",
+    "tests/test_todo.py",
+    "tests/test_cf76_default_namespace_single_source.py",
+    "tests/test_high_wave3_retention_scans.py",
+    "tests/domain/test_cf61_workspace_marker.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Empty ref returns []: parse_code_ref returns [] if code_ref is falsy or whitespace-only (src/menhir/domain/todo_location.py:268-269). Segments are split on comma, semicolon or ' + ' (_SEGMENT_SPLIT :37, applied :271 with empty/whitespace segments filtered out). Author order is preserved as ordinal=len(locations) when each segment is parsed (:278; docstring :265-266). Exact duplicates collapse only for resolved locations: key=(project,path,line_start,line_end,symbol,resolution_status) (:283), skipped when resolved and already seen (:284-285); unresolved duplicates are still appended (:286-287)."
+    },
+    {
+      "id": "I2",
+      "text": "Nothing fabricated for prose: the module states a segment that cannot be normalized is returned unresolved with a reason, never with a fabricated path (src/menhir/domain/todo_location.py:13-14). _PROSE_MARKERS is (' - ', ' needs ', '(', ')', '@') (:61); _looks_like_prose returns True if any marker is present or if the segment has >=2 spaces, no '/' and no extension (:166-170). _parse_segment then returns unresolved_reason='not_a_path' (:185-186) with ParsedLocation defaults project/path=None and resolution_status='unresolved' (:70-76)."
+    },
+    {
+      "id": "I3",
+      "text": "Windows-absolute paths are marker-gated, not guessed: _WINDOWS_ABSOLUTE matches a drive-letter prefix (src/menhir/domain/todo_location.py:43) and DEFAULT_WORKSPACE_MARKER is None (:49). _parse_segment strips only up to workspace_marker when supplied and found (:195-199); if text still matches _WINDOWS_ABSOLUTE it returns unresolved_reason='absolute_path_outside_workspace' (:200-201). Separately, _escapes_root returns True when '..' walks depth below zero (:101-113) and is checked before collapse (:205-206); _collapse drops ''/'.' segments and pops on '..' (:116-126, applied :208), with an empty result reported as 'empty_after_normalization' (:209-210)."
+    },
+    {
+      "id": "I4",
+      "text": "Trailing and project parsing: _LINE_RANGE/_LINE_ONLY/_DOUBLE_COLON_SYMBOL/_SINGLE_COLON_SYMBOL are defined at (src/menhir/domain/todo_location.py:52-55) and tried in that order by _split_trailing (:129-143). _strip_project handles workspace 'projects/<org>/<project>/<path>' capturing project/path (:40, :156-158) and bare '<project>/<path>' only when head is in known_projects (:159-162), otherwise leaving path unchanged (:163). Explicit project precedence: if explicit and parsed projects differ, the segment is unresolved 'project_conflict' with project=None (:216-223); otherwise project=explicit or parsed (:224). Kind is 'symbol' if symbol else 'directory' if trailing slash or no extension else 'file' (:226-232), and only the final return sets resolution_status='resolved' (:234-245)."
+    },
+    {
+      "id": "I5",
+      "text": "code_ref_file_predicate (src/menhir/domain/todo_location.py:292-308) returns exact match 'structure_path = path_expr' (:304) OR, only when path_expr contains no '/', 'structure_path ENDS WITH ('/' + path_expr)' (:305-306) — the '/' boundary for bare filenames. Its docstring states the replaced bare ENDS WITH form matched 'my_utils.py' for a 'utils.py' ref (:296-299). Neo4j todo creation calls parse_code_ref with known_projects=self._known_projects(namespace) and workspace_marker=default_workspace_marker() (src/menhir/infrastructure/todo_repository_create.py:56-61) and interpolates code_ref_file_predicate('f', 'row.path') (:73)."
+    },
+    {
+      "id": "I6",
+      "text": "Link whitelist defined in domain for the Neo4j repository and the MCP tool only; the Falkor backend defines its own `_TODO_LINK_RELATIONS` (falkor_backend/todos_and_artifacts_core.py:24-29: addresses, blocks, informs, related; no mentions) (tracked in #1294): TODO_LINK_RELATIONS={'mentions':'MENTIONS_TODO','addresses':'ADDRESSES_TODO'} (src/menhir/domain/todo_location.py:320-323); the comment states lifecycle RESOLVES_TODO/REOPENS_TODO are deliberately NOT here (:317-319) and that TodoRepository._TODO_LINK_RELATIONS and the link_memory_to_todo MCP tool read this definition (:311-315). Neo4j reads it: todo_repository_core imports TODO_LINK_RELATIONS (src/menhir/infrastructure/todo_repository_core.py:9) and aliases _TODO_LINK_RELATIONS=TODO_LINK_RELATIONS (:26), with lifecycle resolves/reopens in a separate dict (:29-32); TodoLinksMixin.link_memory_to_todo rejects a relation not in that dict as 'unsupported_relation' (src/menhir/infrastructure/todo_repository_links.py:38-40). MCP reads it directly: imports TODO_LINK_RELATIONS (src/menhir/mcp/tools/ops/link_memory_to_todo.py:5), sets _RELATIONS=tuple(TODO_LINK_RELATIONS) (:14), and endpoint raises McpToolRefusal code='invalid_argument' for a relation not in _RELATIONS (:57-63)."
+    },
+    {
+      "id": "I7",
+      "text": "Required note (#1294): Falkor does not use the domain whitelist. FalkorTodoReadMixin imports _TODO_LINK_RELATIONS from todos_and_artifacts_core, not domain.todo_location (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:13-15), where it is locally defined as {'addresses':'ADDRESSES_TODO','blocks':'BLOCKS_TODO','informs':'INFORMS_TODO','related':'RELATED_TO_TODO'} (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:24-29) — i.e. no 'mentions' and three relations absent from domain TODO_LINK_RELATIONS (src/menhir/domain/todo_location.py:320-323). Falkor link_memory_to_todo uses that local dict and returns 'unsupported_relation' on a miss (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:263-265). So the domain whitelist is used by Neo4j (todo_repository*) and the MCP tool only, not by Falkor."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

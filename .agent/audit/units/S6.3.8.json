@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "id": "S6.3.8",
+  "title": "Recall Lab and typed recall packet prototype",
+  "responsibility": "The Explorer Recall Lab in src/menhir/explorer/recall_lab.py (bounded concurrent recall arms with update_access=False, blinded LLM judging, allowlist redaction with a per-process HMAC salt) and the inspection-only typed recall packet prototype in src/menhir/explorer/recall_packet_prototype.py, a re-export facade over src/menhir/explorer/recall_packet_prototype_build.py (full typed packet from the live-graph projection) and src/menhir/explorer/recall_packet_prototype_query.py (query-filtered, hard-budget packet). The prototype does not participate in production recall, ranking, ingestion or persistence.",
+  "parent": "S6.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/explorer/recall_lab.py",
+    "src/menhir/explorer/recall_packet_prototype.py",
+    "src/menhir/explorer/recall_packet_prototype_build.py",
+    "src/menhir/explorer/recall_packet_prototype_query.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_service.py",
+    "src/menhir/domain/retrieval_trace_models.py",
+    "src/menhir/infrastructure/telemetry/event_store_lab_runs.py",
+    "src/menhir/explorer/explorer_app_router.py",
+    "src/menhir/privacy.py"
+  ],
+  "entry_points": [
+    "src/menhir/explorer/recall_lab.py#run_recall_lab",
+    "src/menhir/explorer/recall_lab.py#redact_recall_lab_payload",
+    "src/menhir/explorer/recall_packet_prototype_build.py#build_typed_recall_packet",
+    "src/menhir/explorer/recall_packet_prototype_query.py#build_query_filtered_recall_packet"
+  ],
+  "tests": [
+    "tests/test_recall_lab.py",
+    "tests/test_recall_lab_redaction_allowlist.py",
+    "tests/test_recall_lab_redaction_http.py",
+    "tests/test_recall_packet_prototype.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Request bounds: src/menhir/explorer/recall_lab.py RecallLabRequest (:81-111) is extra=forbid with query 1-1000 chars (blank after strip rejected, :98-100), limit 1-50, candidate_k 1-200, judge_passes 1-2 and arms 1-12; its validator requires at least one enabled arm, unique arm ids and candidate_k >= limit (:103-110). RecallLabArm (:72-78) restricts id to 1-32 chars matching ^[a-zA-Z0-9_-]+$ and label to 1-80 chars, and RecallLabTuning (:36-66) is extra=forbid with bounded numeric fields, including rerank_top_n capped at 100 (:57-58)."
+    },
+    {
+      "id": "I2",
+      "text": "Arm execution is read-only: src/menhir/explorer/recall_lab.py _run_arm (:803-847) calls recall with trace=True, include_warden_status=True and update_access=False (:822-824), so access state is not mutated; an exception becomes an ok:false arm carrying the error type/message instead of raising (:826-834), and degraded is set when search_error is not None (:842). _serialize_result (:715-800) allowlist-redacts each result row (:764) and the authority_layer/source_memories sections (:789-799) unless reveal is set."
+    },
+    {
+      "id": "I3",
+      "text": "Concurrent run and judge gate: src/menhir/explorer/recall_lab.py run_recall_lab (:850-917) runs enabled arms concurrently with asyncio.gather (:859-862). Judging requires at least two healthy (ok and not degraded) arms; with fewer it records a skipped judgment and logs only query_chars and redacted error class names, no query text (:865-891), and with no judge LLM it records an unavailable-LLM judgment (:892-897). _judge_results are popped before the payload is returned through redact_recall_lab_payload(reveal=...) (:905-917)."
+    },
+    {
+      "id": "I4",
+      "text": "Blinded judging: src/menhir/explorer/recall_lab.py _judge_pass (:207-247) shuffles arms with SystemRandom, presents them as anonymous R1.. aliases, requires a judge backend, and rejects a response whose ranking or scores set differs from the alias set (a set comparison, so a duplicated ranking entry is not detected) or whose winner is neither tie nor an alias (:228-232). judge_recall_lab (:250-316) runs the requested passes, returns ok:false on any exception (:260-268), and names a winner only when one arm solely leads with more than half the votes (:287-294)."
+    },
+    {
+      "id": "I5",
+      "text": "Allowlist redaction: src/menhir/explorer/recall_lab.py _redact_allowlist (:551-588) returns the input untouched when reveal is set (:559-560) and otherwise passes only _REDACTION_SAFE_KEYS (:492-494) - id, time, number, container and closed-vocabulary keys (:447-491) - and only with the right value shape (opaque id via _safe_id :528-537, vocabulary membership via _safe_vocab :540-548, number/bool, timestamp pattern); every other key or ill-shaped value is masked by _mask_value, recursing into containers (:509-525, :583-584), except that a string id that is not opaque is replaced by _stable_hash(value) in _safe_id (:538-540)."
+    },
+    {
+      "id": "I6",
+      "text": "Hashed ids and payload redaction: src/menhir/explorer/recall_lab.py derives _stable_hash as HMAC-SHA256 truncated to 16 hex chars under _HASH_SALT = secrets.token_bytes(32), a per-process random salt, so hashed ids are stable only within a process (:498-506). redact_recall_lab_payload (:652-688) is the single path for live and stored payloads: reveal or a non-dict returns the input untouched, query text goes through redact_text, _judge_results are excluded from arms (:671-672), walked arm sections are allowlist-redacted, and _redact_error_text (:620-629) returns a non-string or blank value and the static judge error strings unchanged, returns the matched class name for an exception-class string, and masks any other text; redact_recall_lab_request and redact_recall_lab_history_row (:691-707) apply the same redaction to stored requests and history rows."
+    },
+    {
+      "id": "I7",
+      "text": "Caller boundary: the watched src/menhir/explorer/explorer_app_router.py recall_lab_api (:103-129) requires the agent tier via _require_explorer_agent (:107), returns 503 when no runtime recall service is available (:108-113), calls run_recall_lab in src/menhir/explorer/recall_lab.py, and saves the history row with redact_recall_lab_request(body.model_dump(mode='json'), reveal=reveal) (:121-126), so a stored run keeps no raw query when reveal is false."
+    },
+    {
+      "id": "I8",
+      "text": "Prototype facade and full packet: src/menhir/explorer/recall_packet_prototype.py (:1-43) is a pure re-export facade over the _build and _query modules and states the packet is inspection-only and does not participate in production recall, ranking, ingestion or persistence (:1-6). src/menhir/explorer/recall_packet_prototype_build.py build_typed_recall_packet (:155-313) emits PACKET_VERSION typed-recall-packet/prototype-v1 (:12) with mode inspection_only and production_recall_changed False (:306-313), taking only current views/history views (:167-169, :199-201) and de-duplicating content items by subject/relation/object/content (:263-276); render_typed_recall_packet labels the text inspection-only with production recall unchanged (:135-152)."
+    },
+    {
+      "id": "I9",
+      "text": "Query-filtered packet: src/menhir/explorer/recall_packet_prototype_query.py (:20-21) defines QUERY_FILTERED_PACKET_VERSION typed-recall-packet/query-filtered-v1 and DEFAULT_QUERY_PACKET_MAX_CHARS 6000. build_query_filtered_recall_packet (:260-407) floors max_chars at 2000 (:276), keeps retrieval as the evidence selector by selecting typed entries by durable retrieved/authority ids (:284-293) with at most two identity-relevant current-state fallbacks (:298-306), includes history only on history intent and events only on event intent (:310-339), caps general retrieval entries at max_general (default 4, :344-351), and enforces the hard budget by popping any entry whose rendered packet would exceed max_chars (:372-377); it returns mode query_filtered with production_recall_changed False (:387-407)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.6",
+    "S6.3.7",
+    "S3.4.1"
+  ],
+  "exclusions": []
+}

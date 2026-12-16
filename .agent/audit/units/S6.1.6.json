@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "id": "S6.1.6",
+  "title": "REST app composition and production surface",
+  "responsibility": "Composition of the combined FastAPI application: create_app wiring, auth/OAuth prerequisites, runtime lifespan, exception-to-status mapping, route mounting per startup scope, the middleware stack, the minimal production health and fence routes, the shared error envelope and request-id correlation. The REST route handlers are S6.1.7, the MCP transports S6.1.8 and the auth middleware itself is owned elsewhere.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/server.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/api/production_routes.py",
+    "src/menhir/api/errors.py",
+    "src/menhir/api/request_context.py"
+  ],
+  "watches": [
+    "src/menhir/api/auth.py",
+    "src/menhir/api/mcp_remote.py",
+    "src/menhir/api/routes.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/core/request_context.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/server.py#create_app",
+    "src/menhir/api/server.py#main",
+    "src/menhir/api/server_support.py#build_server_prereqs",
+    "src/menhir/api/server_support.py#build_runtime_lifespan",
+    "src/menhir/api/server_support.py#register_exception_handlers",
+    "src/menhir/api/server_support.py#mount_server_routes",
+    "src/menhir/api/production_routes.py#readyz",
+    "src/menhir/api/production_routes.py#source_fence_probe",
+    "src/menhir/api/request_context.py#RequestContextMiddleware"
+  ],
+  "tests": [
+    "tests/test_api_routes.py",
+    "tests/test_client_policy_v3.py",
+    "tests/test_oauth_as_self_wiring.py",
+    "tests/test_production_runtime_surface.py",
+    "tests/test_readyz_build_access.py",
+    "tests/test_readyz_provider_state.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "App assembly: src/menhir/api/server.py create_app rejects extensions for backendless scopes, benchmark_mode and candidate-readonly runtime (:44-48), turns off /api/docs and the OpenAPI URL on the production surface (:49, :63-64), builds prerequisites with the production tool catalog only for production (:50-54), stores settings, stores and verifier on app.state (:72-86), then registers exception handlers, CORS, routes and finally wraps the middlewares in that order and returns the wrapped ASGI app (:88-105). main loads env, configures logging and runs uvicorn with workers=1 (:109-124)."
+    },
+    {
+      "id": "I2",
+      "text": "Prerequisites: src/menhir/api/server_support.py build_server_prereqs skips the client-token store and uses the read-only signing key when candidate-readonly (:62-67, :79-83), only builds the OAuth client, auth-code and refresh stores when not candidate-readonly (:84-88), and on a production OAuth surface requires a non-empty tool catalog, a version 2 or 3 access contract, the primary endpoint and the OAuth scope mapping, raising ValueError otherwise (:89-109); policy clients are reconciled only when writable (:110-119). BACKENDLESS_SCOPES is auth-only, http-only and no-backend (:52)."
+    },
+    {
+      "id": "I3",
+      "text": "Lifespan: src/menhir/api/server_support.py build_runtime_lifespan for a backendless scope runs only the MCP HTTP session manager and logs that backend routes will 503 (:143-152). Otherwise it calls start_runtime with candidate_readonly, stores runtime_ctx, builds a graph adapter when the context's has no view_kinds, creates CandidateService and sets mutation_fence_active = candidate_readonly only after start succeeds (:154-186); stop_runtime runs in the finally inside the session manager (:187-192)."
+    },
+    {
+      "id": "I4",
+      "text": "Exception mapping: src/menhir/api/server_support.py register_exception_handlers maps HTTPException to its status with a code of http_<status> and a non-string detail replaced by 'Request failed' (:200-223), RequestValidationError to 422 (:225-245), PermissionError (tenancy and tier refusals) to 403 with the message as detail (:247-278), ValueError to 400 with the message as detail (:280-308) and any other Exception to a generic 500 that logs the traceback but never returns the exception text (:310-329). Every response uses error_response with the request id."
+    },
+    {
+      "id": "I5",
+      "text": "Routes and middleware: src/menhir/api/server_support.py mount_server_routes always mounts the OAuth metadata routers, replaces the authorize/register/token routes with a 503 stub when candidate-readonly (:357-374), mounts only the health router on the production surface and the full REST router otherwise (:376-379), mounts the explorer only for a non-production scope with a backend (:381-386), mounts the SSE app at /mcp only off production and always inserts /mcp-http first in the route list (:388-396). wrap_server_middlewares wraps BearerAuthMiddleware (force_readonly when candidate-readonly, loopback allowlist from the loopback profile) inside RequestContextMiddleware (:399-431)."
+    },
+    {
+      "id": "I6",
+      "text": "Production health and fence: src/menhir/api/production_routes.py livez discloses only status and mode (:49-53). readyz computes failures for an uninitialised runtime, Neo4j, a missing OAuth signing key, an inactive mutation fence in candidate-readonly mode, and enrichment or scheduler absence otherwise (:158-180) and answers 200 or 503 with Cache-Control no-store (:182-202); the build and provider blocks are added only when _caller_may_see_build passes (:156, :194-196), which refuses on no header, duplicate sensitive headers, a missing client policy, or any authentication failure and never raises (:56-94). source_fence_probe requires a constant-time-compared bearer token, a 32-128 char challenge, candidate-readonly with an active fence and the full signing identity before returning an Ed25519 signature over the sorted claims (:205-255). candidate_mutation_unavailable is a 503 with Retry-After (:258-268)."
+    },
+    {
+      "id": "I7",
+      "text": "Error envelope and request ids: src/menhir/api/errors.py error_payload builds {error, detail, code, request_id} merged with optional extra (:13-29); request_id_for_request prefers request.state.request_id then the context variable (:32-36). src/menhir/api/request_context.py RequestContextMiddleware passes non-http scopes through untouched (:53-55), takes the id from an x-request-id header or a fresh uuid4 hex (:36-43, :57), binds it to a ContextVar reset in a finally (:58, :68-71) and echoes it on the response start unless already present (:60-66). A client-supplied header is decoded as latin-1 and stripped of surrounding whitespace, and otherwise used as given, with no length or character validation (:38-39)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.7",
+    "S6.1.8"
+  ],
+  "exclusions": []
+}

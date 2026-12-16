@@ -1,0 +1,233 @@
+{
+  "audits": [
+    "A01",
+    "A09",
+    "A11"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "verifier_sync_enabled=false",
+      "verifier_sync_enabled=true without verifier repository",
+      "verifier_sync_enabled=true with fake backend"
+    ],
+    "contracts_checked": [
+      "graph_repository_contracts.py#VerifierRepositoryContract"
+    ],
+    "files": [
+      {
+        "blob": "dae4944b7f2a5350121e78fc96aa2d3addd15334",
+        "path": ".agent/default-off-features.md"
+      },
+      {
+        "blob": "a86236c355de73442a5d5d397143a6d0d3b01631",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "1698ea6327090353660e6043be6c058df417839f",
+        "path": "src/menhir/config/settings_model_env.py"
+      },
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "a79a7c300b18cec3f7e6516e1b4357a927065e55",
+        "path": "src/menhir/infrastructure/falkor_backend/factories.py"
+      },
+      {
+        "blob": "96433a348514f12e1e96d5c86b1c676dffb8f152",
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py"
+      },
+      {
+        "blob": "a45b0c78e501a34c142d5aa30201b6a6533eb18e",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "a1ebca6f65d8d8d99c9a95840e6125727aaa3d7c",
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py"
+      },
+      {
+        "blob": "637f09fda845ecea5f558804b9465ab47d6f47d7",
+        "path": "src/menhir/infrastructure/verifier_repository.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "41d5898c4c420d79f23e8ef7421dd776175b07a9",
+        "path": "src/menhir/services/scheduler_tasks_counters.py"
+      },
+      {
+        "blob": "bd14fe4dfe2a2d21d0eac3997312419fd90655aa",
+        "path": "src/menhir/services/verifier_sync.py"
+      },
+      {
+        "blob": "d7f42af042785e7f7e6228f9bd3ccd8b6a562525",
+        "path": "tests/infrastructure/test_verifier_parity_offline.py"
+      },
+      {
+        "blob": "a2d70aa840fa81d86b67e1a5474aa39c6aea4fe0",
+        "path": "tests/test_cf121_verifier_flag_not_lost.py"
+      },
+      {
+        "blob": "ef0268ab468a08c876e964861d136d7115ab8058",
+        "path": "tests/test_verifier_currentness.py"
+      },
+      {
+        "blob": "9df7fce325e1eabccad4c70cc7d83bfc00d30072",
+        "path": "tests/test_verifier_sync.py"
+      },
+      {
+        "blob": "af08cc46fec400d552f20fe2043d1854dae3234b",
+        "path": "tests/test_warden_verifier_interactions.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/services/scheduler_tasks_counters.py"
+    ],
+    "taxonomy_digest": "32cebca94f2c6f56dcdaf9606c8dd751accaf914c47bace6fc35a558f968d2aa",
+    "test_results": [
+      {
+        "command": "pytest -p no:cacheprovider tests/test_verifier_sync.py tests/test_cf121_verifier_flag_not_lost.py tests/infrastructure/test_verifier_parity_offline.py (47 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -p no:cacheprovider tests/test_verifier_currentness.py tests/test_warden_verifier_interactions.py (80 passed, 4 deselected)",
+        "result": "pass"
+      },
+      {
+        "command": "live Neo4j and Falkor engine verifier tests, parity matrix, E2E",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "10113978d73c6ad9026be13368dedb6d61719ab16c1ffd4616653f265f93e7d6"
+  },
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; sync correctness beyond reachability and wiring is a later assignment."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are wiring gates audited through A09 in the pilot; the invariant audit itself is deferred."
+    },
+    {
+      "audit": "A04",
+      "reason": "Scheduler lease and ordering behaviour belongs to the watched scheduler surface, not this unit's pilot."
+    },
+    {
+      "audit": "A05",
+      "reason": "Restart behaviour of the opt-in job is revisited after the wiring pilot."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of verifier stamps is revisited beyond the pilot."
+    },
+    {
+      "audit": "A07",
+      "reason": "The pilot scope reads configuration and live source truth and writes no recalled memory content; a full privacy review is deferred, not waived."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend and repository agreement for verifier persistence is watched, not owned."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for periodic verifier sync exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Shared runtime and scheduler files stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented defaults are checked through wiring (A09) in the pilot."
+    },
+    {
+      "audit": "A14",
+      "reason": "Verifier values are live source-truth readings, not recalled memory claims, in this pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of sync results is revisited beyond the pilot."
+    }
+  ],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "093f1326-6e97-46c8-9b97-17193fecd1ad/F01",
+      "status": "open",
+      "summary": "No production caller of link_reference (verifier_repository.py:372, falkor_backend/lifecycle_and_repairs.py:417); flag_referencing_beliefs never finds a belief, so the documented drift flag cannot reach recall, MCP, REST or context."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "093f1326-6e97-46c8-9b97-17193fecd1ad/F02",
+      "status": "open",
+      "summary": "Runtime-layer I1/I2 gates and the sync_verifiers run-loop dispatch have no test; mutants R1-R6 and D1 survive and D1/R3 silently disable the feature."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "093f1326-6e97-46c8-9b97-17193fecd1ad/F03",
+      "status": "open",
+      "summary": "Unit tests miss I4 cases (stored 0.0 read as no previous value; fetch_counter silo mismatch, verifier_sync.py:177,182); only unlisted test_verifier_currentness.py catches them. I3 rests on one call-order test."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S8.1.1-pilot-2026-12-14.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "093f1326-6e97-46c8-9b97-17193fecd1ad",
+  "reviewed_at": "2026-12-14T03:15:51Z",
+  "reviewed_commit": "c8b67efe2b864cab65c949ea458ef7574b951a2f",
+  "reviewer": "Claude Code (claude-opus-5-5) verifying a review-lane (claude-sonnet-5-5) first pass",
+  "schema": 1,
+  "scope_notes": "P3 pilot 1. Offline only: no live Neo4j, no Falkor engine (falkordb/redislite absent). Queued outside assigned audits (A15, owner of scheduler_tasks_counters.py): an all-skipped or all-errored verifier pass is recorded success=True and verifier_sync logs nothing on skip (scheduler_tasks_counters.py:83-91). Registry feedback (missing watches, tests, docs) is in the linked review and is applied in a separate registry change.",
+  "supersedes_review_uuid": null,
+  "unit": "S8.1.1",
+  "unknowns": [
+    "Falkor engine behaviour, including whether candidate_verifier_evidence_cypher executes on Falkor.",
+    "Concurrent seeding before lease acquisition (runtime_scheduler.py:73 vs :176) without a verifier uniqueness constraint; Neo4j adopt path lacks Falkor's in-write rechecks.",
+    "Register supersession and VERIFIED_BY reachability for flag-before-record on a live graph.",
+    "Whether any external raw-Cypher writer creates REFERENCES edges."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Setting -> runtime -> scheduler -> sync_verifiers is OPT_IN and runs offline, but link_reference has no production caller, so the documented review flag on beliefs (default-off-features.md:59-60) is unreachable: F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Runtime-layer wiring proven offline for both gates (disabled, enabled without repo). Observable effect on a live Neo4j or Falkor graph was not executed.",
+      "verdict": "blocked"
+    },
+    {
+      "audit": "A11",
+      "notes": "Runtime gates (runtime_scheduler.py:64-75,152-155) and the run-loop dispatch (maintenance_scheduler_runloop.py:122) are untested: removing them leaves the suite green. I4 edge cases are caught only by an unlisted test: F02, F03.",
+      "verdict": "fail"
+    }
+  ]
+}

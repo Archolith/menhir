@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S7.1.4",
+  "title": "Vector indexes and Graphiti vector search",
+  "responsibility": "Vector index specs, catalog and status handling, the ANN query loop with exact-rescore completeness checks, index creation, and the Graphiti search interface that routes similarity searches through the indexes. Owns src/menhir/infrastructure/vector_indexes.py and graphiti_vector_search.py.",
+  "parent": "S7.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/vector_indexes.py",
+    "src/menhir/infrastructure/graphiti_vector_search.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_queries_core.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py",
+    "src/menhir/infrastructure/memory_queries_episode_search.py",
+    "src/menhir/infrastructure/memory_queries_timeline.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/vector_indexes.py#VectorIndexCatalog",
+    "src/menhir/infrastructure/vector_indexes.py#index_backed_rows_sync",
+    "src/menhir/infrastructure/vector_indexes.py#ann_result_complete",
+    "src/menhir/infrastructure/vector_indexes.py#ensure_vector_indexes",
+    "src/menhir/infrastructure/graphiti_vector_search.py#MenhirSearchInterface"
+  ],
+  "tests": [
+    "tests/test_vector_indexes_574.py",
+    "tests/test_vector_indexes_574_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/vector_indexes.py: _status_from_row (104-118) reports a non-cosine similarity as an UNUSABLE state, and VectorIndexCatalog.usable (158-171) returns a status only when it is present, ONLINE and of the expected dimension."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/vector_indexes.py: index_backed_rows_sync (217-266) returns None for a Falkor repository (233-236) and, when a db.index.vector.query* call fails, invalidates the catalog and returns None only if is_vector_index_query_error holds, otherwise re-raises (261-266)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/vector_indexes.py: the ANN loop widens k from initial_k (269-270) by next_k, which doubles up to ANN_MAX_K=1024 and then returns None (273-275), and ann_result_complete (278-302) accepts a result using the margins QUANTIZED 0.02 and EXACT 1e-4 (67-68)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/vector_indexes.py: ensure_vector_indexes (326-357) never raises: it returns an error map when SHOW fails, keeps an existing covering index with only a warning on a dimension mismatch, and skips creation when dimensions is None; _create (360-369) tries quantization False and then None."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/vector_indexes.py: refresh_catalog_sync (174-186) detects a FalkorLiteRepository through execute.__self__ (179) and calls mark_unavailable for it."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: _usable (101-112) returns None unless the provider is Neo4j, and _index_search (114-159) uses the same completeness loop and invalidation rule as vector_indexes."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: node_similarity_search (161-196) uses an index only when group_ids != [], the vector is non-empty and active_candidate_capture() is None (173); edge_similarity_search (198-243) additionally requires no endpoint arguments (211) and an edge filter that is not selective (`not _edge_filter_is_selective`, 73-80, 217); both otherwise fall back to the stock search_utils primitives."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: _StockDriverView (48-58) has search_interface set to None, and _stock (61-66) resolves a stock primitive by name; ten primitives are delegated to stock (86-95)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -240,6 +240,12 @@ Use the existing CI environment and keep this independent of Neo4j and model pro
    priority. Keep exact unit IDs and related units in the body. A Markdown template
    in the audit guide works before labels exist. No mass relabeling.
 
+Decisions (2026-12-14, after step 1 ran on PR #1258): step 2 gating is enabled only
+after P5 maps the existing files, with the step 1 cases (new unmapped file, removed
+file, split, bad mapping) exercised on a real PR first; until then the job stays
+report-only. Step 4: no labels; findings use the issue template in the audit guide.
+Issues live on GitHub, not Forgejo.
+
 **Exit** — a fixture demonstrates the gate rejects a new gap even if another gap closes.
 Workflow tests cover shallow history and read-only execution. Confirm checks on the
 reviewed SHA. Revert only the new enforcement step to advisory if it blocks valid PRs.
@@ -251,6 +257,25 @@ pilot parents, then high-risk boundaries, then remaining unassigned files. For e
 path inspect public behavior, registration, callers, storage effects and direct tests.
 Reduce the baseline by the exact assigned paths. Do not hide residue under S7 or S8.
 Use these candidate cuts to start investigation. Existing parent definitions prevail.
+
+Ownership decision order (amended 2026-12-14 after the P3 pilots; see the archolith
+plan `menhir-section-map-revision-2026-12-14.md`):
+
+1. A file goes to the unit whose responsibility its code implements, including
+   backend modules: a `falkor_backend/` or `neo4j_backend/` module whose queries
+   serve one responsibility is owned by that unit, and the other backend's
+   counterpart is owned or watched by the same unit.
+2. Only the storage seam (driver, schema, composition facades, dialect, factories,
+   backend `__init__` facades) and modules that genuinely mix responsibilities go
+   to S7.1; every consuming unit watches them. Splitting a mixed module is a
+   separate refactor decision, never a P5 side effect.
+3. Each mapping PR states, per backend module, its owner and which rule applied.
+4. Every unit assigns or excludes (with a reason) the cross-cutting codes X01
+   erasure fence, X02 namespace isolation and X03 effective time.
+5. An MCP tool module is owned by the unit of the operation it exposes; S6.1 owns
+   registration, profiles, contracts, resources and transports, and watches tool
+   modules.
+6. A parent's Scope text in work-sections.md prevails over rule 1; its Code anchors are starting points only and never assign ownership.
 
 | Section | Candidate responsibilities under its existing subsections |
 |---|---|

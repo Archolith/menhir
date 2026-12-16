@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "S7.2.8",
+  "title": "Synchronous chat seam",
+  "responsibility": "make_sync_chat: the synchronous (system, user) to text callable for worker-thread jobs, built from the chat provider config with fail-fast SDK settings, usage announcement and breaker reporting. Owns src/menhir/infrastructure/sync_llm.py.",
+  "parent": "S7.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/sync_llm.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/circuit_breaker.py",
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/providers.py",
+    "src/menhir/infrastructure/openai_calls.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/sync_llm.py#make_sync_chat"
+  ],
+  "tests": [
+    "tests/infrastructure/test_cf190_sync_llm_fail_fast.py",
+    "tests/infrastructure/test_breaker_gaps_639_642.py",
+    "tests/test_api_routes.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/sync_llm.py: a local provider with no resolvable base URL raises instead of falling back to the public OpenAI endpoint (90-95)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/sync_llm.py: the OpenAI client is built with max_retries=0 and an explicit timeout (DEFAULT_REQUEST_TIMEOUT_S unless timeout_s is given) (102-107), lazily and under a lock scoped to construction (73-109)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/sync_llm.py: a call raises CircuitOpenError before sending while the bound breaker refuses (118-124)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/sync_llm.py: the request goes through create_chat_completion with on_send=_announce (140-155), so usage is announced only for a real send; a failed call completes its usage handle as failed (157-158)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/sync_llm.py: any exception is reported to the breaker through report_quota_refusal_threadsafe, which acts only on billing refusals (159-161)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/sync_llm.py: make_sync_chat returns None when the provider has no api_key or chat_model (60-63) or the openai client cannot be imported (65-69)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

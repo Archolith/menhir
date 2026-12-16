@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S1.2.5",
+  "title": "Edge invalidation guard",
+  "responsibility": "Veto an edge invalidation that would end a stored human edge, and record the conflicts it keeps.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#MenhirEdgeInvalidationHook.decide_edge_invalidation",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#invalidation_hook_kwargs",
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#record_kept_conflicts"
+  ],
+  "tests": [
+    "tests/test_edge_invalidation_guard.py",
+    "tests/test_edge_invalidation_guard_online.py",
+    "tests/test_edge_invalidation_statement_order.py",
+    "tests/test_edge_invalidation_statement_order_online.py",
+    "tests/test_edge_invalidation_statement_order_records.py",
+    "tests/test_edge_invalidation_statement_order_records_online.py",
+    "tests/test_edge_source_preserved_live.py",
+    "tests/infrastructure/test_falkor_tier1.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Any exception in the decision keeps the edge."
+    },
+    {
+      "id": "I2",
+      "text": "A non-human cause never ends a stored human edge; an edge created by the same call is not protected."
+    },
+    {
+      "id": "I3",
+      "text": "The statement-order check can only keep an edge, never end one."
+    },
+    {
+      "id": "I4",
+      "text": "Each stored-edge lookup is bounded by a timeout, and the conflict write is bounded by its own timeout."
+    },
+    {
+      "id": "I5",
+      "text": "Every kept edge is recorded as one conflict row per kept edge and cause edge, with a derived uuid so a repeat write is idempotent."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `decide_edge_invalidation` checks `_authority_keeps` before `_statement_order` and otherwise returns INVALIDATE, with any exception returning KEEP (144-157). `_authority_keeps` records a `KeptEdge` only for `contradiction` (185-187), whereas `_cause_said_earlier` records both statement-order reasons with `kept_by='statement_order'` (221-225). `_cause_said_earlier` applies only to `newer_candidate`/`contradiction`, treats missing times as no veto, and requires `cause_said < target_said` (198-214)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `_cause_source` uses the stored `r.source` whenever the cause edge is stored, even when that source is empty, and falls back to the per-call `state.source` only when the edge is not stored (252-261). `_stored_source` reads Neo4j by edge uuid within the edge's group id and caches by `(group_id, uuid)` per guard state (263-281), while `_stored_said` caches by `(group_id, uuid)` and applies `tenant_scope_params(group_id)` (227-243). `_STORED_EDGE_SOURCE_CYPHER` selects `r.source` by uuid with the tenant fragment and LIMIT 1 (58-60)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_edge_invalidation.py: `kept_conflict_rows` derives each row uuid with `uuid5(NAMESPACE_URL, 'menhir:edge-conflict:...')` and dedupes by that uuid via `setdefault` (326-356). `KEPT_CONFLICT_CYPHER` MERGEs on (kept_edge_uuid, cause_edge_uuid, group_id) rather than on that uuid, which it sets ON CREATE, sets `status='unresolved'` only ON CREATE, and on repeats only bumps `last_seen_at`/`seen_count` and appends a new `cause_episode_uuid` (72-92). `record_kept_conflicts_in_tx` propagates Cypher errors so the publish transaction rolls back (388-404), and `invalidation_hook_kwargs` raises RuntimeError when the installed Graphiti lacks `edge_invalidation_hook` and has no `**kwargs` (434-456). `GUARD_PRESERVED_EDGE_ATTRIBUTES` is `('source',)` and `guarded_preserved_edge_attributes_kwargs` always returns it non-empty, deduplicating only its own added guard names against `base`, so duplicates already present in `base` are kept (421-431)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

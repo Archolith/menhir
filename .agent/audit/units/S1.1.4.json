@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "S1.1.4",
+  "title": "Snapshot sync client",
+  "responsibility": "Build a bounded bundle of the local project structure and upload it to a remote Menhir (`menhir sync`).",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/sync.py",
+    "src/menhir/snapshot/archive_plan.py",
+    "src/menhir/snapshot/bundler.py",
+    "src/menhir/snapshot/observation.py",
+    "src/menhir/snapshot/observation_scan.py",
+    "src/menhir/snapshot/policy.py",
+    "src/menhir/snapshot/protocol.py",
+    "src/menhir/snapshot/protocol_digest.py",
+    "src/menhir/snapshot/protocol_records.py",
+    "src/menhir/snapshot/upload_client.py"
+  ],
+  "watches": [
+    "src/menhir/config/snapshot_mode.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/sync.py#sync",
+    "src/menhir/snapshot/bundler.py#build_plan",
+    "src/menhir/snapshot/bundler.py#write_bundle",
+    "src/menhir/snapshot/policy.py#SelectionPolicy.classify",
+    "src/menhir/snapshot/protocol.py#normalize_bundle_path",
+    "src/menhir/snapshot/upload_client.py#SnapshotUploader.upload"
+  ],
+  "tests": [
+    "tests/snapshot/test_snapshot_bundler.py",
+    "tests/snapshot/test_snapshot_protocol.py",
+    "tests/snapshot/test_upload_client_offline.py",
+    "tests/snapshot/test_upload_security.py",
+    "tests/snapshot/test_sync_cli.py",
+    "tests/snapshot/test_limit_boundaries.py",
+    "tests/snapshot/test_hostile_manifest.py",
+    "tests/snapshot/test_hostile_corpus.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Bundle paths are refused, never repaired: `normalize_bundle_path` rejects empty paths, backslashes, control characters, absolute paths, drive/UNC prefixes, `..` and `.` segments, empty segments, trailing dot or space, Windows-reserved names, paths over 1024 UTF-8 bytes and segments over 255 UTF-8 bytes; `BundlePathError.str` is the stable code only and the rejected path lives on `.path` for local client output (`src/menhir/snapshot/protocol.py:242-279`)."
+    },
+    {
+      "id": "I2",
+      "text": "Secret-risk labelling blocks the sync before any network call: `SelectionPolicy.classify` returns `REFUSE` for real dotenv files (basenames starting with `.env`, ending with `.env` or containing `.env.`, without a `.example/.sample/.template/.dist/.defaults` suffix), credential basenames (`.netrc`, `id_*`, `credentials.json`, `secrets.json/yaml`) and private-key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx`, `.asc`) unless the path is in `allowed_secret_paths`; `write_bundle` raises `BundlerError` while any refusal stands and `cli/sync.py` exits before constructing the uploader (`src/menhir/snapshot/policy.py:138-182`, `src/menhir/snapshot/bundler.py:482-486`, `src/menhir/cli/sync.py:339-340`)."
+    },
+    {
+      "id": "I3",
+      "text": "Size limits are enforced before allocation and again after decode: `build_plan` stops reading bundle candidates once the 20,000-file count is reached, keeps classifying the remaining paths so a later secret refusal is still found, and then refuses; it omits single files over 8 MiB, re-checking the size after the read, and aborts over the 256 MiB total; `write_bundle` re-hashes each file and refuses if the working tree changed; `SnapshotLimits.validate_chunk_bytes` rejects chunks over the 2 MiB hard ceiling before decode, and the receiver checks declared length against the planned size and the encoded length before decode and against decoded length and digest after it (`src/menhir/snapshot/protocol.py:205-233`, `src/menhir/snapshot/bundler.py:380-419`, `src/menhir/snapshot/bundler.py:496-508`, `src/menhir/snapshot/upload_client.py:298-312`, `src/menhir/snapshot/receive.py:453-491`)."
+    },
+    {
+      "id": "I4",
+      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every file-record path (omission paths are only checked to be strings, `src/menhir/snapshot/protocol.py:470-481`) and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:292-348`, `src/menhir/snapshot/protocol.py:376-442`)."
+    },
+    {
+      "id": "I5",
+      "text": "The server's chunk plan wins: `SnapshotUploader.upload` may request `chunk_bytes`, but uses the `chunk_bytes` and `total_chunks` returned by `begin_project_snapshot`, retries only once with no chunk size when the server rejects the declared size, and treats any other refusal as final (`src/menhir/snapshot/upload_client.py:349-393`)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/snapshot/archive_plan.py: `plan_archive` (104-201) is a pure decision over the zip central directory: it opens nothing on disk beyond the given Path or bytes, writes nothing, and raises BundleFormatError on the first violation instead of collecting them (6-8, 107-112). An unreadable archive raises ERR_ARCHIVE_UNREADABLE (113-120); the entry count is checked against limits.max_file_count before any per-entry work (125-131); every error carries a stable code and a fixed message that never echoes the attacker-chosen path (154, 159, 165)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/snapshot/archive_plan.py: the file count is checked before any per-entry work (125-131). Then per entry, in order: a positively non-regular entry (symlink, device, socket) is refused, while an archive from a non-Unix host or with no recorded mode type is accepted (85-101, 139-143); the archive's own name is re-normalised with normalize_bundle_path and a BundlePathError is re-raised as BundleFormatError with its code (150-155); a duplicate path and a collision of `collision_key` (src/menhir/snapshot/protocol.py:282) are refused rather than reconciled (157-166); the declared file_size is checked against max_file_bytes, then a per-entry expansion ratio above limits.max_expansion_ratio, with non-empty content declared from zero compressed bytes refused as an infinite ratio, then the running total against max_total_bytes (168-191). Declared sizes only refuse early and are never trusted as small; the writing half must still count bytes (22-25)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/snapshot/archive_plan.py: the plan keeps the normalised path as the name to write under and the raw archive name only for opening the entry; raw_name must not reach a log or an error (69-78, 195-199). Directories are skipped (81-82) and bytes input is wrapped in a BytesIO (115, 204-207). ERR_ARCHIVE_UNREADABLE and ERR_ARCHIVE_ENTRY_NOT_REGULAR are declared here, additive to the frozen protocol codes (56-60)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-52) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, but the server parser sorts records before hashing, so a mis-ordered manifest is normalized rather than refused (24, 36-40, 41-52; src/menhir/snapshot/protocol.py:414). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (55-61). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (64-77). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/snapshot/protocol_records.py: the wire record types are frozen dataclasses with as_json and no validation of their own: FileRecord (122-137), Omission (140-148), and GitProvenance (31-78), with OmissionReason as a plain constants class (105-119). `GitProvenance.from_mapping` parses untrusted input, returns defaults for a non-mapping, treats blank strings as absent and always forces quality back to self_reported so a client cannot claim trusted_automation (80-102, 94, 27-28); dirty is bool() of the raw value (93), so any truthy non-boolean such as the string 'false' reads as dirty. Provenance is a claim, never authorization, and tree_digest is the authoritative statement about the uploaded bytes (22-26, 57-62)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/snapshot/observation.py: `_validate` raises `ObservationError('observation.invalid')` through `_require` unless the key set equals `_FIELDS`, schema, scanner and policy equal the current versions, commit is empty or 40 or 64 lowercase hex, every cell fits its column kind and cap, flat and row tables are in non-decreasing order, closed-set labels, runners and stack roots are allowed, paths pass `_validate_paths`, symbol, endpoint, truncated and unread rows name scanned files, the parser set is `python` plus tree-sitter and tree-sitter-language-pack only when a file has a parser language, and coverage satisfies discovered >= eligible >= indexed == file count (134-136, 261-310). `encode_observation` validates, appends a sha256 digest of the canonical JSON and refuses a payload over MAX_OBSERVATION_BYTES (32 MiB); `decode_observation` requires bytes equal to the re-canonicalised JSON, a matching digest and a passing `_validate`; both map their failures to `observation.invalid` (313-338). `_parser_versions` raises `observation.parser_unavailable` when a parser package is not installed, and `encode_observation` calls it through `_project` before its try block, so that code is not rewritten to `observation.invalid` (178-185, 313-323). `observation_to_scan` re-validates the body and rebuilds a `ProjectScanResult` with the receiver's name and root_path (341-390)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/snapshot/observation_scan.py: `scan_observation` resolves the path strictly, requires a directory and refuses a `.gitignore` that is a symlink or larger than `_MAX_FILE_BYTES`, runs `ProjectScanner().scan`, then `_check_transfer_limits` refuses a scan with more discovered files than `PROVISIONAL_LIMITS.max_file_count`, a running sum of selected file sizes above `max_total_bytes`, or a file whose language has no available tree-sitter parser (28-49, 52-58). `ScanSelectionRefused` is re-raised as `ObservationScanError` with its own message, and `OSError`, `ScanReadError` and `ValueError` as `ObservationScanError('Could not scan project: ...')` (59-64). The module imports no staging or network code. Its one caller in src/menhir is `src/menhir/cli/sync.py` (215), by a function-local import."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

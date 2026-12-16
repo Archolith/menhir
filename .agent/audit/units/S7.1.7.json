@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S7.1.7",
+  "title": "MemoryGraphAdapter composition facade",
+  "responsibility": "The MemoryGraphAdapter dataclass that resolves a graph backend, composes every repository mixin and delegates schema, scalar-state and vector-index operations, plus the admission audit retry. Owns src/menhir/infrastructure/memory_graph_adapter.py; the mixin modules memory_graph_adapter_*.py are watched, not owned.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/memory_graph_adapter.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
+    "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+    "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py",
+    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+    "src/menhir/infrastructure/memory_graph_adapter_merge.py",
+    "src/menhir/infrastructure/memory_graph_adapter_personal.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
+    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/vector_indexes.py",
+    "src/menhir/infrastructure/view_write_repository.py",
+    "src/menhir/services/scalar_state_service.py",
+    "src/menhir/core/bootstrap.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/memory_graph_adapter.py#MemoryGraphAdapter",
+    "src/menhir/infrastructure/memory_graph_adapter.py#MemoryGraphAdapter.record_admission_audit",
+    "src/menhir/infrastructure/memory_graph_adapter.py#MemoryGraphAdapter.phase_one_schema_ready",
+    "src/menhir/infrastructure/memory_graph_adapter.py#MemoryGraphAdapter.bootstrap_phase_one"
+  ],
+  "tests": [
+    "tests/infrastructure/test_admission_audit_concurrency_online.py",
+    "tests/infrastructure/test_cf257_stale_claim.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: __post_init__ (154-182) resolves the backend with build_graph_backend(self.neo4j), then sets self.neo4j to backend.store and builds every sub-repository from the backend, including a memory-query repository with a fresh VectorIndexCatalog (159); the backend property is at 184-187."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: STRUCTURE_QUERY_TYPES (136-148) is a frozenset of eleven query types (comment 120-135)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: phase_one_schema_ready (193-212) delegates to the backend and forwards schema_only only when it is set; bootstrap_phase_one (327-330) forwards schema_only only when it is set, and retire_obsolete_indexes (332-335) and ensure_evidence_lifecycle_schema (337-340) are pure delegation."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: ensure_vector_indexes (342-347) passes embedding_dimensions to the backend; activate_scalar_state (230-237) delegates to self._typed_assertions.activate_scalar_state(), and its docstring (230-236) describes it as the scalar-state index creation path."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/memory_graph_adapter.py: record_admission_audit (349-392) shares one verdict_id across retries (365), retries ViewWriteConflict for at most _ADMISSION_AUDIT_MAX_ATTEMPTS=50 attempts or _ADMISSION_AUDIT_BUDGET_S=10.0 seconds (73-74) and raises on exhaustion (384-386), clears turn_evidence_uuid before a retry when fetch_turn_evidence returns None (387-390), and sleeps with jitter through the _sleep seam (75, 392)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

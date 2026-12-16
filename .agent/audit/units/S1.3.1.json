@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "S1.3.1",
+  "title": "Decay, compression & rehydration",
+  "responsibility": "Age PERSISTENT memories by freshness and sharpness, compress stale content to a summary after archiving it, restore it from a trusted base on rehydration, and run gated decay deletes only under the automatic-delete mode. It also owns the telemetry-sidecar archive reads that decay rehydration uses: src/menhir/infrastructure/telemetry/recall_store_archive.py.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/memory_types.py",
+    "src/menhir/infrastructure/consolidation_queries_decay.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+    "src/menhir/services/lifecycle_decay.py",
+    "src/menhir/services/lifecycle_models.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/consolidation_queries_core.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+    "src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+    "src/menhir/mcp/tools/ingest/close_memory.py",
+    "src/menhir/services/auto_mutation_policy.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/enrichment_steps_stamp.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/recall_support_rehydration.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin.apply_decay",
+    "src/menhir/services/lifecycle_decay.py#LifecycleDecayMixin.rehydrate_node"
+  ],
+  "tests": [
+    "tests/services/test_lifecycle_skip_guard.py",
+    "tests/test_decay_delete_bridges_live.py",
+    "tests/test_decay_delete_census.py",
+    "tests/test_decay_delete_saga.py",
+    "tests/test_decay_logic.py",
+    "tests/test_decay_rehydrate_base.py",
+    "tests/test_decay_rehydrate_online.py",
+    "tests/test_erasure_r2_lifecycle_online.py",
+    "tests/test_lifecycle_service.py",
+    "tests/test_llm_compression.py",
+    "tests/test_memory_type_policy.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Automatic deletion of a decayed memory never happens on its own: the should-delete decision is constant false and a delete runs only when the automatic-delete mode is on and through the journaled delete coordinator."
+    },
+    {
+      "id": "I2",
+      "text": "A memory's content is archived as a revision before it is replaced by its compressed form."
+    },
+    {
+      "id": "I3",
+      "text": "Decay candidates exclude non-PERSISTENT, harmful-automatic-mutation-blocked and rederive-pending nodes on both backends."
+    },
+    {
+      "id": "I4",
+      "text": "Rehydration restores content only from a trusted base and leaves a rederive-pending node with empty content."
+    },
+    {
+      "id": "I5",
+      "text": "Compress and decay writes carry the read epoch and fence key, so a write after an erasure seal or epoch bump is refused."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_archive.py: get_decay_original_content (22-50) and get_original_content (52-96) return the archived pre-compression text; services/lifecycle_decay.py calls the first (:161) and the second has no caller in src/menhir. An erasure vetoes the read (get_original_content 84-85) through _erasure_suppresses (12-20), which fails closed."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/memory_types.py: `should_compress` (52-80) and `should_delete` (82-108) return False for a decay_exempt type (58-59, 88-89) and when `_is_decay_eligible` (114-123) fails on scope other than PERSISTENT, user_flagged, or freshness other than ACTIVE (compress) or COMPRESSED (delete). `should_compress` also refuses at rehydration_count >= REHYDRATION_EXEMPT_COUNT, 3 (12, 62-63). Outside the target-date branch a missing sharpness refuses both transitions (71-72, 99-100), and compression or deletion needs days, sharpness and edge_count all strictly past the per-type thresholds (76-80, 104-108). Types with uses_target_date take `_target_date_compress` / `_target_date_delete` (65-66, 93-94, 125-140), which ignore sharpness and edge count and require target_date_passed plus idle days past the compress or gone window. `get_policy` falls back to the SEMANTIC policy for an unknown type name (218, 221-223)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/consolidation_queries_decay.py: `fetch_decay_candidates` (43-113) selects only PERSISTENT nodes at the requested freshness that pass harmful_automatic_mutation_allowed_cypher, are stale by recency, are below max_edge_count or are TEMPORAL, and are neither rederive_pending nor decay_exempt (63-71); the non-null sharpness filter is added only when max_sharpness is given (72), so the compress phase can see null-sharpness nodes and the delete phase cannot (54-59). `compress_node` (146-205) and `complete_rehydration` (254-311) take a node write lock (SET then REMOVE `_decay_compress_lock`) before the WHERE re-check (172-178, 284-290). Compress re-checks PERSISTENT/ACTIVE, not rederive_pending, not decay_exempt, harmful-mutation allowance, exact read content (and summary when content is blank) and recency before storing original_content and a summary digest (179-190); rehydration re-checks PERSISTENT/COMPRESSED, automatic-lifecycle protection and not rederive_pending, plus read_summary/read_base equality only when updated_content is given (291-296). Compress and a text-copying rehydration run through `execute_copy_fenced` with key_from_uuid=node_uuid, and `_updated_unless_fenced` turns a CopyFenced refusal into False (129-144, 202-205, 307-311); a state-only rehydration is a plain execute without the fence (303-306)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/consolidation_queries_decay.py: `bridge_and_delete` (342-410) is the only gated delete: it takes `_decay_delete_lock`, then re-checks harmful-mutation allowance and `_decay_delete_gate_cypher` (313-340; PERSISTENT/COMPRESSED, not rederive_pending or decay_exempt, same type as read, target date passed when required, recency no fresher than read, edge count and sharpness below the maxima and no higher than read, sharpness non-null, and incident relationship count and signatures equal to the before-snapshot) in the same statement that bridges and DETACH DELETEs (382-397). When bridge_cypher reports bridge_skipped the node is not deleted and the result carries deleted 0, bridge_skipped_hubs and reason bridge_cap_exceeded (393-396, 407-409); no row yields deleted 0 (399-400). `decay_delete_gate_passes` (412-450) applies the same gate read-only and passes only when the distinct bridge-eligible neighbour count is within MAX_BRIDGE_NEIGHBOURS (433-440)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py: `fetch_decay_candidates_falkor` (55-122) selects PERSISTENT nodes at the requested freshness with non-null recency before the cutoff, edge_count below max or type TEMPORAL, not rederive_pending, not decay_exempt, harmful-allowed and no retaining view (71-84), adding the sharpness condition only when max_sharpness is set (65-69, 120-121). `compress_node_falkor` (137-181) folds the retaining-view, harmful, PERSISTENT/ACTIVE, rederive_pending, decay_exempt, exact read content/summary and recency checks into one statement (151-168) and runs it via `execute_copy_fenced` with key_from_uuid=node_uuid (178-181); unlike the Neo4j twin it takes no explicit node lock. `complete_rehydration_falkor` (219-258) requires no retaining view, lifecycle protection, PERSISTENT/COMPRESSED and not rederive_pending, and the read_summary/read_base check applies only when updated_content is given (229-238); updated_content None executes plainly, otherwise it goes through `execute_copy_fenced` over the node plus source_uuids (252-258). `fetch_rehydration_state_falkor` (184-216) nulls content, original_content and the summary digest for a rederive_pending node and returns zero counts with null fence fields when no row exists (190-215)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py: `_check_decay_delete_gate_falkor` (23-85) passes only for a PERSISTENT COMPRESSED node with no retaining view, harmful-mutation allowance, not rederive_pending or decay_exempt, the read type, target date passed when required, recency before the cutoff and no later than read_recency, edge count and sharpness below the maxima and no higher than read, and non-null sharpness (43-57); it then requires the live incident-relationship signature count to equal read_rel_count and every read signature to be present (78-84). `bridge_and_delete_falkor` (193-249) reads the node's namespace fence key, falling back to 'default' when none is found (212-213), and holds `repo.fence_locks.hold([fence_key])`, the lock erasure seals and copy-fenced writes take, across the gate check, the eligible-neighbour read and the bridge-and-delete (214-249); a failed gate returns deleted 0 (229), and more neighbours than the cap makes `_create_bridges_for_removed_falkor` (142-150) create nothing and the node stays, with reason bridge_cap_exceeded (236-248). `_create_bridges_for_removed_falkor` also skips pairs that already share an adjacency edge (156-164). `decay_delete_gate_passes_falkor` (252-286) is the read-only counterpart and takes no lock. `_bridge_neighbor_read` (88-112) restricts neighbours to non-structural, non-derived, non-GONE, not-rederive_pending, same-tenant (and namespace-scoped when scoped) nodes outside the excluded list, and drops retired ones."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/pending_actions.py: `PendingActionStore._ensure_ready` (112-156) memoizes schema setup per resolved db_path in a class-level set behind a class lock with a double check (101-117, 156); it creates pending_actions with PRIMARY KEY (node_uuid, action) (121-135), runs the idempotent `_migrate_pending_actions_key` (40-84; returns False when the key is already (node_uuid, action) or the table is absent, otherwise rebuilds via rename, create, INSERT OR REPLACE and drop) and installs the erasure denylist via ensure_erasure_denylist (154). `upsert` (158-185) inserts with attempts=1 and on conflict increments attempts, coalesces context, source_uuid and failure_reason, overwrites failed_at with the new value (None when no failure_reason is given) and keeps created_at (173-184). `record_proposals` (187-214) inserts attempts=0 per row in one connection and on conflict refreshes only context and source_uuid, so a proposal never accrues attempts (206-210) and a denylist-ignored row drops alone (193-194, 201-212). `complete` (216-239) deletes only the named action, or every action of the node when action is None. `fetch_pending` (241-274) hides rows with attempts >= max_attempts (default 10) and orders by created_at ascending with a default limit of 50."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/lifecycle_models.py: the module holds constants and two frozen result dataclasses and defines no functions or I/O (35-88; it imports MEMORY_TYPE_POLICIES at line 16, which the decay-default minima at 55-63 use). ConsolidationResult (66-76) and DecayResult (79-88) are frozen outcome records. Promotion and batching constants are fixed: SHARPNESS_PROMOTE_THRESHOLD 0.5, PERSISTENT_EDGE_PROMOTE_THRESHOLD 3, ORPHAN_MAX_AGE_HOURS 4.0, batch sizes 10, DEMOTE_TTL_DAYS 14 (35-45), and SHARPNESS_COSINE_FLOOR 0.80 (53). The decay pre-filter defaults for compress and gone days are minima over the non-exempt MEMORY_TYPE_POLICIES computed at import, so IDENTITY never drives them, with fixed edge-count 5 and 3 and gone-sharpness 0.1 defaults (55-63)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

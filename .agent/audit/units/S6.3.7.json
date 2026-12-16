@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "id": "S6.3.7",
+  "title": "Bench-run inspection, bench-inspection/v1",
+  "responsibility": "Read-only inspection of LongMemEval bench runs under contract bench-inspection/v1: src/menhir/explorer/bench_runs.py is a compatibility facade re-exporting the split modules, src/menhir/explorer/bench_runs_core.py holds the shared constants, src/menhir/explorer/bench_runs_helpers.py the safe scalar parsing and dataclasses, src/menhir/explorer/bench_runs_checkpoint.py checkpoint parsing and symlink-safe run discovery, src/menhir/explorer/bench_runs_identity.py provenance identity resolution, src/menhir/explorer/bench_runs_catalog.py the filesystem catalog with fail-closed live-graph lineage, src/menhir/explorer/bench_runs_outcomes.py outcome filtering and the cached env provider, src/menhir/explorer/bench_runs_audit.py assertion-fold audit annotation and the memory inventory, src/menhir/explorer/bench_runs_reader.py the redacted task projection with live-graph queries, and src/menhir/infrastructure/bench_graph_reads.py the five namespace-scoped live graph queries behind the backend read_bench_graph_snapshot methods. It never writes to Neo4j.",
+  "parent": "S6.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/explorer/bench_runs.py",
+    "src/menhir/explorer/bench_runs_audit.py",
+    "src/menhir/explorer/bench_runs_catalog.py",
+    "src/menhir/explorer/bench_runs_checkpoint.py",
+    "src/menhir/explorer/bench_runs_core.py",
+    "src/menhir/explorer/bench_runs_helpers.py",
+    "src/menhir/explorer/bench_runs_identity.py",
+    "src/menhir/explorer/bench_runs_outcomes.py",
+    "src/menhir/explorer/bench_runs_reader.py",
+    "src/menhir/infrastructure/bench_graph_reads.py"
+  ],
+  "watches": [
+    "src/menhir/explorer/explorer_app_router.py",
+    "src/menhir/explorer/app.py",
+    "src/menhir/explorer/recall_packet_prototype.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+    "src/menhir/privacy.py",
+    "src/menhir/domain/assertion_operations.py"
+  ],
+  "entry_points": [
+    "src/menhir/explorer/bench_runs_catalog.py#BenchRunCatalog",
+    "src/menhir/explorer/bench_runs_reader.py#BenchRunTaskReader",
+    "src/menhir/explorer/bench_runs_outcomes.py#default_bench_run_provider",
+    "src/menhir/explorer/bench_runs_audit.py#annotate_assertion_fold_outcomes",
+    "src/menhir/infrastructure/bench_graph_reads.py#read_bench_graph_snapshot"
+  ],
+  "tests": [
+    "tests/test_explorer_bench_runs.py",
+    "tests/test_issue_80_bench_runs_resilience.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade and contract: src/menhir/explorer/bench_runs.py states contract bench-inspection/v1, reads only from the allowlisted MENHIR_BENCH_RESULTS_ROOT, never writes to Neo4j and never imports archolith_bench runtime code (:1-10), and re-exports the split-module names including privates for existing callers and tests (:30-51, __all__ :53-109). src/menhir/explorer/bench_runs_core.py holds logger menhir.explorer.bench_runs (:11), CONTRACT_VERSION bench-inspection/v1 (:14), _SAFE_COMPONENT ^[A-Za-z0-9._-]+$ (:17), _IDENTITY_FIELDS (:20-24), _TEXT_KEYS (:27-34), VALID_OUTCOMES {all, failed, passed, unscored} (:37) and _OUTCOME_PARAM_MAP PASSED/FAILED/NOT SCORED (:40-44)."
+    },
+    {
+      "id": "I2",
+      "text": "Safe parsing and dataclasses: src/menhir/explorer/bench_runs_helpers.py _safe_int returns the default for None, non-finite floats and malformed values (:14-31); _safe_score falls back to 1.0/0.0 from the correct flag for None, malformed or non-finite scores (:34-45); _is_safe_component applies _SAFE_COMPONENT (:48-49); _read_json rejects symlinks and returns None on missing, malformed or unreadable files (:52-61). BenchScore, BenchTask and BenchRun are dataclasses (:64-128), and _primary_outcome prefers the menhir_recall arm, else the first non-no_memory arm, else NOT SCORED, mapping correct to PASSED/FAILED (:131-152)."
+    },
+    {
+      "id": "I3",
+      "text": "Checkpoint parsing and safe discovery: src/menhir/explorer/bench_runs_checkpoint.py _parse_checkpoint_record accepts a nested result object or a flat record and coerces score/tokens through the safe helpers (:16-51); _read_checkpoint_scores returns {} for symlinked or missing files, accepts a JSON array or JSONL, skips bad lines, and prefixes task ids with lme- (:54-95). _safe_resolve rejects a symlink at any component, a final symlink, a path escaping the root, and a nonexistent path (:98-125). _discover_run_dirs supports root/run and root/group/run layouts, skips symlinks and unsafe names, requires a manifest.json list, and excludes duplicate run ids with a warning (:128-175); _read_provenance returns a dict or the first dict of a list, else {} (:178-184)."
+    },
+    {
+      "id": "I4",
+      "text": "Identity and checkpoint files: src/menhir/explorer/bench_runs_identity.py _get_identity merges only _IDENTITY_FIELDS, with latest_attempt fields winning over the nested identity object (:12-30); _get_provenance_value resolves a field across top-level, identity and latest_attempt with the same latest-attempt precedence (:33-47). _find_checkpoint_files collects non-symlink .checkpoint_*.jsonl files in the run dir and one non-symlink child level, plus a non-symlink run_manifest.json (:50-67)."
+    },
+    {
+      "id": "I5",
+      "text": "Catalog: src/menhir/explorer/bench_runs_catalog.py BenchRunCatalog treats a symlinked results root as unconfigured (root None) and otherwise resolves it (:29-40); is_configured requires a root directory (:50-52). _run_dir rejects unsafe run ids, rediscovers once, and resolves through _safe_resolve (:62-74). list_runs rediscovers, sorts by run-dir mtime descending, requires a manifest list, builds each run and applies live-graph lineage (:76-97); get_run returns a BenchRun with a source_warning when the manifest has no task array (:99-116). _build_run reads provenance identity, manifest tasks and checkpoint scores, counts arms, and starts graph_available False for the active run and None (artifact-only) otherwise (:181-340, :254-266)."
+    },
+    {
+      "id": "I6",
+      "text": "Live-graph lineage fails closed: src/menhir/explorer/bench_runs_catalog.py live_graph_source returns the run itself when active; a historical run may use the active graph only when source_graph_reused is true, reingested is false, graph_source_run_id equals the configured active run, the source run is active, and graph_container, graph_volume, fixture_sha256, fixture_count and namespace_prefix are all non-empty and equal on both runs (:125-163). _apply_live_graph_lineage then annotates REUSED ACTIVE GRAPH and marks its tasks graph_available False with a historical-score warning (:165-179)."
+    },
+    {
+      "id": "I7",
+      "text": "Outcomes and provider: src/menhir/explorer/bench_runs_outcomes.py _normalize_outcome returns a stripped value only when in VALID_OUTCOMES and otherwise all (:63-70); _outcome_from_primary maps PASSED/FAILED/NOT SCORED-or-None to passed/failed/unscored (:50-60); _filtered_task_ids, _outcome_counts and _nav_neighbors implement the all/passed/failed/unscored filter, counts and prev/next navigation (:16-47). default_bench_run_provider caches one catalog in _CACHED_CATALOG, requires MENHIR_BENCH_RESULTS_ROOT (unset or blank yields an empty catalog with a warning), and treats MENHIR_BENCH_ACTIVE_RUN_ID as optional, normalizing a non-empty whitespace-only value to None while an empty string passes through unchanged (:96-98, possible issue 4 of #1309); the module constant is at :13, the provider at :73-101."
+    },
+    {
+      "id": "I8",
+      "text": "Audit annotation and inventory: src/menhir/explorer/bench_runs_audit.py _read_audit opens the telemetry DB read-only (mode=ro, timeout 2.0), selects consolidation_audit events for the namespace, and returns only the latest pass matching an assertion id or source_key, with a warning when audit events exist but none match (:41-107). annotate_assertion_fold_outcomes marks binding-pending assertions not_folded and otherwise derives current/historical/superseded/not_materialized state and recorded/historical/not_materialized history from views and fold/abstain/expiry/stale_skipped audit events (:110-210). _build_memory_inventory derives absolute/delta/mixed/unknown per view via sets_value/adjusts_value and lists facts as content items (:213-276)."
+    },
+    {
+      "id": "I9",
+      "text": "Task reader and live graph reads: src/menhir/explorer/bench_runs_reader.py _redact_nested redacts string leaves under _TEXT_KEYS with reveal=False (:20-30). BenchRunTaskReader.get_task_detail returns None for an unsafe namespace, unknown run or unknown task, emits contract bench-inspection/v1, queries live only when live_graph_source_run_id and a repo provider exist, and redacts unless reveal (:40-132). _try_live_query re-raises GraphOperationNotImplemented, turns other failures and empty results into graph_available False warnings, and labels content LIVE BENCHMARK GRAPH or HISTORICAL SCORE + LIVE SOURCE GRAPH (:134-201); _query_live builds the snapshot via build_graph_backend(repo).read_bench_graph_snapshot, parses history payload/op_counts, annotates fold outcomes and source quotes, builds the memory inventory and typed recall packet, and resolves the telemetry DB only inside the results root and non-symlink (:203-326). src/menhir/infrastructure/bench_graph_reads.py read_bench_graph_snapshot runs the five namespace-parameterized evidence/assertions/views/history_views/facts queries (facts LIMIT 40) through store.execute (:7-116), imported by the watched neo4j timeline_replay.py:232 and falkor exports_reads.py:67 backends."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.3.6",
+    "S6.3.8",
+    "S2.2.1"
+  ],
+  "exclusions": []
+}

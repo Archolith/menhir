@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "S3.6.3",
+  "title": "Scalar View contributor drill-down",
+  "responsibility": "Let a client page the assertions behind a scalar_state View, or the entries of a scalar_history View, by view uuid, namespace-scoped and bounded.",
+  "parent": "S3.6",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/tools/recall/get_scalar_view_items.py",
+    "src/menhir/services/scalar_view_items.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_recall.py",
+    "src/menhir/core/backend_client_ops_recall.py",
+    "src/menhir/core/backend_protocol_recall.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/scalar_view_repository.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/services/recall_policies.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scalar_view_items.py#fetch_scalar_view_items",
+    "src/menhir/mcp/tools/recall/get_scalar_view_items.py#GetScalarViewItemsTool.endpoint",
+    "src/menhir/api/routes_recall.py#scalar_authority_contributors"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_09_scalar_state.py",
+    "tests/infrastructure/test_cf113_contributor_pagination.py",
+    "tests/test_api_response_scrub.py",
+    "tests/test_mcp_gateway.py",
+    "tests/test_scalar_view_collapse_drilldown.py",
+    "tests/test_scalar_view_items_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Page size is clamped to 1..50 and offset to at least 0."
+    },
+    {
+      "id": "I2",
+      "text": "A missing namespace resolves to the default silo, never an unscoped read."
+    },
+    {
+      "id": "I3",
+      "text": "With counting off, occurrence contributors stay hidden on every read."
+    },
+    {
+      "id": "I4",
+      "text": "A scalar_state View with contributors wins; otherwise scalar_history entries are returned; with neither the result is empty with kind None."
+    },
+    {
+      "id": "I5",
+      "text": "The tool is read-only at the readonly tier, and the REST contributor payload drops raw turn text."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
