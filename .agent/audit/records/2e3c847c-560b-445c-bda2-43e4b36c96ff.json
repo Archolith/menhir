@@ -1,0 +1,224 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "be47e8683bc0c9b2099206bbcaeda63fedba0d49",
+        "path": "src/menhir/domain/belief.py"
+      },
+      {
+        "blob": "4fccafb5bccea4e0a57724b2541860dcfaabb7ec",
+        "path": "src/menhir/domain/git_staleness.py"
+      },
+      {
+        "blob": "adaf5d4edb2253412cbc4cfcaaf98f8b8eed56bd",
+        "path": "src/menhir/domain/scalar_view_suppression.py"
+      },
+      {
+        "blob": "3ba14e6c296ca0a02fad9cb8c9b940750c66d05d",
+        "path": "src/menhir/domain/structure_temporal.py"
+      },
+      {
+        "blob": "dd4586af7ce5a7163821dd956498d8d6ee8dd972",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "2a17fe4c36cd73a20beb6beee2347628d7ad8426",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "6c3b49652a85dae45d86b94487101873b0a1c512",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "5b4f4fc81a6121b37f5465e9c6a558ce6416fb4e",
+        "path": "tests/test_cf136_parser_copies.py"
+      },
+      {
+        "blob": "e62c84a0735be387ab06be7b946c032690b11e32",
+        "path": "tests/test_high_wave8_domain_authority.py"
+      },
+      {
+        "blob": "e5c1316313507188db33e9813fcc5f55e4b95ce3",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/git_staleness.py",
+      "src/menhir/domain/projection_coverage_parity.py",
+      "src/menhir/domain/scalar_history.py",
+      "src/menhir/domain/scalar_state_fold.py",
+      "src/menhir/domain/scalar_view_authority.py",
+      "src/menhir/domain/scalar_view_freshness.py",
+      "src/menhir/domain/scalar_view_suppression.py",
+      "src/menhir/domain/structure_temporal.py",
+      "src/menhir/domain/temporal_intent.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/view_models.py",
+      "src/menhir/infrastructure/view_models_core.py",
+      "src/menhir/services/grounded_event_time.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/retrieval_oracles.py",
+      "src/menhir/services/scalar_projection_hash.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_cf136_parser_copies.py tests/test_high_wave8_domain_authority.py",
+        "result": "pass (37 passed)"
+      },
+      {
+        "command": "pytest -q tests/test_oracle_live_inputs_579_566.py",
+        "result": "not_run (live-inputs suite; skipped in offline pass)"
+      }
+    ],
+    "unit_definition_digest": "e60b596ac249238c030b7a03fdd275452377027ca96ae045fe6dbe0078cbdf47"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F01",
+      "audit": "X03",
+      "summary": "is_current_belief, matches_query(CURRENT_BELIEF), and temporal_role(as_of=None) enforce no now bound (reproduced offline: temporal_role(valid_at='2099-01-01', as_of=None) == CURRENT), treating future-dated and world-expired facts as current (temporal.py:107-109,143-185).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F02",
+      "audit": "A02",
+      "summary": "world_time_key and order_by_world_time compare raw ISO strings lexicographically instead of parsed UTC instants (temporal.py:188-206; duplicate of #1291).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F03",
+      "audit": "A03",
+      "summary": "temporal_role fails OPEN as CURRENT on unparseable as_of pivot (e.g. '2026-02-30') and skips unparseable fact bounds with zero observability distinction between absent and corrupted timestamps (temporal.py:43-53,170-185).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F04",
+      "audit": "A02",
+      "summary": "temporal_role checks expired_at is not None before as_of, contradicting was_known_at for still-believed facts at as_of and returning HISTORICAL (admitted under historical intent) for anachronistic post-pivot expired facts (temporal.py:168-182).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F05",
+      "audit": "A06",
+      "summary": "Empty-string expired_at='' and sentinel 'superseded' are treated as expired by is_current_belief/temporal_role but unexpired by was_known_at; format_temporal_provenance emits 'happened  [current]' for valid_at='' (temporal.py:109,130,168,223-235).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F06",
+      "audit": "X03",
+      "summary": "Date-only as_of pivot ('YYYY-MM-DD') parses to midnight 00:00:00Z, falsely rejecting same-day facts as NOT_YET_VALID/NOT_YET_KNOWN (temporal.py:53,114-134,171-182).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F07",
+      "audit": "A06",
+      "summary": "derive_edge_temporal_projection has non-deterministic equal-instant tie-break, unguarded int() casts that abort _attach_frontier_metadata, and fragile len(valid_raws)==active check that drops projection on deduplicated timestamps (temporal.py:254-287).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F08",
+      "audit": "A08",
+      "summary": "format_temporal_provenance hardcodes check_known_at=True and drifts from docstring ('stopped being true' vs 'stopped being true at ='); belief.py does not consume temporal.py and recall_policies.py duplicates temporal policy with a different vocabulary (temporal.py:16-19,209-236).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F09",
+      "audit": "A02",
+      "summary": "Watched recall_policies.py:_scalar_history_evidence_days_ago uses raw datetime.fromisoformat (failing on Neo4j [UTC] suffixes despite importing parse_iso8601) and _build_temporal_facts sorts created_at lexicographically; belief-time 'as of' queries route to world-time fold (recall_policies.py:241-249,360-369, temporal_intent.py:107-109).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "2e3c847c-560b-445c-bda2-43e4b36c96ff/F10",
+      "audit": "A11",
+      "summary": "Zero tests for is_current_belief, world_time_key, order_by_world_time, format_temporal_provenance, unparseable as_of, expired_at+as_of, or derive_edge_temporal_projection edge cases.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2e3c847c-560b-445c-bda2-43e4b36c96ff",
+  "reviewed_at": "2026-12-15T16:53:13Z",
+  "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.3.3; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.3.3",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "pass",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "pass",
+    "A05": "pass",
+    "A06": "fail",
+    "A07": "pass",
+    "A08": "fail",
+    "A09": "pass",
+    "A10": "pass",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "pass",
+    "A15": "pass",
+    "X01": "pass",
+    "X02": "pass",
+    "X03": "fail"
+  }
+}

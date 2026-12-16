@@ -1,0 +1,220 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "04e625d99be8b8101c2eb916cc93555a7c50e4fd",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "23073351b8cbecabaa7c430bcfee38bf43c7fefd",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "e8b26412fc91c1af43dad32bdf2e2511ed74f786",
+        "path": "src/menhir/infrastructure/git_binding.py"
+      },
+      {
+        "blob": "04ac45e055c19e50a9071214871ef9b445b1ae6e",
+        "path": "src/menhir/infrastructure/graph_structure_reads.py"
+      },
+      {
+        "blob": "dce208db4056630ef19c356ecc6de7ce33de5c89",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "31298bb25770a5166e96fef37b654a74ce0c8fc5",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "ef39a490a5a5ba505f48f1ff4e1abaa0365f4a95",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "4868a6be231e3b1baf8214ebaff2827e27003a71",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "6e72864f18df756dec18e3eb5d3f7bd2abe0e8f4",
+        "path": "src/menhir/infrastructure/structure_write_fence.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "dc25a1e88c504853dcefa57a2ea12025da734447",
+        "path": "src/menhir/mcp/tools/ops/get_beacon_evidence.py"
+      },
+      {
+        "blob": "c49c1e6f33d2be8178ad2f25fb834ff85feac25b",
+        "path": "src/menhir/services/beacon_compat.py"
+      },
+      {
+        "blob": "7220a48978ed1fa4d3f9d4c63a8b3f675cbfdd9b",
+        "path": "src/menhir/services/beacon_evidence.py"
+      },
+      {
+        "blob": "ba59ed4a5af01042a782ce86d0ecc5819097968f",
+        "path": "src/menhir/services/beacon_generation.py"
+      },
+      {
+        "blob": "280f13f4b7fb21d3f4be716af78f9c7803ae5009",
+        "path": "tests/test_beacon_evidence.py"
+      },
+      {
+        "blob": "7f52d7882e970234ee0cdd6da4fbef9942570521",
+        "path": "tests/test_beacon_provider.py"
+      },
+      {
+        "blob": "f34e304ea3006ee8966a8d9ac8ba914083d09552",
+        "path": "tests/test_beacon_provider_lookup.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/beacon_generation.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_beacon_evidence.py tests/test_beacon_provider.py tests/test_beacon_provider_lookup.py",
+        "result": "pass (74 passed)"
+      }
+    ],
+    "unit_definition_digest": "1bb9b01eade52db26b443e48ad514116bea4dd5a7a2638e9ebfa9f5ce67b87f9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F01",
+      "audit": "A06",
+      "summary": "build_provider_evidence validates by unique project_id then queries overview/documents/files by display name (structure_project) only, mixing content across same-named checkouts/forks/superseded silos; capture_evidence guard uses LIMIT 1 without root_path (beacon_evidence.py:280-322,452-486, graph_structure_reads.py:89-219).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F02",
+      "audit": "A03",
+      "summary": "_provider_guard and list_indexed_repositories ignore ProjectIdentity.state ('conflicted'/'superseded'), continuing to serve evidence for conflicted/retired identities and causing false repository-lookup ambiguity after identity_action='new' (beacon_evidence.py:391-438, structure_queries_index.py:194-264).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F03",
+      "audit": "A08",
+      "summary": "GetBeaconEvidenceTool (ToolScope.GLOBAL) fails with HTTP 403 for namespace-pinned clients over BackendClient because query_structure is absent from PINNED_GLOBAL_OPERATIONS and lacks a namespace parameter (get_beacon_evidence.py:47-85, routes_handlers.py:280-321).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F04",
+      "audit": "A02",
+      "summary": "BaseTool.execute appends plain-text '[background-error] ...' lines to GetBeaconEvidenceTool's JSON string when client warnings are buffered, corrupting machine-parsed JSON (get_beacon_evidence.py:47,89, contracts_tool.py:275-278).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F05",
+      "audit": "A06",
+      "summary": "capture_evidence (v1.0) does not filter source=='document-ingest' documents (admitting unverified out-of-repo absolute host paths under scan_fingerprint), and build_provider_evidence structure.entities['document'] still counts document-ingest nodes (beacon_evidence.py:285-299,454-462).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F06",
+      "audit": "A05",
+      "summary": "Stale/crashed ProjectIdentity.active_writers entries have no expiry/reaping and permanently block Beacon evidence; build_provider_evidence fence_keys omits name/root_path (beacon_evidence.py:194,426,488-491, structure_write_fence.py:296-326).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F07",
+      "audit": "A07",
+      "summary": "read_git_state/_git_output omits git_binding.py hardening flags (-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=devnull) and converts git failures/timeouts into '' (masquerading as unborn HEAD and passing freshness guards) (beacon_evidence.py:126-155).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F08",
+      "audit": "A02",
+      "summary": "normalize_repository produces double-slash 'github.com//org/shop' for SCP URLs with leading slash (reproduced offline: 'git@github.com:/org/shop.git'); v1.0/v1.1 primary_language drift; empty indexed_repository allowed; write_evidence_document leaks temp file on write error (beacon_evidence.py:336,376-388,428-438,553-559).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F09",
+      "audit": "A10",
+      "summary": "capture_evidence + require_evidence_guard run two full ProjectScanner().scan() AST/Tree-sitter passes just for scan_fingerprint; dump_evidence is test-only in __all__; docs/agent-usage.md:207 cites stale SCANNER_SCHEMA_VERSION 10 (actual 12) (beacon_evidence.py:218).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F10",
+      "audit": "A11",
+      "summary": "All 3 test suites mock the graph reader/backend, missing same-name project collisions, ProjectIdentity.state, BackendClient pinned 403, buffered warning JSON corruption, document-ingest rows, indexed_repository fence drift, and leading-slash SCP URLs.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "199c01e4-c681-4f7f-bf25-5f16283ae530",
+  "reviewed_at": "2026-12-15T21:59:37Z",
+  "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.5.6; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.5.6",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "pass",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "pass",
+    "A05": "fail",
+    "A06": "fail",
+    "A07": "fail",
+    "A08": "fail",
+    "A09": "pass",
+    "A10": "fail",
+    "A11": "fail",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "pass",
+    "A15": "pass",
+    "X01": "pass",
+    "X02": "pass",
+    "X03": "pass"
+  }
+}

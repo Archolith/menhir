@@ -1,0 +1,189 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "711e0a12d980bdc79e65793a85f4c105987c9425",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "ddddb87074503c2914d3b4e4fe7550334bf74b03",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "6864a29440096676eae874bdf8c5f2bc45cf6947",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "79ed8becf0ca9d7298a19106043a2787138f51f1",
+        "path": "src/menhir/services/recall_pipeline.py"
+      },
+      {
+        "blob": "dd372e6cc6866407894df0e676ad86a43557111f",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "f57dad797c8679f9fd475ad475fc51d770c48584",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "f8f572d130dc281685f25d8116c5a4edfb69cca7",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "d426513d20b52a3e33dab01f0269a05111fcfece",
+        "path": "tests/test_production_runtime_surface.py"
+      },
+      {
+        "blob": "91c834e6a78dbfb8dca565de646ab5f7f2630f8f",
+        "path": "tests/test_recall_service.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/services/context_builder.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_production_runtime_surface.py tests/test_recall_service.py",
+        "result": "pass (141 passed, 2 skipped)"
+      }
+    ],
+    "unit_definition_digest": "42a7109ee07c2604778e69ce369ba31299b5a423408a3be8442a57d2d7e7e828"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F01",
+      "audit": "A03",
+      "summary": "cli/bootstrap.py constructs RecallService without read_only=True while ContextBuilderService omits update_access=False, causing read-only CLI hooks to mutate graph access state (touch_retrieved_nodes, increment_edge_weights) on every turn (cli/bootstrap.py:1,112-127, recall_service.py:99,148).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F02",
+      "audit": "A07",
+      "summary": "Secret scrubbing (#577) is incomplete on RecallService.recall() (scrub_recall_result omits authority_layer, review_reason, verifier_evidence, note, query_hint, trace) and completely absent on recall_history/recall_timeline (recall_service.py:104-154, recall_secret_guard.py:47-62).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F03",
+      "audit": "A02",
+      "summary": "When cross-encoder rerank is off or fails (rerank is None), leading authority verdicts are neither protected by _cut_keeping nor pruned from authority_layer when top_results is sliced (recall_pipeline_run.py:1619-1637).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F04",
+      "audit": "X02",
+      "summary": "scalar_history advisory lane bypasses G17 query_subjects cross-subject gate (recall_pipeline_run.py:1210-1316); label_and_collapse_self_tiers is skipped for default silo namespace=None (line 1688); namespace='' drops all default-silo candidates in _memory_admitted.",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F05",
+      "audit": "X02",
+      "summary": "Asymmetric unscoped (namespace=None) behavior: run_recall pins scalar views to 'default' while run_recall_timeline returns scalar history views across all namespaces (recall_pipeline_history.py:111-119, timeline_service.py:478-484).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F06",
+      "audit": "A04",
+      "summary": "run_recall finally block calls source_memory_task.cancel() without awaiting; RecallSupportMixin.shutdown sets no closed flag so concurrent recall() can spawn new _rehydration_tasks after shutdown; background start_model_fetch mutates RecallService.rerank_model_dir across threads (recall_pipeline_run.py:117-119, recall_support.py:153-173, recall_service.py:100).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F07",
+      "audit": "A08",
+      "summary": "RecallService.recall() lacks limit<=0 / candidate_k<=0 validation (limit=-1 slices pending_fallback[:-1]); UnavailableGraphitiClient lacks search_ranked_by_method (trace=True raises AttributeError); most except Exception blocks swallow _PROGRAMMING_ERRORS (recall_service.py:104-151, recall_pipeline_run.py:157-159,1617).",
+      "issue_number": null,
+      "resolution": null
+    },
+    {
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F08",
+      "audit": "A09",
+      "summary": "RecallService dataclass defaults invert MemorySettings defaults (scalar_view_authority/scalar_history/counting/inferred_self all OFF); 4 counting/lead flags unwired in bootstrap; core/bootstrap passes ingest_service/lifecycle_service even when read_only=True; ~25 dead imports and stale docstrings in recall_service.py:7-58,81-97.",
+      "issue_number": null,
+      "resolution": null
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "30bc65d0-22b9-424b-8ab6-0d718e39a649",
+  "reviewed_at": "2026-12-15T21:59:37Z",
+  "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Snapshot template for S3.5.5; complete verdicts, findings and unknowns before filing.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.5.5",
+  "unknowns": [],
+  "verdicts": {
+    "A01": "pass",
+    "A02": "fail",
+    "A03": "fail",
+    "A04": "fail",
+    "A05": "pass",
+    "A06": "pass",
+    "A07": "fail",
+    "A08": "fail",
+    "A09": "fail",
+    "A10": "pass",
+    "A11": "pass",
+    "A12": "pass",
+    "A13": "pass",
+    "A14": "pass",
+    "A15": "pass",
+    "X01": "pass",
+    "X02": "fail",
+    "X03": "pass"
+  }
+}
