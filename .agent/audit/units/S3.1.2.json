@@ -43,7 +43,7 @@
     },
     {
       "id": "I2",
-      "text": "weighted_rrf_multi admits every fused hit as the single rank-affecting source VECTOR, while contributing_sources records the full set of lanes that produced the candidate. In recall active fusion, a pre-existing admission source (for example PENDING) is retained and FACET is added only to contributing_sources; FACET never grants floor exemption."
+      "text": "weighted_rrf_multi admits every fused hit as the single rank-affecting source VECTOR, while contributing_sources records the full set of lanes that produced the candidate. In recall active fusion, a pre-existing admission source (for example PENDING) is retained and FACET is added only to contributing_sources, which grants no floor exemption because scoring tests the admission source (src/menhir/services/scoring_service.py:97). A candidate whose admission source is FACET is floor-exempt (src/menhir/domain/retrieval_tuning.py:154-164)."
     },
     {
       "id": "I3",

@@ -55,7 +55,7 @@
     },
     {
       "id": "I5",
-      "text": "start_model_fetch returns None (no thread) when the target is None, rerank is disabled, an explicit model dir is set, or auto download is off. Otherwise there is one fetch thread per process: a later call appends its target to _fetch_targets and joins the running thread. A target's rerank_model_dir is assigned only after fetch_pinned_model and load_reranker both succeeded, so recall never sees a dir that cannot load; a RerankDigestMismatch gets exactly one forced re-download, and every failure is logged and never raised, leaving recall on the RRF floor."
+      "text": "start_model_fetch returns None (no thread) when the target is None, rerank is disabled, an explicit model dir is set, or auto download is off. Otherwise there is one fetch thread per process: a later call appends its target to _fetch_targets and joins the running thread. A target's rerank_model_dir is assigned only after fetch_pinned_model and load_reranker both succeeded, so recall never sees a dir that cannot load; a RerankDigestMismatch gets exactly one forced re-download, and every failure inside the fetch thread is logged and never raised, leaving recall on the RRF floor; if the thread itself cannot start, the fetch state is cleared and the exception is raised to the caller without a log line."
     },
     {
       "id": "I6",

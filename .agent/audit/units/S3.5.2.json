@@ -41,7 +41,7 @@
     },
     {
       "id": "I2",
-      "text": "Both MCP tools normalise workspace and namespace with strip() or None (read_flagged_memories.py:83-84; recall_context_memories.py:91-92) so the record side and the check side derive the same key (CF-238). The key is derived from the selection key returned by bootstrap_selection, not from the raw workspace string. The content reads in recall_context_memories use the unstripped namespace or None (:130, :136, :162) while the receipt uses the stripped value."
+      "text": "Both MCP tools normalise workspace and namespace with strip() or None (read_flagged_memories.py:83-84; recall_context_memories.py:91-92) so the record side and the check side derive the same key (CF-238). The receipt key uses that stripped workspace and namespace as two separate values, not the selection key returned by bootstrap_selection. The content reads in recall_context_memories use the unstripped namespace or None (:130, :136, :162) while the receipt uses the stripped value."
     },
     {
       "id": "I3",
@@ -61,7 +61,7 @@
     },
     {
       "id": "I7",
-      "text": "POST /flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt on the raw workspace plus that namespace (api/routes_bootstrap.py:44, :56-58). The stray POST /context (:152-174) is a wrapper over backend.build_context: an invalid preset becomes 422 and the namespace is _resolve_namespace(request, body.namespace). It belongs to the S3.5.1 operation but is filed here with its module."
+      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt on the raw workspace plus that namespace (api/routes_bootstrap.py:44, :56-58). The stray POST /context (:152-174) is a wrapper over backend.build_context: an invalid preset becomes 422 and the namespace is _resolve_namespace(request, body.namespace). It belongs to the S3.5.1 operation but is filed here with its module."
     }
   ],
   "audits": [
