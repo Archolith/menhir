@@ -23,7 +23,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import effective_state_cypher
-from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, non_derived_view_cypher
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.memory_queries import (
@@ -267,6 +267,9 @@ def get_session_episode_neighbors_falkor(
         menhir_queue_episode_cypher("n"),
         "n.processing_state IS NOT NULL",
         "n.processing_state <> 'FAILED'",
+        # Property-only erase fence (S3.1.4/F02). The ErasureMarker fence is not added here:
+        # Falkor reads use OPTIONAL MATCH for it, which needs an online-proven query shape.
+        EPISODE_NOT_ERASED,
         non_structural_memory_cypher("n"),
         _episodic_visibility_falkor("n"),
     ]

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter, PolicyStampResult
 
@@ -404,10 +405,10 @@ def test_fetch_recent_memories_excludes_structure_and_scopes_namespace() -> None
     assert "'directory:'" in query
     assert "'file:'" in query
     assert "'project:'" in query
-    assert "coalesce(n.namespace, 'default') = $namespace" in query
+    assert tenant_scope_cypher("n") in query
     assert neo4j.calls[0]["params"] == {
         "limit": 4,
-        "namespace": "archolith",
+        **tenant_scope_params("archolith"),
     }
 
 

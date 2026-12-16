@@ -1,3 +1,24 @@
+## 2026-12-15 - Fix: enum strings, Neo4j timestamps and namespace trimming in recall (S3 audit F1, F2)
+
+- `NodeScope`, `FreshnessState` and `ProcessingState` are now `StrEnum`, so `str()` gives the stored value (`SESSION`, not `NodeScope.SESSION`). Scope and freshness checks that fell back to an enum default were comparing against the wrong text.
+- The observation ordering and scalar-history recency reads parse timestamps with `parse_iso8601`, which accepts Neo4j's `[UTC]` suffix.
+- `recall_context_memories` uses the trimmed namespace for every content read, matching its receipt key.
+- `ScopeOracle` takes its dimensions from `SCOPE_DIMENSIONS` instead of its own list.
+
+## 2026-12-15 - Fix: erase fences and tenant scope on bootstrap, recent and neighbour reads (S3 audit R2, R4)
+
+- Session-neighbour reads, bootstrap pins and the recent-memories lane skip erased episodes.
+- The relevant-pending read returns only Menhir's own queue episodes, not evidence-projection nodes.
+- The recent-memories lane uses the shared tenant predicate, so rows that carry only `group_id` and both default-silo spellings match.
+- Not covered: the `ErasureMarker` half of the fence on bootstrap pins, the recent lane and FalkorDB neighbours, which needs a live-tested query shape.
+
+## 2026-12-15 - Fix: scalar View reads match both default-silo spellings (S3 audit R5-R7)
+
+- Scalar View list, slot, history and drill-down reads use the shared tenant predicate, so default-silo Views stored as `default` are found when the caller passes an empty namespace, and the reverse. When a slot has a current View under both spellings, the slot read returns the caller's.
+- `related_attributes` ignores case and padding, so a slot is no longer treated as its own newer rival.
+- MCP `recall_timeline` now returns `invalid_at`, `expired_at` and `time_basis` on facts and `episode_uuid` on history entries.
+- Not changed: View keys still include the spelling, so a slot written under both keeps two current Views until the spellings are unified, and `retire_counters_superseded_by_scalar` still matches one spelling.
+
 ## 2026-12-15 - Fix: empty temporal stamps and malformed fact counts (S3 audit F3, R1)
 
 - `domain/temporal.py` now treats an empty-string stamp as absent in `is_current_belief`, `temporal_role` and `format_temporal_provenance`, as `was_known_at` already did. An empty `expired_at` used to make a current fact read as historical.

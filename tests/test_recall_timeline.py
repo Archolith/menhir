@@ -786,8 +786,10 @@ def test_recall_visible_scalar_history_query_applies_visibility() -> None:
     _Repo(neo4j).list_recall_visible_scalar_history_views(subject_uuid="entity-1", namespace="ns")
     query, params = neo4j.calls[0]
     assert default_recall_visibility_cypher("n", native=False) in query
-    assert "view_kind:'scalar_history'" in query and "n.group_id = $ns" in query
-    assert params == {"u": "entity-1", "ns": "ns"}
+    from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+    assert "view_kind:'scalar_history'" in query and tenant_scope_cypher("n") in query
+    assert params == {"u": "entity-1", **tenant_scope_params("ns")}
 
 
 @pytest.mark.asyncio

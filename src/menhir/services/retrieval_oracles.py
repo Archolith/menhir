@@ -29,7 +29,7 @@ from menhir.domain.oracles import (
     RetrievalOracle,
 )
 from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
-from menhir.domain.scope import MemoryScope, scope_conflict
+from menhir.domain.scope import SCOPE_DIMENSIONS, MemoryScope, scope_conflict
 from menhir.domain.temporal import FactTemporal, TemporalRole, temporal_role
 from menhir.domain.self_reinforcement import ANCHOR_KINDS, SELF_SOURCE_KINDS
 
@@ -133,7 +133,7 @@ class ScopeOracle:
                 source_family=self.source_family, note=f"scope_conflict={','.join(dims)}",
             )
         # no conflict: SUPPORT if any scope dimension was shared, else MISSING.
-        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in ("repo", "project", "branch", "namespace"))
+        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in SCOPE_DIMENSIONS)
         return OracleResult(
             oracle=self.name, probability=1.0 if shared else 0.0,
             confidence=1.0 if shared else 0.5,

@@ -548,14 +548,14 @@ class IngestIntakeMixin:
                 await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, episode_uuid))
             if row is None:
                 return None
-            # ProcessingState is a (str, Enum) mixin. str(ProcessingState.READY) returns
+            # ProcessingState was a (str, Enum) mixin, whose str(ProcessingState.READY) was
             # the qualified repr "ProcessingState.READY", not the value "READY" -- so
             # wrapping in str() here (as this used to) made the membership check below
             # never match, and this method would always poll for the full timeout_s
             # regardless of the row's actual state. Compare the raw value directly:
             # this matches whether the row holds the enum member itself or a plain
             # string "READY"/"FAILED" (e.g. round-tripped through a real Neo4j driver),
-            # since str-mixin enums compare equal to their string value either way.
+            # since StrEnum members compare equal to their string value either way.
             if row.get("processing_state") in (ProcessingState.READY, ProcessingState.FAILED):
                 return row
             await asyncio.sleep(poll_interval_s)
@@ -641,8 +641,8 @@ class IngestIntakeMixin:
                     error="the queued episode was not found while waiting for enrichment",
                 )
 
-            # Same fix as wait_for_episode_processing above: ProcessingState is a
-            # (str, Enum) mixin, and str(ProcessingState.READY) returns the qualified
+            # Same fix as wait_for_episode_processing above: ProcessingState was a
+            # (str, Enum) mixin, and str(ProcessingState.READY) gave the qualified
             # repr "ProcessingState.READY", not the value "READY" -- so comparing that
             # wrapped string against the enum members below could never match, and
             # ingest_episode always fell through to reporting QUEUED even when the

@@ -101,7 +101,6 @@ BASELINE: dict[str, int] = {
     "infrastructure/memory_queries_core.py": 1,
     "infrastructure/memory_queries_flagged.py": 3,
     "infrastructure/memory_queries_overview.py": 3,
-    "infrastructure/scalar_view_repository.py": 8,
     "infrastructure/temporal_repository.py": 1,
     "infrastructure/todo_repository_read.py": 2,
     "infrastructure/todo_repository_search.py": 1,
@@ -156,8 +155,10 @@ def test_the_detector_is_not_vacuous() -> None:
     # #1158 converted the moved tenancy predicates to the shared builder.
     # Namespace-erase normalized-key conversion dropped core (12->1) and erase (2->0), and S1
     # batch 08 converted 4 more predicates to fence_key_cypher; the floor is the merged census.
-    assert sum(census.values()) >= 46, (
-        f"detector found only {sum(census.values())}; expected ~51 after the namespace-erase "
+    # Floor lowered 46 -> 40 when scalar_view_repository's 8 raw group_id reads moved to the shared
+    # tenant_scope_cypher (default-silo spelling fix).
+    assert sum(census.values()) >= 40, (
+        f"detector found only {sum(census.values())}; expected ~42 after the namespace-erase "
         "normalized-key conversion and S1 batch 08 (~69 after #1158, ~92 after CF-158)"
     )
 

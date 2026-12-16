@@ -422,6 +422,10 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             menhir_queue_episode_cypher("n"),
             "n.processing_state IS NOT NULL",
             "n.processing_state <> 'FAILED'",
+            # Same erase fences as search_episode_embeddings: a neighbor must not leak erased or
+            # marker-sealed episode text (S3.1.4/F02).
+            EPISODE_NOT_ERASED,
+            EPISODE_NOT_MARKED,
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher("n", native=False),
         ]

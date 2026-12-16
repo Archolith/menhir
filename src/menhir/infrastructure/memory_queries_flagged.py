@@ -82,7 +82,10 @@ def _flagged_pin_filter(
     where = ["(n:Entity OR n:Episodic)",
              "coalesce(n.user_flagged, false) = true",
              "n.bootstrap_scope IN $allowed_scopes",
-             non_structural_memory_cypher("n")]
+             non_structural_memory_cypher("n"),
+             # S3.5.2/F01: property-only erase fence (the ErasureMarker half needs an online-proven
+             # shape on FalkorDB, so it is not added here).
+             EPISODE_NOT_ERASED]
     if include_visibility:
         where.append(default_recall_visibility_cypher("n", native=False))
     params: dict[str, Any] = {"allowed_scopes": allowed_scopes}

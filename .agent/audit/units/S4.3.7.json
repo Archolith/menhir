@@ -42,7 +42,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Create-time trust (R9-lite): decide_status returns CANDIDATE for ArtifactSource.LLM regardless of promotable evidence, and for HUMAN returns TRUSTED only when has_promotable_evidence is true, otherwise CANDIDATE (src/menhir/domain/artifacts.py:111-118). Promotable means any evidence kind not in NON_PROMOTING_EVIDENCE={'agent_inference'} (:40-41, :106-108); EVIDENCE_KINDS and STRUCTURAL_EVIDENCE are {'git','test','user','log','agent_inference'} and {'git','test'} (:34-35). scope_for_status maps CANDIDATE to NodeScope.CANDIDATE and every other status to PERSISTENT (:96-103), whose values are CANDIDATE/SESSION/PERSISTENT/PROMOTED (src/menhir/domain/models.py:21-25)."
+      "text": "Create-time trust (R9-lite): decide_status returns CANDIDATE for ArtifactSource.LLM regardless of promotable evidence, and for HUMAN returns TRUSTED only when has_promotable_evidence is true, otherwise CANDIDATE (src/menhir/domain/artifacts.py:111-118). Promotable means any evidence kind not in NON_PROMOTING_EVIDENCE={'agent_inference'} (:40-41, :106-108); EVIDENCE_KINDS and STRUCTURAL_EVIDENCE are {'git','test','user','log','agent_inference'} and {'git','test'} (:34-35). scope_for_status maps CANDIDATE to NodeScope.CANDIDATE and every other status to PERSISTENT (:96-103), whose values are CANDIDATE/SESSION/PERSISTENT/PROMOTED (src/menhir/domain/models.py:24-28)."
     },
     {
       "id": "I2",
