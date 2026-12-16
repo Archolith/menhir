@@ -1,0 +1,277 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7bf8f4326efc05a2c30619834197ae8f36e9fffc",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "1aa95340f35f5fecedc780edca76424a7957c4a9",
+        "path": "src/menhir/core/backend_protocol_structure.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "ca1f494d7e336cd400d7ef24da1d45b7e7dafb49",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+      },
+      {
+        "blob": "c1eb4de67022e7b6983f77dd0a5c079ea7652a7f",
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py"
+      },
+      {
+        "blob": "5d14d32666471388cbc1378d7ae9e31bfa8f7e64",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+      },
+      {
+        "blob": "15e79efba3e6819626aca453a65874462e09174d",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py"
+      },
+      {
+        "blob": "c63e9b853430d512b8c38743a51563c4f446a62b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "dfc6aad17c412a1f6a4aa6c556a4c9ec8cc8b16e",
+        "path": "src/menhir/mcp/formatters_core.py"
+      },
+      {
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03",
+        "path": "src/menhir/mcp/formatters_queue.py"
+      },
+      {
+        "blob": "80553cb55c96d3553319ed35ea70d6a1f2d9d1fb",
+        "path": "src/menhir/mcp/tools/__init__.py"
+      },
+      {
+        "blob": "55937ee799da2488290c33f50444c004dd5d06e9",
+        "path": "src/menhir/mcp/tools/conflict/__init__.py"
+      },
+      {
+        "blob": "93d136d1be7555ee5f605889430d7d63103d17f2",
+        "path": "src/menhir/mcp/tools/conflict/list_conflicts.py"
+      },
+      {
+        "blob": "51e0c87fbf1b9040426b2139338a0992d1c14f0f",
+        "path": "src/menhir/mcp/tools/conflict/resolve_conflict.py"
+      },
+      {
+        "blob": "0fe6a68a59e2f5351994671cf2b2cef5d193374c",
+        "path": "tests/test_conflict_detection_signal.py"
+      },
+      {
+        "blob": "0e4b8b9f38399444d308d1e92d5d7bf33bfb4c05",
+        "path": "tests/test_conflict_namespace_scope.py"
+      },
+      {
+        "blob": "98bfba14e7c44bb0644d3f8162e80171b1423bf8",
+        "path": "tests/test_conflict_tools.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_conflict_tools.py tests/test_conflict_detection_signal.py tests/test_conflict_namespace_scope.py [160 passed, 13 skipped, 1 warning in 6.26s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "94a8a2f0fc4c7a981089a598b3e3b7a552ff2342cf41455ab5375a2b5dea9575"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F01",
+      "status": "open",
+      "summary": "list_conflicts labels every group with the filter, not its own status (list_conflicts.py:95,124) (src/menhir/mcp/tools/conflict/list_conflicts.py:95,124) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F02",
+      "status": "open",
+      "summary": "older/newer tag and suggested_resolution not date-backed; suggestion removes only one member of a 3+ group and ignores PROMOTED (src/menhir/mcp/tools/conflict/list_conflicts.py:106,112-119; src/menhir/mcp/formatters_queue.py:60-64) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F03",
+      "status": "open",
+      "summary": "dry-run preview does not predict refusal (PROMOTED removal, no removable members); keep_both dry run hardcodes group_clear_count 1 (src/menhir/mcp/tools/conflict/resolve_conflict.py:109-120,161-215) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F04",
+      "status": "open",
+      "summary": "suppression write failure swallowed at debug; reviewed_by hardcoded \"user\" (src/menhir/mcp/tools/conflict/resolve_conflict.py:274-293,129-139,227-236) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F05",
+      "status": "open",
+      "summary": "repeat keep_both returns success with resolved 0; replace repeat raises; suppression depends on `result.get(\"member_uuids\")` (src/menhir/mcp/tools/conflict/resolve_conflict.py:121-159,217-261; src/menhir/infrastructure/consolidation_queries_resolve.py:92-121) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F06",
+      "status": "open",
+      "summary": "per-resolve double scan of 5000-limit list (effective 200 groups) and O(n^2) suppression writes (src/menhir/mcp/tools/conflict/resolve_conflict.py:96-98,130-139,140-142) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F07",
+      "status": "open",
+      "summary": "refusal codes missing, journal_op_id hardcoded None, PermissionError not mapped on list (src/menhir/mcp/tools/conflict/resolve_conflict.py:81,86,108,162-168,157,255; src/menhir/mcp/tools/conflict/list_conflicts.py:129-132) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F08",
+      "status": "open",
+      "summary": "no resolve tests (dry-run, suppression failure, >200 lookup) (tests/test_conflict_tools.py (whole file); tests/test_conflict_namespace_scope.py:140-205) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184/F09",
+      "status": "open",
+      "summary": "future-dated conflict_created_at not bounded (src/menhir/mcp/tools/conflict/list_conflicts.py:97,106; src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:83,137-138) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d69e4836-ddc5-4d3d-b93d-56f4d9dc2184",
+  "reviewed_at": "2026-12-16T07:49:54Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.2.3 at c49df407. Lanes (S4.2.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.2.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 13 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "CONFLICT_TOOLS registered via tools/__init__.py:9,17 into ALL_TOOLS; both tools NAMESPACED with namespace param the pin can inject No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "no content/secrets in logs in owned files; excerpt disclosure is the tool's stated purpose, namespace-scoped when pinned (see finding 8 for erasure fence) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "namespace scope dict reaches lookup, mutation, estimator and readback in both paths (resolve_conflict.py:95,126,180,224) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "no duplicated policy in owned files beyond the documented clamp mismatch (finding 1) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. finding 8",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "scoped lookup+mutation+readback verified in tool and both backends; unpinned all-silo behaviour is the documented opt-in contract No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}

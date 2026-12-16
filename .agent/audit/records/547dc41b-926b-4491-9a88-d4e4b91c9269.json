@@ -1,0 +1,324 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7bf8f4326efc05a2c30619834197ae8f36e9fffc",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc",
+        "path": "src/menhir/infrastructure/consolidation_queries.py"
+      },
+      {
+        "blob": "ca1f494d7e336cd400d7ef24da1d45b7e7dafb49",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py"
+      },
+      {
+        "blob": "983c8280649b45d0365d85659b1c3328c9507ea7",
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+      },
+      {
+        "blob": "c1eb4de67022e7b6983f77dd0a5c079ea7652a7f",
+        "path": "src/menhir/infrastructure/consolidation_queries_resolve.py"
+      },
+      {
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+      },
+      {
+        "blob": "5d14d32666471388cbc1378d7ae9e31bfa8f7e64",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
+      },
+      {
+        "blob": "15e79efba3e6819626aca453a65874462e09174d",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py"
+      },
+      {
+        "blob": "0473e7fe4d59403c6663e1ae8636963c987c3130",
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+      },
+      {
+        "blob": "c63e9b853430d512b8c38743a51563c4f446a62b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "737ea846594b243dc00554a6de6cedf5d39552c0",
+        "path": "src/menhir/infrastructure/memory_queries_overview.py"
+      },
+      {
+        "blob": "93d136d1be7555ee5f605889430d7d63103d17f2",
+        "path": "src/menhir/mcp/tools/conflict/list_conflicts.py"
+      },
+      {
+        "blob": "51e0c87fbf1b9040426b2139338a0992d1c14f0f",
+        "path": "src/menhir/mcp/tools/conflict/resolve_conflict.py"
+      },
+      {
+        "blob": "98ea5f6ffda71a68fcdb91e7ad55776c8e118b4f",
+        "path": "src/menhir/mcp/tools/ops/get_memory_stats.py"
+      },
+      {
+        "blob": "d7837fb316dbc6cd173d6c9611755a3b97c53e5d",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "5e3f52fc3fb5f3a6dcaccea00717a44d9dedc143",
+        "path": "src/menhir/services/lifecycle_conflicts.py"
+      },
+      {
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "73f7891312b78e810aeb2afe800b0753abe5a374",
+        "path": "tests/infrastructure/test_falkor_pipeline.py"
+      },
+      {
+        "blob": "fb3a0d889e044b4223853a24335d72b0d52302d3",
+        "path": "tests/infrastructure/test_falkor_tier3.py"
+      },
+      {
+        "blob": "8e84c3981243286f3a3d667424a6aa6744a79a51",
+        "path": "tests/test_backend_estimate_bridges.py"
+      },
+      {
+        "blob": "47f56a6f3e373a81aeb5ea5d4449b438651778b9",
+        "path": "tests/test_cf120b_conflict_created_at_live.py"
+      },
+      {
+        "blob": "0e4b8b9f38399444d308d1e92d5d7bf33bfb4c05",
+        "path": "tests/test_conflict_namespace_scope.py"
+      },
+      {
+        "blob": "99985f2a21a310d463b394fe88b5e6d9f0ffc2ea",
+        "path": "tests/test_conflict_resolve_tx.py"
+      },
+      {
+        "blob": "870c84c4cca85f9ac3d2ae1702a8418f06f871af",
+        "path": "tests/test_conflict_resolve_tx_online.py"
+      },
+      {
+        "blob": "c99a505d51370e2dd43fa96d739350131f551794",
+        "path": "tests/test_decay_delete_bridges_live.py"
+      },
+      {
+        "blob": "e32d176a07a4dfa18e9235b4ab126a808951d05f",
+        "path": "tests/test_decay_delete_saga.py"
+      },
+      {
+        "blob": "94a4d1c5c960e7b830175dc82e5783492d9c98a1",
+        "path": "tests/test_erasure_r2_absorption_online.py"
+      },
+      {
+        "blob": "211be0161a3dfc97ba604450b50db2b42f685d26",
+        "path": "tests/test_memory_graph_adapter_methods.py"
+      },
+      {
+        "blob": "2db760568fcae4d39fbfa77fea2b3c01aa25520e",
+        "path": "tests/test_same_tenant_links_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_conflict_resolve_tx.py tests/test_conflict_resolve_tx_online.py tests/test_erasure_r2_absorption_online.py tests/test_decay_delete_bridges_live.py tests/test_decay_delete_saga.py tests/test_backend_estimate_bridges.py tests/test_conflict_namespace_scope.py tests/test_memory_graph_adapter_methods.py tests/infrastructure/test_falkor_pipeline.py tests/infrastructure/test_falkor_tier3.py tests/test_cf120b_conflict_created_at_live.py tests/test_same_tenant_links_live.py [136 passed, 153 skipped, 1 warning in 5.87s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "76cea548763a5b9999d10fc21d7a33c107d0ba0e62a002b6d47b1d7c3d9e63be"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F01",
+      "status": "open",
+      "summary": "Falkor resolve_conflict_group does not validate `action` (Neo4j raises at consolidation_queries_resolve.py:71-73) (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py:46-78) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F02",
+      "status": "open",
+      "summary": "Falkor replace has no member lock between read and atomic write, overwrites a concurrent edit to keep (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py:174-216,271-321) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F03",
+      "status": "open",
+      "summary": "Falkor bridge creation is check-then-create per pair, no MERGE (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:199-212 (delegating to _consolidation_cypher_gates.py:156-188)) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F04",
+      "status": "open",
+      "summary": "bridge/estimate pass namespace unnormalized (`\"\"`, `\" ns1 \"`) while list/resolve strip (src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:214,251; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:182,223,229) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F05",
+      "status": "open",
+      "summary": "estimate silently omits filtered nodes and skips lifecycle filters on the source node (src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:226-256; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:215-238) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F06",
+      "status": "open",
+      "summary": "no Falkor tests for invalid action, unstripped namespace, stale-keep (tests/test_conflict_resolve_tx.py (Neo4j-only offline coverage); tests/infrastructure/test_falkor_pipeline.py:315,330 (valid actions only)) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F07",
+      "status": "open",
+      "summary": "Falkor estimate/bridge issue one query per node (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:183-212,224-235) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "547dc41b-926b-4491-9a88-d4e4b91c9269/F08",
+      "status": "open",
+      "summary": "Falkor catches broad Exception and reports member_changed (_consolidation_cypher_resolve.py:164-169) (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py:164-169) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "547dc41b-926b-4491-9a88-d4e4b91c9269",
+  "reviewed_at": "2026-12-16T07:50:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.2.4 at c49df407. Lanes (S4.2.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.2.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 153 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points reachable via facade/MCP; estimate op registered read-only/operator (tests/test_backend_estimate_bridges.py:48-53); dead wrappers are finding #7. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "PROMOTED refused pre-lock, re-checked under lock and in the GONE write in both backends (resolve.py:149-165,220-225,320-346; _resolve.py:99-112,164-169,282-304). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Neo4j tx rollback and Falkor single-statement atomicity tested (tests/test_conflict_resolve_tx.py:184-227; tests/infrastructure/test_falkor_pipeline.py:296-343). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Absorption idempotent via absorbed_from guard in both backends (resolve.py:241,301; _resolve.py:186,276-278). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No content in logs (resolve.py:246-251,309-314 log uuids/counts only); namespace handling is restrictive-direction divergence, finding #4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F03, F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "estimate_bridges_for_nodes wired runtime→adapter→repository and HTTP route (tests/test_backend_estimate_bridges.py:56-102). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Dead wrappers, stray requeue function, and duplicated validated_removals logic that has already drifted (findings #1, #7, #8).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Group age is min(conflict_created_at) over status/tenant-filtered members, documented and implemented (bridges.py:72-79,88-94; resolution.py:85-103). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Absorption runs under execute_copy_fenced with all member uuids as sources in both backends (resolve.py:392-405; _resolve.py:390-395). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value assertion in this lane; absorbed block date is today (resolve.py:258; _resolve.py:195). No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

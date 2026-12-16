@@ -1,0 +1,245 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "072ec4c2502fbcd4c1e2c82fac99a02c60c077c7",
+        "path": "src/menhir/core/backend_client.py"
+      },
+      {
+        "blob": "7bf8f4326efc05a2c30619834197ae8f36e9fffc",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "d97274eb89de907c110c19ea6cdc3132db4730e5",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "0473e7fe4d59403c6663e1ae8636963c987c3130",
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "ef9c893e95a2c879d6f201eef2e5fdca41111e1b",
+        "path": "src/menhir/infrastructure/todo_repository.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03",
+        "path": "src/menhir/mcp/formatters_queue.py"
+      },
+      {
+        "blob": "d8e7b578167b893785f6edaca8e23e98f7ad10bd",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "f7c28cf8c85140e96b1aa9e84b495e9b25098fc4",
+        "path": "src/menhir/mcp/tools/ops/review_inbox.py"
+      },
+      {
+        "blob": "d4ef801553ed4139325d490db03c1805f063cea9",
+        "path": "tests/test_candidate_review_431.py"
+      },
+      {
+        "blob": "20543517c2bcaacc66207ffaf9141129cd60e65d",
+        "path": "tests/test_review_inbox_tool.py"
+      },
+      {
+        "blob": "8e230e7969d4dda4c757cc1853088b7522856704",
+        "path": "tests/test_tool_policy_and_inbox_followups.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_review_inbox_tool.py tests/test_tool_policy_and_inbox_followups.py tests/test_candidate_review_431.py [93 passed, 4 skipped, 1 warning in 2.74s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d0cc49d1bf66e832b274a924b759c62274121e7e73a77bffe317bbf48a179994"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F01",
+      "status": "open",
+      "summary": "raw group_id/uuid/age/artifact_uuid/namespace interpolated unsanitized (review_inbox.py:96,147,160,209,226-232) (src/menhir/mcp/tools/ops/review_inbox.py:96, 147, 160, 209-210, 226-232) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F02",
+      "status": "open",
+      "summary": "stale threshold constants duplicated (review_inbox.py:11,216 vs falkor todos_and_artifacts_core.py:62) (src/menhir/mcp/tools/ops/review_inbox.py:11, 216 (cf. src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:62)) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F03",
+      "status": "open",
+      "summary": "missing tests for L2/L3 (tests/test_review_inbox_tool.py (whole file); src/menhir/mcp/tools/ops/review_inbox.py:96, 147, 160, 209-210, 226-232) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F04",
+      "status": "open",
+      "summary": "per_category=None -> TypeError (review_inbox.py:83) (src/menhir/mcp/tools/ops/review_inbox.py:83) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4909fcc6-1b10-4572-ada7-b7993db323ca/F05",
+      "status": "open",
+      "summary": "reaches into backend._inner (review_inbox.py:98) (src/menhir/mcp/tools/ops/review_inbox.py:98) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4909fcc6-1b10-4572-ada7-b7993db323ca",
+  "reviewed_at": "2026-12-16T07:50:53Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.2.5 at c49df407. Lanes (S4.2.5; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.2.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Registered in OPS_TOOLS (ops/__init__.py:68); metadata/registration asserted in test_review_inbox_tool.py:326-332 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1 breaks the stated 20s-per-section bound",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Read-only sequential reads (107-113); no writes to race, follow-up tools recheck No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: a hung section can exceed the intended budget and lose later sections",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "cap+1/count convention (52-54, 140-150) and stale lower-bound/unknown (197-215) verified No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "per_category clamp (83) and namespace reach every read, tested at test_review_inbox_tool.py:234-304 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F02, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: comments at 22-24 and 109-110 misdescribe the deadline",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Untrusted banner (176-178), silo display (57-62, 181), first-member-only conflict summary with member count (143-149) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "`unavailable (<type>)` vs `none` distinguished (119-124); debug detail caveat is finding #4 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #2",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Scoped reads pass ns to all five reads (136-219); pinned-caller path tested at test_review_inbox_tool.py:272-296; TODO/question +default widening is documented and matches repositories No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Staleness is computed repo-side against now (todo_repository_read.py:95,111; Falkor _age_days at todos_and_artifacts_core.py:92-100); future created_at yields non-positive age, never stale No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
