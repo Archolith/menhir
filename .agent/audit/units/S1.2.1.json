@@ -155,7 +155,7 @@
     },
     {
       "id": "I20",
-      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `fetch_episode_processing` (185-229) returns the raw row for work fences plus `extraction_skipped_for`, `skip_projection` and a `source_search_eligible` flag gated on queue-node, not-erased, not-marked, non-structural and recall-visibility predicates (200-221). `fetch_relevant_pending_episodes` (231-290) tokenizes with `_PENDING_EPISODE_TOKEN_PATTERN`, falls back to the whole normalized query, returns [] when no token remains, clamps limit to 1-10, and filters to PENDING or ENRICHING rows matching namespace and session-scope rules while excluding retired rows (235-267)."
+      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `fetch_episode_processing` (185-229) returns the raw row for work fences plus `extraction_skipped_for`, `skip_projection` and a `source_search_eligible` flag gated on queue-node, not-erased, not-marked, non-structural and recall-visibility predicates (200-221). `fetch_relevant_pending_episodes` (231-292) tokenizes with `_PENDING_EPISODE_TOKEN_PATTERN`, falls back to the whole normalized query, returns [] when no token remains, clamps limit to 1-10, and filters to PENDING or ENRICHING rows matching namespace and session-scope rules while excluding retired rows (235-269)."
     },
     {
       "id": "I21",

@@ -42,7 +42,7 @@
     },
     {
       "id": "I2",
-      "text": "Paging probe: _probe_page asks for count + 1 rows and sets has_more = len(rows) > count (:140-145). Both repository implementations clamp their limit to 50 (infrastructure/memory_queries_timeline.py:156 and watched falkor_backend/queries.py:357), so with limit=50 the probe request of 51 returns at most 50, has_more is always False, and the side that was probed gets no cursor: paging silently ends at 50 rows in the window, cursor, subject-only and one-sided at modes. The tests use fake adapters that do not clamp, so they do not exercise this."
+      "text": "Paging probe: _probe_page asks for count + 1 rows and sets has_more = len(rows) > count (:140-145). Both repository implementations clamp their limit to 50 (infrastructure/memory_queries_timeline.py:156 and watched falkor_backend/queries.py:360), so with limit=50 the probe request of 51 returns at most 50, has_more is always False, and the side that was probed gets no cursor: paging silently ends at 50 rows in the window, cursor, subject-only and one-sided at modes. The tests use fake adapters that do not clamp, so they do not exercise this."
     },
     {
       "id": "I3",
