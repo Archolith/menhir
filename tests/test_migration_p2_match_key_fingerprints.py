@@ -107,15 +107,37 @@ def test_a_graphiti_prompt_covers_its_group_the_shared_helpers_the_adapter_and_t
 
 
 def test_a_menhir_prompt_covers_its_builder_and_the_profiles():
-    assert set(fp.prompt_sources("identity_judgment")) == {
-        "menhir.infrastructure.llm",
-        "menhir.infrastructure.providers",
+    sources = set(fp.prompt_sources("identity_judgment"))
+    assert sources == {
+        "menhir.infrastructure.llm_prompts",
         "menhir.infrastructure.model_profiles",
     }
+    assert "menhir.infrastructure.providers" not in sources
+    assert "menhir.infrastructure.llm" not in sources
     assert set(fp.prompt_sources("anchored_time")) == {
         "menhir.infrastructure.anchored_time_resolver",
         "menhir.infrastructure.model_profiles",
     }
+
+
+def test_providers_or_llm_transport_edits_do_not_change_identity_judgment_fingerprint(monkeypatch):
+    before = fp.prompt_fingerprint("identity_judgment")
+    real = fp.module_source_sha256
+
+    def edited(module: str) -> str:
+        if module in ("menhir.infrastructure.providers", "menhir.infrastructure.llm"):
+            return "edited"
+        return real(module)
+
+    monkeypatch.setattr(fp, "module_source_sha256", edited)
+    assert fp.prompt_fingerprint("identity_judgment") == before
+
+    monkeypatch.setattr(
+        fp,
+        "module_source_sha256",
+        lambda m: "edited" if m == "menhir.infrastructure.llm_prompts" else real(m),
+    )
+    assert fp.prompt_fingerprint("identity_judgment") != before
 
 
 def test_an_unknown_prompt_covers_every_known_source():

@@ -44,7 +44,7 @@ _GRAPHITI_SHARED = (
 )
 _GRAPHITI_ADAPTER = ("menhir.infrastructure.graphiti_llm_adapter",)
 _PROFILES = ("menhir.infrastructure.model_profiles",)
-_MENHIR_LLM = ("menhir.infrastructure.llm", "menhir.infrastructure.providers")
+_MENHIR_LLM = ("menhir.infrastructure.llm_prompts",)
 
 #: Menhir prompt names (the request log's ``prompt_name``) -> the modules that build them.
 MENHIR_PROMPT_SOURCES: dict[str, tuple[str, ...]] = {
