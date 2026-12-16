@@ -3,14 +3,16 @@
 The graph side is a fake in-memory reader; Beacon owns projection and
 serialization through the real ``beacon build`` CLI in a separate
 interpreter, and Menhir keeps only the evidence dump and guarded
-publication. These tests require MENHIR_TEST_BEACON_PYTHON to point at an
+publication. The subprocess tests need MENHIR_TEST_BEACON_PYTHON to point at an
 absolute path to a Python interpreter whose Beacon CLI supports the
-build+validate contract; there is no stub or skip fallback.
+build+validate contract and are skipped when it is unset; the offline tier at the
+end of the file stubs every stage and needs no interpreter.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import subprocess
 import sys
@@ -24,6 +26,7 @@ from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.services import beacon_generation as generation_module
 from menhir.services.beacon_compat import BeaconCompatError, beacon_python_is_usable
 from menhir.services.beacon_generation import BeaconGenerationError, generate_beacon
+from menhir.services.beacon_publication import PublicationError
 from tests.test_beacon_evidence import _reader, git, git_repo
 
 
@@ -43,12 +46,12 @@ def _fixture_repo(tmp_path: Path) -> Path:
 def beacon_python() -> str:
     """Absolute path to a Python interpreter with the Beacon build contract.
 
-    Required via MENHIR_TEST_BEACON_PYTHON; generation runs the real Beacon
-    CLI in an isolated subprocess, so there is no stub or skip fallback.
+    Needs MENHIR_TEST_BEACON_PYTHON; generation runs the real Beacon CLI in an
+    isolated subprocess. The test is skipped (not failed) when it is unset.
     """
     raw = os.environ.get("MENHIR_TEST_BEACON_PYTHON", "").strip()
     if not raw:
-        pytest.fail(
+        pytest.skip(
             "MENHIR_TEST_BEACON_PYTHON is not set: these tests run the real Beacon "
             "CLI in a subprocess. Set it to the absolute path of a Python "
             "interpreter whose Beacon supports build+validate, e.g. "
@@ -462,3 +465,220 @@ def test_cli_reader_uses_canonical_structure_adapter(monkeypatch: pytest.MonkeyP
             assert callable(getattr(reader, method))
     finally:
         repository.close()
+
+
+# ---------------------------------------------------------------------------
+# Offline tier: no Beacon interpreter, no subprocess, no env var.
+# Every stage is stubbed on menhir.services.beacon_generation.
+# ---------------------------------------------------------------------------
+
+
+def _offline_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    usable_error: Exception | None = None,
+    build_error: Exception | None = None,
+    publish_error: Exception | None = None,
+) -> tuple[dict[str, list], Path]:
+    """Stub every generation stage; return (call counters, scratch evidence path)."""
+    calls: dict[str, list] = {
+        "usable": [],
+        "capture": [],
+        "write": [],
+        "build": [],
+        "validate": [],
+        "publish": [],
+        "guard": [],
+    }
+    scratch = tmp_path / "scratch.evidence.json"
+    scratch.write_text("{}", encoding="utf-8")
+
+    def fake_usable(python: str) -> None:
+        calls["usable"].append(python)
+        if usable_error is not None:
+            raise usable_error
+
+    def fake_capture(reader, project, repo_root):
+        calls["capture"].append((reader, project, repo_root))
+        return {}, SimpleNamespace(git=SimpleNamespace(head=None))
+
+    def fake_write(evidence, repo_root):
+        calls["write"].append((evidence, repo_root))
+        return scratch
+
+    def fake_build(beacon_python, *, repo_root, evidence_path, note):
+        calls["build"].append((beacon_python, repo_root, evidence_path, note))
+        if build_error is not None:
+            raise build_error
+        return b"payload"
+
+    def fake_validate(beacon_python, staged):
+        calls["validate"].append((beacon_python, staged))
+
+    def fake_publish(repo_root, payload, *, validate, before_publish, expected_sha256):
+        calls["publish"].append((repo_root, payload, expected_sha256))
+        if publish_error is not None:
+            raise publish_error
+        return "digest"
+
+    def fake_guard(reader, project, repo_root, evidence_guard):
+        calls["guard"].append((reader, project, repo_root, evidence_guard))
+
+    monkeypatch.setattr(generation_module, "beacon_python_is_usable", fake_usable)
+    monkeypatch.setattr(generation_module, "capture_evidence", fake_capture)
+    monkeypatch.setattr(generation_module, "write_evidence_document", fake_write)
+    monkeypatch.setattr(generation_module, "build_manifest_via_beacon", fake_build)
+    monkeypatch.setattr(generation_module, "validate_manifest_file", fake_validate)
+    monkeypatch.setattr(generation_module, "publish_manifest", fake_publish)
+    monkeypatch.setattr(generation_module, "require_evidence_guard", fake_guard)
+    return calls, scratch
+
+
+def test_offline_empty_expected_sha256_refused_before_usable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls, _scratch = _offline_fakes(monkeypatch, tmp_path)
+    with pytest.raises(BeaconGenerationError, match="64 lowercase hex"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+            refresh=False,
+            expected_sha256="",
+        )
+    assert calls["usable"] == []
+    assert calls["build"] == []
+
+
+@pytest.mark.parametrize(
+    "expected_sha256",
+    ["G" * 64, "A" * 64, "ab" * 10, "0123"],
+)
+def test_offline_bad_expected_sha256_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, expected_sha256: str
+) -> None:
+    calls, _scratch = _offline_fakes(monkeypatch, tmp_path)
+    with pytest.raises(BeaconGenerationError, match="64 lowercase hex"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+            expected_sha256=expected_sha256,
+        )
+    assert calls["usable"] == []
+    assert calls["build"] == []
+
+
+def test_offline_refresh_requires_expected_sha256(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls, _scratch = _offline_fakes(monkeypatch, tmp_path)
+    with pytest.raises(BeaconGenerationError, match="expected-sha256"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+            refresh=True,
+        )
+    assert calls["usable"] == []
+
+
+def test_offline_relative_beacon_python_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls, _scratch = _offline_fakes(monkeypatch, tmp_path)
+    with pytest.raises(BeaconGenerationError, match="absolute path"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python="py",
+        )
+    assert calls["usable"] == []
+
+
+@pytest.mark.parametrize(
+    ("stage", "error"),
+    [
+        ("usable", OSError("interpreter probe failed")),
+        ("build", BeaconCompatError("beacon build failed")),
+        ("publish", PublicationError("publish refused")),
+    ],
+)
+def test_wrap_stage_errors_keeps_message_and_cause(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    stage: str,
+    error: Exception,
+) -> None:
+    _calls, _scratch = _offline_fakes(
+        monkeypatch,
+        tmp_path,
+        usable_error=error if stage == "usable" else None,
+        build_error=error if stage == "build" else None,
+        publish_error=error if stage == "publish" else None,
+    )
+    with pytest.raises(BeaconGenerationError, match=str(error)) as exc_info:
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+        )
+    assert exc_info.value.__cause__ is error
+
+
+def test_scratch_evidence_removed_when_build_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls, scratch = _offline_fakes(
+        monkeypatch, tmp_path, build_error=BeaconCompatError("build down")
+    )
+    assert scratch.exists()
+    with pytest.raises(BeaconGenerationError, match="build down"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+        )
+    assert calls["build"]
+    assert not scratch.exists()
+
+
+def test_scratch_unlink_error_warns_and_build_error_surfaces(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _calls, scratch = _offline_fakes(
+        monkeypatch, tmp_path, build_error=BeaconCompatError("build down")
+    )
+    caplog.set_level(logging.WARNING, logger="menhir.services.beacon_generation")
+    real_unlink = Path.unlink
+
+    def fake_unlink(self: Path, *args, **kwargs):
+        if self == scratch:
+            raise OSError("disk gone")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(generation_module.Path, "unlink", fake_unlink)
+
+    with pytest.raises(BeaconGenerationError, match="build down"):
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+        )
+    assert scratch.exists()  # unlink failed: the scratch file remains
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name == "menhir.services.beacon_generation"
+        and record.levelno == logging.WARNING
+    ]
+    assert warnings
+    assert "failed to remove scratch evidence document" in warnings[0].getMessage()

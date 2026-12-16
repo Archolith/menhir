@@ -7,6 +7,9 @@ the agent-facing MCP surface while the MVP contract is being frozen.
 
 from __future__ import annotations
 
+import logging
+import os
+import shutil
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -71,12 +74,45 @@ def generate(
     ] = "",
 ) -> None:
     """Generate or refresh beacon.generated.yaml from Menhir-held project knowledge."""
+    from menhir.infrastructure.falkor import FalkorStoreBusy
+    from menhir.infrastructure.graph_backend import graph_driver_errors
+    from menhir.infrastructure.logging_config import configure_logging
+    from menhir.infrastructure.project_scanner_core import ScanReadError
     from menhir.services.beacon_compat import BeaconCompatError
     from menhir.services.beacon_generation import BeaconGenerationError, generate_beacon
 
-    repo_root = Path(repo).resolve()
-    reader, neo4j = _reader()
+    configure_logging()
+
+    if not repo.strip():
+        typer.echo("beacon generate refused: --repo must not be empty", err=True)
+        raise typer.Exit(EXIT_REFUSED) from None
+    repo_root = Path(repo)
+    if not repo_root.is_absolute():
+        repo_root = Path.cwd() / repo_root
+
+    if (
+        "/" in beacon_python
+        or "\\" in beacon_python
+        or os.sep in beacon_python
+        or Path(beacon_python).is_absolute()
+    ):
+        p = Path(beacon_python)
+        if not p.is_absolute():
+            p = Path.cwd() / p
+        beacon_python = str(p)
+    else:
+        found = shutil.which(beacon_python)
+        if found is None:
+            typer.echo(
+                f"beacon generate refused: beacon python not found: {beacon_python}",
+                err=True,
+            )
+            raise typer.Exit(EXIT_REFUSED) from None
+        beacon_python = str(Path(found))
+
+    neo4j = None
     try:
+        reader, neo4j = _reader()
         outcome = generate_beacon(
             reader,
             project,
@@ -85,14 +121,26 @@ def generate(
             refresh=refresh,
             expected_sha256=expected_sha256 or None,
         )
-    except (BeaconGenerationError, BeaconCompatError, OSError) as exc:
+    except (
+        BeaconGenerationError,
+        BeaconCompatError,
+        OSError,
+        ValueError,
+        FalkorStoreBusy,
+        ScanReadError,
+        *graph_driver_errors(),
+    ) as exc:
         message = " ".join(str(exc).split()) or exc.__class__.__name__
         if len(message) > _MAX_MESSAGE_CHARS:
             message = message[:_MAX_MESSAGE_CHARS] + " [truncated]"
         typer.echo(f"beacon generate refused: {message}", err=True)
         raise typer.Exit(EXIT_REFUSED) from None
     finally:
-        neo4j.close()
+        if neo4j is not None:
+            try:
+                neo4j.close()
+            except Exception:
+                logging.getLogger(__name__).warning("failed to close graph store", exc_info=True)
 
     verb = "created" if outcome.created else "refreshed"
     typer.echo(f"{verb} {outcome.output_path}")

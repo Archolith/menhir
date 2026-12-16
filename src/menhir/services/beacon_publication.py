@@ -9,8 +9,11 @@ safety against a hostile filesystem or non-cooperating concurrent writers.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
+import logging
 import os
+import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +27,8 @@ _LOCK_NAME = ".beacon.generated.lock"
 _STAGE_PREFIX = ".beacon.generated."
 _STAGE_SUFFIX = ".tmp"
 _HEX_DIGITS = frozenset("0123456789abcdef")
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class PublicationError(ValueError):
@@ -46,6 +51,9 @@ def _check_payload(payload: bytes) -> None:
 def _check_root(root: Path) -> None:
     if root.is_symlink():
         raise PublicationError(f"root must not be a symlink: {root}")
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+; Windows junctions
+    if isjunction is not None and isjunction(root):
+        raise PublicationError(f"root must not be a junction: {root}")
     if not root.exists():
         raise PublicationError(f"root does not exist: {root}")
     if not root.is_dir():
@@ -69,42 +77,83 @@ def _inspect_target(target: Path) -> bytes | None:
         return None
     if not target.is_file():
         raise PublicationError(f"target is not a regular file: {target}")
-    return target.read_bytes()
+    try:
+        with target.open("rb") as handle:
+            data = handle.read(_MAX_PAYLOAD_BYTES + 1)
+    except OSError as exc:
+        raise PublicationError(f"cannot read target {target}: {exc}") from exc
+    if len(data) > _MAX_PAYLOAD_BYTES:
+        raise PublicationError(f"target exceeds the 1 MiB limit: {target}")
+    return data
 
 
 def _acquire_lock(lock_path: Path) -> int:
     try:
-        return os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
-        raise PublicationError(f"lock already held: {lock_path}") from exc
+        holder = ""
+        try:
+            holder = lock_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            pass
+        detail = f" (held by {holder})" if holder else ""
+        raise PublicationError(f"lock already held: {lock_path}{detail}") from exc
+    try:
+        stamp = datetime.datetime.now(datetime.UTC).isoformat()
+        os.write(fd, f"pid={os.getpid()} acquired={stamp}\n".encode("ascii"))
+    except OSError as exc:
+        _LOGGER.warning("could not record lock holder in %s: %s", lock_path, exc)
+    return fd
 
 
-def _stage_candidate(root: Path, payload: bytes) -> str:
-    fd, stage_path = tempfile.mkstemp(
-        dir=root, prefix=_STAGE_PREFIX, suffix=_STAGE_SUFFIX
-    )
+def _write_stage(fd: int, payload: bytes) -> None:
     with os.fdopen(fd, "wb") as handle:
         handle.write(payload)
         handle.flush()
         os.fsync(handle.fileno())
-    return stage_path
+
+
+def _apply_mode(stage_path: str, existing_target: Path | None) -> None:
+    """New manifests get a fixed ``0o644``; a refresh keeps the existing target's mode.
+
+    The umask is deliberately not read: it is process-wide, and ``os.umask`` has no
+    read-only form, so probing it would briefly widen modes for other threads' files.
+    """
+    if os.name == "nt":
+        return
+    if existing_target is not None:
+        mode = stat.S_IMODE(existing_target.stat().st_mode)
+    else:
+        mode = 0o644
+    os.chmod(stage_path, mode)
 
 
 def _cleanup(stage_path: str | None, lock_fd: int | None, owned_lock: Path | None) -> None:
-    """Remove only the temp file and lock this call created."""
+    """Remove only the temp file and lock this call created.
 
+    Each step is guarded on its own: a failure in one never skips the others and never
+    replaces the primary exception (secondary failures are logged).
+    """
+
+    if lock_fd is not None:
+        try:
+            os.close(lock_fd)
+        except OSError as exc:
+            _LOGGER.warning("failed to close publication lock fd: %s", exc)
     if stage_path is not None:
         try:
             os.unlink(stage_path)
         except FileNotFoundError:
             pass
-    if lock_fd is not None:
-        os.close(lock_fd)
+        except OSError as exc:
+            _LOGGER.warning("failed to remove staged candidate %s: %s", stage_path, exc)
     if owned_lock is not None:
         try:
             os.unlink(owned_lock)
         except FileNotFoundError:
             pass
+        except OSError as exc:
+            _LOGGER.warning("failed to remove publication lock %s: %s", owned_lock, exc)
 
 
 def publish_manifest(
@@ -145,10 +194,16 @@ def publish_manifest(
         lock_fd = _acquire_lock(lock_path)
         owned_lock = lock_path
 
-        stage_path = _stage_candidate(root, payload)
+        stage_fd, stage_path = tempfile.mkstemp(
+            dir=root, prefix=_STAGE_PREFIX, suffix=_STAGE_SUFFIX
+        )
+        _write_stage(stage_fd, payload)
         validate(Path(stage_path))
 
-        if Path(stage_path).read_bytes() != payload:
+        stage = Path(stage_path)
+        if stage.is_symlink():
+            raise PublicationError(f"staged candidate is a symlink: {stage}")
+        if stage.read_bytes() != payload:
             raise PublicationError("staged candidate changed after validation")
 
         # The caller's source/version guard belongs here: after expensive validation, while the
@@ -162,11 +217,14 @@ def publish_manifest(
             if current is not None:
                 raise PublicationError(f"output appeared during publication: {target}")
             try:
+                _apply_mode(stage_path, None)
                 os.link(stage_path, target)
             except FileExistsError as exc:
                 raise PublicationError(
                     f"output appeared during publication: {target}"
                 ) from exc
+            except OSError as exc:
+                raise PublicationError(f"cannot publish {target}: {exc}") from exc
         else:
             if current is None:
                 raise PublicationError("target disappeared during validation")
@@ -174,7 +232,11 @@ def publish_manifest(
                 raise PublicationError("target changed during validation")
             if current == payload:
                 return digest  # identical bytes: preserve mtime, skip replacement
-            os.replace(stage_path, target)
+            try:
+                _apply_mode(stage_path, target)
+                os.replace(stage_path, target)
+            except OSError as exc:
+                raise PublicationError(f"cannot replace {target}: {exc}") from exc
         return digest
     finally:
         _cleanup(stage_path, lock_fd, owned_lock)

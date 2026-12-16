@@ -1,3 +1,11 @@
+## 2026-12-16 - Fix: Beacon subprocess, publication, generation and CLI (S3 audit C20)
+
+- The Beacon child environment uses an explicit `LC_*` allowlist, so variables such as `LC_API_KEY` no longer reach the child. Every `OSError` from the child is wrapped, output is capped before decoding, invalid UTF-8 is refused instead of replaced, and URL credentials are redacted from errors.
+- `generate_beacon` raises only `BeaconGenerationError`. It refuses an empty or malformed `expected_sha256` before running anything, and resolves `--beacon-python` to an absolute path once.
+- Publication cleanup covers every step, not just `FileNotFoundError`. A failed stage write no longer leaves temp files, and a failed evidence write no longer leaves `.beacon-evidence-*.json` files. New manifests are published as `0o644`, and a refresh keeps the existing file's mode.
+- `menhir beacon` no longer resolves `--repo` symlinks, so the publish root guard applies. It also configures logging, refuses an empty `--repo`, and reports reader and driver errors on one line.
+- New tests cover a refresh with a changed payload and the CLI's `--refresh`/`--expected-sha256` paths.
+
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 
 - A flagged ingest now flags the Graphiti twin too, and `flag_memory`/`unflag_memory` act on both twins of an episode.
