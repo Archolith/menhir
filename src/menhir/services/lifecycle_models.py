@@ -86,3 +86,6 @@ class DecayResult:
     deleted: int
     edges_bridged: int
     orphan_subgraphs_cleaned: int
+    delete_refused: int = 0
+    delete_failed: int = 0
+    bridge_skipped_hubs: tuple[str, ...] = ()
