@@ -1,0 +1,358 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "fcf8c159329a91ba2bb4b5ff120bcd9503668fe7",
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "cfa375895e9ded349f35164923cfc35bb29cb45e",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "54564aa1e9653b0d3a6b88f1673d935b6998fc90",
+        "path": "tests/infrastructure/test_falkor_embedded_startup.py"
+      },
+      {
+        "blob": "0de868ab228ac5b1766819c789291bb89b4b0f23",
+        "path": "tests/infrastructure/test_graph_backend_password_rotation.py"
+      },
+      {
+        "blob": "c5d7ed72b295fd5329be850422d87470f1499908",
+        "path": "tests/infrastructure/test_graph_backend_sync_guards.py"
+      },
+      {
+        "blob": "b81b4676e27ce3a1db85869a2defb9bb47dfee62",
+        "path": "tests/infrastructure/test_graph_repository_contracts.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/server_support.py",
+      "src/menhir/cli/artifacts.py",
+      "src/menhir/cli/beacon.py",
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/cli/ingest_apply.py",
+      "src/menhir/cli/ingest_plan.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/projection_ops.py",
+      "src/menhir/cli/replay_endpoint.py",
+      "src/menhir/cli/retire_cmd.py",
+      "src/menhir/cli/secrets_cmd.py",
+      "src/menhir/cli/serve_ops.py",
+      "src/menhir/cli/turn_capture.py",
+      "src/menhir/cli/up.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/core/runtime_preflight.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/core/runtime_shutdown.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/bench_runs.py",
+      "src/menhir/explorer/bench_runs_reader.py",
+      "src/menhir/explorer/explorer_app_helpers.py",
+      "src/menhir/explorer/extraction_lab.py",
+      "src/menhir/explorer/extraction_lab_metadata_production.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/episode_repository.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/__init__.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/neo4j.py",
+      "src/menhir/infrastructure/neo4j_backend/__init__.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/realization_coverage_repository.py",
+      "src/menhir/infrastructure/structure_queries.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/structure_queries_reads.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_steps_repair.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_apply.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/merge_recoverability.py",
+      "src/menhir/services/project_identity_service.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/remote_projects.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/saga_writer_heartbeat.py",
+      "src/menhir/services/saga_writer_outcomes.py",
+      "src/menhir/services/secret_scan.py",
+      "src/menhir/services/subject_export.py",
+      "src/menhir/services/view_projection_repair.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_graph_repository_contracts.py tests/infrastructure/test_graph_backend_sync_guards.py tests/infrastructure/test_graph_backend_password_rotation.py tests/infrastructure/test_falkor_embedded_startup.py [115 passed, 4 skipped, 2 warnings in 9.57s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "47aea533bf51e133b36f9b9a110c664d423ec630a3e22c28e54947c597ad80ae"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F01",
+      "status": "open",
+      "summary": "open_graph_snapshot ignores read_only for bolt (graph_backend.py:799-807) (src/menhir/infrastructure/graph_backend.py:799-807) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F02",
+      "status": "open",
+      "summary": "build_graph_backend(None) wraps anything in Neo4jBackend (graph_backend.py:964) (src/menhir/infrastructure/graph_backend.py:950-964) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F03",
+      "status": "open",
+      "summary": "open_graph_store(None, uri=...) crashes (src/menhir/infrastructure/graph_backend.py:766-796, 832-846) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F04",
+      "status": "open",
+      "summary": "private _fetch_linked_entity_rows excluded from parity guard (graph_backend.py:380; test_graph_backend_sync_guards.py:42-49) (src/menhir/infrastructure/graph_backend.py:380-381; tests/infrastructure/test_graph_backend_sync_guards.py:42-49) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F05",
+      "status": "open",
+      "summary": "misleading MENHIR_FALKOR_PATH message for default path (src/menhir/infrastructure/graph_backend.py:747-755) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F06",
+      "status": "open",
+      "summary": "embedding_dimension_health failure swallowed at debug (890-904) (src/menhir/infrastructure/graph_backend.py:890-904) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F07",
+      "status": "open",
+      "summary": "acquire_graph_store_ownership requires raw FalkorLiteRepository (849-854) (src/menhir/infrastructure/graph_backend.py:849-854) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F08",
+      "status": "open",
+      "summary": "classifier ImportError / OSError handling (718-722, 931-940) (src/menhir/infrastructure/graph_backend.py:718-722, 931-940) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F09",
+      "status": "open",
+      "summary": "runtime_graph_backend returns an unchecked backend (src/menhir/infrastructure/graph_backend.py:907-916) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F10",
+      "status": "open",
+      "summary": "TodoRepositoryContract.close_todo/delete_todo(uuid) carry no namespace (graph_repository_contracts.py:180-182) (src/menhir/infrastructure/graph_repository_contracts.py:180-182 (also 128-144)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F11",
+      "status": "open",
+      "summary": "two supersede_artifact contracts with opposite argument order (src/menhir/infrastructure/graph_repository_contracts.py:287 and :451) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F12",
+      "status": "open",
+      "summary": "cleanup_orphan_episodes keyword order differs from implementation (src/menhir/infrastructure/graph_repository_contracts.py:501-507) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F13",
+      "status": "open",
+      "summary": "contracts for artifacts, turn evidence and explorer are namespace-free (src/menhir/infrastructure/graph_repository_contracts.py:263-287, 655-657, 930-948) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F14",
+      "status": "open",
+      "summary": "parity test exact for only 4 of 18 contracts (tests/infrastructure/test_graph_repository_contracts.py:32-44, 129-133, 228-263 (contract side: graph_repository_contracts.py:68,114,147,213 `@runtime_checkable`)) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "b3532c5f-5821-46b7-8022-8d0104753977/F15",
+      "status": "open",
+      "summary": "triple alias names (src/menhir/infrastructure/graph_repository_contracts.py:248-258, 38-65) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b3532c5f-5821-46b7-8022-8d0104753977",
+  "reviewed_at": "2026-12-16T14:48:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.5 at c49df407. Lanes (S7.1.5-L1, S7.1.5-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S7.1.5-L1] Entry points are wired to many callers (open_graph_store/build_graph_backend/runtime_graph_backend used across cli/core/explorer); no dead entry point found in this file. [S7.1.5-L2] All 18 contracts in `__all__` (38-65) are returned by `GraphBackend` accessors in graph_backend.py:95-602 and overridden in both backend factories (verified by search) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F05, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.1.5-L1] Finding #1: Falkor rollback errors are never classified as server-rolled-back, so saga rows cannot close FAILED on that backend.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F07, F09, F10, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S7.1.5-L1] selected_graph_backend/resolve_falkor_db_path/open_graph_store wiring is exercised by test_falkor_embedded_startup.py and callers. [S7.1.5-L2] Contracts are wired: graph_backend.py:16-35 imports all 18 and accessors at 95-602 return them; both factories override No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F04, F08, F11, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S7.1.5-L1] This file declares operations/factories only; no memory evidence is produced here. [S7.1.5-L2] No confidence/time semantics stated in this file beyond parameter names",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S7.1.5-L1] No text-producing reads in this file; erasure fencing lives in backend implementations outside this lane. [S7.1.5-L2] Erasure-fence behaviour is implementation-side; contract methods such as `fetch_by_uuid` (657) declare no fence parameter to audit here (see #4 for the namespace aspect)",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F10, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S7.1.5-L1] No effective-time values are computed in this file. [S7.1.5-L2] Effective-time bounding is implementation-side; contract declares `as_of`/`reference_time` parameters (547, 972) without stating the bound",
+      "verdict": "not_run"
+    }
+  ]
+}

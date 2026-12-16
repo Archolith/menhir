@@ -1,0 +1,260 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "d5c3ce3271b90a920a0a7a38cc06b0825561a95a",
+        "path": "src/menhir/cli/ingest_apply.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "aaab6b0686cffad13059d2c05d26804ee6407f39",
+        "path": "tests/infrastructure/test_first_run_without_ai_provider.py"
+      },
+      {
+        "blob": "37ace8c64319c18741ad2181bd391b122920b2e9",
+        "path": "tests/test_degraded_startup.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/server.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/cli/ingest_apply.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/turn_capture.py",
+      "src/menhir/core/__init__.py",
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_degraded_startup.py tests/infrastructure/test_first_run_without_ai_provider.py [43 passed, 3 skipped, 1 warning in 1.70s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "deeb6bf1df880d0e29aa4de7b2980f4911c6f0c5053c4632cca9b1e99cba7851"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F01",
+      "status": "open",
+      "summary": "UnavailableLLMAdapter lacks confirm_same_entity and rederive_from_sources (core/bootstrap.py:92-133) (src/menhir/core/bootstrap.py:92-133, 27-89) [P2]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F02",
+      "status": "open",
+      "summary": "sync cleanup via asyncio.run under a running loop is swallowed (bootstrap.py:343-347) (src/menhir/core/bootstrap.py:334-354) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F03",
+      "status": "open",
+      "summary": "injected-repo assembly failure leaks the just-created Graphiti client (bootstrap.py:204-212, 337) (src/menhir/core/bootstrap.py:204-212, 227-230, 236-237, 334-337) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F04",
+      "status": "open",
+      "summary": "runtime_init discards prepare_memory_runtime result (runtime_init.py:145) (src/menhir/core/bootstrap.py:466-491; src/menhir/core/runtime_init.py:145) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F05",
+      "status": "open",
+      "summary": "build_indices_and_constraints failure on a real client aborts startup (bootstrap.py:399-401) (src/menhir/core/bootstrap.py:399-401) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F06",
+      "status": "open",
+      "summary": "exception text embedded in sentinel reasons and warnings (bootstrap.py:232,243) (src/menhir/core/bootstrap.py:232-233, 243-244, 474-476) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F07",
+      "status": "open",
+      "summary": "online degraded-startup tests are skip placeholders (test_degraded_startup.py:466-478) (tests/test_degraded_startup.py:466-478; src/menhir/core/bootstrap.py:334-354, 224-246, 437-444) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8/F08",
+      "status": "open",
+      "summary": "duplicated validation and inline imports (src/menhir/core/bootstrap.py:190-203, 231, 242, 288, 341, 406, 473) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "cd050563-0b9e-4146-a92a-d0a2bfcba4a8",
+  "reviewed_at": "2026-12-16T14:49:51Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.8 at c49df407. Lanes (S7.1.8; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.8",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 3 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired via runtime_init, CLI replay/reextract/__init__, saga_ops; no dead entry point found in bootstrap. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Injected-repo assembly failure after client creation leaves client unreachable for cleanup (finding 3).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No locking in prepare_memory_runtime; race suspected but not provable statically (finding 8).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Bootstrap performs only schema/index/count maintenance; no memory-record creation in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Main caller discards prepare_memory_runtime result, losing reported degradation fields (finding 4).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No timeouts around to_thread schema steps; boundedness depends on backend (finding 8).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Docstrings/comments checked against code; graphiti_in_play and schema_only comments match implementation. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Bootstrap makes no memory-quality/value/confidence decisions.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text reads feeding model/rewrite/export in bootstrap.py. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Schema/index/count operations are namespace-agnostic maintenance; no subject read/write fencing in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value/time assertions in bootstrap.py. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

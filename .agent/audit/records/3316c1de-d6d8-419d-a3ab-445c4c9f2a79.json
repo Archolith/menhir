@@ -1,0 +1,270 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "a3fbb497b627bfb8d3b8dcb4aa3f07d211955e77",
+        "path": "src/menhir/infrastructure/evidence_lifecycle_schema.py"
+      },
+      {
+        "blob": "fcf8c159329a91ba2bb4b5ff120bcd9503668fe7",
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py"
+      },
+      {
+        "blob": "4eb8716646a1ffe33f22736e9f88f53f70597c10",
+        "path": "src/menhir/infrastructure/falkor_schema.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "96355cd7446ad03de869591949f8baa69846bb7f",
+        "path": "src/menhir/infrastructure/schema.py"
+      },
+      {
+        "blob": "bc1c662d9fc790c55364c933c2c6b2bd403a5c28",
+        "path": "src/menhir/infrastructure/schema_ddl.py"
+      },
+      {
+        "blob": "18bcebe3c0dad40ae50bb5b794b36f39afce9797",
+        "path": "src/menhir/infrastructure/typed_assertion_reconciliation.py"
+      },
+      {
+        "blob": "24fbcfb6816483e839af9e4541034ed525699d41",
+        "path": "tests/infrastructure/test_cf112_qs_key_index.py"
+      },
+      {
+        "blob": "93e93aaec502b36382b93fb2216cd1b5813dca17",
+        "path": "tests/infrastructure/test_falkor_schema.py"
+      },
+      {
+        "blob": "6889f3287b59f1b9cf473531dca65520af67de55",
+        "path": "tests/infrastructure/test_lazy_schema_activation_race.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/evidence_lifecycle_schema.py",
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+      "src/menhir/infrastructure/hosted_repository_registry.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "src/menhir/infrastructure/typed_assertion_models.py",
+      "src/menhir/infrastructure/typed_assertion_reconciliation.py",
+      "src/menhir/infrastructure/typed_assertion_repair_repository.py",
+      "src/menhir/infrastructure/work_artifact_repository.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_schema.py tests/infrastructure/test_lazy_schema_activation_race.py tests/infrastructure/test_cf112_qs_key_index.py [31 passed, 4 skipped, 1 warning in 1.64s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d9cc89400ec021c492cc5ecdabab080446e2aac6b88840518cb5151dbf9af895"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F01",
+      "status": "open",
+      "summary": "Neo4j phase_one_schema_ready checks DDL only, ignores schema_only and never probes unstamped/stale data (schema_structure.py:12-64) while Falkor does (src/menhir/infrastructure/neo4j_backend/schema_structure.py:14-64; src/menhir/infrastructure/falkor_schema.py:100-123) [P2]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F02",
+      "status": "open",
+      "summary": "Neo4j scalar_state_schema_ready is name+ONLINE only (schema_structure.py:66-78) (src/menhir/infrastructure/neo4j_backend/schema_structure.py:66-78; src/menhir/infrastructure/schema.py:154-156) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F03",
+      "status": "open",
+      "summary": "SCALAR_STATE_REQUIRED_INDEXES omits 5 created rules (src/menhir/infrastructure/schema.py:419-434,437-522; src/menhir/infrastructure/falkor_schema.py:219-271) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F04",
+      "status": "open",
+      "summary": "Falkor phase_one_schema_ready can raise from _requirements on mapping drift (falkor_schema.py:66-70,100-130) (src/menhir/infrastructure/falkor_schema.py:66-70,100-130) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F05",
+      "status": "open",
+      "summary": "Falkor ensure_evidence_lifecycle_schema lacks duplicate-fence merge and always reports empty merged_fences/failures (falkor_schema.py:423-491) (src/menhir/infrastructure/falkor_schema.py:423-491; src/menhir/infrastructure/evidence_lifecycle_schema.py:198-239) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F06",
+      "status": "open",
+      "summary": "await_schema_online per-rule 60s timeout, sequential (schema_ddl.py:58-67) (src/menhir/infrastructure/schema_ddl.py:31,58-67; src/menhir/infrastructure/falkor_schema.py:199-205,396-407,481-490) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F07",
+      "status": "open",
+      "summary": "schema_rule_name regex misses CREATE TEXT INDEX (src/menhir/infrastructure/schema_ddl.py:20,52-55; src/menhir/infrastructure/schema.py:273) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F08",
+      "status": "open",
+      "summary": "bootstrap count/failure semantics differ per backend (src/menhir/infrastructure/neo4j_backend/schema_structure.py:80-95; src/menhir/infrastructure/falkor_schema.py:133-216) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79/F09",
+      "status": "open",
+      "summary": "comment-only coupling for view limits; Falkor UNIQUE_NODES duplication (src/menhir/infrastructure/schema.py:27-30; src/menhir/infrastructure/falkor_schema.py:51-63) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3316c1de-d6d8-419d-a3ab-445c4c9f2a79",
+  "reviewed_at": "2026-12-16T14:47:26Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.3 at c49df407. Lanes (S7.1.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points are wired through bootstrap.py:414-436 and adapter/backend delegation; scalar activation is gated, not in phase-one DDL (finding 6 concerns its readiness completeness). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "schema_ddl.py:26-49 correctly swallows only EquivalentSchemaRuleAlreadyExists and re-raises others; lazy-activation race tests cover this. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 5: scalar activation DETACH DELETEs every copy of duplicated counting watermark/flag rows rather than keeping a survivor.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No subject text, secrets, or namespace data are logged in the owned files; failures carry only exception strings (falkor_schema.py:215). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F03, F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "schema_only/require_graphiti flow from bootstrap.py:413-436 into both backends; defaults are observable via _menhir_schema_v probes on Falkor. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 3, 6, 8: existing tests assert only subset coverage for scalar rules and do not cover Neo4j stale probes, Falkor evidence duplicates, or readiness raising.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 1, 6: comments promise exact-shape readiness and evidence merge behaviour that the Neo4j/Falkor counterparts do not implement.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Schema DDL/backfill only; no evidence-to-subject/time/confidence judgement is made in these files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 6: Falkor ensure_evidence_lifecycle_schema always returns merged_fences=[] and failures=[] even on the non-skipped path (falkor_schema.py:446,491).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No reads feeding a model/rewrite/export in owned files; evidence-lifecycle DDL creates the fence constraints rather than bypassing them. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Backfills are global startup migrations by design; no caller-scoped read/write in owned files crosses a namespace boundary. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value selection in owned files; defaults stamp created_at with now_expression only for unstamped rows.",
+      "verdict": "not_run"
+    }
+  ]
+}

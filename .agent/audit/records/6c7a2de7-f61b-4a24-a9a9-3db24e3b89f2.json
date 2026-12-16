@@ -1,0 +1,320 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "c63e9b853430d512b8c38743a51563c4f446a62b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "323145b6ad720e38c3f698ecdd71e8f9d4364d61",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_consolidation.py"
+      },
+      {
+        "blob": "26eda09023ca73a40ca6c66d00ea1bbe0b215e7b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_counting.py"
+      },
+      {
+        "blob": "da94de70431749215d118c3c0fa533f2137c1673",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py"
+      },
+      {
+        "blob": "e1456aacd650c394f9d5973256854fab75abe6da",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py"
+      },
+      {
+        "blob": "7c5e8f5ab84261eb01023338a584bd54e29c001f",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py"
+      },
+      {
+        "blob": "91bbf998d7f3d04d1fba0210f0baf21877b197d0",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py"
+      },
+      {
+        "blob": "c162c997531a062c2a149838afcb9c88d238be12",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py"
+      },
+      {
+        "blob": "cfdd793c4e4c476f632675ce6b5f28e99de330e5",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "3bf1402f4c3b4aec67bbf9d8e4913e0d845a85f2",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_merge.py"
+      },
+      {
+        "blob": "c9de50fe063ad50b75f3dfa959656348d22de96a",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_personal.py"
+      },
+      {
+        "blob": "4fec4c86975c75427405226c8aa356692e15e0d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "8eaddac96872c3125141d84c358555d5c283bee8",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py"
+      },
+      {
+        "blob": "96769b3729ac3c340e52dacd9e34fa0b8828ed5c",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_tool_events.py"
+      },
+      {
+        "blob": "7b1134a67fbe0b20ca8f7fbad45b707954e5f9c2",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "06450deffd456831b65c3686e748dfde9c45bf13",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "f13b34b9698768658e5c87376a5b29e1535541ef",
+        "path": "src/menhir/infrastructure/vector_indexes.py"
+      },
+      {
+        "blob": "df1aeb3aaa60c6e6f1f6d721f65d6497e25dc9df",
+        "path": "src/menhir/infrastructure/view_write_repository.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "6b3dca48fee33480eba146d2579904bfd4bcb7e3",
+        "path": "tests/infrastructure/test_admission_audit_concurrency_online.py"
+      },
+      {
+        "blob": "9637d41df6f55573483d8b34a741f0879c64ac22",
+        "path": "tests/infrastructure/test_cf257_stale_claim.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "src/menhir/services/artifact_service.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_admission_audit_concurrency_online.py tests/infrastructure/test_cf257_stale_claim.py [10 passed, 3 skipped, 1 warning in 1.07s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "8dad3bcfbfdf5698d71bf9c6b9fe8f59769acb723105adee66c7f83f27ce00ac"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F01",
+      "status": "open",
+      "summary": "STRUCTURE_QUERY_TYPES is a dataclass field not ClassVar (memory_graph_adapter.py:136) (src/menhir/infrastructure/memory_graph_adapter.py:136-148) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F02",
+      "status": "open",
+      "summary": "fetch_turn_evidence outside the try loses audit row on a transient error (memory_graph_adapter.py:387) (src/menhir/infrastructure/memory_graph_adapter.py:384-392) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F03",
+      "status": "open",
+      "summary": "budget not charged for fetch+sleep (:385-392) (src/menhir/infrastructure/memory_graph_adapter.py:366-392) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F04",
+      "status": "open",
+      "summary": "module docstring names wrong delegate modules (:6-9) (src/menhir/infrastructure/memory_graph_adapter.py:6-9) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F05",
+      "status": "open",
+      "summary": "admission audit retry test is online-only; no offline test of exhaustion/forwarding/allowlist (tests/infrastructure/test_admission_audit_concurrency_online.py:18; src/menhir/infrastructure/memory_graph_adapter.py:73-75, 211-212, 329-330, 345-347) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F06",
+      "status": "open",
+      "summary": "__post_init__ eagerly builds every factory (:154-182) (src/menhir/infrastructure/memory_graph_adapter.py:154-182) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F07",
+      "status": "open",
+      "summary": "counting_match_enabled never wired from settings (core/bootstrap.py:163-171) (src/menhir/infrastructure/memory_graph_adapter.py:116-117, 300-312; src/menhir/core/bootstrap.py:163-171) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2/F08",
+      "status": "open",
+      "summary": "five function-local imports (src/menhir/infrastructure/memory_graph_adapter.py:155, 172, 307, 319, 363) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "6c7a2de7-f61b-4a24-a9a9-3db24e3b89f2",
+  "reviewed_at": "2026-12-16T14:49:22Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.7 at c49df407. Lanes (S7.1.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 3 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Constructed via `build_graph_adapter` (core/bootstrap.py:163) used by server, CLI, explorer, runtime_init; entry points have observable consumers. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Allowlist is an overridable dataclass field (#1); non-conflict write failures propagate without idempotent retry (#8).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. I2's allowlist invariant is not enforced per-instance (#1).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Retry loop shares one `verdict_id`, re-reads via writer CAS, clears erased turn id before retry (lines 365-392); caveats in #2/#3. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "One verdict_id per call makes a committed-then-conflicted retry refresh the same row (view_models_basic.py:125-129); exception path in #8 noted. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Retry log line 391 logs only the attempt number; no subject/reason/text logged in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "This facade stores admission verdicts and delegates; no subject/time/confidence judgement of its own beyond `source_confidence` passthrough (line 376).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Exhaustion re-raises `ViewWriteConflict` (line 386) and the sole caller logs it at WARNING with `exc_info` (temporal_repository.py:193-197); retries are DEBUG-only (line 391). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Retry clears `turn_evidence_uuid` when the turn no longer fetches (lines 387-390), and the writer's turn-fence guard drops the id if erasure lands between check and write (view_write_repository_write.py:309-337). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. The retry erasure check fetches the turn by id only, never comparing its namespace to the audit namespace (#10).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value or future-dated reads in this file; schema-ready booleans and audit writes carry no effective-time logic.",
+      "verdict": "not_run"
+    }
+  ]
+}

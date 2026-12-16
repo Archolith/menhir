@@ -1,0 +1,249 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "8090f30a38c15855d2e209d2f323e091f5656ce4",
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py"
+      },
+      {
+        "blob": "54111ecad50e2f3ebb6a7b3cad63bd99bd60c76c",
+        "path": "src/menhir/infrastructure/graphiti_vector_search.py"
+      },
+      {
+        "blob": "508e1366606d5b3b5df640a0e55557cae4faa39d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "92edc8815d3449802cef975664a3dc6d5830d760",
+        "path": "src/menhir/infrastructure/memory_queries_core.py"
+      },
+      {
+        "blob": "e59976d897146b78e4deaab5a29b1c09a5fcc7c4",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "73d2fac0e10b154a97f043df4c096c328980080a",
+        "path": "src/menhir/infrastructure/memory_queries_timeline.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "f13b34b9698768658e5c87376a5b29e1535541ef",
+        "path": "src/menhir/infrastructure/vector_indexes.py"
+      },
+      {
+        "blob": "b0ba68721f642fbc8bc3e39de96519acef3c4a4e",
+        "path": "tests/test_vector_indexes_574.py"
+      },
+      {
+        "blob": "fdeb1931ce0200b1d00bf223f633fb4dbeada5b2",
+        "path": "tests/test_vector_indexes_574_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/neo4j_backend/__init__.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_vector_indexes_574.py tests/test_vector_indexes_574_live.py [76 passed, 19 skipped, 1 warning in 1.79s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d4ed6ebe6b5f8718aef2af26714caa1ddbcae4f07667c60795a87ebd46bed78e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F01",
+      "status": "open",
+      "summary": "ann_result_complete accepts a result when kept limit-th score >= bound although a tied unseen row could outrank by uuid tie-break (vector_indexes.py:302) (src/menhir/infrastructure/vector_indexes.py:302; src/menhir/infrastructure/graphiti_vector_search.py:187,234) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F02",
+      "status": "open",
+      "summary": "Falkor detection via execute.__self__ defeated by lambda (vector_indexes.py:179,235-237) (src/menhir/infrastructure/vector_indexes.py:179,235-237; src/menhir/infrastructure/memory_queries_timeline.py:52) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F03",
+      "status": "open",
+      "summary": "is_vector_index_query_error substring classifier (vector_indexes.py:305-308) (src/menhir/infrastructure/vector_indexes.py:305-308) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F04",
+      "status": "open",
+      "summary": "limit=0 -> IndexError in ann_result_complete (vector_indexes.py:302) (src/menhir/infrastructure/vector_indexes.py:302) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F05",
+      "status": "open",
+      "summary": "sync/async ANN loop duplicated (src/menhir/infrastructure/vector_indexes.py:241-266; src/menhir/infrastructure/graphiti_vector_search.py:126-159) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F06",
+      "status": "open",
+      "summary": "stats + hydrate ANN per k iteration, no single-flight refresh (src/menhir/infrastructure/vector_indexes.py:136-186,243-246; src/menhir/infrastructure/graphiti_vector_search.py:101-112,128-139) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F07",
+      "status": "open",
+      "summary": "missing tests for tie/limit=0/wrapped execute/non-matching error (tests/test_vector_indexes_574.py:85-115,471-490,738-906) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3/F08",
+      "status": "open",
+      "summary": "resolve_vector_dimensions samples LIMIT 1 without ORDER BY (vector_indexes.py:317-320) (src/menhir/infrastructure/vector_indexes.py:311-323) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b72a06bf-10be-43eb-9c5e-a70ea52a9fb3",
+  "reviewed_at": "2026-12-16T14:47:55Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.4 at c49df407. Lanes (S7.1.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 19 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Wired: neo4j_backend/__init__.py:86 sets driver.search_interface; memory_graph_adapter.py:159 constructs catalog, 342-347 delegates ensure; schema_structure.py:108-121 resolves dimensions and calls ensure_vector_indexes No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1-I4, I6, I8 hold in code; I5/I7 drift is wording/mechanism, forbidden index use still falls back to scan (#4) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Stats and hydrate are separate ANN calls with no snapshot (#3); catalog refresh has no lock/stampede guard (#8)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Vector-query errors invalidate catalog and fall back to scan (vector_indexes.py:261-266, graphiti_vector_search.py:154-159); ensure_vector_indexes never raises (326-369) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No duplication/loss beyond the approximate-recall and tie cases in #1/#2; completeness loop otherwise widens or scans No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Logs carry label/prop, dimensions, index name and exception text only (170, 185, 264, 339, 345-349); no memory text or vectors logged No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Setting-to-object-to-effect verified at neo4j_backend/__init__.py:86, memory_graph_adapter.py:159/345, schema_structure.py:117-121 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. ann_result_complete docstring claims unseen rows \"can then only tie\" (294) while scan tie-breakers can reorder tied rows (#1)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Completeness rests on an empirically measured margin and ANN recall, not a proven bound (#2)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "usable() logs decision changes (168-170), failures warn with exception text (185, 264, 339); scan-vs-index distinguishable without sensitive data No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Index paths apply the same filters as scan/stock in the same statement: graphiti_vector_search.py:176/222 filter constructors, episode lane visibility predicates asserted in tests/test_vector_indexes_574.py:579-584 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "group_id clause added when group_ids is not None (graphiti_vector_search.py:177-179, 223-225); sync lanes pass caller namespace predicates in `where` (tests:582-584, 601) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No time predicates in owned files; index path inherits stock/caller filters unchanged",
+      "verdict": "not_run"
+    }
+  ]
+}
