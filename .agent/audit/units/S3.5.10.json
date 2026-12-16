@@ -39,7 +39,7 @@
     },
     {
       "id": "I3",
-      "text": "A ranked memory and its stale advisory are admitted atomically (:599-615). memory_ids holds memories only. Review-required and verifier lines live inside the memory line (:551-559), and blank lines are collapsed (:517-518, :562). The hint line is inserted after the authority blocks and before the memories (:500-509, :649-650); the note is appended only if it fits (:651-657)."
+      "text": "A ranked memory and its stale advisory are admitted atomically (:599-615). memory_ids holds memories only. Review-required and verifier lines live inside the memory line (:551-559), and blank lines are collapsed (:517-518, :562). The hint line is inserted after the authority blocks and before the memories (:500-509, :649-650); when there are results, the note is appended only if it fits (:651-657); when there are none, it is added without a budget check."
     },
     {
       "id": "I4",

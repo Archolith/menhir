@@ -38,7 +38,7 @@
     },
     {
       "id": "I4",
-      "text": "recall_history = run_recall_history and recall_timeline = run_recall_timeline are class-attribute aliases (:153-154), so they bind as methods taking the service first. run_recall_history is imported from services.recall_pipeline, not from the history module, and the timeline function comes from services.timeline_service (:73-75). Replacing either alias with a wrapper changes the call signature that core/backend_runtime_data_ops_recall.py relies on."
+      "text": "recall_history = run_recall_history and recall_timeline = run_recall_timeline are class-attribute aliases (:153-154), so they bind as methods taking the service first. run_recall_history is imported from services.recall_pipeline, not from the history module, and the timeline function comes from services.timeline_service (:73-75). core/backend_runtime_data_ops_recall.py calls both as bound methods, so a replacement must stay callable as a method with the same arguments."
     },
     {
       "id": "I5",

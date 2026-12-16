@@ -1,3 +1,8 @@
+## 2026-12-15 - Section audits: S3 invariant wording fixes
+
+- Corrected 15 S3 invariants across 11 units whose text did not match the code (text only). The `muse-ember-1.1` claim check found 14 of them, and each was re-read against the code on `main`.
+- The fifteenth, S3.6.1 I7, was unverified in that check: the suppression planner copies the query's subject from the provenance row, so its subject gate refuses only a row with no subject.
+
 ## 2026-12-15 - Section audits P5: merge of `main` and registry refresh
 
 - Merged `main` and moved the invariant line citations it shifted to their current lines (S1-S7).

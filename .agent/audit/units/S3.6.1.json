@@ -71,15 +71,15 @@
     },
     {
       "id": "I6",
-      "text": "Comparison, previous-value and future questions stay advisory even when they contain a current cue."
+      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:99-120). Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
     },
     {
       "id": "I7",
-      "text": "Suppression reads are namespace-fenced and compare the query's resolved subject with the row's subject."
+      "text": "Suppression reads are scoped to the recall namespace. The planner takes the query's subject from the provenance row itself, so the subject gate in decide_view_authority only refuses a row with no subject; it does not compare the row with a subject resolved from the query text (src/menhir/domain/scalar_view_suppression.py:117-121, src/menhir/domain/scalar_view_authority.py:154-159)."
     },
     {
       "id": "I8",
-      "text": "A query with no explicit current cue is ambiguous; only an explicit current cue yields current-state intent."
+      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:35-48)."
     },
     {
       "id": "I9",

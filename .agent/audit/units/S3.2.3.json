@@ -38,7 +38,7 @@
     },
     {
       "id": "I3",
-      "text": "The adjacency map is divided by its maximum, so every value is in (0, 1] and the map is empty when there are no scored rows. edge_index maps (min_uuid, max_uuid) to the edge uuids of every row that carries an edge_uuid, including rows with a non-eligible endpoint."
+      "text": "When its maximum is positive, the adjacency map is divided by that maximum, so no value exceeds 1; row weights are checked only for being finite, so negative weights can still give values of 0 or below. The map is empty when there are no scored rows. edge_index maps (min_uuid, max_uuid) to the edge uuids of every row that carries an edge_uuid, including rows with a non-eligible endpoint."
     },
     {
       "id": "I4",
