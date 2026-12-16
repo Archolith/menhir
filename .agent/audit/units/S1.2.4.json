@@ -80,7 +80,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py: the runner performs at most one relationless repair and at most one unresolved-author correction, each replacing nodes, edges and index_map wholesale through `_extract` (`_run_graphiti_combined_extraction` (199-252), `_run_graphiti_combined_extraction` (278-301)). Self and inferred binding run only after those repair branches, contained-edge pruning runs only after binding with bound self uuids protected, and anchored-time overlay runs last on final edges (`_run_graphiti_combined_extraction` (305-347)). `_apply_anchored_time` skips in order for no edges, non-user turn, missing speech time, over 40 edges, turn over 4000 chars, or no cue, and on exception records internal_error while leaving Graphiti times in place (`_apply_anchored_time` (394-408), `_apply_anchored_time` (475-480))."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py: the runner performs at most one relationless repair and at most one unresolved-author correction, each replacing nodes, edges and index_map wholesale through `_extract` (`_run_graphiti_combined_extraction` (199-252), `_run_graphiti_combined_extraction` (276-304)). Self and inferred binding run only after those repair branches, contained-edge pruning runs only after binding with bound self uuids protected, and anchored-time overlay runs last on final edges (`_run_graphiti_combined_extraction` (305-347)). `_apply_anchored_time` skips in order for no edges, non-user turn, missing speech time, over 40 edges, turn over 4000 chars, or no cue, and on exception records internal_error while leaving Graphiti times in place (`_apply_anchored_time` (394-408), `_apply_anchored_time` (475-480))."
     },
     {
       "id": "I10",
@@ -92,7 +92,7 @@
     },
     {
       "id": "I12",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py: subject and inferred marker guards are active only in ENFORCE mode, and reserved-marker checks are case-insensitive prefix checks (`_subject_marker_guard_active` (35-55)). `_inferred_marker_rejects_edge` rejects foreign inferred markers and marker-prefix text in relation or fact unless the active marker is an endpoint and no foreign prefix remains after removing it (`_inferred_marker_rejects_edge` (56-68))."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py: subject and inferred marker guards are active only in ENFORCE mode, and reserved-marker checks are case-insensitive substring checks for the marker prefix (`_is_reserved_subject_marker` and `_subject_marker_guard_active` (35-40), `_is_reserved_inferred_marker` and `_inferred_marker_guard_active` (48-53)). `_inferred_marker_rejects_edge` rejects foreign inferred markers and marker-prefix text in relation or fact unless the active marker is an endpoint and no foreign prefix remains after removing it (`_inferred_marker_rejects_edge` (56-68))."
     },
     {
       "id": "I13",

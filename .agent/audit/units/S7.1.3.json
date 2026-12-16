@@ -36,7 +36,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/schema.py: PHASE_ONE_REQUIRED_CONSTRAINTS (152-193) lists ten (name, type, entity, labels, props) tuples, and the comment at 149-151 states that names alone are not sufficient evidence of a correct constraint."
+      "text": "src/menhir/infrastructure/schema.py: PHASE_ONE_REQUIRED_CONSTRAINTS (157-207) lists 13 (name, type, entity, labels, props) tuples, and the comment at 154-156 states that names alone are not sufficient evidence of a correct constraint."
     },
     {
       "id": "I2",

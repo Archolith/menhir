@@ -147,7 +147,7 @@
     },
     {
       "id": "I18",
-      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `is_recoverable_context_window_error` (249-259) matches only the local operator-clearable markers (169-176) that earn the extended budget, whereas `is_context_window_error_text` (262-279) also matches hosted-provider markers (181-185) for terminal classification without that budget. `_EpisodeGraphTime` (282-372) selects FalkorDB native instant parameters and deadline expressions versus Neo4j `datetime()` expressions, inserts the ErasureMarker OPTIONAL MATCH only after a `MATCH (n:Episodic...)` pattern for FalkorDB, but replaces `EPISODE_NOT_MARKED` with `_em IS NULL` in any query that contains it (348-359), and applies that rewrite in `_execute` only for FalkorLiteRepository (288-320, 326-372)."
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `is_recoverable_context_window_error` (249-259) matches only the local operator-clearable markers (169-176) that earn the extended budget, whereas `is_context_window_error_text` (262-279) also matches hosted-provider markers (181-185) for terminal classification without that budget. `_EpisodeGraphTime` (282-372) selects FalkorDB native instant parameters and deadline expressions versus Neo4j `datetime()` expressions, inserts the ErasureMarker OPTIONAL MATCH only after a `MATCH (n:Episodic...)` pattern for FalkorDB, but replaces `EPISODE_NOT_MARKED` with `_em IS NULL` in any query that contains it (348-359), and applies that rewrite in `_execute` only for FalkorLiteRepository (288-324, 326-372)."
     },
     {
       "id": "I19",
@@ -215,7 +215,7 @@
     },
     {
       "id": "I35",
-      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `ForceReenrichTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (46-57). Its endpoint maps invalid UUID to `invalid_argument` and a `foreign_object_refusal` (lazy `fetch_memory_by_uuid` lookup) to `outside_namespace` before any reset (80-99). Only then it calls `force_reset_failed_episode`; false yields `not_found` for no FAILED/PENDING episode, true proceeds to `enqueue_pending_episode` (101-108)."
+      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `ForceReenrichTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (46-57). Its endpoint maps invalid UUID to `invalid_argument` and a `foreign_object_refusal` (lazy `fetch_memory_by_uuid` lookup) to `outside_namespace` before any reset (80-99). Only then it calls `force_reset_failed_episode`; false yields `not_found` for no FAILED/PENDING episode, true proceeds to `enqueue_pending_episode`, and both calls receive the namespace when one is set (101-110)."
     },
     {
       "id": "I36",
@@ -235,7 +235,7 @@
     },
     {
       "id": "I40",
-      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: The wait path delegates to `_collect_episode_status`/`_format_episode_status` and propagates its timed_out flag (102-114). The non-wait path does one `effective_processing_row(await backend.fetch_episode_processing(...))`, builds at most one history entry including awaited queue depth when a row exists, and formats with `timed_out=False` (116-148)."
+      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: The wait path delegates to `_collect_episode_status`/`_format_episode_status` and propagates its timed_out flag (102-114). The non-wait path does one `effective_processing_row(await backend.fetch_episode_processing(...))`, builds at most one history entry including awaited queue depth when a row exists, and formats with `timed_out=False` (116-151)."
     },
     {
       "id": "I41",

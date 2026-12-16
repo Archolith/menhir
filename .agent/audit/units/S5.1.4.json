@@ -47,11 +47,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:167-243): a submodule is recognised when the gitdir's parent directory is named modules or modules appears in its path (:209-211) and a linked worktree when the gitdir's parent is named worktrees (:219), whose common dir is then resolved by _resolve_common_dir (:220); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE or PLAIN (:97-106), and is_secondary_checkout is derived from the kind (:92-95). A gitdir pointer is read by _read_gitdir_pointer (:119-141) and the common dir by _resolve_common_dir (:144-164)."
+      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:167-243): a submodule is recognised when the gitdir's parent directory is named modules or modules appears in its path (:209-211) and a linked worktree when the gitdir's parent is named worktrees (:219), whose common dir is then resolved by _resolve_common_dir (:220); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE, PLAIN or WORKTREE, the last being a linked worktree whose common dir resolved (:103-116), and is_secondary_checkout is true only for SUBMODULE (:93-101). A gitdir pointer is read by _read_gitdir_pointer (:119-141) and the common dir by _resolve_common_dir (:144-164)."
     },
     {
       "id": "I2",
-      "text": "ensure_scan_root_owns_identity (src/menhir/domain/project_identity.py:102-189): a MISSING root is refused unless allow_unobservable_root is set (:135-140); UNRESOLVABLE is never overridable (:142-148); force counts only for the operator tier (may_force, :150) and a force without it is refused before the shape refusals (:156-159); a secondary checkout is refused (:171-176); a fork whose recorded root differs is refused, comparing with samefile and then a casefold fallback (:83-99, :180-189). normalize_project_root_path casefolds Windows paths (:61-76)."
+      "text": "ensure_scan_root_owns_identity (src/menhir/domain/project_identity.py:102-189): a MISSING root is refused unless allow_unobservable_root is set (:135-140); UNRESOLVABLE is never overridable (:142-148); force counts only for the operator tier (may_force, :150) and a force without it is refused before the shape refusals (:156-159); a root whose kind differs from a given expected_kind is refused, even when forced (:161-166); a secondary checkout (a submodule) is refused unless forced (:171-176); a fork whose recorded root differs is refused unless forced, comparing with samefile and then a casefold fallback (:83-99, :180-189). normalize_project_root_path casefolds Windows paths (:61-76)."
     },
     {
       "id": "I3",

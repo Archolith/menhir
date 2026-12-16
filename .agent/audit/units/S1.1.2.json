@@ -89,7 +89,7 @@
     },
     {
       "id": "I8",
-      "text": "The user-evidence loader returns only turns with role='user' and declarant='user' and non-empty text, filtered by the tenant key predicate, ordered by occurred_at then recorded_at then turn_id and bounded by $limit; NUL-bearing parameters are rewritten before the C parameter parser sees them (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:50-88`)."
+      "text": "The user-evidence loader returns only turns with role='user' and declarant='user' and non-empty text, filtered by the tenant key predicate, excluding turns whose turn_id has an ErasureMarker and turns whose namespace fence has an erase in flight, ordered by occurred_at then recorded_at then turn_id and bounded by $limit; a NUL in a string parameter, or in a string item of a list parameter, is replaced with '::nul::' before the C parameter parser sees it (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:58-104`)."
     },
     {
       "id": "I9",

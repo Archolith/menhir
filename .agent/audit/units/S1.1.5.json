@@ -32,19 +32,19 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Upload ownership is bound at creation and re-checked at every load: the upload id is server-minted hex, and `status`, `put_chunk` and `abort` load the record and raise `snapshot.upload.not_found` when the record is missing or its `principal` does not match the caller, so a foreign id is not found rather than forbidden (`src/menhir/snapshot/receive.py:187-202`, `src/menhir/snapshot/receive.py:268-275`, `src/menhir/snapshot/receive.py:367-382`)."
+      "text": "Upload ownership is bound at creation and re-checked at every load: the upload id is server-minted hex, and `status`, `put_chunk` and `abort` load the record through `_load_live`, which raises `snapshot.upload.not_found` when the record is missing, its `principal` does not match the caller, or a pinned caller's namespace differs from the record's, so a foreign id is not found rather than forbidden; the same load expires a RECEIVING upload past its inactivity TTL (`src/menhir/snapshot/receive.py:187-213`, `src/menhir/snapshot/receive.py:439-451`, `src/menhir/snapshot/receive.py:493-501`, `src/menhir/snapshot/receive.py:568-591`)."
     },
     {
       "id": "I2",
-      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the staging tools are not registered unless the mode accepts uploads, and each tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:68-75`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:170-172`, `src/menhir/mcp/tools/__init__.py:30-35`)."
+      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the snapshot and observation staging tools are not registered unless the mode accepts uploads, and each snapshot staging tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:68-75`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:170-172`, `src/menhir/mcp/tools/__init__.py:30-39`)."
     },
     {
       "id": "I3",
-      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes` and `chunk_bytes` outside `1..max_chunk_bytes`; `put_chunk` validates the declared length before base64 decode, then checks decoded length, digest, index range and the negotiated chunk size (`src/menhir/snapshot/receive.py:259-268`, `src/menhir/snapshot/receive.py:276-303`, `src/menhir/snapshot/receive_records.py:99-109`)."
+      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes`, `chunk_bytes` outside `1..max_chunk_bytes` and a plan of more than MAX_UPLOAD_CHUNKS (4096) chunks; `put_chunk` checks the index range first, then, before base64 decode, the declared length against the hard ceiling, the negotiated size and the exact planned size of that chunk and the encoded length, and after decode the decoded length and digest (`src/menhir/snapshot/receive.py:259-274`, `src/menhir/snapshot/receive.py:453-502`, `src/menhir/snapshot/receive_records.py:60`)."
     },
     {
       "id": "I4",
-      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED`, drops its blob, and is idempotent; `sweep` expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes terminal records after the one-hour terminal retention window, and reclaims orphan blobs with no readable record (`src/menhir/snapshot/receive.py:370-406`, `src/menhir/snapshot/receive.py:644-666`, `src/menhir/snapshot/receive_records.py:100-106`)."
+      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED` and drops its blob, and returns an ABORTED, EXPIRED or FAILED upload unchanged; `sweep` re-reads each record under its lock, expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes other records after the one-hour terminal retention window unless an apply started under an hour ago is still marked applying, and reclaims directories with no readable record once their newest mtime is older than ORPHAN_GRACE_S (60 seconds) (`src/menhir/snapshot/receive.py:574-591`, `src/menhir/snapshot/receive.py:593-642`, `src/menhir/snapshot/receive.py:644-666`, `src/menhir/snapshot/receive_records.py:103-106`)."
     },
     {
       "id": "I5",

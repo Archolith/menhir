@@ -85,7 +85,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/domain/recall_secret_guard.py: `scrub_recall_result` (97-114) redacts name, content and temporal-fact text of ranked results and the content of source memories, returning the original objects when nothing changed (21-44, 52-57), is a no-op under policy off (105-106), and fails closed: any exception, including an invalid policy value, logs without the value and returns the result with results emptied, source_memories None and WITHHELD_NOTE appended to any existing note (104, 108-111)."
+      "text": "src/menhir/domain/recall_secret_guard.py: `scrub_recall_result` (97-114) redacts every string reachable from the result through `_scrub_value`, which walks dataclass fields, dict keys and values, lists, tuples and sets and returns the original objects when nothing changed (32-79). It is a no-op under policy off (105-106) and fails closed: any exception, including an invalid policy value, is logged and the result is returned with query empty, results empty, source_memories, authority_layer, trace, search_error, warden_notice and query_hint None, and the note replaced by WITHHELD_NOTE, so an unscanned existing note is dropped too (108-114). `scrub_read_result` (82-94) applies the same walk to history and timeline results and raises PayloadScrubFailed when the scan fails."
     },
     {
       "id": "I9",
@@ -93,7 +93,7 @@
     },
     {
       "id": "I10",
-      "text": "src/menhir/core/backend_scrub.py: `ScrubbingBackend.__getattr__` forwards attribute access to the wrapped backend and returns non-callables untouched (24-27); a callable is wrapped so the decision is made per call: a non-awaitable result, including a sync callable's or an async generator's, is returned as is, and an awaitable result is awaited and passed through scrub_payload exactly once (28-39). Arguments are never scrubbed (module docstring 1-7) and writes to attributes go to the inner backend (45-46). `wrap_backend` is idempotent (52-56)."
+      "text": "src/menhir/core/backend_scrub.py: `ScrubbingBackend.__getattr__` forwards attribute access to the wrapped backend and returns non-callables untouched (24-27); a callable is wrapped so the decision is made per call: a non-awaitable result, including a sync callable's or an async generator's, is returned as is, and an awaitable result is awaited and passed through scrub_payload once, on a worker thread (29-43). Arguments are never scrubbed (module docstring 1-7) and writes to attributes go to the inner backend (45-46). `wrap_backend` is idempotent (52-56)."
     },
     {
       "id": "I11",
@@ -101,7 +101,7 @@
     },
     {
       "id": "I12",
-      "text": "src/menhir/services/secret_scan.py: `scan_namespace` pages the namespace through graph.secret_scan_page in BATCH=500 pages keyed by the last uuid and stops on an empty or short page (49-71, 17); each node's content, summary, name, text and diff strings are scanned with detect_secrets and only the set of kinds per node is counted, so a node with several hits of one kind counts once (18, 57-68). ScanReport holds counts only and no value ever leaves the function (23-39); the module writes nothing."
+      "text": "src/menhir/services/secret_scan.py: `scan_namespace` pages the namespace through graph.secret_scan_page in BATCH=500 pages keyed by the last uuid and stops on an empty or short page (49-71, 17); each node's non-empty string values in the 14 `_TEXT_FIELDS` are scanned with detect_secrets and only the set of kinds per node is counted, so a node with several hits of one kind counts once (18-21, 57-68). ScanReport holds counts only and no value ever leaves the function (23-39); the module writes nothing."
     }
   ],
   "audits": [

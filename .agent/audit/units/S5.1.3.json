@@ -84,7 +84,7 @@
     },
     {
       "id": "I11",
-      "text": "Known gap (possible-issue #1299): the project name defaults to the raw path tail, path.rstrip('/\\\\').split('/')[-1].split('\\\\')[-1] (src/menhir/core/backend_runtime_data_ops_ingest.py:177), while execute_project_ingest uses os.path.basename(os.path.normpath(path)) (src/menhir/services/project_ingest.py:16-18, :172). Two derivations of the default name exist and are not shared. The background write is started with asyncio.create_task and the task object is not kept (src/menhir/core/backend_runtime_data_ops_ingest.py:301)."
+      "text": "Known gap (possible-issue #1299): the project name defaults to the raw path tail, path.rstrip('/\\\\').split('/')[-1].split('\\\\')[-1] (src/menhir/core/backend_runtime_data_ops_ingest.py:177), while execute_project_ingest uses os.path.basename(os.path.normpath(path)) (src/menhir/services/project_ingest.py:16-18, :172). Two derivations of the default name exist and are not shared. The background write is started with asyncio.create_task and the task is kept through _retain_task so it cannot be garbage-collected mid-flight (src/menhir/core/backend_runtime_data_ops_ingest.py:369-371)."
     },
     {
       "id": "I12",

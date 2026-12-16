@@ -80,7 +80,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/services/enrichment_steps_extraction.py: The relationless-repair context loader is scoped to the episode namespace with `limit=2` and reads roles back by turn id, so a caller-supplied turn uuid cannot pull a foreign turn into this extraction (160-184). `add_episode_with_timeout` receives `claim_fence`/`gate_fence` only when a claim fence exists, and `stamp_and_finalize` runs inside the same gate only when `finalize_under_gate` is set (235-257, 323-325). A failed `update_episode_processing` progress stamp is only logged, not acted on, because `False` is ambiguous between lost ownership, a missing node and a no-field call (96-121)."
+      "text": "src/menhir/services/enrichment_steps_extraction.py: The relationless-repair context loader is scoped to the episode namespace with `limit=2` and reads roles back by turn id, so a caller-supplied turn uuid cannot pull a foreign turn into this extraction (160-184). `add_episode_with_timeout` receives `claim_fence`/`gate_fence` only when a claim fence exists, and `stamp_and_finalize` runs inside the same gate only when `finalize_under_gate` is set (235-257, 323-325). The progress stamp goes through `_stamp_progress` (98-105), which only logs a `False` from `update_episode_processing`, because `False` is ambiguous between lost ownership, a missing node and a no-field call (src/menhir/services/enrichment_steps_finalize.py:62-87)."
     },
     {
       "id": "I12",
@@ -112,11 +112,11 @@
     },
     {
       "id": "I19",
-      "text": "src/menhir/services/enrichment_steps_repair.py: `_repair_synthetic_edge_facts` stamps all edges `original` when none are synthetic, returns without LLM work when `ctx.llm is None`, and treats an LLM exception as all-`None` repairs (37-73). A repaired fact is persisted as `llm_repaired` only when `_is_admissible_repaired_fact` passes, otherwise the stripped synthetic fact is persisted as `synthetic_fallback` (102-139)."
+      "text": "src/menhir/services/enrichment_steps_repair.py: `_repair_synthetic_edge_facts` stamps all edges `original` when none are synthetic, skips the LLM call but still writes the fallback when `ctx.llm is None`, and treats an LLM timeout or exception as all-`None` repairs (43-91). A repaired fact is persisted as `llm_repaired` only when `_is_admissible_repaired_fact` passes, otherwise the stripped synthetic fact is persisted as `synthetic_fallback` (102-139)."
     },
     {
       "id": "I20",
-      "text": "src/menhir/services/enrichment_steps_repair.py: `_is_admissible_repaired_fact` requires a string whose stripped text is non-empty and at most `_MAX_REPAIRED_FACT_CHARS` with a limit of 500 characters, no newline, carriage return or control characters (127-164). `_anchor_to_structural_entities` weights narrative paths `1.0` and diff paths `0.3`, deduplicates by scope and relative path, decrements the `MAX_ANCHOR_EDGES_PER_EPISODE` budget by linked count, re-raises `GraphOperationNotImplemented`, and swallows other exceptions as non-fatal (190-273)."
+      "text": "src/menhir/services/enrichment_steps_repair.py: `_is_admissible_repaired_fact` requires a string whose stripped text is non-empty and at most `_MAX_REPAIRED_FACT_CHARS` with a limit of 500 characters, no newline, carriage return, C0 control other than tab, DEL, C1 control or Unicode line or paragraph separator (146-185). `_anchor_to_structural_entities` weights narrative paths `1.0` and diff paths `0.3`, deduplicates by scope and relative path, decrements the `MAX_ANCHOR_EDGES_PER_EPISODE` budget by linked count, re-raises `GraphOperationNotImplemented`, and swallows other exceptions as non-fatal (190-273)."
     },
     {
       "id": "I21",

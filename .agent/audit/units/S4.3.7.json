@@ -50,7 +50,7 @@
     },
     {
       "id": "I3",
-      "text": "Shared create preparation: artifact_create_params scrubs summary via ensure_scrubbed (src/menhir/infrastructure/base/artifact_create.py:50) and body at :67, builds evidence rows dropping empty kind/ref and setting is_structural from STRUCTURAL_EVIDENCE (:18-34), and only when requested status is 'trusted' re-runs decide_status with ArtifactSource(source) and promotable kinds from those rows, falling back to CANDIDATE on ValueError (:53-60). It then truncates name to 120 and summary to 280, derives scope as CANDIDATE iff status=='candidate' else PERSISTENT, and passes caller source_confidence through as float (:62-76)."
+      "text": "Shared create preparation: artifact_create_params scrubs summary and artifact_id via ensure_scrubbed (src/menhir/infrastructure/base/artifact_create.py:50-51), body at :67 and each anchor at :72, builds evidence rows dropping empty kind/ref, scrubbing kind, ref and note and setting is_structural from STRUCTURAL_EVIDENCE (:18-34), and only when requested status is 'trusted' re-runs decide_status with ArtifactSource(source) and promotable kinds from those rows, falling back to CANDIDATE on ValueError (:53-60). It then truncates name to 120 and summary to 280, derives scope as CANDIDATE iff status=='candidate' else PERSISTENT, and passes caller source_confidence through as float (:62-76)."
     },
     {
       "id": "I4",

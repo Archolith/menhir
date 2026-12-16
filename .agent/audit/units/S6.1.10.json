@@ -56,7 +56,7 @@
     },
     {
       "id": "I4",
-      "text": "Tool profiles: src/menhir/mcp/tool_profiles.py maps each tool to (profile, catalog version) with CATALOG_VERSION = 4 (:26-110); placement returns the current profile when the policy catalog is new enough, else the latest earlier placement, else None (:129-137). resolve rejects an unknown maximum_tier, a non-positive-int or too-new catalog, unknown profiles or tools, duplicate names, allow/deny overlap and an allow above the tier (:177-204); profile tools above the tier are reported and dropped, tools newer than the pinned catalog are withheld, an empty result raises ValueError and deny always wins over allow (:206-227)."
+      "text": "Tool profiles: src/menhir/mcp/tool_profiles.py maps each tool to (profile, catalog version) with CATALOG_VERSION = 5 (:28-115); placement returns the current profile when the policy catalog is new enough, else the latest earlier placement, else None (:129-137). resolve rejects an unknown maximum_tier, a non-positive-int or too-new catalog, unknown profiles or tools, duplicate names, allow/deny overlap and an allow above the tier (:177-204); profile tools above the tier are reported and dropped, tools newer than the pinned catalog are withheld, an empty result raises ValueError and deny always wins over allow (:206-227)."
     },
     {
       "id": "I5",

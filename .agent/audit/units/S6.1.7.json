@@ -76,7 +76,7 @@
     },
     {
       "id": "I7",
-      "text": "Backend invoke: src/menhir/api/routes_handlers.py _refuse_restricted_client refuses a client with a tool allowlist or policy with 403 and refuses a pinned client any operation that takes no namespace unless it is in PINNED_GLOBAL_OPERATIONS (:281-322). _pin_backend_invoke_namespace forces the pin only for methods that declare namespace (:325-371). backend_invoke_impl records destructive ops for operator-tier operations (:435-436), maps PermissionError to 403, ValueError to 400 and InvalidQueryPreset to 422 (:439-455), logs only the body key names (:456-470) and returns background warnings in the x-menhir-bg-warnings header (:471-477). src/menhir/api/routes_admin.py backend_invoke forwards to it with the support helpers (:20-34)."
+      "text": "Backend invoke: src/menhir/api/routes_handlers.py _refuse_restricted_client refuses a client with a tool allowlist or policy with 403 and refuses a pinned client any operation that takes no namespace unless it is in PINNED_GLOBAL_OPERATIONS (:281-322). _pin_backend_invoke_namespace forces the pin only for methods that declare namespace (:325-371). backend_invoke_impl records destructive ops for operator-tier operations (:435-436), maps InvalidQueryPresetError to 422, StructureNameConflict to 409, PermissionError to 403 and ValueError to 400 (:439-455), logs only the body key names (:456-470) and returns background warnings in the x-menhir-bg-warnings header (:471-477). src/menhir/api/routes_admin.py backend_invoke forwards to it with the support helpers (:20-34)."
     },
     {
       "id": "I8",
