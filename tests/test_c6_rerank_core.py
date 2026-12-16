@@ -19,7 +19,7 @@ from menhir.services.rerank_oracle import (
     RerankFailed,
     logits_of,
 )
-from tests.test_recall_cross_encoder_rerank import QUERY, _recall
+from tests.test_recall_cross_encoder_rerank import _recall
 
 pytestmark = pytest.mark.unit
 
@@ -114,7 +114,7 @@ async def test_slot_is_taken_on_the_loop_before_a_thread_is_spent(monkeypatch):
         return await real(fn, *a, **kw)
 
     monkeypatch.setattr(asyncio, "to_thread", counting)
-    kw = dict(top_n=5, model_dir="m", device="cpu", loader=lambda d, dev: Scorer())
+    kw = {"top_n": 5, "model_dir": "m", "device": "cpu", "loader": lambda d, dev: Scorer()}
     first = asyncio.create_task(cer.rerank_scores("q", _rows(("a", "A")), {}, **kw))
     while not entered.is_set():
         await asyncio.sleep(0.01)
@@ -253,7 +253,8 @@ def test_query_over_512_tokens_does_not_raise():
         single="[CLS] $A [SEP]", pair="[CLS] $A [SEP] $B:1 [SEP]:1",
         special_tokens=[("[CLS]", 1), ("[SEP]", 2)])
     tok.enable_truncation(cer.MAX_LENGTH, strategy="only_second")
-    with pytest.raises(Exception):  # the old strategy, kept here to prove the fixture is faithful
+    # the old strategy, kept here to prove the fixture is faithful (tokenizers raises a bare Exception)
+    with pytest.raises(Exception, match="Truncation error"):  # noqa: B017
         tok.encode(" ".join(["w"] * 600), "short passage w")
     # What load_reranker now configures:
     tok.enable_truncation(cer.MAX_LENGTH, strategy="longest_first")
