@@ -1,0 +1,322 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "c45a6add7107f2ff440f77ee6a35269237f6924d",
+        "path": "src/menhir/explorer/app.py"
+      },
+      {
+        "blob": "24748e07b6df6a2c37cf38c832349752bd9c8a77",
+        "path": "src/menhir/explorer/bench_runs.py"
+      },
+      {
+        "blob": "835fbfa89922ebf6d468655e3f10de9619192b4e",
+        "path": "src/menhir/explorer/bench_runs_audit.py"
+      },
+      {
+        "blob": "1f84f253c1f1080d1f9d7ea870cc62b5b5ca53a0",
+        "path": "src/menhir/explorer/bench_runs_catalog.py"
+      },
+      {
+        "blob": "e973ce8ad3abf58f47e1b2e24aed659f5c1644e2",
+        "path": "src/menhir/explorer/bench_runs_checkpoint.py"
+      },
+      {
+        "blob": "27287896dec4a85bc0ea08d6baac22b938cc04f3",
+        "path": "src/menhir/explorer/bench_runs_core.py"
+      },
+      {
+        "blob": "e9d826815731f5f9628ad77e71d66af959631872",
+        "path": "src/menhir/explorer/bench_runs_helpers.py"
+      },
+      {
+        "blob": "bb6af00fd412aa45b32fedb83e664c15153ee708",
+        "path": "src/menhir/explorer/bench_runs_identity.py"
+      },
+      {
+        "blob": "45a7f3fafefe2f06eb9eb357d7e535cfa29292c0",
+        "path": "src/menhir/explorer/bench_runs_outcomes.py"
+      },
+      {
+        "blob": "841442f277b8b80f2e523bcea0546c5f32efcd1f",
+        "path": "src/menhir/explorer/bench_runs_reader.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "c09219f5355114a6d8afa70c4cb3634bb6a12731",
+        "path": "src/menhir/explorer/recall_packet_prototype.py"
+      },
+      {
+        "blob": "8580f67d50084f107d7bce4dff526603bf301136",
+        "path": "src/menhir/infrastructure/bench_graph_reads.py"
+      },
+      {
+        "blob": "2e7bea15da0795f3d6e15c075c68d535967e95f2",
+        "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "ecc5cc43777821beb54eeeeda4f871e92ac52138",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "febbf983743034b71ac4de3d587713f6d4ac7aba",
+        "path": "src/menhir/privacy.py"
+      },
+      {
+        "blob": "d307944f07bafae02925a655b5de9aa54b111034",
+        "path": "tests/test_explorer_bench_runs.py"
+      },
+      {
+        "blob": "176e8ff0869cb4a164abd40dad39e377e3a01018",
+        "path": "tests/test_issue_80_bench_runs_resilience.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/explorer_app_router.py",
+      "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_explorer_bench_runs.py tests/test_issue_80_bench_runs_resilience.py [125 passed, 3 skipped, 7 warnings in 4.55s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "b48f7b8683f813cb35b6249b48ff92e60dc1f4f4d2f52fa40ce74ce14487018e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F01",
+      "status": "open",
+      "summary": "bench_runs_reader.py:20-30 `_redact_nested` leaves list values under text keys and `canonical_value` in clear with reveal=False (src/menhir/explorer/bench_runs_reader.py:20-30; src/menhir/explorer/bench_runs_core.py:27-34) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F02",
+      "status": "open",
+      "summary": "bench_runs_audit.py:65-96 empty-string ids match (src/menhir/explorer/bench_runs_audit.py:65-89) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F03",
+      "status": "open",
+      "summary": "bench_runs_outcomes.py:83-94 provider cache frozen (src/menhir/explorer/bench_runs_outcomes.py:13,73-101; src/menhir/explorer/bench_runs.py:49-51,84) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F04",
+      "status": "open",
+      "summary": "catalog/identity stat and iterdir races, silent skip of non-list manifest (src/menhir/explorer/bench_runs_catalog.py:76-97,99-116; src/menhir/explorer/bench_runs_checkpoint.py:139-165; src/menhir/explorer/bench_runs_identity.py:57-63) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F05",
+      "status": "open",
+      "summary": "non-deterministic duplicate checkpoint merge (src/menhir/explorer/bench_runs_identity.py:50-67; src/menhir/explorer/bench_runs_catalog.py:232-236,291-299; src/menhir/explorer/bench_runs_checkpoint.py:54-95) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F06",
+      "status": "open",
+      "summary": "`_is_safe_component` accepts `.`, `..`, trailing newline (src/menhir/explorer/bench_runs_core.py:17; src/menhir/explorer/bench_runs_helpers.py:48-49) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F07",
+      "status": "open",
+      "summary": "current-state labelling ignores valid_at and uses coalesce(view_current, true) with no now-bound (src/menhir/explorer/bench_runs_reader.py:275-294; src/menhir/explorer/bench_runs_audit.py:117-121,176-179,252; src/menhir/infrastructure/bench_graph_reads.py:59 (consumed at reader:204) | src/menhir/infrastructure/bench_graph_reads.py:59, 88 (and absence...) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F08",
+      "status": "open",
+      "summary": "`_get_identity` docstring drift (src/menhir/explorer/bench_runs_identity.py:12-30; src/menhir/explorer/bench_runs_catalog.py:213-226; src/menhir/explorer/bench_runs.py:5-6) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F09",
+      "status": "open",
+      "summary": "unbounded snapshot/audit loads, O(A x E) (src/menhir/explorer/bench_runs_reader.py:242-253; src/menhir/explorer/bench_runs_catalog.py:125-163,181-236; src/menhir/explorer/bench_runs_checkpoint.py:60-61; src/menhir/explorer/bench_runs_audit.py:51-60) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F10",
+      "status": "open",
+      "summary": "bench snapshot and graph-read queries have no erasure predicate (reach limited to bench namespaces named in run manifests) (src/menhir/explorer/bench_runs_reader.py:203-309 | src/menhir/infrastructure/bench_graph_reads.py:7-104 (all five queries)) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F11",
+      "status": "open",
+      "summary": "bench_graph_reads.py:69 HISTORY_ENTRY target has no namespace predicate (src/menhir/infrastructure/bench_graph_reads.py:69) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F12",
+      "status": "open",
+      "summary": "five separate executes, no snapshot (src/menhir/infrastructure/bench_graph_reads.py:116) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F13",
+      "status": "open",
+      "summary": "four of five queries unbounded (src/menhir/infrastructure/bench_graph_reads.py:17, 41, 64, 89 vs 103) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a/F14",
+      "status": "open",
+      "summary": "only `evidence` parity-asserted (test_graph_erasure_parity.py:142) (src/menhir/infrastructure/bench_graph_reads.py:56, 69-70, 93-103; tests/infrastructure/test_graph_erasure_parity.py:142) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2b413e9e-d0e5-497f-bf47-49c9e93eb77a",
+  "reviewed_at": "2026-12-16T14:23:48Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.7 at c49df407. Lanes (S6.3.7-L1, S6.3.7-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 3 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.7-L1] Router wires `_bench_catalog`/`_bench_task_reader` to `default_bench_run_provider`/`BenchRunTaskReader` (explorer_app_router.py:347-365,406,523,543); catalog/reader entry points reachable. [S6.3.7-L2] Reachable via `GraphBackend.read_bench_graph_snapshot` default (`graph_backend.py:156-157`), implemented by both backends, consumed by `bench_runs_reader.py:204` No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.7-L1] Finding #12 (duplicated checkpoint-record dicts, duplicated outcome mapping, in-function imports). [S6.3.7-L2] Single shared query module for both backends; no duplicated policy found in this file",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F07.",
+      "verdict": "fail"
+    }
+  ]
+}

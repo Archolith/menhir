@@ -1,0 +1,288 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "949518036c3cbb1e11787dd1dd0b58af1cc857c8",
+        "path": "src/menhir/config/__init__.py"
+      },
+      {
+        "blob": "c45a6add7107f2ff440f77ee6a35269237f6924d",
+        "path": "src/menhir/explorer/app.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "5246d2afe3669aed4d4740ecbd92a306f1590af0",
+        "path": "src/menhir/explorer/extraction_lab.py"
+      },
+      {
+        "blob": "b08bdbe00d11c12c8ab96c0c716b1f672e9823c8",
+        "path": "src/menhir/explorer/extraction_lab_fixtures.py"
+      },
+      {
+        "blob": "c7f65659bf13955e0f8d90b9367d952433b31a88",
+        "path": "src/menhir/explorer/extraction_lab_models.py"
+      },
+      {
+        "blob": "9b10fb7d3823aeec5443a54161f719ecb0f01334",
+        "path": "src/menhir/explorer/extraction_lab_prompts.py"
+      },
+      {
+        "blob": "5ed8f5a4471cbdbd36b663315df0b36f1a3827bf",
+        "path": "src/menhir/explorer/extraction_lab_scoring.py"
+      },
+      {
+        "blob": "7d562a33467935016256cbe79ae3a701c2ed4c85",
+        "path": "src/menhir/explorer/recall_lab.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "febbf983743034b71ac4de3d587713f6d4ac7aba",
+        "path": "src/menhir/privacy.py"
+      },
+      {
+        "blob": "0b4601b409293eba8bba867fad5a18c04c94ec6d",
+        "path": "tests/explorer/test_cf88_prompt_patch_serialization.py"
+      },
+      {
+        "blob": "2a63dc8bea90101d7cbeb4759328f000aa03cca2",
+        "path": "tests/explorer/test_extraction_lab.py"
+      },
+      {
+        "blob": "e3d25fa1057e0629815fa34e6515a55af6f00d27",
+        "path": "tests/explorer/test_extraction_lab_edge_hooks_265.py"
+      },
+      {
+        "blob": "1f2bbf99eba7ad0522a149977f6f7e9a0fe8cf72",
+        "path": "tests/test_cf179_lab_table_erasure.py"
+      },
+      {
+        "blob": "bcaf8b1b5d557ebfc35ee9707309a4a0cfb6f518",
+        "path": "tests/test_extraction_lab_history_redaction.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/explorer_app_router.py",
+      "src/menhir/explorer/extraction_lab_context_ablation.py",
+      "src/menhir/explorer/extraction_lab_fixtures.py",
+      "src/menhir/explorer/extraction_lab_fixtures_expanded.py",
+      "src/menhir/explorer/extraction_lab_metadata_production.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/explorer/test_extraction_lab.py tests/explorer/test_cf88_prompt_patch_serialization.py tests/explorer/test_extraction_lab_edge_hooks_265.py tests/test_extraction_lab_history_redaction.py tests/test_cf179_lab_table_erasure.py [93 passed, 1 skipped, 2 warnings in 3.61s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "73a4762213c1749e1a8fcea1f89b6ef97aa9bad0195ca2a3673464f3fb396942"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F01",
+      "status": "open",
+      "summary": "extraction_lab.py:182-231 / prompts:137-231 lab patches the process-global graphiti `prompt_library.extract_nodes.extract_message` for the whole awaited extraction (src/menhir/explorer/extraction_lab.py:98,182-187; src/menhir/explorer/extraction_lab_prompts.py:145-149,226) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F02",
+      "status": "open",
+      "summary": "`update_capture_rate` searches only mention text (src/menhir/explorer/extraction_lab_scoring.py:191-204) [P2]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F03",
+      "status": "open",
+      "summary": "scoring (LLM fuzzy calls) and client close sit inside the patch lock (src/menhir/explorer/extraction_lab.py:182-292) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F04",
+      "status": "open",
+      "summary": "request lists/strings unbounded (src/menhir/explorer/extraction_lab_models.py:54,61,87-94,103,112) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F05",
+      "status": "open",
+      "summary": "Graphiti client not closed on failure (src/menhir/explorer/extraction_lab.py:147,292,306-317) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F06",
+      "status": "open",
+      "summary": "stored request unredacted and stamped `__extraction_lab_unscoped__` when no namespace (src/menhir/explorer/extraction_lab_models.py:112; src/menhir/explorer/explorer_app_router.py:168-172; src/menhir/infrastructure/telemetry/event_store_lab_runs.py:176-180) [P3]; related #895"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F07",
+      "status": "open",
+      "summary": "bool fuzzy indices accepted (src/menhir/explorer/extraction_lab_scoring.py:97-102,146; :225-239) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F08",
+      "status": "open",
+      "summary": "`degraded` never set (src/menhir/explorer/extraction_lab_models.py:164; src/menhir/explorer/extraction_lab.py:402-413) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F09",
+      "status": "open",
+      "summary": "backend build on event loop and unbounded candidate names (src/menhir/explorer/extraction_lab.py:407; src/menhir/infrastructure/neo4j_backend/timeline_replay.py:116-122; src/menhir/infrastructure/falkor_backend/reads_provenance.py:382-390) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "60083d43-e601-4ff4-9faa-5e76906712ac/F10",
+      "status": "open",
+      "summary": "silent no-op when upstream prompt markers move (src/menhir/explorer/extraction_lab_prompts.py:176-196,207-211) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "60083d43-e601-4ff4-9faa-5e76906712ac",
+  "reviewed_at": "2026-12-16T14:24:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.9 at c49df407. Lanes (S6.3.9; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.9",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Router POST requires agent tier (router:164), history routes redact at read (router:177-191); entry points wired No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Arms sequential, unique ids enforced (models:122-124), restore in finally (extraction_lab:327-330) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #6",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Model/temperature applied to fresh client (extraction_lab:155-157), covered by online test No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03, F04, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #11",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #12",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Candidate query fenced via `tenant_scope_cypher(..., GRAPHITI_GROUP)` + `[namespace]` param in both backends; caller-supplied namespace is the lab's stated purpose behind agent tier No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "EpisodicNodes are synthetic (`group_id=\"extraction-lab\"`, extraction_lab:191-215), never persisted via add_episode; no durable current-value write No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

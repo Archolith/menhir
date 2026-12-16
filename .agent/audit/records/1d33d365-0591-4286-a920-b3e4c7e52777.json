@@ -1,0 +1,302 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "62d1315d12a98a8aea89f79a748282594039e553",
+        "path": "src/menhir/api/route_tools.py"
+      },
+      {
+        "blob": "dc0e100101d477f1b6cfa70fb0eed894d640911a",
+        "path": "src/menhir/cli/_backend_context.py"
+      },
+      {
+        "blob": "711e0a12d980bdc79e65793a85f4c105987c9425",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "a0b119a6d60a3faa9468f1bf2c63e2f1e0a0447d",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "ed5ced10996a85f43780ae353129c6cb634b264a",
+        "path": "src/menhir/cli/output.py"
+      },
+      {
+        "blob": "89fc5dc81ae54294b1c4e18b122015409f519bbf",
+        "path": "src/menhir/cli/turn_capture.py"
+      },
+      {
+        "blob": "3c36917dc7273b53141862105be8dd3267a0b50a",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "e18303f712d16bc58ea9290ee7aa5afd99bcce78",
+        "path": "src/menhir/domain/bootstrap_scope.py"
+      },
+      {
+        "blob": "570ce4ffced5ccf9ade48b7ece85ca2874bf64e8",
+        "path": "src/menhir/domain/payload_scrub.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "e83443224995332a813ebd7dc28a9194bac43896",
+        "path": "tests/test_cf44_hook_injection_bounds.py"
+      },
+      {
+        "blob": "fe1a538c14a5ba31a9c7038429fe867f7f3d67c2",
+        "path": "tests/test_cli_hook.py"
+      },
+      {
+        "blob": "b2418d19c5b51ec42c008bacd913d52068b6abcd",
+        "path": "tests/test_hook_capture_install.py"
+      },
+      {
+        "blob": "7abb0e6d19d58bc897a3fdfe19a28262b3409cab",
+        "path": "tests/test_hook_namespace_pin.py"
+      },
+      {
+        "blob": "8e88865504e77ebea29dae51b0e333639a6fe688",
+        "path": "tests/test_hook_secret_scrub.py"
+      },
+      {
+        "blob": "b61a5042d0b0474022be868fef600389d8e54d54",
+        "path": "tests/test_issue_873_hook_context.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/cli_setup_apply.py",
+      "src/menhir/cli/cli_setup_discovery.py",
+      "src/menhir/cli/cli_setup_interactive.py",
+      "src/menhir/cli/setup.py",
+      "src/menhir/cli/turn_capture.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cli_hook.py tests/test_cf44_hook_injection_bounds.py tests/test_hook_secret_scrub.py tests/test_issue_873_hook_context.py tests/test_hook_namespace_pin.py tests/test_hook_capture_install.py [176 passed, 1 warning in 5.20s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "50a062496c943e163719fab98a1e11c36a96458da77a0a5650b9345913fedf4a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F01",
+      "status": "open",
+      "summary": "output.py:281-296,364-382 list-section content unescaped (src/menhir/cli/output.py:281-296, 364-382) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F02",
+      "status": "open",
+      "summary": "hook.py:130-136 capture branch outside try (src/menhir/cli/hook.py:130-136) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F03",
+      "status": "open",
+      "summary": "output.py:98-112 malformed counter entry raises (src/menhir/cli/output.py:98-112) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F04",
+      "status": "open",
+      "summary": "hook.py:284 flagged fetch unguarded (src/menhir/cli/hook.py:284-286) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F05",
+      "status": "open",
+      "summary": "output.py:79-128 counter read-modify-write unlocked (src/menhir/cli/output.py:79-128) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F06",
+      "status": "open",
+      "summary": "hook.py:673,805 non-atomic settings write (src/menhir/cli/hook.py:673, 805) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F07",
+      "status": "open",
+      "summary": "hook.py:689-708 upsert refreshes first menhir entry only (src/menhir/cli/hook.py:689-708, 779-791) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F08",
+      "status": "open",
+      "summary": "tests gap for #1/#3/#4/#5 (tests/test_cli_hook.py:263-346, 905-945; tests/test_cf44_hook_injection_bounds.py:354-409) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F09",
+      "status": "open",
+      "summary": "_backend_context.py:26,97 10s per call, three sequential sync calls (src/menhir/cli/_backend_context.py:26,97) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F10",
+      "status": "open",
+      "summary": "test gap: no test forcing redact to raise through BackendContextBuilder.build_context (only tests/test_hook_secret_scrub.py:97 success case) (src/menhir/cli/_backend_context.py:106-109; tests/test_hook_secret_scrub.py:97-125) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F11",
+      "status": "open",
+      "summary": "bootstrap.py:29-38,52-56 docstrings say \"Neo4j only\"/\"always\" contradicting falkor-online path (src/menhir/cli/bootstrap.py:29-38,52-56) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F12",
+      "status": "open",
+      "summary": "hook.py:348 gated UserPromptSubmit emits write nudge with event=\"Stop\" (src/menhir/cli/hook.py:347-349) [P2]; duplicate of #1309"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "1d33d365-0591-4286-a920-b3e4c7e52777/F13",
+      "status": "open",
+      "summary": "hook.py prompt/postcompact duplication (src/menhir/cli/hook.py:309-415 vs 422-530) [P3]; duplicate of #770"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "1d33d365-0591-4286-a920-b3e4c7e52777",
+  "reviewed_at": "2026-12-16T14:21:45Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.3 at c49df407. Lanes (S6.3.3-L1, S6.3.3-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.3-L1] hook_app commands registered (118,554,605); install writes runnable `python -m menhir.cli hook run` commands (752-764) [S6.3.3-L2] Both files reachable via `build_hook_services` falkor/fallback paths and `turn_capture._open_remote_recorder`; falkor+URL early return at bootstrap.py:66-75 confirmed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F04, F07, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02, F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.3-L1] pin/workspace/frequency/max_tokens wired through _run_prompt_impl/_run_postcompact_impl to fetches and build_context [S6.3.3-L2] Finding 6: `extensions` silently ignored on the falkor online path.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03, F08, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.3.3-L1] _format_item drops EPISODIC/SESSION (283-284), lifecycle note attached (291-296); temporal line is clock-derived only No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.3-L1] degraded envelope + stderr class names distinguish failure from absence (150-165, 390-399); scrub failures log no text [S6.3.3-L2] Finding 5: successful-but-dead fallback construction emits no stderr diagnostic.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.3.3-L1] no erasing_ops check in hook.py/output.py; relies entirely on adapter/context_builder visibility - see finding #14 [S6.3.3-L2] Proxy forwards to server `build_context`; erasure handling is server-side, not implemented or bypassed here.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.3.3-L1] pin overrides workspace for todos/temporal/context (324,380,495); flagged gets workspace scope + pin namespace (285) per documented bootstrap-scope semantics [S6.3.3-L2] Namespace forwarded when supplied (_backend_context.py:43-44,55,68,90); server `_pin_backend_invoke_namespace` forces pinned namespace on dispatch. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.3.3-L1] temporal_line uses current UTC now (256-257); no future-dated values treated as current in these files; negative-delta cosmetic only No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

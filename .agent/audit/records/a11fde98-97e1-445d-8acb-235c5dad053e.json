@@ -1,0 +1,353 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ae01742f8e860d352f0493f9db41c954d526267f",
+        "path": "src/menhir/cli/__init__.py"
+      },
+      {
+        "blob": "efe46b41f369d8425291d5015a42c65f584e559a",
+        "path": "src/menhir/cli/cli_setup_apply.py"
+      },
+      {
+        "blob": "497de39287a31802060fe194b8edc2563464b074",
+        "path": "src/menhir/cli/cli_setup_command.py"
+      },
+      {
+        "blob": "90f34af582d4d83a92ab80df37fc41292c9501ef",
+        "path": "src/menhir/cli/cli_setup_core.py"
+      },
+      {
+        "blob": "439742213643458826f2fbddad46d416920379c4",
+        "path": "src/menhir/cli/cli_setup_discovery.py"
+      },
+      {
+        "blob": "995e8daa022bdc36d45b9b0e36722f5f8a172bdc",
+        "path": "src/menhir/cli/cli_setup_env.py"
+      },
+      {
+        "blob": "9cff0b080f16fbb15cebf8dead20c09e3b4cbf50",
+        "path": "src/menhir/cli/cli_setup_envwrite.py"
+      },
+      {
+        "blob": "d62f49c1b1ae4f9db2e634331a83aee7e23c132e",
+        "path": "src/menhir/cli/cli_setup_falkor.py"
+      },
+      {
+        "blob": "fb69349e1857d9b31634dbfc7d67737f0a8bf656",
+        "path": "src/menhir/cli/cli_setup_interactive.py"
+      },
+      {
+        "blob": "a0b119a6d60a3faa9468f1bf2c63e2f1e0a0447d",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "48ef1207f628ee1480f9a6ecfe20c1997902f8a9",
+        "path": "src/menhir/cli/setup.py"
+      },
+      {
+        "blob": "21cda3a4d6c039a434d65b16a6482325d8dfd104",
+        "path": "src/menhir/cli/up.py"
+      },
+      {
+        "blob": "cc8de9cfb38e367d3d24c9fd350e6546e13e2ed9",
+        "path": "src/menhir/config/graph_backend_config.py"
+      },
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "fbc7823234aba32df72d5846c570d13850d1d3fe",
+        "path": "src/menhir/core/runtime_preflight.py"
+      },
+      {
+        "blob": "e047016507d04bc0ef0a2a2614b8dc84f01a8f54",
+        "path": "src/menhir/core/runtime_preflight_capabilities.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "3aafc3fb17d77a62564c63986e53a5c106d56987",
+        "path": "tests/test_cli_setup.py"
+      },
+      {
+        "blob": "931abd00089cfea8f41b21556765b241b4e1dc64",
+        "path": "tests/test_cli_setup_backend_choice.py"
+      },
+      {
+        "blob": "3744e5af915f5c72ec5c3d53c6085c22b01f9929",
+        "path": "tests/test_cli_up.py"
+      },
+      {
+        "blob": "8c10b192323fa8fc9b1ff78fe9ac15f7b9b959c0",
+        "path": "tests/test_cli_up_env_file_isolation.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cli_up.py tests/test_cli_up_env_file_isolation.py tests/test_cli_setup.py tests/test_cli_setup_backend_choice.py [83 passed, 1 skipped, 1 warning in 17.44s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "803d0036004f2ea6c7b9ed636a27593ff9c16c0ba92e42c32572ccc77dc8df0f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F01",
+      "status": "open",
+      "summary": "`menhir up --check` (and bare `menhir`) runs apply_setup(create_env=True) first, creating/mutating .env despite \"launch nothing\" help (up.py:323-330, 394-396; (src/menhir/cli/up.py:283, 323-330, 394-396) [P2]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F02",
+      "status": "open",
+      "summary": ".env upserted before git-hook / claude-hook refusal, changes list lost on raise (cli_setup_apply.py:132-194) (src/menhir/cli/cli_setup_apply.py:132-194) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F03",
+      "status": "open",
+      "summary": "pre-existing .env never chmod 0600 (apply.py:134-147) (src/menhir/cli/cli_setup_apply.py:134-147; src/menhir/cli/cli_setup_core.py:70-111) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F04",
+      "status": "open",
+      "summary": "`setup --check` mkdirs state dir (discovery.py:42-43) (src/menhir/cli/cli_setup_command.py:25-28, 89, 94-105; src/menhir/cli/cli_setup_discovery.py:35-44) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F05",
+      "status": "open",
+      "summary": "falkor offered/accepted on blocked platform, pre-existing falkor config bypasses block, runtime install precedes validation (src/menhir/cli/cli_setup_interactive.py:48-62, 143-146, 162; src/menhir/cli/cli_setup_apply.py:107-110) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F06",
+      "status": "open",
+      "summary": "find_checkout vs is_checkout disagree; non-dict project crashes (src/menhir/cli/cli_setup_discovery.py:15-18, 47-67; src/menhir/cli/cli_setup_apply.py:130, 136-137) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F07",
+      "status": "open",
+      "summary": "duplicate collapse skipped for desired=None; tab export not parsed (src/menhir/cli/cli_setup_envwrite.py:49-65; src/menhir/cli/cli_setup_env.py:18-26) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F08",
+      "status": "open",
+      "summary": "inspect_setup raises SetupError outside a git repo (src/menhir/cli/cli_setup_apply.py:25-56; src/menhir/cli/cli_setup_discovery.py:70-84) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F09",
+      "status": "open",
+      "summary": "_is_interactive_stdin not total (src/menhir/cli/cli_setup_env.py:48-51; src/menhir/cli/cli_setup_interactive.py:175) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F10",
+      "status": "open",
+      "summary": "unlocked env read-modify-write, no subprocess timeouts (src/menhir/cli/cli_setup_envwrite.py:32-79; src/menhir/cli/cli_setup_falkor.py:61-69, 83-99; src/menhir/cli/cli_setup_discovery.py:70-77; src/menhir/cli/cli_setup_interactive.py:31-37) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F11",
+      "status": "open",
+      "summary": "facade re-export patch-target duplication (src/menhir/cli/setup.py:21-52, 91-105; src/menhir/cli/cli_setup_apply.py:23, 108; src/menhir/cli/cli_setup_interactive.py:20-22, 144) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F12",
+      "status": "open",
+      "summary": "undifferentiated claude-hooks \"missing\" (src/menhir/cli/cli_setup_discovery.py:97-110; src/menhir/cli/cli_setup_interactive.py:86-100) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F13",
+      "status": "open",
+      "summary": "cannot_start/cannot_enrich ignore graphiti_dependency_ready=False, so serve launches and --check exits 0 (up.py:216-229, 392-415) (src/menhir/cli/up.py:216-219, 392-415) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F14",
+      "status": "open",
+      "summary": "process-global ENV_FILE pin with load_dotenv(override=False) can leak stale keys across in-process invocations (up.py:248-252,337-341) (src/menhir/cli/up.py:248-252, 337-341) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F15",
+      "status": "open",
+      "summary": "wait overshoot by one poll interval; three Neo4j probes per start (src/menhir/cli/up.py:83-90, 377-383, 390; src/menhir/core/runtime_init.py:60-64) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F16",
+      "status": "open",
+      "summary": "non-atomic generated compose write (up.py:48) (src/menhir/cli/up.py:40-50) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F17",
+      "status": "open",
+      "summary": "raw NEO4J_URI echoed in refusal text (up.py:363) (src/menhir/cli/up.py:362-364, 373-375) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F18",
+      "status": "open",
+      "summary": "private import and duplicated pin/restore (src/menhir/cli/up.py:45, 248-267, 337-341/416-420) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "a11fde98-97e1-445d-8acb-235c5dad053e/F19",
+      "status": "open",
+      "summary": "test gap: graphiti_dependency_ready=False never tested, --check test locks in .env mutation (tests/test_cli_up.py:27-38, 317-323; src/menhir/cli/up.py:216-229) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "a11fde98-97e1-445d-8acb-235c5dad053e",
+  "reviewed_at": "2026-12-16T14:21:16Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.2 at c49df407. Lanes (S6.3.2-L1, S6.3.2-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.2-L1] `setup` imported/registered in cli/__init__.py:28; facade names resolve [S6.3.2-L2] `up` registered at src/menhir/cli/__init__.py:65 and also invoked by the root callback at :53; observable via tier report and serve handoff No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F05, F06, F09, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F04, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F10, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02, F10, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F03, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.3.2-L1] backend/provider/compose keys reach `.env` via upsert in apply.py:148-166, covered by tests [S6.3.2-L2] ENV_FILE pinning wires checkout .env through MemorySettings to serve, covered by tests/test_cli_up_env_file_isolation.py No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F10, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07, F11, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F11, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F08, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.3.2-L1] no memory evidence handled in these files [S6.3.2-L2] up.py handles no memory evidence, values, or confidence",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.3.2-L2] up.py performs no memory reads feeding a model, rewrite, export, or recall No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.3.2-L2] up.py performs no namespace-scoped reads or writes No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.3.2-L2] up.py uses no effective-time values; the only clock is time.monotonic for the wait deadline (74, 83) No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
