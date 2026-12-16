@@ -97,8 +97,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_context_builder.py tests/test_context_builder_history_verdict.py tests/test_context_packing_172.py",
-        "result": "pass (49 passed)"
+        "command": "pytest -q tests/test_context_builder.py tests/test_context_builder_history_verdict.py tests/test_context_packing_172.py [49 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "fd2baffa07a48e027ca2deb8fb997f17c75cddad85659b03263ba68aa9992ab7"
@@ -106,81 +106,70 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F01",
       "audit": "A02",
-      "summary": "Authority block packing uses break instead of continue on budget overflow, dropping all subsequent smaller authority verdicts (context_builder.py:491-496; duplicate of #1290).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F01",
+      "status": "open",
+      "summary": "Authority block packing uses break instead of continue on budget overflow, dropping all subsequent smaller authority verdicts (context_builder.py:491-496; duplicate of #1290)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F02",
       "audit": "A08",
-      "summary": "MCP build_context and ContextBuilderService.build_context enforce no max_tokens bounds (unlike REST ge=100, le=10000; #1290), and backend protocol/runtime/client default to 4000 vs 2000 in service/MCP/REST (mcp/tools/recall/build_context.py:45,89, context_builder.py:304).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F02",
+      "status": "open",
+      "summary": "MCP build_context and ContextBuilderService.build_context enforce no max_tokens bounds (unlike REST ge=100, le=10000; #1290), and backend protocol/runtime/client default to 4000 vs 2000 in service/MCP/REST (mcp/tools/recall/build_context.py:45,89, context_builder.py:304)."
     },
     {
+      "audit": "A03",
       "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F03",
-      "audit": "A03",
-      "summary": "Blank-line collapsing (_BLANK_LINES) is missing on authority blocks, source memories, TODOs, notices, and hints, allowing CLI hook _trim_context (splitting on '\\n\\n') to bisect authority blocks or multi-paragraph source episodes mid-entry (context_builder.py:249,361-367,400,490,653, cli/output.py:484-524).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Blank-line collapsing (_BLANK_LINES) is missing on authority blocks, source memories, TODOs, notices, and hints, allowing CLI hook _trim_context (splitting on '\\n\\n') to bisect authority blocks or multi-paragraph source episodes mid-entry (context_builder.py:249,361-367,400,490,653, cli/output.py:484-524)."
     },
     {
+      "audit": "A03",
       "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F04",
-      "audit": "A03",
-      "summary": "Token budget can be exceeded on empty-lines abstention path and when todo_section exceeds max_tokens (without setting truncated=True; heuristic TODOs also omit 1.3x dense factor); dropping recall_result.note fails to set truncated=True (context_builder.py:368-381,641-662).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Token budget can be exceeded on empty-lines abstention path and when todo_section exceeds max_tokens (without setting truncated=True; heuristic TODOs also omit 1.3x dense factor); dropping recall_result.note fails to set truncated=True (context_builder.py:368-381,641-662)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F05",
       "audit": "A15",
-      "summary": "recall_result.search_error is silently ignored (ContextResult has no search_error field), and empty lines after budget/warden suppression emit false 'Memory: nothing relevant found for this query.' (context_builder.py:328-337,399-417,641-647).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F05",
+      "status": "open",
+      "summary": "recall_result.search_error is silently ignored (ContextResult has no search_error field), and empty lines after budget/warden suppression emit false 'Memory: nothing relevant found for this query.' (context_builder.py:328-337,399-417,641-647)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F06",
       "audit": "A04",
-      "summary": "MCP BuildContextTool.endpoint runs synchronous SQLite I/O (including up to 5s TELEMETRY_WRITER.drain()) on the async event loop in _build_temporal_header and recall_receipt_footer; _build_temporal_header crashes on naive timestamps, renders negative elapsed minutes on clock skew, and silently swallows errors (mcp/tools/recall/build_context.py:14-40,113,136).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F06",
+      "status": "open",
+      "summary": "MCP BuildContextTool.endpoint runs synchronous SQLite I/O (including up to 5s TELEMETRY_WRITER.drain()) on the async event loop in _build_temporal_header and recall_receipt_footer; _build_temporal_header crashes on naive timestamps, renders negative elapsed minutes on clock skew, and silently swallows errors (mcp/tools/recall/build_context.py:14-40,113,136)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F07",
       "audit": "X02",
-      "summary": "build_context TODO search (TodoSearchMixin.search_by_query) appends DEFAULT_NAMESPACE to tenant-pinned namespace queries (leaking default TODOs into tenant silos) and has no X01 erasure-fence check (context_builder.py:345-355, todo_repository_search.py:19-88).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F07",
+      "status": "open",
+      "summary": "build_context TODO search (TodoSearchMixin.search_by_query) appends DEFAULT_NAMESPACE to tenant-pinned namespace queries (leaking default TODOs into tenant silos) and has no X01 erasure-fence check (context_builder.py:345-355, todo_repository_search.py:19-88)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F08",
       "audit": "A06",
-      "summary": "_deduplicate omits is_superseded_view from dedup key, discards stale_anchor_info/needs_review/warden_label/temporal_facts on replacement, collapses distinct empty-normalized memories (reproduced offline: _jaccard(set(), set()) == 1.0), and breaks on Jaccard replacement without re-checking later kept items (context_builder.py:96-157).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F08",
+      "status": "open",
+      "summary": "_deduplicate omits is_superseded_view from dedup key, discards stale_anchor_info/needs_review/warden_label/temporal_facts on replacement, collapses distinct empty-normalized memories (reproduced offline: _jaccard(set(), set()) == 1.0), and breaks on Jaccard replacement without re-checking later kept items (context_builder.py:96-157)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F09",
       "audit": "A14",
-      "summary": "Authority rendering omits verdict.unit and verdict.scope, prints '= None' for non-history None values (e.g. expired), and _source_time_lines prints 'ended None'; _pack_source_memories ignores SourceMemory.retired and uses O(N^2) re-tokenization; no X03 effective-time guard (context_builder.py:178-179,248-286,444-456).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F09",
+      "status": "open",
+      "summary": "Authority rendering omits verdict.unit and verdict.scope, prints '= None' for non-history None values (e.g. expired), and _source_time_lines prints 'ended None'; _pack_source_memories ignores SourceMemory.retired and uses O(N^2) re-tokenization; no X03 effective-time guard (context_builder.py:178-179,248-286,444-456)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F10",
       "audit": "A09",
-      "summary": "BuildContextTool.endpoint docstring omits all Args: docs (invisible in MCP tools/list); MCP build_context omits _log_recall_query despite RATABLE_OPERATIONS; ContextBuilderService never forwards trace for MENHIR_FRONTIER_SHADOW; REST POST /api/context drops estimation_mode/memory_ids; session mismatch in _build_temporal_header (build_context.py:19,86-98,134-138, bootstrap.py:309-314).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F10",
+      "status": "open",
+      "summary": "BuildContextTool.endpoint docstring omits all Args: docs (invisible in MCP tools/list); MCP build_context omits _log_recall_query despite RATABLE_OPERATIONS; ContextBuilderService never forwards trace for MENHIR_FRONTIER_SHADOW; REST POST /api/context drops estimation_mode/memory_ids; session mismatch in _build_temporal_header (build_context.py:19,86-98,134-138, bootstrap.py:309-314)."
     },
     {
-      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F11",
       "audit": "A11",
-      "summary": "Zero tests for warden_notice suppression, _pack_source_memories, query_hint/note drops, _count_match_lines/newer_approximate, exclude_todo_uuids, _BLANK_LINES collapsing, or MCP BuildContextTool refusal/header/footer paths.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "06e24db6-921b-45f8-b528-bb36ff69a8e6/F11",
+      "status": "open",
+      "summary": "Zero tests for warden_notice suppression, _pack_source_memories, query_hint/note drops, _count_match_lines/newer_approximate, exclude_todo_uuids, _BLANK_LINES collapsing, or MCP BuildContextTool refusal/header/footer paths."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -192,28 +181,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.10; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.10 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.10",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "pass",
-    "A06": "fail",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "fail",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "fail",
-    "A15": "fail",
-    "X01": "pass",
-    "X02": "fail",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

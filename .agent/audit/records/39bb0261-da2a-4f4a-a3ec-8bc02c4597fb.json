@@ -83,8 +83,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_beacon_cli.py tests/test_beacon_generation.py (offline subset)",
-        "result": "pass (8 passed; 14 env-gated integration tests in test_beacon_generation.py not_run \u2014 require MENHIR_TEST_BEACON_PYTHON)"
+        "command": "pytest -q tests/test_beacon_cli.py tests/test_beacon_generation.py (offline subset) [8 passed; 14 env-gated integration tests in test_beacon_generation.py not_run — require MENHIR_TEST_BEACON_PYTHON]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "69c72f435aff007b47ce06d610e02a9074880b688b7bfe5c4e7975b7aca4bd32"
@@ -92,60 +92,52 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F01",
       "audit": "A02",
-      "summary": "Empty-string expected_sha256='' with refresh=False passes bool(expected_sha256)!=refresh guard, runs 4 subprocesses and full scan, then crashes late in publish_manifest with PublicationError; S3.5.8 invariant I4 is factually contradicted (beacon_generation.py:85-88,120,125).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F01",
+      "status": "open",
+      "summary": "Empty-string expected_sha256='' with refresh=False passes bool(expected_sha256)!=refresh guard, runs 4 subprocesses and full scan, then crashes late in publish_manifest with PublicationError; S3.5.8 invariant I4 is factually contradicted (beacon_generation.py:85-88,120,125)."
     },
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F02",
       "audit": "A03",
-      "summary": "cli/beacon.py:77 calls Path(repo).resolve() before generate_beacon, defeating publish_manifest's symlink-root guard and silently resolving relative paths or empty --repo '' to cwd (cli/beacon.py:53-55,77).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F02",
+      "status": "open",
+      "summary": "cli/beacon.py:77 calls Path(repo).resolve() before generate_beacon, defeating publish_manifest's symlink-root guard and silently resolving relative paths or empty --repo '' to cwd (cli/beacon.py:53-55,77)."
     },
     {
+      "audit": "A08",
       "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F03",
-      "audit": "A08",
-      "summary": "cli/beacon.py runs _reader() outside try/except and omits graph_driver_errors(), FalkorStoreBusy, ScanReadError, and ValueError from except clause, emitting raw tracebacks; finally: neo4j.close() can mask EXIT_REFUSED on FalkorDBLite save error (cli/beacon.py:32-45,78-95).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "cli/beacon.py runs _reader() outside try/except and omits graph_driver_errors(), FalkorStoreBusy, ScanReadError, and ValueError from except clause, emitting raw tracebacks; finally: neo4j.close() can mask EXIT_REFUSED on FalkorDBLite save error (cli/beacon.py:32-45,78-95)."
     },
     {
+      "audit": "A08",
       "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F04",
-      "audit": "A08",
-      "summary": "generate_beacon leaks unwrapped BeaconCompatError and OSError despite BeaconGenerationError docstring and __all__ contract (beacon_generation.py:45,53-54,89-123).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "generate_beacon leaks unwrapped BeaconCompatError and OSError despite BeaconGenerationError docstring and __all__ contract (beacon_generation.py:45,53-54,89-123)."
     },
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F05",
       "audit": "A07",
-      "summary": "Relative --beacon-python resolves against caller cwd during probe (cwd=None) but against cwd=repo_root during build/validate, risking FileNotFoundError or executing a repo-controlled interpreter (cli/beacon.py:56-61, beacon_generation.py:89,97-110).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F05",
+      "status": "open",
+      "summary": "Relative --beacon-python resolves against caller cwd during probe (cwd=None) but against cwd=repo_root during build/validate, risking FileNotFoundError or executing a repo-controlled interpreter (cli/beacon.py:56-61, beacon_generation.py:89,97-110)."
     },
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F06",
       "audit": "A05",
-      "summary": "Scratch .beacon-evidence-*.json is orphaned on write failure in write_evidence_document and silently ignored on unlink OSError (except OSError: pass) (beacon_generation.py:95-107); expensive subprocesses/scans run before cheap preflight checks on target/expected_sha256 (A10).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F06",
+      "status": "open",
+      "summary": "Scratch .beacon-evidence-*.json is orphaned on write failure in write_evidence_document and silently ignored on unlink OSError (except OSError: pass) (beacon_generation.py:95-107); expensive subprocesses/scans run before cheap preflight checks on target/expected_sha256 (A10)."
     },
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F07",
       "audit": "A15",
-      "summary": "cli/beacon.py never calls configure_logging(), allowing scanner/driver warnings to break the single-line stderr refusal contract (cli/beacon.py:48-101).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F07",
+      "status": "open",
+      "summary": "cli/beacon.py never calls configure_logging(), allowing scanner/driver warnings to break the single-line stderr refusal contract (cli/beacon.py:48-101)."
     },
     {
-      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F08",
       "audit": "A11",
-      "summary": "test_beacon_cli.py stubs _reader and generate_beacon (never testing --refresh/--expected-sha256, _reader/close errors, created=False, or root app); test_beacon_generation.py never tests real Neo4j/Falkor StructureGraphWriter and hard-fails fixture setup when MENHIR_TEST_BEACON_PYTHON is unset.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "39bb0261-da2a-4f4a-a3ec-8bc02c4597fb/F08",
+      "status": "open",
+      "summary": "test_beacon_cli.py stubs _reader and generate_beacon (never testing --refresh/--expected-sha256, _reader/close errors, created=False, or root app); test_beacon_generation.py never tests real Neo4j/Falkor StructureGraphWriter and hard-fails fixture setup when MENHIR_TEST_BEACON_PYTHON is unset."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -157,28 +149,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.8; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.8 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.8",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "fail",
-    "A06": "pass",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "pass",
-    "X02": "pass",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

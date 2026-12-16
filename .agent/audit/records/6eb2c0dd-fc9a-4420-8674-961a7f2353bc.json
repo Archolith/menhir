@@ -108,12 +108,12 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_intent_oracle.py tests/test_retrieval_oracles.py",
-        "result": "pass (23 passed)"
+        "command": "pytest -q tests/test_intent_oracle.py tests/test_retrieval_oracles.py [23 passed]",
+        "result": "pass"
       },
       {
-        "command": "pytest -q tests/test_oracle_live_inputs_579_566.py",
-        "result": "not_run (live-inputs suite; skipped in offline pass)"
+        "command": "pytest -q tests/test_oracle_live_inputs_579_566.py [live-inputs suite; skipped in offline pass]",
+        "result": "not_run"
       }
     ],
     "unit_definition_digest": "6153a89df40b2c50af692f6a2cf7c27332b8d0cd45920e7c37dc0e62bed48bc7"
@@ -121,74 +121,64 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F01",
       "audit": "X03",
-      "summary": "TemporalOracle + temporal_role never enforce now bounds when as_of_time is None (normal queries), scoring future-dated (valid_at>now) and world-ended (invalid_at<=now) facts as TemporalRole.CURRENT SUPPORT 0.8 (retrieval_oracles.py:168-172,207-214, temporal.py:154-185).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F01",
+      "status": "open",
+      "summary": "TemporalOracle + temporal_role never enforce now bounds when as_of_time is None (normal queries), scoring future-dated (valid_at>now) and world-ended (invalid_at<=now) facts as TemporalRole.CURRENT SUPPORT 0.8 (retrieval_oracles.py:168-172,207-214, temporal.py:154-185)."
     },
     {
+      "audit": "A02",
       "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F02",
-      "audit": "A02",
-      "summary": "TemporalLens.ANY (VERIFY_CURRENTNESS) falls into TemporalOracle's current branch emitting CONTRADICT/CURRENTNESS while AssertionPipeline._INTENT maps 'any'->QueryIntent.CURRENT, causing OracleAdmissionWarden to REFUSE superseded memories instead of surfacing them (retrieval_oracles.py:199-206, assertion_pipeline.py:45).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "TemporalLens.ANY (VERIFY_CURRENTNESS) falls into TemporalOracle's current branch emitting CONTRADICT/CURRENTNESS while AssertionPipeline._INTENT maps 'any'->QueryIntent.CURRENT, causing OracleAdmissionWarden to REFUSE superseded memories instead of surfacing them (retrieval_oracles.py:199-206, assertion_pipeline.py:45)."
     },
     {
+      "audit": "A02",
       "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F03",
-      "audit": "A02",
-      "summary": "SemanticOracle promotes precomputed similarity=float('nan') to probability=1.0 SUPPORT via min(1.0, nan)==1.0 (reproduced offline) and leaves custom scorer.similarity() unclamped/unchecked for NaN (retrieval_oracles.py:76-88).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "SemanticOracle promotes precomputed similarity=float('nan') to probability=1.0 SUPPORT via min(1.0, nan)==1.0 (reproduced offline) and leaves custom scorer.similarity() unclamped/unchecked for NaN (retrieval_oracles.py:76-88)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F04",
       "audit": "A08",
-      "summary": "StructureOracle and EvidenceOracle crash with TypeError on explicit None metadata values (missing 'or ()') and split bare strings into individual characters (retrieval_oracles.py:101-105,233,246).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F04",
+      "status": "open",
+      "summary": "StructureOracle and EvidenceOracle crash with TypeError on explicit None metadata values (missing 'or ()') and split bare strings into individual characters (retrieval_oracles.py:101-105,233,246)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F05",
       "audit": "X02",
-      "summary": "ScopeOracle and ScopeWarden treat namespace='' as None/falsy: legacy '' nodes miss default-silo match and query.namespace='' skips conflict checks against other silos; whitespace-only strings are truthy (retrieval_oracles.py:121-143, scope.py:33-46).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F05",
+      "status": "open",
+      "summary": "ScopeOracle and ScopeWarden treat namespace='' as None/falsy: legacy '' nodes miss default-silo match and query.namespace='' skips conflict checks against other silos; whitespace-only strings are truthy (retrieval_oracles.py:121-143, scope.py:33-46)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F06",
       "audit": "A02",
-      "summary": "IntentOracle emits SUPPORT (+0.02) for Affinity.PENALIZE (weight=0.05 > 0), ranking penalized roles above Affinity.IGNORE (NEUTRAL, 0.00) and LOW confidence (NEUTRAL, 0.00); re-runs classify_intent per candidate (retrieval_oracles.py:274-293).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F06",
+      "status": "open",
+      "summary": "IntentOracle emits SUPPORT (+0.02) for Affinity.PENALIZE (weight=0.05 > 0), ranking penalized roles above Affinity.IGNORE (NEUTRAL, 0.00) and LOW confidence (NEUTRAL, 0.00); re-runs classify_intent per candidate (retrieval_oracles.py:274-293)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F07",
       "audit": "A01",
-      "summary": "StructureOracle symbols/tests axes are unwired in production; EvidenceOracle is excluded from default_oracles() and cites nonexistent EvidenceAnchorWarden (#1288); TemporalOracle docstring cites nonexistent 0.6 directness (#1291) (retrieval_oracles.py:91-105,150-151,220-228).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F07",
+      "status": "open",
+      "summary": "StructureOracle symbols/tests axes are unwired in production; EvidenceOracle is excluded from default_oracles() and cites nonexistent EvidenceAnchorWarden (#1288); TemporalOracle docstring cites nonexistent 0.6 directness (#1291) (retrieval_oracles.py:91-105,150-151,220-228)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F08",
       "audit": "A06",
-      "summary": "scalar-expiry: synthetic candidate omits expired_at/superseded so TemporalOracle scores it CURRENT; SCALAR_STATE View overwrites metadata_by_uuid discarding created_at/conflict fields; TemporalOracle sets directness=1.0 on invalid_at-only MISSING results (retrieval_oracles.py:173,215-217, recall_pipeline_run.py:978-984,1108-1114).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F08",
+      "status": "open",
+      "summary": "scalar-expiry: synthetic candidate omits expired_at/superseded so TemporalOracle scores it CURRENT; SCALAR_STATE View overwrites metadata_by_uuid discarding created_at/conflict fields; TemporalOracle sets directness=1.0 on invalid_at-only MISSING results (retrieval_oracles.py:173,215-217, recall_pipeline_run.py:978-984,1108-1114)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F09",
       "audit": "X01",
-      "summary": "CandidateMemory.content falls back to unscrubbed s.name when rederive_pending=True blanks content/summary; fetch_candidate_provenance episode_sources lacks namespace/erasure fences and drops receipt.source (recall_support_frontier.py:133, pending_reads.py:83).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F09",
+      "status": "open",
+      "summary": "CandidateMemory.content falls back to unscrubbed s.name when rederive_pending=True blanks content/summary; fetch_candidate_provenance episode_sources lacks namespace/erasure fences and drops receipt.source (recall_support_frontier.py:133, pending_reads.py:83)."
     },
     {
-      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F10",
       "audit": "A11",
-      "summary": "Zero tests for TemporalOracle under intent='any'/as_of=None future valid_at/unparseable as_of, SemanticOracle NaN, StructureOracle/EvidenceOracle None/bare-string metadata, ScopeOracle '' vs 'default', or IntentOracle PENALIZE vs IGNORE.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6eb2c0dd-fc9a-4420-8674-961a7f2353bc/F10",
+      "status": "open",
+      "summary": "Zero tests for TemporalOracle under intent='any'/as_of=None future valid_at/unparseable as_of, SemanticOracle NaN, StructureOracle/EvidenceOracle None/bare-string metadata, ScopeOracle '' vs 'default', or IntentOracle PENALIZE vs IGNORE."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -200,28 +190,100 @@
   "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.3.2; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.3.2 at c8474cec. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.3.2",
   "unknowns": [],
-  "verdicts": {
-    "A01": "fail",
-    "A02": "fail",
-    "A03": "pass",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "fail",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
 }

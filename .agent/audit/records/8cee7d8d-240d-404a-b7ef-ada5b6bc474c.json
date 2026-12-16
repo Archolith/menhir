@@ -108,8 +108,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_bootstrap_scope.py tests/test_cf238_bootstrap_receipt_identity.py tests/test_cf53_bootstrap_pin_requires_flagged.py",
-        "result": "pass (31 passed)"
+        "command": "pytest -q tests/test_bootstrap_scope.py tests/test_cf238_bootstrap_receipt_identity.py tests/test_cf53_bootstrap_pin_requires_flagged.py [31 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "3d611b5157891e1a928b95bd1a6eb9225ef6992b0b967ed38a480faafb2bebc0"
@@ -117,81 +117,70 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "X01",
       "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F01",
-      "audit": "X01",
-      "summary": "Bootstrap pin and recent-memory reads (_flagged_pin_filter, _fetch_recent_memories_impl, default_recall_visibility_cypher) lack ErasureMarker, EPISODE_NOT_ERASED, and EvidenceNamespaceFence.erasing_ops fences (memory_queries_flagged.py:72-93, memory_queries_overview.py:217-243).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Bootstrap pin and recent-memory reads (_flagged_pin_filter, _fetch_recent_memories_impl, default_recall_visibility_cypher) lack ErasureMarker, EPISODE_NOT_ERASED, and EvidenceNamespaceFence.erasing_ops fences (memory_queries_flagged.py:72-93, memory_queries_overview.py:217-243)."
     },
     {
+      "audit": "X02",
       "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F02",
-      "audit": "X02",
-      "summary": "_flagged_pin_filter scopes only on n.group_id IN $group_ids (missing queue-anchor pins) and _fetch_recent_memories_impl uses coalesce(n.namespace, 'default')=$namespace (leaking group_id-only tenant nodes to 'default') (memory_queries_flagged.py:89-92, memory_queries_overview.py:229-231).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_flagged_pin_filter scopes only on n.group_id IN $group_ids (missing queue-anchor pins) and _fetch_recent_memories_impl uses coalesce(n.namespace, 'default')=$namespace (leaking group_id-only tenant nodes to 'default') (memory_queries_flagged.py:89-92, memory_queries_overview.py:229-231)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F03",
       "audit": "X03",
-      "summary": "Flagged pins and recent-lane reads apply no effective-time (now) / activation_pending bounds, surfacing future-dated memories as current guidance (memory_queries_flagged.py:72-93, memory_queries_overview.py:217-243).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F03",
+      "status": "open",
+      "summary": "Flagged pins and recent-lane reads apply no effective-time (now) / activation_pending bounds, surfacing future-dated memories as current guidance (memory_queries_flagged.py:72-93, memory_queries_overview.py:217-243)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F04",
       "audit": "A09",
-      "summary": "POST /api/context forwards include_warden_status=True to backend.build_context then silently drops warden_status and warden_notice when building ContextResponse (routes_bootstrap.py:152-174, routes_support_context.py:21-36).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F04",
+      "status": "open",
+      "summary": "POST /api/context forwards include_warden_status=True to backend.build_context then silently drops warden_status and warden_notice when building ContextResponse (routes_bootstrap.py:152-174, routes_support_context.py:21-36)."
     },
     {
+      "audit": "X02",
       "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F05",
-      "audit": "X02",
-      "summary": "recall_context_memories normalizes namespace with .strip() or None for receipt/version checks but passes unstripped namespace or None to all content reads (whitespace '   ' passes global receipt, yields 0 recall hits, and leaks global recent rows) (recall_context_memories.py:92,130-214).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "recall_context_memories normalizes namespace with .strip() or None for receipt/version checks but passes unstripped namespace or None to all content reads (whitespace '   ' passes global receipt, yields 0 recall hits, and leaks global recent rows) (recall_context_memories.py:92,130-214)."
     },
     {
+      "audit": "X02",
       "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F06",
-      "audit": "X02",
-      "summary": "REST POST /bootstrap/context checks receipt against _resolve_namespace(request, None) while reading content from body.namespace, letting unpinned clients read any namespace's context without bootstrapping its pins (routes_bootstrap.py:44,92,106-117).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "REST POST /bootstrap/context checks receipt against _resolve_namespace(request, None) while reading content from body.namespace, letting unpinned clients read any namespace's context without bootstrapping its pins (routes_bootstrap.py:44,92,106-117)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F07",
       "audit": "A04",
-      "summary": "TOCTOU race between fetch_flagged_memories and fetch_flagged_memory_bootstrap_version records a newer receipt for stale pins; version hashes only UUIDs so edits to pin content/summary/priority never invalidate receipts (read_flagged_memories.py:86-97, memory_queries_flagged.py:210-222).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F07",
+      "status": "open",
+      "summary": "TOCTOU race between fetch_flagged_memories and fetch_flagged_memory_bootstrap_version records a newer receipt for stale pins; version hashes only UUIDs so edits to pin content/summary/priority never invalidate receipts (read_flagged_memories.py:86-97, memory_queries_flagged.py:210-222)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F08",
       "audit": "X01",
-      "summary": "recall_context_memories keeps relevant hits when fetch_memory_by_uuid returns None (failing open on erased/deleted/foreign rows); sequential N+1 fetch_memory_by_uuid calls on session-start path (recall_context_memories.py:134-154).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F08",
+      "status": "open",
+      "summary": "recall_context_memories keeps relevant hits when fetch_memory_by_uuid returns None (failing open on erased/deleted/foreign rows); sequential N+1 fetch_memory_by_uuid calls on session-start path (recall_context_memories.py:134-154)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F09",
       "audit": "A07",
-      "summary": "_bootstrap_receipt_key delimiter injection allows cross-reader/cross-namespace receipt collisions (reproduced offline: _bootstrap_receipt_key('a|general','','b') == _bootstrap_receipt_key('a','','general|b') == 'a|general|general|b'); receipt store is in-memory only, unbounded, and not shared across stdio vs REST (runtime_support.py:34,115-155).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F09",
+      "status": "open",
+      "summary": "_bootstrap_receipt_key delimiter injection allows cross-reader/cross-namespace receipt collisions (reproduced offline: _bootstrap_receipt_key('a|general','','b') == _bootstrap_receipt_key('a','','general|b') == 'a|general|general|b'); receipt store is in-memory only, unbounded, and not shared across stdio vs REST (runtime_support.py:34,115-155)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F10",
       "audit": "A08",
-      "summary": "Unhandled ValueError from bootstrap_selection(workspace) with control chars causes HTTP 500 on REST / unmapped error on MCP; bootstrap_required refusal omits namespace from recovery instructions; major REST vs MCP parity gaps (no user_flagged filter/dedup on REST, recent_limit ge=1, dropped warden fields on MCP) (routes_bootstrap.py:35-149, recall_context_memories.py:103-186).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F10",
+      "status": "open",
+      "summary": "Unhandled ValueError from bootstrap_selection(workspace) with control chars causes HTTP 500 on REST / unmapped error on MCP; bootstrap_required refusal omits namespace from recovery instructions; major REST vs MCP parity gaps (no user_flagged filter/dedup on REST, recent_limit ge=1, dropped warden fields on MCP) (routes_bootstrap.py:35-149, recall_context_memories.py:103-186)."
     },
     {
-      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F11",
       "audit": "A10",
-      "summary": "read_flagged_memories omits limit validation (<=0 silently clamped to 1); post-LIMIT structural/flagged filtering causes shortfall; silent except Exception: pass hides list_todos failures (read_flagged_memories.py:67-89, recall_context_memories.py:111-186).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "8cee7d8d-240d-404a-b7ef-ada5b6bc474c/F11",
+      "status": "open",
+      "summary": "read_flagged_memories omits limit validation (<=0 silently clamped to 1); post-LIMIT structural/flagged filtering causes shortfall; silent except Exception: pass hides list_todos failures (read_flagged_memories.py:67-89, recall_context_memories.py:111-186)."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -203,28 +192,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.2; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.2 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.2",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "pass",
-    "A03": "pass",
-    "A04": "fail",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "fail",
-    "A10": "fail",
-    "A11": "pass",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02, F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    }
+  ]
 }

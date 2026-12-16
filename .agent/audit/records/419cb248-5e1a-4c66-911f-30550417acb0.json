@@ -113,8 +113,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_recall_timeline.py tests/test_recall_timeline_receipt_anchor.py tests/test_recall_timeline_subject_query_anchor.py",
-        "result": "pass (76 passed, 9 skipped)"
+        "command": "pytest -q tests/test_recall_timeline.py tests/test_recall_timeline_receipt_anchor.py tests/test_recall_timeline_subject_query_anchor.py [76 passed, 9 skipped]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "195bf22f71cb2c2453587453e0c9c02bc6b6cb54be64d2c7787c9b07283ad16a"
@@ -122,81 +122,70 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F01",
       "audit": "X01",
-      "summary": "Erasure fence completely absent on Neo4j and FalkorDB timeline reads (timeline_page, timeline_anchor, timeline_facts, resolve_timeline_subject): no EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, or erasing_ops, and resolving twin q does not even exclude FAILED/deleted_by_user (memory_queries_timeline.py:63-96,252-258, falkor_backend/queries.py:117-140,429-435).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F01",
+      "status": "open",
+      "summary": "Erasure fence completely absent on Neo4j and FalkorDB timeline reads (timeline_page, timeline_anchor, timeline_facts, resolve_timeline_subject): no EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, or erasing_ops, and resolving twin q does not even exclude FAILED/deleted_by_user (memory_queries_timeline.py:63-96,252-258, falkor_backend/queries.py:117-140,429-435)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F02",
       "audit": "X02",
-      "summary": "Missing tenant_scope_cypher on joined twin nodes q/rq and subject node s in timeline_page/timeline_anchor (memory_queries_timeline.py:89-90,102,109-111, falkor_backend/queries.py:102,137-139).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F02",
+      "status": "open",
+      "summary": "Missing tenant_scope_cypher on joined twin nodes q/rq and subject node s in timeline_page/timeline_anchor (memory_queries_timeline.py:89-90,102,109-111, falkor_backend/queries.py:102,137-139)."
     },
     {
+      "audit": "A02",
       "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F03",
-      "audit": "A02",
-      "summary": "Paging silently terminates at 50 rows when limit=50 because _probe_page requests limit=51 while both Neo4j and Falkor repositories clamp safe_limit to 50, making len(rows)>50 always False (timeline_service.py:140-145,255, memory_queries_timeline.py:156, falkor_backend/queries.py:357).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Paging silently terminates at 50 rows when limit=50 because _probe_page requests limit=51 while both Neo4j and Falkor repositories clamp safe_limit to 50, making len(rows)>50 always False (timeline_service.py:140-145,255, memory_queries_timeline.py:156, falkor_backend/queries.py:357)."
     },
     {
+      "audit": "A02",
       "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F04",
-      "audit": "A02",
-      "summary": "_validate_instant splits on '[' and returns raw unvalidated suffix (reproduced offline: '2026-01-01T00:00:00Z[INVALID]' passes), crashing Neo4j datetime() with 500 and breaking FalkorDB _canonical_instant lexicographic comparisons; _EPOCH uses 'Z' vs '+00:00' (timeline_service.py:55-65, falkor_backend/queries.py:34,55-68).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_validate_instant splits on '[' and returns raw unvalidated suffix (reproduced offline: '2026-01-01T00:00:00Z[INVALID]' passes), crashing Neo4j datetime() with 500 and breaking FalkorDB _canonical_instant lexicographic comparisons; _EPOCH uses 'Z' vs '+00:00' (timeline_service.py:55-65, falkor_backend/queries.py:34,55-68)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F05",
       "audit": "A03",
-      "summary": "Decoded cursor order-key timestamps (v, c) are never validated via _validate_instant before reaching Neo4j datetime($after_valid_at) (500 instead of 422/invalid_argument); _CURSOR_VERSION=1 is dead/unchecked (domain/timeline.py:20,126-169, timeline_service.py:356-362).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F05",
+      "status": "open",
+      "summary": "Decoded cursor order-key timestamps (v, c) are never validated via _validate_instant before reaching Neo4j datetime($after_valid_at) (500 instead of 422/invalid_argument); _CURSOR_VERSION=1 is dead/unchecked (domain/timeline.py:20,126-169, timeline_service.py:356-362)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F06",
       "audit": "X03",
-      "summary": "MCP recall_timeline strips invalid_at, expired_at, and time_basis from facts (presenting expired/invalidated/future facts as current) and strips episode_uuid from histories; subject-only/page/histories enforce no now effective-time bound (recall_timeline.py:152-158,187-194, timeline_service.py:198-205,430-435).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F06",
+      "status": "open",
+      "summary": "MCP recall_timeline strips invalid_at, expired_at, and time_basis from facts (presenting expired/invalidated/future facts as current) and strips episode_uuid from histories; subject-only/page/histories enforce no now effective-time bound (recall_timeline.py:152-158,187-194, timeline_service.py:198-205,430-435)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F07",
       "audit": "A09",
-      "summary": "_typed_histories bypasses scalar_history_enabled and counting_enabled kill-switch flags (always passing default include_occurrences=True) (timeline_service.py:153-220,478-488).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F07",
+      "status": "open",
+      "summary": "_typed_histories bypasses scalar_history_enabled and counting_enabled kill-switch flags (always passing default include_occurrences=True) (timeline_service.py:153-220,478-488)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F08",
       "audit": "A02",
-      "summary": "direction parameter is silently ignored in all modes except at; at with limit=1 & direction='both' skips valid_at==at rows; around/query with limit=1 emit spurious prev/next cursors; blank subject/around/cursor and window_from>window_to unvalidated (timeline_service.py:253-436).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F08",
+      "status": "open",
+      "summary": "direction parameter is silently ignored in all modes except at; at with limit=1 & direction='both' skips valid_at==at rows; around/query with limit=1 emit spurious prev/next cursors; blank subject/around/cursor and window_from>window_to unvalidated (timeline_service.py:253-436)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F09",
       "audit": "A10",
-      "summary": "Up to 40 sequential Cypher queries (2N+1) in _typed_histories (first probe runs even when history_offset is explicit) with stale total TOCTOU; sequential before/after probes and up to 20 sequential timeline_anchor calls in query mode (timeline_service.py:184-218,313-429).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F09",
+      "status": "open",
+      "summary": "Up to 40 sequential Cypher queries (2N+1) in _typed_histories (first probe runs even when history_offset is explicit) with stale total TOCTOU; sequential before/after probes and up to 20 sequential timeline_anchor calls in query mode (timeline_service.py:184-218,313-429)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F10",
       "audit": "A08",
-      "summary": "Neo4j vs FalkorDB drift on memory_retired twin filtering; namespace_note never fires for pinned clients omitting namespace; timeline_service has no logger and recall_timeline maps all ValueErrors to invalid_argument without logging (memory_queries_timeline.py:109-111, recall_timeline.py:132-133,201-205).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F10",
+      "status": "open",
+      "summary": "Neo4j vs FalkorDB drift on memory_retired twin filtering; namespace_note never fires for pinned clients omitting namespace; timeline_service has no logger and recall_timeline maps all ValueErrors to invalid_argument without logging (memory_queries_timeline.py:109-111, recall_timeline.py:132-133,201-205)."
     },
     {
-      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F11",
       "audit": "A11",
-      "summary": "_StubAdapter.timeline_page does not clamp limit to 50 (hiding limit=50 paging break); zero tests for Falkor timeline queries, erasure fences, cross-ns twins, scalar_history_enabled=False, or MCP facts with invalid_at/expired_at.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "419cb248-5e1a-4c66-911f-30550417acb0/F11",
+      "status": "open",
+      "summary": "_StubAdapter.timeline_page does not clamp limit to 50 (hiding limit=50 paging break); zero tests for Falkor timeline queries, erasure fences, cross-ns twins, scalar_history_enabled=False, or MCP facts with invalid_at/expired_at."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -208,28 +197,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.4; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.4 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.4",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "fail",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    }
+  ]
 }

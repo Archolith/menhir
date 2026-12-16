@@ -85,8 +85,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/domain/test_scope.py tests/domain/test_warden.py",
-        "result": "pass (15 passed)"
+        "command": "pytest -q tests/domain/test_scope.py tests/domain/test_warden.py [15 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "dcea49d6c3d0629049cebf7410c370bbabb8e4f89386843aba83085583bc220b"
@@ -94,46 +94,40 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "X02",
       "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F01",
-      "audit": "X02",
-      "summary": "ENTITY_METADATA_FIELDS omits n.group_id fallback (coalesce(n.namespace, 'default')) misattributing group_id-only entities as 'default', and ScopeOracle/AssertionPipeline map legacy namespace='' to None instead of 'default' (cypher.py:443, retrieval_oracles.py:126,296-297, assertion_pipeline.py:79).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "ENTITY_METADATA_FIELDS omits n.group_id fallback (coalesce(n.namespace, 'default')) misattributing group_id-only entities as 'default', and ScopeOracle/AssertionPipeline map legacy namespace='' to None instead of 'default' (cypher.py:443, retrieval_oracles.py:126,296-297, assertion_pipeline.py:79)."
     },
     {
-      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F02",
       "audit": "A02",
-      "summary": "Asymmetric query vs candidate dimension coercion in ScopeOracle and AssertionPipeline._candidate_scope: candidate fields go through duplicated _s()/s() while QueryContext fields pass raw, causing type/bool skew (retrieval_oracles.py:122-127,296-297, assertion_pipeline.py:77-80,129).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F02",
+      "status": "open",
+      "summary": "Asymmetric query vs candidate dimension coercion in ScopeOracle and AssertionPipeline._candidate_scope: candidate fields go through duplicated _s()/s() while QueryContext fields pass raw, causing type/bool skew (retrieval_oracles.py:122-127,296-297, assertion_pipeline.py:77-80,129)."
     },
     {
-      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F03",
       "audit": "X02",
-      "summary": "Direct RecallService.recall(namespace='') diverges between _memory_admitted (drops all default-silo entities because stamped_namespace('')=='' != 'default') and ScopeWarden/ScopeOracle (treats '' as falsy/unscoped ADMIT) (recall_pipeline_history.py:107-110, scope.py:44).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F03",
+      "status": "open",
+      "summary": "Direct RecallService.recall(namespace='') diverges between _memory_admitted (drops all default-silo entities because stamped_namespace('')=='' != 'default') and ScopeWarden/ScopeOracle (treats '' as falsy/unscoped ADMIT) (recall_pipeline_history.py:107-110, scope.py:44)."
     },
     {
-      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F04",
       "audit": "A09",
-      "summary": "file_context without file_context_project auto-detects project inside _resolve_file_context then discards it, passing query_project=None to _apply_frontier/_run_assertion_shadow and leaving ScopeWarden/ScopeOracle blind on project axis (recall_support_rehydration.py:73-108, recall_pipeline_run.py:357,1603-1607).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F04",
+      "status": "open",
+      "summary": "file_context without file_context_project auto-detects project inside _resolve_file_context then discards it, passing query_project=None to _apply_frontier/_run_assertion_shadow and leaving ScopeWarden/ScopeOracle blind on project axis (recall_support_rehydration.py:73-108, recall_pipeline_run.py:357,1603-1607)."
     },
     {
-      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F05",
       "audit": "A12",
-      "summary": "ScopeOracle hardcodes ('repo','project','branch','namespace') instead of importing SCOPE_DIMENSIONS; oracles.SCOPE_KEYS is unread and in different order; S3.4.2.json I5 cites nonexistent QueryContext.as_of (actual: as_of_time/as_of_world_only).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F05",
+      "status": "open",
+      "summary": "ScopeOracle hardcodes ('repo','project','branch','namespace') instead of importing SCOPE_DIMENSIONS; oracles.SCOPE_KEYS is unread and in different order; S3.4.2.json I5 cites nonexistent QueryContext.as_of (actual: as_of_time/as_of_world_only)."
     },
     {
-      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F06",
       "audit": "A11",
-      "summary": "test_scope.py has zero tests for namespace dimension, '' vs None, case sensitivity, MemoryScope immutability, or SCOPE_DIMENSIONS parity; test_warden.py/test_retrieval_oracles.py only test repo (never project/branch/namespace).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9fba52ab-f722-45ad-98ef-a69483a65872/F06",
+      "status": "open",
+      "summary": "test_scope.py has zero tests for namespace dimension, '' vs None, case sensitivity, MemoryScope immutability, or SCOPE_DIMENSIONS parity; test_warden.py/test_retrieval_oracles.py only test repo (never project/branch/namespace)."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -145,28 +139,100 @@
   "reviewed_commit": "f6f064d7abb88f6009dc5ed8410945f6d1c818f7",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.4.2; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.4.2 at f6f064d7. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.4.2",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "pass",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "pass",
-    "A09": "fail",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "fail",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "pass",
-    "X02": "fail",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

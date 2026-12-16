@@ -162,8 +162,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_recall_memories_tool.py tests/test_source_memory_controls_171.py tests/test_source_memory_lane.py tests/test_source_memory_latency_171.py tests/test_source_memory_rank_p7.py tests/test_source_memory_session_window.py tests/test_source_memory_source_filter.py tests/test_source_memory_spread.py",
-        "result": "pass (103 passed, 28 skipped)"
+        "command": "pytest -q tests/test_recall_memories_tool.py tests/test_source_memory_controls_171.py tests/test_source_memory_lane.py tests/test_source_memory_latency_171.py tests/test_source_memory_rank_p7.py tests/test_source_memory_session_window.py tests/test_source_memory_source_filter.py tests/test_source_memory_spread.py [103 passed, 28 skipped]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "fcd5846894ad85b63b17a3e3732208f93a937e385319ccd9cc41aee62ea4094a"
@@ -171,102 +171,88 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A02",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F01",
-      "audit": "A02",
-      "summary": "Module-level recall_memories() passes _compact=compact to RecallMemoriesTool().execute(), mismatching endpoint parameter compact and raising TypeError unconditionally (reproduced via inspection: recall_memories.py:92-101,127).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Module-level recall_memories() passes _compact=compact to RecallMemoriesTool().execute(), mismatching endpoint parameter compact and raising TypeError unconditionally (reproduced via inspection: recall_memories.py:92-101,127)."
     },
     {
+      "audit": "X01",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F02",
-      "audit": "X01",
-      "summary": "get_session_episode_neighbors omits EPISODE_NOT_ERASED and EPISODE_NOT_MARKED on both Neo4j and FalkorDB, leaking erased/ErasureMarker-sealed episode text via session-window neighbor expansion (memory_queries_episode_search.py:420-427,442-449, falkor_backend/queries.py:265-272).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "get_session_episode_neighbors omits EPISODE_NOT_ERASED and EPISODE_NOT_MARKED on both Neo4j and FalkorDB, leaking erased/ErasureMarker-sealed episode text via session-window neighbor expansion (memory_queries_episode_search.py:420-427,442-449, falkor_backend/queries.py:265-272)."
     },
     {
+      "audit": "X01",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F03",
-      "audit": "X01",
-      "summary": "Source-memory episode search and neighbor reads never check EvidenceNamespaceFence.erasing_ops, and _append_resolved_episode_filter omits EPISODE_NOT_ERASED/EPISODE_NOT_MARKED on resolved twin g (memory_queries_episode_search.py:96-104,163-289,401-486).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Source-memory episode search and neighbor reads never check EvidenceNamespaceFence.erasing_ops, and _append_resolved_episode_filter omits EPISODE_NOT_ERASED/EPISODE_NOT_MARKED on resolved twin g (memory_queries_episode_search.py:96-104,163-289,401-486)."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F04",
       "audit": "A03",
-      "summary": "RecallMemoriesTool.endpoint compact mode in-process can exceed 5-entry cap with session neighbors (trim_locally=False), emits false source_memories_note when <=5 episodes exist, and overrides enable_source_memories=False (recall_memories.py:29-42,166-176,236-275).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F04",
+      "status": "open",
+      "summary": "RecallMemoriesTool.endpoint compact mode in-process can exceed 5-entry cap with session neighbors (trim_locally=False), emits false source_memories_note when <=5 episodes exist, and overrides enable_source_memories=False (recall_memories.py:29-42,166-176,236-275)."
     },
     {
+      "audit": "A08",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F05",
-      "audit": "A08",
-      "summary": "get_session_episode_neighbors filters n.processing_state <> 'FAILED', contradicting search_episode_embeddings (#662) and its own docstring (memory_queries_episode_search.py:414,424, falkor_backend/queries.py:269).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "get_session_episode_neighbors filters n.processing_state <> 'FAILED', contradicting search_episode_embeddings (#662) and its own docstring (memory_queries_episode_search.py:414,424, falkor_backend/queries.py:269)."
     },
     {
+      "audit": "A02",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F06",
-      "audit": "A02",
-      "summary": "Lexicographic ISO timestamp sort in chronological source-memory ordering and mixed-dimension fallback misorders mixed offsets/fractional seconds (recall_pipeline_sources.py:144, memory_queries_episode_search.py:342).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Lexicographic ISO timestamp sort in chronological source-memory ordering and mixed-dimension fallback misorders mixed offsets/fractional seconds (recall_pipeline_sources.py:144, memory_queries_episode_search.py:342)."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F07",
       "audit": "A06",
-      "summary": "get_session_episode_neighbors orders by coalesce(created_at, reference_time) (inverted vs search_episode_embeddings) and silently returns [] when anchor_ts is NULL (memory_queries_episode_search.py:453-484, falkor_backend/queries.py:299-331).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F07",
+      "status": "open",
+      "summary": "get_session_episode_neighbors orders by coalesce(created_at, reference_time) (inverted vs search_episode_embeddings) and silently returns [] when anchor_ts is NULL (memory_queries_episode_search.py:453-484, falkor_backend/queries.py:299-331)."
     },
     {
+      "audit": "A08",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F08",
-      "audit": "A08",
-      "summary": "Cosine similarity scale mismatch between Neo4j [0, 1] and FalkorDB/Python fallback [-1, 1] lets cosine=0.0 neighbors outrank negative direct hits on FalkorDB (memory_queries_episode_search.py:238-242,292-308).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Cosine similarity scale mismatch between Neo4j [0, 1] and FalkorDB/Python fallback [-1, 1] lets cosine=0.0 neighbors outrank negative direct hits on FalkorDB (memory_queries_episode_search.py:238-242,292-308)."
     },
     {
+      "audit": "A08",
       "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F09",
-      "audit": "A08",
-      "summary": "RecallMemoriesTool.endpoint lacks source_memory_limit 0..50 validation (diverging from REST 422; >50 disables session-window expansion via len(rows)==effective_limit); GraphOperationNotImplemented from neighbors degrades entire lane (recall_memories.py:161-191, recall_pipeline_sources.py:58-104).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "RecallMemoriesTool.endpoint lacks source_memory_limit 0..50 validation (diverging from REST 422; >50 disables session-window expansion via len(rows)==effective_limit); GraphOperationNotImplemented from neighbors degrades entire lane (recall_memories.py:161-191, recall_pipeline_sources.py:58-104)."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F10",
       "audit": "A04",
-      "summary": "RecallMemoriesTool.endpoint runs synchronous SQLite telemetry_store.get_session_last_accessed on async event loop and silently swallows naive-datetime TypeError (recall_memories.py:203-215).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F10",
+      "status": "open",
+      "summary": "RecallMemoriesTool.endpoint runs synchronous SQLite telemetry_store.get_session_last_accessed on async event loop and silently swallows naive-datetime TypeError (recall_memories.py:203-215)."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F11",
       "audit": "A02",
-      "summary": "source_memory_spread.session_key formats uuid=None as 'episode:None' collapsing multiple sessionless rows (reproduced offline: source_memory_spread.py:36-39); _build_source_memories truncates to max_chars+1 vs exact 1000 in compact mode.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F11",
+      "status": "open",
+      "summary": "source_memory_spread.session_key formats uuid=None as 'episode:None' collapsing multiple sessionless rows (reproduced offline: source_memory_spread.py:36-39); _build_source_memories truncates to max_chars+1 vs exact 1000 in compact mode."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F12",
       "audit": "X02",
-      "summary": "_episode_retired_lookup joins resolved twin without tenant_scope_cypher (memory_queries_episode_search.py:145-160); source-memory reads apply no X03 effective-time bound (valid_at/reference_time <= now).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F12",
+      "status": "open",
+      "summary": "_episode_retired_lookup joins resolved twin without tenant_scope_cypher (memory_queries_episode_search.py:145-160); source-memory reads apply no X03 effective-time bound (valid_at/reference_time <= now)."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F13",
       "audit": "A13",
-      "summary": "Stale comments/docstrings: recall_pipeline_run.py:1415 says source-memory lane is default OFF (#1280); recall_memories() docstring omits trace parameter (recall_memories.py:70-87); indistinguishable generic failure note.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F13",
+      "status": "open",
+      "summary": "Stale comments/docstrings: recall_pipeline_run.py:1415 says source-memory lane is default OFF (#1280); recall_memories() docstring omits trace parameter (recall_memories.py:70-87); indistinguishable generic failure note."
     },
     {
-      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F14",
       "audit": "A11",
-      "summary": "Zero tests for RecallMemoriesTool compact bounding/source_memories_note, module-level recall_memories(), FalkorDB native episode search/neighbors, or erasure fences on get_session_episode_neighbors.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b34d20f0-651f-4202-9123-9a2b8db803e8/F14",
+      "status": "open",
+      "summary": "Zero tests for RecallMemoriesTool compact bounding/source_memories_note, module-level recall_memories(), FalkorDB native episode search/neighbors, or erasure fences on get_session_episode_neighbors."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -278,28 +264,100 @@
   "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.1.4; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.1.4 at 3fa38201. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.1.4",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "pass",
-    "A06": "fail",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "fail",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F06, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05, F08, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

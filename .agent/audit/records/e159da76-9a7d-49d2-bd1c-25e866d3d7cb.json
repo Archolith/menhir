@@ -126,8 +126,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/domain/test_cf60_scoring_constants_owned_by_domain.py tests/test_recall_ranking_strategies.py tests/test_recall_trace_boundaries.py tests/test_retrieval_trace.py tests/test_scoring_service.py",
-        "result": "pass (78 passed)"
+        "command": "pytest -q tests/domain/test_cf60_scoring_constants_owned_by_domain.py tests/test_recall_ranking_strategies.py tests/test_recall_trace_boundaries.py tests/test_retrieval_trace.py tests/test_scoring_service.py [78 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "3862c20c788f61a24667eeee1e4aee501b45ef8fa67f21a2afc4386e69ccbea0"
@@ -135,74 +135,64 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F01",
       "audit": "X03",
-      "summary": "ScoringService.score_candidates raises unhandled OverflowError on large negative last_accessed_days_ago (reproduced offline: -8000d -> OverflowError: math range error) and awards max recency 1.0 to future-dated nodes (scoring_service.py:126-130).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F01",
+      "status": "open",
+      "summary": "ScoringService.score_candidates raises unhandled OverflowError on large negative last_accessed_days_ago (reproduced offline: -8000d -> OverflowError: math range error) and awards max recency 1.0 to future-dated nodes (scoring_service.py:126-130)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F02",
       "audit": "A02",
-      "summary": "Duplicate candidate UUIDs silently overwrite survivor_by_uuid in score_candidates, corrupting CandidateTrace metadata (source/similarity/ranks) relative to score_parts (scoring_service.py:202-221).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F02",
+      "status": "open",
+      "summary": "Duplicate candidate UUIDs silently overwrite survivor_by_uuid in score_candidates, corrupting CandidateTrace metadata (source/similarity/ranks) relative to score_parts (scoring_service.py:202-221)."
     },
     {
+      "audit": "A03",
       "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F03",
-      "audit": "A03",
-      "summary": "Non-finite min_similarity (NaN) silently floors all non-exempt candidates; non-finite similarity bypasses min_similarity floor and scores as 0.0 (scoring_service.py:95-100,125).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Non-finite min_similarity (NaN) silently floors all non-exempt candidates; non-finite similarity bypasses min_similarity floor and scores as 0.0 (scoring_service.py:95-100,125)."
     },
     {
+      "audit": "A15",
       "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F04",
-      "audit": "A15",
-      "summary": "build_ranking_rows emits misleading weights (includes 'rerank' in oracle_only), contributions, and non-ordering combiner ranking_score in reranker_only mode when warden gate runs (ranking_explain.py:26-40, recall_pipeline_run.py:1593-1607,1973-1976).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "build_ranking_rows emits misleading weights (includes 'rerank' in oracle_only), contributions, and non-ordering combiner ranking_score in reranker_only mode when warden gate runs (ranking_explain.py:26-40, recall_pipeline_run.py:1593-1607,1973-1976)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F05",
       "audit": "A03",
-      "summary": "Reranked recall passes min_similarity=-inf with scoring_trace, marking dropped tail candidates survived_floor=True (#1285), distorting max_log_edge prominence with dropped tail items, and double-scoring tail candidates (recall_pipeline_run.py:1562-1580, scoring_service.py:104-117).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F05",
+      "status": "open",
+      "summary": "Reranked recall passes min_similarity=-inf with scoring_trace, marking dropped tail candidates survived_floor=True (#1285), distorting max_log_edge prominence with dropped tail items, and double-scoring tail candidates (recall_pipeline_run.py:1562-1580, scoring_service.py:104-117)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F06",
       "audit": "A07",
-      "summary": "RetrievalTrace and RankingExplainRow free-text fields (query, reason, rationale, query_facets, convergence) bypass scrub_recall_result credential scrubbing and fail-closed withholding (retrieval_trace_models.py:158-167, recall_secret_guard.py:47-62).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F06",
+      "status": "open",
+      "summary": "RetrievalTrace and RankingExplainRow free-text fields (query, reason, rationale, query_facets, convergence) bypass scrub_recall_result credential scrubbing and fail-closed withholding (retrieval_trace_models.py:158-167, recall_secret_guard.py:47-62)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F07",
       "audit": "A06",
-      "summary": "Frozen trace dataclasses expose mutable list/dict containers, and CandidateTrace.contributing_sources (frozenset) breaks json.dumps(asdict(trace)) (retrieval_trace_models.py:61-185).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F07",
+      "status": "open",
+      "summary": "Frozen trace dataclasses expose mutable list/dict containers, and CandidateTrace.contributing_sources (frozenset) breaks json.dumps(asdict(trace)) (retrieval_trace_models.py:61-185)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F08",
       "audit": "A15",
-      "summary": "Traced recall silently returns trace=None on zero-candidate early exits, losing phases/total_ms/rank_shadow_warning on failure/empty paths (recall_pipeline_run.py:1433-1488); failed _apply_frontier leaks unapplied packets/decisions into RankingExplainRow (recall_support_frontier.py:156-158,225-238).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F08",
+      "status": "open",
+      "summary": "Traced recall silently returns trace=None on zero-candidate early exits, losing phases/total_ms/rank_shadow_warning on failure/empty paths (recall_pipeline_run.py:1433-1488); failed _apply_frontier leaks unapplied packets/decisions into RankingExplainRow (recall_support_frontier.py:156-158,225-238)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F09",
       "audit": "A01",
-      "summary": "Dead module constant _DEFAULT_RECENCY_LAMBDA (#1286), dead content_rank/content_cosine trace fields, write-only facet_rank, exact-case conflict_status=='unresolved', and stale retrieval_trace_models.py docstrings (scoring_service.py:27,140, retrieval_trace_models.py:13-16,62-63).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F09",
+      "status": "open",
+      "summary": "Dead module constant _DEFAULT_RECENCY_LAMBDA (#1286), dead content_rank/content_cosine trace fields, write-only facet_rank, exact-case conflict_status=='unresolved', and stale retrieval_trace_models.py docstrings (scoring_service.py:27,140, retrieval_trace_models.py:13-16,62-63)."
     },
     {
-      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F10",
       "audit": "A11",
-      "summary": "Zero unit tests for I3 deterministic tie-break order, non-finite/negative inputs, conflict_signal/CONFLICT preset, per-memory-type policies, reranked trace, or dedicated ranking_explain.py unit coverage.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F10",
+      "status": "open",
+      "summary": "Zero unit tests for I3 deterministic tie-break order, non-finite/negative inputs, conflict_signal/CONFLICT preset, per-memory-type policies, reranked trace, or dedicated ranking_explain.py unit coverage."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -214,28 +204,100 @@
   "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.2.1; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.2.1 at 3fa38201. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.2.1",
   "unknowns": [],
-  "verdicts": {
-    "A01": "fail",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "fail",
-    "A07": "fail",
-    "A08": "pass",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "pass",
-    "X02": "pass",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
 }

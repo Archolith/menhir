@@ -159,12 +159,12 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_scalar_view_authority.py tests/test_scalar_view_authority_phase_d.py tests/test_scalar_view_suppression.py",
-        "result": "pass (93 passed, 12 skipped)"
+        "command": "pytest -q tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_scalar_view_authority.py tests/test_scalar_view_authority_phase_d.py tests/test_scalar_view_suppression.py [93 passed, 12 skipped]",
+        "result": "pass"
       },
       {
-        "command": "pytest -q tests/test_scalar_view_suppression_provenance_live.py",
-        "result": "not_run (online live graph test; requires Neo4j/Falkor service)"
+        "command": "pytest -q tests/test_scalar_view_suppression_provenance_live.py [online live graph test; requires Neo4j/Falkor service]",
+        "result": "not_run"
       }
     ],
     "unit_definition_digest": "2b45f6daee205aa1766bcdd29f094339323b4c3611923108b3d1a66b0ae18387"
@@ -217,95 +217,82 @@
   ],
   "findings": [
     {
+      "audit": "A03",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F01",
-      "audit": "A03",
-      "summary": "Gate 2 (subject match) is tautological in plan_view_suppression: it copies row['subject_uuid'] into AuthorityQuery, ViewCandidate, and OverlappingFact without comparing query_subjects, enabling cross-subject suppression (violates I2, I7; duplicate of #1253) (scalar_view_suppression.py:96-128, recall_support_frontier.py:348-394).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Gate 2 (subject match) is tautological in plan_view_suppression: it copies row['subject_uuid'] into AuthorityQuery, ViewCandidate, and OverlappingFact without comparing query_subjects, enabling cross-subject suppression (violates I2, I7; duplicate of #1253) (scalar_view_suppression.py:96-128, recall_support_frontier.py:348-394)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F02",
       "audit": "X03",
-      "summary": "Missing effective-time bound (valid_at <= now / NOT activation_pending) in suppressible_provenance and decide_view_authority allows future-dated assertions to suppress currently valid facts (violates I5, X03; duplicate of #1251) (typed_assertion_write_repository.py:431-442, scalar_view_authority.py:175-184).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F02",
+      "status": "open",
+      "summary": "Missing effective-time bound (valid_at <= now / NOT activation_pending) in suppressible_provenance and decide_view_authority allows future-dated assertions to suppress currently valid facts (violates I5, X03; duplicate of #1251) (typed_assertion_write_repository.py:431-442, scalar_view_authority.py:175-184)."
     },
     {
+      "audit": "A03",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F03",
-      "audit": "A03",
-      "summary": "Comparison, future, and uncued past queries containing a current cue ('now'/'today') classify as CURRENT_STATE and suppress older facts (violates I1, I6; duplicate of #1252) (temporal_intent.py:29-54,99-120, scalar_view_suppression.py:35-48).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Comparison, future, and uncued past queries containing a current cue ('now'/'today') classify as CURRENT_STATE and suppress older facts (violates I1, I6; duplicate of #1252) (temporal_intent.py:29-54,99-120, scalar_view_suppression.py:35-48)."
     },
     {
+      "audit": "A02",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F04",
-      "audit": "A02",
-      "summary": "suppressible_provenance joins c.episode_uuid = epi.uuid directly instead of via (:Episodic)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: c.episode_uuid}), returning 0 rows on production TurnEvidence-grounded assertions (typed_assertion_write_repository.py:413-417 vs 175-177, typed_assertion_models.py:178-185).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "suppressible_provenance joins c.episode_uuid = epi.uuid directly instead of via (:Episodic)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: c.episode_uuid}), returning 0 rows on production TurnEvidence-grounded assertions (typed_assertion_write_repository.py:413-417 vs 175-177, typed_assertion_models.py:178-185)."
     },
     {
+      "audit": "A14",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F05",
-      "audit": "A14",
-      "summary": "suppressible_provenance omits NOT coalesce(superseded, false), ignores deltas (adjusts_value) and expiries, and breaks equal-time ties arbitrarily via ORDER BY valid_at DESC LIMIT 1, diverging from folded View state and weakest-contributor tier (typed_assertion_write_repository.py:415-448, scalar_state_fold.py:276-370).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "suppressible_provenance omits NOT coalesce(superseded, false), ignores deltas (adjusts_value) and expiries, and breaks equal-time ties arbitrarily via ORDER BY valid_at DESC LIMIT 1, diverging from folded View state and weakest-contributor tier (typed_assertion_write_repository.py:415-448, scalar_state_fold.py:276-370)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F06",
       "audit": "A03",
-      "summary": "Multi-entity episode collateral suppression: suppressible_provenance matches every :Entity mentioned by epi with no check that n represents the superseded slot, so unrelated entities from the same episode are suppressed (violates I2, I9) (typed_assertion_write_repository.py:413-417,443-448).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F06",
+      "status": "open",
+      "summary": "Multi-entity episode collateral suppression: suppressible_provenance matches every :Entity mentioned by epi with no check that n represents the superseded slot, so unrelated entities from the same episode are suppressed (violates I2, I9) (typed_assertion_write_repository.py:413-417,443-448)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F07",
       "audit": "X02",
-      "summary": "suppressible_provenance lacks namespace predicates on epi:Episodic and n:Entity and uses raw equality (= $ns) instead of tenant_scope_cypher on c, a, and v.group_id, breaking default-silo NULL/'' rows (violates I7, X02) (typed_assertion_write_repository.py:413-438).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F07",
+      "status": "open",
+      "summary": "suppressible_provenance lacks namespace predicates on epi:Episodic and n:Entity and uses raw equality (= $ns) instead of tenant_scope_cypher on c, a, and v.group_id, breaking default-silo NULL/'' rows (violates I7, X02) (typed_assertion_write_repository.py:413-438)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F08",
       "audit": "X01",
-      "summary": "suppressible_provenance and _plan_view_authority_suppression lack ErasureMarker, EvidenceNamespaceFence.erasing_ops, and soft-delete checks, allowing erased Views/assertions to suppress surviving recall candidates (typed_assertion_write_repository.py:411-451, recall_support_frontier.py:348-410).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F08",
+      "status": "open",
+      "summary": "suppressible_provenance and _plan_view_authority_suppression lack ErasureMarker, EvidenceNamespaceFence.erasing_ops, and soft-delete checks, allowing erased Views/assertions to suppress surviving recall candidates (typed_assertion_write_repository.py:411-451, recall_support_frontier.py:348-410)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F09",
       "audit": "A14",
-      "summary": "Gate 4 checks GROUNDED_TIERS (including probabilistic 'agent') instead of FOUNDATION_TIERS / user FOUNDS, allowing unverified agent-tier assertions to suppress facts even though they are forbidden from leading (scalar_view_authority.py:51-66,167-169).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F09",
+      "status": "open",
+      "summary": "Gate 4 checks GROUNDED_TIERS (including probabilistic 'agent') instead of FOUNDATION_TIERS / user FOUNDS, allowing unverified agent-tier assertions to suppress facts even though they are forbidden from leading (scalar_view_authority.py:51-66,167-169)."
     },
     {
+      "audit": "A02",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F10",
-      "audit": "A02",
-      "summary": "_norm(text) collapses falsy values (0, 0.0, False, None, '') to '' and compares float vs int as strings (reproduced offline: view=0 vs fact=False -> ADVISORY same-value; view=5.0 vs fact=5 -> SUPPRESS); decide_view_authority/plan_view_suppression raise AttributeError/TypeError on malformed inputs despite 'Pure; never raises' contract (reproduced offline: intent=None -> AttributeError) (scalar_view_authority.py:138-152,176-177).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_norm(text) collapses falsy values (0, 0.0, False, None, '') to '' and compares float vs int as strings (reproduced offline: view=0 vs fact=False -> ADVISORY same-value; view=5.0 vs fact=5 -> SUPPRESS); decide_view_authority/plan_view_suppression raise AttributeError/TypeError on malformed inputs despite 'Pure; never raises' contract (reproduced offline: intent=None -> AttributeError) (scalar_view_authority.py:138-152,176-177)."
     },
     {
+      "audit": "A02",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F11",
-      "audit": "A02",
-      "summary": "temporal_intent._compile_cue inflection regex causes false-positive CURRENT_STATE on 'currents' (reproduced offline: 'How do ocean currents work?' -> CURRENT_STATE); _AS_OF_RE overrides belief-time cues ('What did we believe on 2026-01-07?' -> AS_OF_WORLD) and accepts impossible dates ('2026-02-30') (temporal_intent.py:55-72,99-118).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "temporal_intent._compile_cue inflection regex causes false-positive CURRENT_STATE on 'currents' (reproduced offline: 'How do ocean currents work?' -> CURRENT_STATE); _AS_OF_RE overrides belief-time cues ('What did we believe on 2026-01-07?' -> AS_OF_WORLD) and accepts impossible dates ('2026-02-30') (temporal_intent.py:55-72,99-118)."
     },
     {
+      "audit": "A02",
       "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F12",
-      "audit": "A02",
-      "summary": "Synchronous graph I/O on async recall event loop in _plan_view_authority_suppression -> backend.suppressible_provenance (duplicate of #1261); unread _EPOCH constant in scalar_view_authority.py:130 and stale module-level _HISTORY_CUES/_CURRENT_CUES tuples in temporal_intent.py:51-53 (recall_pipeline_run.py:1347, recall_support_frontier.py:348-382).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Synchronous graph I/O on async recall event loop in _plan_view_authority_suppression -> backend.suppressible_provenance (duplicate of #1261); unread _EPOCH constant in scalar_view_authority.py:130 and stale module-level _HISTORY_CUES/_CURRENT_CUES tuples in temporal_intent.py:51-53 (recall_pipeline_run.py:1347, recall_support_frontier.py:348-382)."
     },
     {
-      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F13",
       "audit": "A11",
-      "summary": "Test blind spots: test_falkor_operation_matrix_parity only tests suppressible_provenance on empty match; no tests for TurnEvidence join, multi-entity collateral suppression, I5 future-dated, I6 comparison/future+current, I7 cross-subject, erasure fence, or falsy/float _norm.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F13",
+      "status": "open",
+      "summary": "Test blind spots: test_falkor_operation_matrix_parity only tests suppressible_provenance on empty match; no tests for TurnEvidence join, multi-entity collateral suppression, I5 future-dated, I6 comparison/future+current, I7 cross-subject, erasure fence, or falsy/float _norm."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -317,17 +304,45 @@
   "reviewed_commit": "107dbb4f0ce554d3701e1c0827f40793eac33651",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.6.1; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.6.1 at 107dbb4f. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.6.1",
   "unknowns": [],
-  "verdicts": {
-    "A02": "fail",
-    "A03": "fail",
-    "A11": "fail",
-    "A14": "fail",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A02",
+      "notes": "See F04, F10, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F05, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    }
+  ]
 }

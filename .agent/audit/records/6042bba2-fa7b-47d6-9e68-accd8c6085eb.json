@@ -97,8 +97,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/domain/test_warden.py tests/test_assertion_pipeline.py tests/test_conflict_recall_flags.py tests/test_warden_safety_matrix.py",
-        "result": "pass (78 passed)"
+        "command": "pytest -q tests/domain/test_warden.py tests/test_assertion_pipeline.py tests/test_conflict_recall_flags.py tests/test_warden_safety_matrix.py [78 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "8b3bbc5753cecc53f2aa2f19604c2cdc1def7511b173ef4ea8948886668e6c17"
@@ -106,74 +106,64 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A03",
       "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F01",
-      "audit": "A03",
-      "summary": "WardenChain.evaluate ranks ATTENUATE(2) > FLAG(1) and copies only winner.label (None), stripping CONFLICT/HISTORICAL labels and silently promoting flagged+attenuated candidates into unlabeled admitted current-truth context (reproduced offline: warden.py:44-49,243-255).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "WardenChain.evaluate ranks ATTENUATE(2) > FLAG(1) and copies only winner.label (None), stripping CONFLICT/HISTORICAL labels and silently promoting flagged+attenuated candidates into unlabeled admitted current-truth context (reproduced offline: warden.py:44-49,243-255)."
     },
     {
+      "audit": "A02",
       "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F02",
-      "audit": "A02",
-      "summary": "WardenChain.evaluate breaks competing FLAG ties by list order so OracleAdmissionWarden's FLAG(HISTORICAL) silently shadows ContradictionWarden's FLAG(POSSIBLE_CONFLICT/UNSETTLED_CONFLICT) (warden.py:247,252-255, assertion_pipeline.py:92-95).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "WardenChain.evaluate breaks competing FLAG ties by list order so OracleAdmissionWarden's FLAG(HISTORICAL) silently shadows ContradictionWarden's FLAG(POSSIBLE_CONFLICT/UNSETTLED_CONFLICT) (warden.py:247,252-255, assertion_pipeline.py:92-95)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F03",
       "audit": "X03",
-      "summary": "OracleAdmissionWarden admits NOT_YET_VALID (future-dated) and NOT_YET_KNOWN (anachronistic) candidates under HISTORICAL and CONFLICT intents because CURRENTNESS/CONTRADICT only refuses when ctx.intent is CURRENT (warden.py:147,152-158).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F03",
+      "status": "open",
+      "summary": "OracleAdmissionWarden admits NOT_YET_VALID (future-dated) and NOT_YET_KNOWN (anachronistic) candidates under HISTORICAL and CONFLICT intents because CURRENTNESS/CONTRADICT only refuses when ctx.intent is CURRENT (warden.py:147,152-158)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F04",
       "audit": "A08",
-      "summary": "OracleAdmissionWarden double-applies ScopeOracle via role_logits['blocked'] > 0.0 (only ScopeOracle populates 'blocked'), violating disjoint-axis contract and misreporting scope conflicts as 'blocked logit > 0' (warden.py:128-131,149-150).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F04",
+      "status": "open",
+      "summary": "OracleAdmissionWarden double-applies ScopeOracle via role_logits['blocked'] > 0.0 (only ScopeOracle populates 'blocked'), violating disjoint-axis contract and misreporting scope conflicts as 'blocked logit > 0' (warden.py:128-131,149-150)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F05",
       "audit": "A15",
-      "summary": "WardenChain.evaluate discards every individual warden's detailed reason and does not retain contributing verdicts, contradicting its docstring (warden.py:238-239,251-255).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F05",
+      "status": "open",
+      "summary": "WardenChain.evaluate discards every individual warden's detailed reason and does not retain contributing verdicts, contradicting its docstring (warden.py:238-239,251-255)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F06",
       "audit": "A02",
-      "summary": "QueryIntent.CONFLICT is unhandled in OracleAdmissionWarden (admits superseded/historical as clean) and mislabeled as 'contradiction under historical intent' in ContradictionWarden (warden.py:147,219-230).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F06",
+      "status": "open",
+      "summary": "QueryIntent.CONFLICT is unhandled in OracleAdmissionWarden (admits superseded/historical as clean) and mislabeled as 'contradiction under historical intent' in ContradictionWarden (warden.py:147,219-230)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F07",
       "audit": "X02",
-      "summary": "ScopeWarden fails open on missing/empty namespace (reproduced offline: scope_conflict(namespace='t1', namespace=None) == (False, ())) and reports 'same scope' when all dimensions are unknown (warden.py:115-122, scope.py:33-46).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F07",
+      "status": "open",
+      "summary": "ScopeWarden fails open on missing/empty namespace (reproduced offline: scope_conflict(namespace='t1', namespace=None) == (False, ())) and reports 'same scope' when all dimensions are unknown (warden.py:115-122, scope.py:33-46)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F08",
       "audit": "A03",
-      "summary": "OracleAdmissionWarden and ContradictionWarden do not guard against OracleResult.failed=True, zero-confidence results, or NaN blocked logits (which fail open); ExhaustionWarden does not validate/clamp attenuation and duplicates _ATTENUATION_FACTOR (#1289); WardenChain propagates factor<1.0 onto REFUSE verdicts (warden.py:59-60,86-101,149-200,248-255).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F08",
+      "status": "open",
+      "summary": "OracleAdmissionWarden and ContradictionWarden do not guard against OracleResult.failed=True, zero-confidence results, or NaN blocked logits (which fail open); ExhaustionWarden does not validate/clamp attenuation and duplicates _ATTENUATION_FACTOR (#1289); WardenChain propagates factor<1.0 onto REFUSE verdicts (warden.py:59-60,86-101,149-200,248-255)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F09",
       "audit": "A01",
-      "summary": "ExhaustionWarden and WardenContext.retrieval_stats are unwired in production (#1289); WardenChain aliases mutable wardens list with no per-warden error isolation; module and OracleAdmissionWarden docstrings drift from executable rule order (warden.py:12-16,28,69,85-101,128-139,233-245).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F09",
+      "status": "open",
+      "summary": "ExhaustionWarden and WardenContext.retrieval_stats are unwired in production (#1289); WardenChain aliases mutable wardens list with no per-warden error isolation; module and OracleAdmissionWarden docstrings drift from executable rule order (warden.py:12-16,28,69,85-101,128-139,233-245)."
     },
     {
-      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F10",
       "audit": "A11",
-      "summary": "Zero tests for ATTENUATE+FLAG, competing FLAG ties, REFUSE+ATTENUATE, multi-warden factor multiplication, QueryIntent.CONFLICT, or ScopeWarden namespace/project/branch conflicts.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "6042bba2-fa7b-47d6-9e68-accd8c6085eb/F10",
+      "status": "open",
+      "summary": "Zero tests for ATTENUATE+FLAG, competing FLAG ties, REFUSE+ATTENUATE, multi-warden factor multiplication, QueryIntent.CONFLICT, or ScopeWarden namespace/project/branch conflicts."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -185,28 +175,100 @@
   "reviewed_commit": "f6f064d7abb88f6009dc5ed8410945f6d1c818f7",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.4.1; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.4.1 at f6f064d7. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.4.1",
   "unknowns": [],
-  "verdicts": {
-    "A01": "fail",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "pass",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    }
+  ]
 }

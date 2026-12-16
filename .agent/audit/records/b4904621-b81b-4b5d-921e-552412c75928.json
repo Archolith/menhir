@@ -73,8 +73,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_beacon_compat.py tests/test_beacon_publication.py (unsandboxed for Windows temp hardlink/unlink)",
-        "result": "pass (14 passed)"
+        "command": "pytest -q tests/test_beacon_compat.py tests/test_beacon_publication.py (unsandboxed for Windows temp hardlink/unlink) [14 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "2400235b398b90d7fb6219a6c140910a9370bfdc245176090f795283652cba39"
@@ -82,67 +82,58 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A05",
       "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F01",
-      "audit": "A05",
-      "summary": "_cleanup only catches FileNotFoundError on os.unlink(stage_path) and leaves os.close(lock_fd)/os.unlink(owned_lock) unguarded: a Windows PermissionError on stage unlink leaks lock_fd, masks the primary exception, and permanently strands .beacon.generated.lock (beacon_publication.py:93-107).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_cleanup only catches FileNotFoundError on os.unlink(stage_path) and leaves os.close(lock_fd)/os.unlink(owned_lock) unguarded: a Windows PermissionError on stage unlink leaks lock_fd, masks the primary exception, and permanently strands .beacon.generated.lock (beacon_publication.py:93-107)."
     },
     {
+      "audit": "A05",
       "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F02",
-      "audit": "A05",
-      "summary": "_stage_candidate orphans .beacon.generated.*.tmp on write/flush/fsync failure because stage_path stays None in publish_manifest (beacon_publication.py:82-90,148); crash-stranded 0-byte .beacon.generated.lock has no PID/timestamp metadata or recovery.",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_stage_candidate orphans .beacon.generated.*.tmp on write/flush/fsync failure because stage_path stays None in publish_manifest (beacon_publication.py:82-90,148); crash-stranded 0-byte .beacon.generated.lock has no PID/timestamp metadata or recovery."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F03",
       "audit": "A06",
-      "summary": "Published beacon.generated.yaml inherits 0o600 permissions from tempfile.mkstemp via os.link/os.replace, making newly created manifests unreadable by other UIDs on POSIX and silently narrowing 0o644 on refresh (beacon_publication.py:83-85,165,177).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F03",
+      "status": "open",
+      "summary": "Published beacon.generated.yaml inherits 0o600 permissions from tempfile.mkstemp via os.link/os.replace, making newly created manifests unreadable by other UIDs on POSIX and silently narrowing 0o644 on refresh (beacon_publication.py:83-85,165,177)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F04",
       "audit": "A02",
-      "summary": "build_manifest_via_beacon decodes stdout with errors='replace' and re-encodes UTF-8 (silently corrupting invalid UTF-8 bytes despite 'exact bytes' contract); Windows CRLF stdout breaks _PREFIX LF check (beacon_compat.py:112,147,172, beacon_publication.py:20,40).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F04",
+      "status": "open",
+      "summary": "build_manifest_via_beacon decodes stdout with errors='replace' and re-encodes UTF-8 (silently corrupting invalid UTF-8 bytes despite 'exact bytes' contract); Windows CRLF stdout breaks _PREFIX LF check (beacon_compat.py:112,147,172, beacon_publication.py:20,40)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F05",
       "audit": "A07",
-      "summary": "child_environment allowlists any env var starting with 'LC_' (reproduced offline: LC_API_KEY leaked into child env), forwarding non-locale LC_* secrets to Beacon and git; unsanitized stderr in BeaconCompatError can disclose credential-bearing remote URLs (beacon_compat.py:84,108-111).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F05",
+      "status": "open",
+      "summary": "child_environment allowlists any env var starting with 'LC_' (reproduced offline: LC_API_KEY leaked into child env), forwarding non-locale LC_* secrets to Beacon and git; unsanitized stderr in BeaconCompatError can disclose credential-bearing remote URLs (beacon_compat.py:84,108-111)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F06",
       "audit": "A08",
-      "summary": "_run lets non-FileNotFoundError OSError (PermissionError/IsADirectoryError/WinError 193) escape raw and drops stdout diagnostics on empty stderr; beacon_python_is_usable swallows underlying {exc}, probes unused __version__, and does not check required --menhir-evidence flag (beacon_compat.py:14-16,101-137).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F06",
+      "status": "open",
+      "summary": "_run lets non-FileNotFoundError OSError (PermissionError/IsADirectoryError/WinError 193) escape raw and drops stdout diagnostics on empty stderr; beacon_python_is_usable swallows underlying {exc}, probes unused __version__, and does not check required --menhir-evidence flag (beacon_compat.py:14-16,101-137)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F07",
       "audit": "A10",
-      "summary": "Unbounded memory reads on subprocess capture_output (3x bytes->str->bytes before 1 MiB check) and _inspect_target target.read_bytes() (read twice per refresh with no size cap); _ALLOWED_PYTHON_ENV is ineffective under python -I (beacon_compat.py:66-95, beacon_publication.py:42,72).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F07",
+      "status": "open",
+      "summary": "Unbounded memory reads on subprocess capture_output (3x bytes->str->bytes before 1 MiB check) and _inspect_target target.read_bytes() (read twice per refresh with no size cap); _ALLOWED_PYTHON_ENV is ineffective under python -I (beacon_compat.py:66-95, beacon_publication.py:42,72)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F08",
       "audit": "A03",
-      "summary": "cli/beacon.py:77 calls Path(repo).resolve() defeating publish_manifest's symlink-root guard; _check_root misses Windows junctions; post-validate stage_path check omits is_symlink(); validate_manifest_file omits '--' terminator; os.link/os.replace leak raw OSError on non-hardlink FS/open Windows target (beacon_publication.py:46-52,149-177, beacon_compat.py:179).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F08",
+      "status": "open",
+      "summary": "cli/beacon.py:77 calls Path(repo).resolve() defeating publish_manifest's symlink-root guard; _check_root misses Windows junctions; post-validate stage_path check omits is_symlink(); validate_manifest_file omits '--' terminator; os.link/os.replace leak raw OSError on non-hardlink FS/open Windows target (beacon_publication.py:46-52,149-177, beacon_compat.py:179)."
     },
     {
-      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F09",
       "audit": "A11",
-      "summary": "test_beacon_publication.py never tests refresh with a changed payload (os.replace branch completely uncovered), >1 MiB payloads, symlinks, or invalid expected_sha256; test_beacon_compat.py never tests FileNotFoundError/TimeoutExpired/failure branches; duplicated constants across publication/generation/scanner.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "b4904621-b81b-4b5d-921e-552412c75928/F09",
+      "status": "open",
+      "summary": "test_beacon_publication.py never tests refresh with a changed payload (os.replace branch completely uncovered), >1 MiB payloads, symlinks, or invalid expected_sha256; test_beacon_compat.py never tests FileNotFoundError/TimeoutExpired/failure branches; duplicated constants across publication/generation/scanner."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -154,28 +145,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.7; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.7 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.7",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "fail",
-    "A06": "fail",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "pass",
-    "X02": "pass",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

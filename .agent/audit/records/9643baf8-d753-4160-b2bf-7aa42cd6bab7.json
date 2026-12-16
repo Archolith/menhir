@@ -107,8 +107,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_oracle_wiring_p1_p2.py tests/test_recall_service.py tests/test_warden_execution_status.py",
-        "result": "pass (149 passed, 2 skipped)"
+        "command": "pytest -q tests/test_oracle_wiring_p1_p2.py tests/test_recall_service.py tests/test_warden_execution_status.py [149 passed, 2 skipped]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "96df08eb7e79e6cc9b8a8d0caf79d57dbbdabef6740b270ed479edceca96a987"
@@ -116,88 +116,76 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F01",
       "audit": "X03",
-      "summary": "_apply_frontier passes as_of_time=None for all non-'as of' queries, causing TemporalOracle/temporal_role to admit future-dated (valid_at>now) and world-expired (invalid_at<=now) candidates as CURRENT (recall_support_frontier.py:134-142).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F01",
+      "status": "open",
+      "summary": "_apply_frontier passes as_of_time=None for all non-'as of' queries, causing TemporalOracle/temporal_role to admit future-dated (valid_at>now) and world-expired (invalid_at<=now) candidates as CURRENT (recall_support_frontier.py:134-142)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F02",
       "audit": "A04",
-      "summary": "_plan_view_authority_suppression runs synchronous backend.suppressible_provenance() and SQLite audit writes directly on the async event loop (recall_support_frontier.py:348-384, recall_pipeline_run.py:1347; duplicate of #1261).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F02",
+      "status": "open",
+      "summary": "_plan_view_authority_suppression runs synchronous backend.suppressible_provenance() and SQLite audit writes directly on the async event loop (recall_support_frontier.py:348-384, recall_pipeline_run.py:1347; duplicate of #1261)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F03",
       "audit": "A15",
-      "summary": "_attach_frontier_metadata flags false-alarm 'provenance_missing_rows' on every healthy scalar-lane recall because eligible_uuids includes non-:Entity OBSERVATION/scalar-asof/scalar-expiry IDs never returned by fetch_candidate_provenance (recall_support_frontier.py:269-271,345-346).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F03",
+      "status": "open",
+      "summary": "_attach_frontier_metadata flags false-alarm 'provenance_missing_rows' on every healthy scalar-lane recall because eligible_uuids includes non-:Entity OBSERVATION/scalar-asof/scalar-expiry IDs never returned by fetch_candidate_provenance (recall_support_frontier.py:269-271,345-346)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F04",
       "audit": "A05",
-      "summary": "_apply_frontier except Exception calls unguarded sync record_mcp_event before setting warden_status.state='failed' (breaking fail-safe I4 on telemetry failure) and leaves unassessed=0 instead of len(scored) (recall_support_frontier.py:225-238).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F04",
+      "status": "open",
+      "summary": "_apply_frontier except Exception calls unguarded sync record_mcp_event before setting warden_status.state='failed' (breaking fail-safe I4 on telemetry failure) and leaves unassessed=0 instead of len(scored) (recall_support_frontier.py:225-238)."
     },
     {
+      "audit": "A02",
       "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F05",
-      "audit": "A02",
-      "summary": "_attach_frontier_metadata per-row except handler calls row.get('uuid') unconditionally (crashing run_recall on non-dict rows), adds uuid to seen before mutating meta, and splits bare-string provenance fields into characters (recall_support_frontier.py:278-343).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_attach_frontier_metadata per-row except handler calls row.get('uuid') unconditionally (crashing run_recall on non-dict rows), adds uuid to seen before mutating meta, and splits bare-string provenance fields into characters (recall_support_frontier.py:278-343)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F06",
       "audit": "X01",
-      "summary": "fetch_candidate_provenance lacks namespace and erasure/retirement fences on joined :Evidence, :Episodic (episode_sources), :WorkArtifact replacement (SUPERSEDES), and :RELATES_TO neighbor endpoints (recall_support_frontier.py:240-271, pending_reads.py:53-138, reads_provenance.py:125-210).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F06",
+      "status": "open",
+      "summary": "fetch_candidate_provenance lacks namespace and erasure/retirement fences on joined :Evidence, :Episodic (episode_sources), :WorkArtifact replacement (SUPERSEDES), and :RELATES_TO neighbor endpoints (recall_support_frontier.py:240-271, pending_reads.py:53-138, reads_provenance.py:125-210)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F07",
       "audit": "A08",
-      "summary": "_run_facet_pass runs pre-admission on raw search_results without erasure/namespace fences, and only guards backend is None (failing with GraphOperationNotImplemented on FalkorBackend instead of degrading) (recall_support_frontier.py:23-81).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F07",
+      "status": "open",
+      "summary": "_run_facet_pass runs pre-admission on raw search_results without erasure/namespace fences, and only guards backend is None (failing with GraphOperationNotImplemented on FalkorBackend instead of degrading) (recall_support_frontier.py:23-81)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F08",
       "audit": "A02",
-      "summary": "_apply_frontier leaves QueryContext.intent='current' on AS_OF_WORLD/AS_KNOWN_AT queries not matched by query_intent, causing OracleAdmissionWarden to REFUSE historical/as-of facts (recall_support_frontier.py:134-155).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F08",
+      "status": "open",
+      "summary": "_apply_frontier leaves QueryContext.intent='current' on AS_OF_WORLD/AS_KNOWN_AT queries not matched by query_intent, causing OracleAdmissionWarden to REFUSE historical/as-of facts (recall_support_frontier.py:134-155)."
     },
     {
+      "audit": "A03",
       "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F09",
-      "audit": "A03",
-      "summary": "_plan_view_authority_suppression has tautological Gate 2 (no query_subjects passed, allowing cross-subject suppression) and calls _audit.begin() mid-recall clobbering the recall's correlation ID (recall_support_frontier.py:348-410, scalar_view_suppression.py:117-121).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_plan_view_authority_suppression has tautological Gate 2 (no query_subjects passed, allowing cross-subject suppression) and calls _audit.begin() mid-recall clobbering the recall's correlation ID (recall_support_frontier.py:348-410, scalar_view_suppression.py:117-121)."
     },
     {
+      "audit": "A03",
       "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F10",
-      "audit": "A03",
-      "summary": "oracle_rank_weight is unvalidated in RetrievalTuningConfig (NaN/inf corrupts _blend_oracle_order); warden_status.state reports 'applied' even when outcome.oracle_failures>0; intent_lens-only still executes full AssertionPipeline (recall_support_frontier.py:107-108,188-223).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "oracle_rank_weight is unvalidated in RetrievalTuningConfig (NaN/inf corrupts _blend_oracle_order); warden_status.state reports 'applied' even when outcome.oracle_failures>0; intent_lens-only still executes full AssertionPipeline (recall_support_frontier.py:107-108,188-223)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F11",
       "audit": "A07",
-      "summary": "Raw unscrubbed user query[:60]/query[:120] is written to WARNING/INFO logs, telemetry SQLite, and recall_audit (recall_support_frontier.py:165-169,226-235,373-409).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F11",
+      "status": "open",
+      "summary": "Raw unscrubbed user query[:60]/query[:120] is written to WARNING/INFO logs, telemetry SQLite, and recall_audit (recall_support_frontier.py:165-169,226-235,373-409)."
     },
     {
-      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F12",
       "audit": "A11",
-      "summary": "Zero tests in unit test files for oracle_combined/rerank_results/explain, _attach_frontier_metadata work_artifacts/fact_temporal/non-dict rows, FRONTIER_TRACE, oracle_failures>0, or _plan_view_authority_suppression.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F12",
+      "status": "open",
+      "summary": "Zero tests in unit test files for oracle_combined/rerank_results/explain, _attach_frontier_metadata work_artifacts/fact_temporal/non-dict rows, FRONTIER_TRACE, oracle_failures>0, or _plan_view_authority_suppression."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -209,28 +197,100 @@
   "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.3.6; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.3.6 at c8474cec. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.3.6",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "fail",
-    "A06": "pass",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "pass",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "fail",
-    "X02": "pass",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F09, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
 }

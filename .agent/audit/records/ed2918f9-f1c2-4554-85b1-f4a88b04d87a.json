@@ -87,8 +87,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_stale_lead_demotion.py",
-        "result": "pass (26 passed)"
+        "command": "pytest -q tests/test_stale_lead_demotion.py [26 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "819a2133b5fac975eba464a9e4ea5852a5a558cfad42fbb1379e0701057713f9"
@@ -96,81 +96,70 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F01",
       "audit": "X03",
-      "summary": "_newer_related passes before=None on both expired and current View sites, letting future-dated assertions (valid_at > now / activation_pending=True) demote current and expired count leads (recall_pipeline_run.py:659,959,1077, scalar_view_repository.py:426-438).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F01",
+      "status": "open",
+      "summary": "_newer_related passes before=None on both expired and current View sites, letting future-dated assertions (valid_at > now / activation_pending=True) demote current and expired count leads (recall_pipeline_run.py:659,959,1077, scalar_view_repository.py:426-438)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F02",
       "audit": "X01",
-      "summary": "newer_subject_assertions lacks ErasureMarker and EvidenceNamespaceFence.erasing_ops fences, allowing erase-sealed assertions to demote surviving count leads (scalar_view_repository.py:428-438, recall_pipeline_run.py:795-799).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F02",
+      "status": "open",
+      "summary": "newer_subject_assertions lacks ErasureMarker and EvidenceNamespaceFence.erasing_ops fences, allowing erase-sealed assertions to demote surviving count leads (scalar_view_repository.py:428-438, recall_pipeline_run.py:795-799)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F03",
       "audit": "A02",
-      "summary": "related_attributes compares raw strings before lowercasing/stripping (reproduced offline: related_attributes('owned_bike_count', 'Owned_Bike_Count') == True), allowing case/whitespace-variant assertions of a View's own slot to self-demote it (stale_lead.py:40-43, typed_assertion.py:341-344).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F03",
+      "status": "open",
+      "summary": "related_attributes compares raw strings before lowercasing/stripping (reproduced offline: related_attributes('owned_bike_count', 'Owned_Bike_Count') == True), allowing case/whitespace-variant assertions of a View's own slot to self-demote it (stale_lead.py:40-43, typed_assertion.py:341-344)."
     },
     {
+      "audit": "A08",
       "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F04",
-      "audit": "A08",
-      "summary": "newer_subject_assertions ignores a.operation, violating assertion_operations.py (UNKNOWN never demotes), bypassing counting_enabled=False for occurrences, and demoting on expire/approximate without surfacing newer_approximate (scalar_view_repository.py:428-438, recall_pipeline_run.py:785-810).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "newer_subject_assertions ignores a.operation, violating assertion_operations.py (UNKNOWN never demotes), bypassing counting_enabled=False for occurrences, and demoting on expire/approximate without surfacing newer_approximate (scalar_view_repository.py:428-438, recall_pipeline_run.py:785-810)."
     },
     {
+      "audit": "A08",
       "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F05",
-      "audit": "A08",
-      "summary": "_newer_related/newer_subject_assertions ignores count_match family-attribute reshaping on occurrence rows, missing reshaped related occurrences or false-matching raw attributes (scalar_view_repository.py:434-435, recall_pipeline_run.py:565-569,795-810).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_newer_related/newer_subject_assertions ignores count_match family-attribute reshaping on occurrence rows, missing reshaped related occurrences or false-matching raw attributes (scalar_view_repository.py:434-435, recall_pipeline_run.py:565-569,795-810)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F06",
       "audit": "A03",
-      "summary": "Missing/empty valid_at ('' or None) on a lead View or Expiry causes _newer_related to fail open (return []) and keep an undated lead authoritative (recall_pipeline_run.py:785,959,1077).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F06",
+      "status": "open",
+      "summary": "Missing/empty valid_at ('' or None) on a lead View or Expiry causes _newer_related to fail open (return []) and keep an undated lead authoritative (recall_pipeline_run.py:785,959,1077)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F07",
       "audit": "A04",
-      "summary": "_asof_state_for and _expiry_for run synchronous graph DB I/O directly on the async event loop on two of three stale-lead paths; _newer_related catches bare except Exception instead of re-raising _PROGRAMMING_ERRORS (recall_pipeline_run.py:681-706,800-803,848,936).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F07",
+      "status": "open",
+      "summary": "_asof_state_for and _expiry_for run synchronous graph DB I/O directly on the async event loop on two of three stale-lead paths; _newer_related catches bare except Exception instead of re-raising _PROGRAMMING_ERRORS (recall_pipeline_run.py:681-706,800-803,848,936)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F08",
       "audit": "A14",
-      "summary": "attribute_nouns drops 2-char nouns (reproduced offline: attribute_nouns('tv_count') == frozenset()), misses -ies/-es plurals, mangles -us words, lacks 3-char stop words (has/had/got/new/old), and has dead 'owns' entry in _GENERIC (stale_lead.py:19-34).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F08",
+      "status": "open",
+      "summary": "attribute_nouns drops 2-char nouns (reproduced offline: attribute_nouns('tv_count') == frozenset()), misses -ies/-es plurals, mangles -us words, lacks 3-char stop words (has/had/got/new/old), and has dead 'owns' entry in _GENERIC (stale_lead.py:19-34)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F09",
       "audit": "A10",
-      "summary": "_newer_related runs uncached per-slot LIMIT 500 graph queries instead of caching per subject; ScalarAuthorityVerdict omits demotion reason/attributes and audit collapses DB error vs 500-row truncation into related_stale_by=None (recall_pipeline_run.py:775-810,922,1011,1146).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F09",
+      "status": "open",
+      "summary": "_newer_related runs uncached per-slot LIMIT 500 graph queries instead of caching per subject; ScalarAuthorityVerdict omits demotion reason/attributes and audit collapses DB error vs 500-row truncation into related_stale_by=None (recall_pipeline_run.py:775-810,922,1011,1146)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F10",
       "audit": "A01",
-      "summary": "RecallService.stale_lead_demotion has no MemorySettings, env-var, or RetrievalTuningConfig wiring (recall_service.py:96, bootstrap.py:291-308).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F10",
+      "status": "open",
+      "summary": "RecallService.stale_lead_demotion has no MemorySettings, env-var, or RetrievalTuningConfig wiring (recall_service.py:96, bootstrap.py:291-308)."
     },
     {
-      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F11",
       "audit": "A11",
-      "summary": "test_stale_lead_demotion.py stubs newer_subject_assertions in every pipeline test (zero coverage of scalar_view_repository.py:418-442), completely omits the as_of (before=<date>) path (I5), and pins before=None on current leads.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "ed2918f9-f1c2-4554-85b1-f4a88b04d87a/F11",
+      "status": "open",
+      "summary": "test_stale_lead_demotion.py stubs newer_subject_assertions in every pipeline test (zero coverage of scalar_view_repository.py:418-442), completely omits the as_of (before=<date>) path (I5), and pins before=None on current leads."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -182,28 +171,100 @@
   "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.2.4; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.2.4 at 3fa38201. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.2.4",
   "unknowns": [],
-  "verdicts": {
-    "A01": "fail",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "fail",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "pass",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
 }

@@ -88,8 +88,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_production_runtime_surface.py tests/test_recall_service.py",
-        "result": "pass (141 passed, 2 skipped)"
+        "command": "pytest -q tests/test_production_runtime_surface.py tests/test_recall_service.py [141 passed, 2 skipped]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "42a7109ee07c2604778e69ce369ba31299b5a423408a3be8442a57d2d7e7e828"
@@ -97,60 +97,52 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F01",
       "audit": "A03",
-      "summary": "cli/bootstrap.py constructs RecallService without read_only=True while ContextBuilderService omits update_access=False, causing read-only CLI hooks to mutate graph access state (touch_retrieved_nodes, increment_edge_weights) on every turn (cli/bootstrap.py:1,112-127, recall_service.py:99,148).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F01",
+      "status": "open",
+      "summary": "cli/bootstrap.py constructs RecallService without read_only=True while ContextBuilderService omits update_access=False, causing read-only CLI hooks to mutate graph access state (touch_retrieved_nodes, increment_edge_weights) on every turn (cli/bootstrap.py:1,112-127, recall_service.py:99,148)."
     },
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F02",
       "audit": "A07",
-      "summary": "Secret scrubbing (#577) is incomplete on RecallService.recall() (scrub_recall_result omits authority_layer, review_reason, verifier_evidence, note, query_hint, trace) and completely absent on recall_history/recall_timeline (recall_service.py:104-154, recall_secret_guard.py:47-62).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F02",
+      "status": "open",
+      "summary": "Secret scrubbing (#577) is incomplete on RecallService.recall() (scrub_recall_result omits authority_layer, review_reason, verifier_evidence, note, query_hint, trace) and completely absent on recall_history/recall_timeline (recall_service.py:104-154, recall_secret_guard.py:47-62)."
     },
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F03",
       "audit": "A02",
-      "summary": "When cross-encoder rerank is off or fails (rerank is None), leading authority verdicts are neither protected by _cut_keeping nor pruned from authority_layer when top_results is sliced (recall_pipeline_run.py:1619-1637).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F03",
+      "status": "open",
+      "summary": "When cross-encoder rerank is off or fails (rerank is None), leading authority verdicts are neither protected by _cut_keeping nor pruned from authority_layer when top_results is sliced (recall_pipeline_run.py:1619-1637)."
     },
     {
+      "audit": "X02",
       "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F04",
-      "audit": "X02",
-      "summary": "scalar_history advisory lane bypasses G17 query_subjects cross-subject gate (recall_pipeline_run.py:1210-1316); label_and_collapse_self_tiers is skipped for default silo namespace=None (line 1688); namespace='' drops all default-silo candidates in _memory_admitted.",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "scalar_history advisory lane bypasses G17 query_subjects cross-subject gate (recall_pipeline_run.py:1210-1316); label_and_collapse_self_tiers is skipped for default silo namespace=None (line 1688); namespace='' drops all default-silo candidates in _memory_admitted."
     },
     {
+      "audit": "X02",
       "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F05",
-      "audit": "X02",
-      "summary": "Asymmetric unscoped (namespace=None) behavior: run_recall pins scalar views to 'default' while run_recall_timeline returns scalar history views across all namespaces (recall_pipeline_history.py:111-119, timeline_service.py:478-484).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Asymmetric unscoped (namespace=None) behavior: run_recall pins scalar views to 'default' while run_recall_timeline returns scalar history views across all namespaces (recall_pipeline_history.py:111-119, timeline_service.py:478-484)."
     },
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F06",
       "audit": "A04",
-      "summary": "run_recall finally block calls source_memory_task.cancel() without awaiting; RecallSupportMixin.shutdown sets no closed flag so concurrent recall() can spawn new _rehydration_tasks after shutdown; background start_model_fetch mutates RecallService.rerank_model_dir across threads (recall_pipeline_run.py:117-119, recall_support.py:153-173, recall_service.py:100).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F06",
+      "status": "open",
+      "summary": "run_recall finally block calls source_memory_task.cancel() without awaiting; RecallSupportMixin.shutdown sets no closed flag so concurrent recall() can spawn new _rehydration_tasks after shutdown; background start_model_fetch mutates RecallService.rerank_model_dir across threads (recall_pipeline_run.py:117-119, recall_support.py:153-173, recall_service.py:100)."
     },
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F07",
       "audit": "A08",
-      "summary": "RecallService.recall() lacks limit<=0 / candidate_k<=0 validation (limit=-1 slices pending_fallback[:-1]); UnavailableGraphitiClient lacks search_ranked_by_method (trace=True raises AttributeError); most except Exception blocks swallow _PROGRAMMING_ERRORS (recall_service.py:104-151, recall_pipeline_run.py:157-159,1617).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F07",
+      "status": "open",
+      "summary": "RecallService.recall() lacks limit<=0 / candidate_k<=0 validation (limit=-1 slices pending_fallback[:-1]); UnavailableGraphitiClient lacks search_ranked_by_method (trace=True raises AttributeError); most except Exception blocks swallow _PROGRAMMING_ERRORS (recall_service.py:104-151, recall_pipeline_run.py:157-159,1617)."
     },
     {
-      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F08",
       "audit": "A09",
-      "summary": "RecallService dataclass defaults invert MemorySettings defaults (scalar_view_authority/scalar_history/counting/inferred_self all OFF); 4 counting/lead flags unwired in bootstrap; core/bootstrap passes ingest_service/lifecycle_service even when read_only=True; ~25 dead imports and stale docstrings in recall_service.py:7-58,81-97.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "30bc65d0-22b9-424b-8ab6-0d718e39a649/F08",
+      "status": "open",
+      "summary": "RecallService dataclass defaults invert MemorySettings defaults (scalar_view_authority/scalar_history/counting/inferred_self all OFF); 4 counting/lead flags unwired in bootstrap; core/bootstrap passes ingest_service/lifecycle_service even when read_only=True; ~25 dead imports and stale docstrings in recall_service.py:7-58,81-97."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -162,28 +154,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.5; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.5 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.5",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "fail",
-    "A10": "pass",
-    "A11": "pass",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "pass",
-    "X02": "fail",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

@@ -143,8 +143,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_facets.py tests/test_facet_candidate_source.py tests/test_facet_graph_reader.py tests/test_hybrid_retrieval.py tests/test_facet_derivation.py",
-        "result": "pass (37 passed)"
+        "command": "pytest -q tests/test_facets.py tests/test_facet_candidate_source.py tests/test_facet_graph_reader.py tests/test_hybrid_retrieval.py tests/test_facet_derivation.py [37 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "aa95214231462d291c3e1c97d08ddc1c0c6c50efe7bca46c0a8f37e45042feb6"
@@ -152,88 +152,76 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A03",
       "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F01",
-      "audit": "A03",
-      "summary": "namespace and project in MemoryFacetSet.discrete_pairs() match 100% of same-namespace candidates with 0 topical overlap (reproduced offline: 2/2 matched), sorting ties alphabetically by UUID and violating I4 (facets.py:32,70-73,192-196, recall_support_frontier.py:43).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "namespace and project in MemoryFacetSet.discrete_pairs() match 100% of same-namespace candidates with 0 topical overlap (reproduced offline: 2/2 matched), sorting ties alphabetically by UUID and violating I4 (facets.py:32,70-73,192-196, recall_support_frontier.py:43)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F02",
       "audit": "X01",
-      "summary": "Neo4jFacetGraphReader lacks erasure fences (rederive_pending, ErasureMarker, erasing_ops), and active FACET runs before _memory_admitted so un-admitted CANDIDATE/GONE/retired/SESSION nodes shift RRF ranks (facet_graph_reader.py:22-35, recall_pipeline_run.py:260-325).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F02",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader lacks erasure fences (rederive_pending, ErasureMarker, erasing_ops), and active FACET runs before _memory_admitted so un-admitted CANDIDATE/GONE/retired/SESSION nodes shift RRF ranks (facet_graph_reader.py:22-35, recall_pipeline_run.py:260-325)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F03",
       "audit": "X02",
-      "summary": "Neo4jFacetGraphReader projects coalesce(n.namespace, 'default') ignoring n.group_id, misattributing Graphiti group_id-only entities as 'default' (facet_graph_reader.py:28,66).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F03",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader projects coalesce(n.namespace, 'default') ignoring n.group_id, misattributing Graphiti group_id-only entities as 'default' (facet_graph_reader.py:28,66)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F04",
       "audit": "X03",
-      "summary": "Neo4jFacetGraphReader conflates belief time n.created_at with valid_time, ignores invalid_at/expired_at, and _time_compatible compares ISO strings lexicographically with no now upper bound (facets.py:249-253, facet_graph_reader.py:30,69).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F04",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader conflates belief time n.created_at with valid_time, ignores invalid_at/expired_at, and _time_compatible compares ISO strings lexicographically with no now upper bound (facets.py:249-253, facet_graph_reader.py:30,69)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F05",
       "audit": "A09",
-      "summary": "_run_facet_pass never passes anchored_files/file_context to derive_facets, leaving q_facets.file always empty so ANCHORED_TO file anchors never converge with queries (recall_support_frontier.py:43, facet_derivation.py:99,127).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F05",
+      "status": "open",
+      "summary": "_run_facet_pass never passes anchored_files/file_context to derive_facets, leaving q_facets.file always empty so ANCHORED_TO file anchors never converge with queries (recall_support_frontier.py:43, facet_derivation.py:99,127)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F06",
       "audit": "A03",
-      "summary": "weighted_rrf_multi rescaling by 2.0/(1.0+facet_weight) inflates low-rank single-method VECTOR scores (ranks 7-11) above MIN_SIMILARITY_THRESHOLD=0.15 even with zero FACET overlap (hybrid_retrieval.py:93-110, recall_pipeline_run.py:280-294).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F06",
+      "status": "open",
+      "summary": "weighted_rrf_multi rescaling by 2.0/(1.0+facet_weight) inflates low-rank single-method VECTOR scores (ranks 7-11) above MIN_SIMILARITY_THRESHOLD=0.15 even with zero FACET overlap (hybrid_retrieval.py:93-110, recall_pipeline_run.py:280-294)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F07",
       "audit": "A02",
-      "summary": "weighted_rrf_multi fails on duplicate UUIDs in one lane, negative/NaN weights, k<=0 (reproduced offline: ZeroDivisionError), and negative limit slicing from tail (hybrid_retrieval.py:57-118).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F07",
+      "status": "open",
+      "summary": "weighted_rrf_multi fails on duplicate UUIDs in one lane, negative/NaN weights, k<=0 (reproduced offline: ZeroDivisionError), and negative limit slicing from tail (hybrid_retrieval.py:57-118)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F08",
       "audit": "A01",
-      "summary": "enable_facet_shadow, enable_facet_candidates, and facet_weight are unwired from MemorySettings/env/REST/MCP; rank_shadow['facet_rank'] is write-only (retrieval_tuning.py:220-226, recall_pipeline_run.py:276,436-439).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F08",
+      "status": "open",
+      "summary": "enable_facet_shadow, enable_facet_candidates, and facet_weight are unwired from MemorySettings/env/REST/MCP; rank_shadow['facet_rank'] is write-only (retrieval_tuning.py:220-226, recall_pipeline_run.py:276,436-439)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F09",
       "audit": "A15",
-      "summary": "Missing Neo4j reader (backend is None) is misreported as 'active facet found no overlaps'; active FACET swallows _PROGRAMMING_ERRORS and emits no telemetry (recall_support_frontier.py:45-55, recall_pipeline_run.py:269-324).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F09",
+      "status": "open",
+      "summary": "Missing Neo4j reader (backend is None) is misreported as 'active facet found no overlaps'; active FACET swallows _PROGRAMMING_ERRORS and emits no telemetry (recall_support_frontier.py:45-55, recall_pipeline_run.py:269-324)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F10",
       "audit": "A06",
-      "summary": "pending_entity_uuids overwrites contributing_source_map[uuid], erasing FACET/VECTOR provenance (recall_pipeline_run.py:301-307,345-351); stale conflict_status values (superseded/historical/outdated) are dropped by defer_discipline_to_wardens=True and ignored by wardens.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F10",
+      "status": "open",
+      "summary": "pending_entity_uuids overwrites contributing_source_map[uuid], erasing FACET/VECTOR provenance (recall_pipeline_run.py:301-307,345-351); stale conflict_status values (superseded/historical/outdated) are dropped by defer_discipline_to_wardens=True and ignored by wardens."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F11",
       "audit": "A10",
-      "summary": "Chained OPTIONAL MATCH (n)-[:ANCHORED_TO]->(f)-[:DEFINES]->(s) creates O(|F|*|S|) cartesian fan-out without timeout_s; combined active+shadow FACET runs the Cypher query twice (facet_graph_reader.py:22-34, recall_pipeline_run.py:262,1886).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F11",
+      "status": "open",
+      "summary": "Chained OPTIONAL MATCH (n)-[:ANCHORED_TO]->(f)-[:DEFINES]->(s) creates O(|F|*|S|) cartesian fan-out without timeout_s; combined active+shadow FACET runs the Cypher query twice (facet_graph_reader.py:22-34, recall_pipeline_run.py:262,1886)."
     },
     {
-      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F12",
       "audit": "A11",
-      "summary": "Tests pass namespace=None/file_context_project=None (missing namespace-only 100% match), omit weight=0.0/k<=0/duplicate-UUID RRF tests, omit _time_compatible tests, and omit active-FACET exception/backend=None tests.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F12",
+      "status": "open",
+      "summary": "Tests pass namespace=None/file_context_project=None (missing namespace-only 100% match), omit weight=0.0/k<=0/duplicate-UUID RRF tests, omit _time_compatible tests, and omit active-FACET exception/backend=None tests."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -245,28 +233,100 @@
   "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.1.2; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.1.2 at 3fa38201. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.1.2",
   "unknowns": [],
-  "verdicts": {
-    "A01": "fail",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "fail",
-    "A07": "pass",
-    "A08": "pass",
-    "A09": "fail",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
 }

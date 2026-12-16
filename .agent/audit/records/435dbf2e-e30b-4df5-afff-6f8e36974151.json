@@ -100,8 +100,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/domain/test_cf59_temporal_lens_vocabulary.py tests/test_oracle_combiner.py tests/test_recall_ranking_strategies.py",
-        "result": "pass (60 passed)"
+        "command": "pytest -q tests/domain/test_cf59_temporal_lens_vocabulary.py tests/test_oracle_combiner.py tests/test_recall_ranking_strategies.py [60 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "2eea118326ed18c7fc006daebee3618e836800beb04776827942ba180a9c09c1"
@@ -109,60 +109,52 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A02",
       "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F01",
-      "audit": "A02",
-      "summary": "LogSpaceOracleCombiner._independence counts MISSING, NEUTRAL, and log_odds results per source_family; combined with OracleResult.neutral defaulting to 'semantic', tail/degraded oracles suppress SemanticOracle by 1/sqrt(1+k) (oracle_combiner.py:52-57,117-127).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "LogSpaceOracleCombiner._independence counts MISSING, NEUTRAL, and log_odds results per source_family; combined with OracleResult.neutral defaulting to 'semantic', tail/degraded oracles suppress SemanticOracle by 1/sqrt(1+k) (oracle_combiner.py:52-57,117-127)."
     },
     {
+      "audit": "A03",
       "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F02",
-      "audit": "A03",
-      "summary": "Unvalidated negative/NaN OracleResult fields and role_weights cause complex q**1.5 TypeError, negative family_used breaking MAX_FAMILY_CONTRIBUTION, and +inf poisoning _softmax combined_probability to NaN for the entire batch (oracle_combiner.py:60-72,84-86,109-127).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "Unvalidated negative/NaN OracleResult fields and role_weights cause complex q**1.5 TypeError, negative family_used breaking MAX_FAMILY_CONTRIBUTION, and +inf poisoning _softmax combined_probability to NaN for the entire batch (oracle_combiner.py:60-72,84-86,109-127)."
     },
     {
+      "audit": "A03",
       "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F03",
-      "audit": "A03",
-      "summary": "CURRENTNESS CONTRADICT adds HISTORICAL_BOOST*q directly to z['historical'] bypassing FAMILY_ALPHA and MAX_FAMILY_CONTRIBUTION, and boosts NOT_YET_KNOWN/NOT_YET_VALID anachronisms under TemporalLens.HISTORICAL (oracle_combiner.py:144-151,187-188).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "CURRENTNESS CONTRADICT adds HISTORICAL_BOOST*q directly to z['historical'] bypassing FAMILY_ALPHA and MAX_FAMILY_CONTRIBUTION, and boosts NOT_YET_KNOWN/NOT_YET_VALID anachronisms under TemporalLens.HISTORICAL (oracle_combiner.py:144-151,187-188)."
     },
     {
-      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F04",
       "audit": "A08",
-      "summary": "log_odds routing short-circuits ignoring target/confidence/directness/scope_match/independence and drops CONTRADICT results; _apply_frontier scored_ids checks log_odds is not None without polarity==SUPPORT or isfinite (oracle_combiner.py:129-135, recall_support_frontier.py:176-178).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F04",
+      "status": "open",
+      "summary": "log_odds routing short-circuits ignoring target/confidence/directness/scope_match/independence and drops CONTRADICT results; _apply_frontier scored_ids checks log_odds is not None without polarity==SUPPORT or isfinite (oracle_combiner.py:129-135, recall_support_frontier.py:176-178)."
     },
     {
-      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F05",
       "audit": "A02",
-      "summary": "Silent fall-through on OracleTarget.SAFETY (#1288), HISTORICALITY CONTRADICT, CONFLICT SUPPORT, and invalid QueryContext.intent (silently falls back to CURRENT); FAMILY_ALPHA['evidence']=0.0 blocks SUPPORT but not CONTRADICT (oracle_combiner.py:37,118-121,137-170,187-192).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F05",
+      "status": "open",
+      "summary": "Silent fall-through on OracleTarget.SAFETY (#1288), HISTORICALITY CONTRADICT, CONFLICT SUPPORT, and invalid QueryContext.intent (silently falls back to CURRENT); FAMILY_ALPHA['evidence']=0.0 blocks SUPPORT but not CONTRADICT (oracle_combiner.py:37,118-121,137-170,187-192)."
     },
     {
-      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F06",
       "audit": "A15",
-      "summary": "OraclePacket.uncertainty returns 0.0 on empty results=[] (reproduced offline: false full certainty instead of 1.0) and is unread by all production consumers (oracle_combiner.py:8,171-175).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F06",
+      "status": "open",
+      "summary": "OraclePacket.uncertainty returns 0.0 on empty results=[] (reproduced offline: false full certainty instead of 1.0) and is unread by all production consumers (oracle_combiner.py:8,171-175)."
     },
     {
-      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F07",
       "audit": "A10",
-      "summary": "rank() computes _ranking_terms twice per candidate; staticmethods _ranking_terms/_ranking_score raise KeyError on partial role dicts; role keys mix Role enum with bare strings; module docstring omits rerank and cites nonexistent EvidenceAnchorWarden (#1288) (oracle_combiner.py:5,34-36,96-99,195-206).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F07",
+      "status": "open",
+      "summary": "rank() computes _ranking_terms twice per candidate; staticmethods _ranking_terms/_ranking_score raise KeyError on partial role dicts; role keys mix Role enum with bare strings; module docstring omits rerank and cites nonexistent EvidenceAnchorWarden (#1288) (oracle_combiner.py:5,34-36,96-99,195-206)."
     },
     {
-      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F08",
       "audit": "A11",
-      "summary": "Zero tests for MAX_FAMILY_CONTRIBUTION=3.0 cap, FAMILY_ALPHA/TARGET_LAMBDA/GAMMA/HISTORICAL_BOOST exact parameters, SCOPE SUPPORT/RELEVANCE CONTRADICT/CONFLICT/SAFETY/NEUTRAL, empty results=[], or _softmax sum-to-1/extreme scores.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "435dbf2e-e30b-4df5-afff-6f8e36974151/F08",
+      "status": "open",
+      "summary": "Zero tests for MAX_FAMILY_CONTRIBUTION=3.0 cap, FAMILY_ALPHA/TARGET_LAMBDA/GAMMA/HISTORICAL_BOOST exact parameters, SCOPE SUPPORT/RELEVANCE CONTRADICT/CONFLICT/SAFETY/NEUTRAL, empty results=[], or _softmax sum-to-1/extreme scores."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -174,28 +166,100 @@
   "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.3.5; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.3.5 at c8474cec. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.3.5",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "pass",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "fail",
-    "X01": "pass",
-    "X02": "pass",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

@@ -105,8 +105,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/test_beacon_evidence.py tests/test_beacon_provider.py tests/test_beacon_provider_lookup.py",
-        "result": "pass (74 passed)"
+        "command": "pytest -q tests/test_beacon_evidence.py tests/test_beacon_provider.py tests/test_beacon_provider_lookup.py [74 passed]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "1bb9b01eade52db26b443e48ad514116bea4dd5a7a2638e9ebfa9f5ce67b87f9"
@@ -114,74 +114,64 @@
   "exclusions": [],
   "findings": [
     {
+      "audit": "A06",
       "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F01",
-      "audit": "A06",
-      "summary": "build_provider_evidence validates by unique project_id then queries overview/documents/files by display name (structure_project) only, mixing content across same-named checkouts/forks/superseded silos; capture_evidence guard uses LIMIT 1 without root_path (beacon_evidence.py:280-322,452-486, graph_structure_reads.py:89-219).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "build_provider_evidence validates by unique project_id then queries overview/documents/files by display name (structure_project) only, mixing content across same-named checkouts/forks/superseded silos; capture_evidence guard uses LIMIT 1 without root_path (beacon_evidence.py:280-322,452-486, graph_structure_reads.py:89-219)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F02",
       "audit": "A03",
-      "summary": "_provider_guard and list_indexed_repositories ignore ProjectIdentity.state ('conflicted'/'superseded'), continuing to serve evidence for conflicted/retired identities and causing false repository-lookup ambiguity after identity_action='new' (beacon_evidence.py:391-438, structure_queries_index.py:194-264).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F02",
+      "status": "open",
+      "summary": "_provider_guard and list_indexed_repositories ignore ProjectIdentity.state ('conflicted'/'superseded'), continuing to serve evidence for conflicted/retired identities and causing false repository-lookup ambiguity after identity_action='new' (beacon_evidence.py:391-438, structure_queries_index.py:194-264)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F03",
       "audit": "A08",
-      "summary": "GetBeaconEvidenceTool (ToolScope.GLOBAL) fails with HTTP 403 for namespace-pinned clients over BackendClient because query_structure is absent from PINNED_GLOBAL_OPERATIONS and lacks a namespace parameter (get_beacon_evidence.py:47-85, routes_handlers.py:280-321).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F03",
+      "status": "open",
+      "summary": "GetBeaconEvidenceTool (ToolScope.GLOBAL) fails with HTTP 403 for namespace-pinned clients over BackendClient because query_structure is absent from PINNED_GLOBAL_OPERATIONS and lacks a namespace parameter (get_beacon_evidence.py:47-85, routes_handlers.py:280-321)."
     },
     {
+      "audit": "A02",
       "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F04",
-      "audit": "A02",
-      "summary": "BaseTool.execute appends plain-text '[background-error] ...' lines to GetBeaconEvidenceTool's JSON string when client warnings are buffered, corrupting machine-parsed JSON (get_beacon_evidence.py:47,89, contracts_tool.py:275-278).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "BaseTool.execute appends plain-text '[background-error] ...' lines to GetBeaconEvidenceTool's JSON string when client warnings are buffered, corrupting machine-parsed JSON (get_beacon_evidence.py:47,89, contracts_tool.py:275-278)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F05",
       "audit": "A06",
-      "summary": "capture_evidence (v1.0) does not filter source=='document-ingest' documents (admitting unverified out-of-repo absolute host paths under scan_fingerprint), and build_provider_evidence structure.entities['document'] still counts document-ingest nodes (beacon_evidence.py:285-299,454-462).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F05",
+      "status": "open",
+      "summary": "capture_evidence (v1.0) does not filter source=='document-ingest' documents (admitting unverified out-of-repo absolute host paths under scan_fingerprint), and build_provider_evidence structure.entities['document'] still counts document-ingest nodes (beacon_evidence.py:285-299,454-462)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F06",
       "audit": "A05",
-      "summary": "Stale/crashed ProjectIdentity.active_writers entries have no expiry/reaping and permanently block Beacon evidence; build_provider_evidence fence_keys omits name/root_path (beacon_evidence.py:194,426,488-491, structure_write_fence.py:296-326).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F06",
+      "status": "open",
+      "summary": "Stale/crashed ProjectIdentity.active_writers entries have no expiry/reaping and permanently block Beacon evidence; build_provider_evidence fence_keys omits name/root_path (beacon_evidence.py:194,426,488-491, structure_write_fence.py:296-326)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F07",
       "audit": "A07",
-      "summary": "read_git_state/_git_output omits git_binding.py hardening flags (-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=devnull) and converts git failures/timeouts into '' (masquerading as unborn HEAD and passing freshness guards) (beacon_evidence.py:126-155).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F07",
+      "status": "open",
+      "summary": "read_git_state/_git_output omits git_binding.py hardening flags (-c protocol.allow=never -c core.fsmonitor=false -c core.hooksPath=devnull) and converts git failures/timeouts into '' (masquerading as unborn HEAD and passing freshness guards) (beacon_evidence.py:126-155)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F08",
       "audit": "A02",
-      "summary": "normalize_repository produces double-slash 'github.com//org/shop' for SCP URLs with leading slash (reproduced offline: 'git@github.com:/org/shop.git'); v1.0/v1.1 primary_language drift; empty indexed_repository allowed; write_evidence_document leaks temp file on write error (beacon_evidence.py:336,376-388,428-438,553-559).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F08",
+      "status": "open",
+      "summary": "normalize_repository produces double-slash 'github.com//org/shop' for SCP URLs with leading slash (reproduced offline with an SCP-style URL whose path starts with '/', e.g. 'github.com:/org/shop.git'); v1.0/v1.1 primary_language drift; empty indexed_repository allowed; write_evidence_document leaks temp file on write error (beacon_evidence.py:336,376-388,428-438,553-559)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F09",
       "audit": "A10",
-      "summary": "capture_evidence + require_evidence_guard run two full ProjectScanner().scan() AST/Tree-sitter passes just for scan_fingerprint; dump_evidence is test-only in __all__; docs/agent-usage.md:207 cites stale SCANNER_SCHEMA_VERSION 10 (actual 12) (beacon_evidence.py:218).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F09",
+      "status": "open",
+      "summary": "capture_evidence + require_evidence_guard run two full ProjectScanner().scan() AST/Tree-sitter passes just for scan_fingerprint; dump_evidence is test-only in __all__; docs/agent-usage.md:207 cites stale SCANNER_SCHEMA_VERSION 10 (actual 12) (beacon_evidence.py:218)."
     },
     {
-      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F10",
       "audit": "A11",
-      "summary": "All 3 test suites mock the graph reader/backend, missing same-name project collisions, ProjectIdentity.state, BackendClient pinned 403, buffered warning JSON corruption, document-ingest rows, indexed_repository fence drift, and leading-slash SCP URLs.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "199c01e4-c681-4f7f-bf25-5f16283ae530/F10",
+      "status": "open",
+      "summary": "All 3 test suites mock the graph reader/backend, missing same-name project collisions, ProjectIdentity.state, BackendClient pinned 403, buffered warning JSON corruption, document-ingest rows, indexed_repository fence drift, and leading-slash SCP URLs."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -193,28 +183,100 @@
   "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
   "reviewer": "Antigravity (review-lane + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.5.6; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.5.6 at 7dedf106. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.5.6",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "pass",
-    "A05": "fail",
-    "A06": "fail",
-    "A07": "fail",
-    "A08": "fail",
-    "A09": "pass",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "pass",
-    "A15": "pass",
-    "X01": "pass",
-    "X02": "pass",
-    "X03": "pass"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
 }

@@ -99,8 +99,8 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "pytest -q tests/infrastructure/test_cf75_batched_recall_round_trips.py tests/services/test_cf206_pending_wait_error_split.py tests/test_pending_episode_namespace_isolation.py tests/test_recall_observation_dedup.py tests/test_recall_service.py",
-        "result": "pass (129 passed, 9 skipped)"
+        "command": "pytest -q tests/infrastructure/test_cf75_batched_recall_round_trips.py tests/services/test_cf206_pending_wait_error_split.py tests/test_pending_episode_namespace_isolation.py tests/test_recall_observation_dedup.py tests/test_recall_service.py [129 passed, 9 skipped]",
+        "result": "pass"
       }
     ],
     "unit_definition_digest": "2889fb3d1e1b25fae81e89c22f73e7e2140b7d4f693e7f3fbae6a6615ed9490a"
@@ -108,95 +108,82 @@
   "exclusions": [],
   "findings": [
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F01",
       "audit": "A03",
-      "summary": "Python 3.12 str(NodeScope.SESSION) evaluates to 'NodeScope.SESSION' != 'SESSION' (reproduced offline: _session_scope_admitted returns True when include_session=False), failing open on missing-scope SESSION rows and corrupting ScoredMemory.scope/ProcessingState checks (models.py:21-40, recall_support_pending.py:24-45,102-165, recall_pipeline_history.py:62).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F01",
+      "status": "open",
+      "summary": "Python 3.12 str(NodeScope.SESSION) evaluates to 'NodeScope.SESSION' != 'SESSION' (reproduced offline: _session_scope_admitted returns True when include_session=False), failing open on missing-scope SESSION rows and corrupting ScoredMemory.scope/ProcessingState checks (models.py:21-40, recall_support_pending.py:24-45,102-165, recall_pipeline_history.py:62)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F02",
       "audit": "X01",
-      "summary": "fetch_relevant_pending_episodes lacks EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, menhir_queue_episode_cypher (leaks evidence-projection nodes), and CANDIDATE/GONE guards; _wait_for_pending_episodes ignores source_search_eligible on refresh (episode_lifecycle_processing.py:241-258, recall_support_pending.py:92-162).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F02",
+      "status": "open",
+      "summary": "fetch_relevant_pending_episodes lacks EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, menhir_queue_episode_cypher (leaks evidence-projection nodes), and CANDIDATE/GONE guards; _wait_for_pending_episodes ignores source_search_eligible on refresh (episode_lifecycle_processing.py:241-258, recall_support_pending.py:92-162)."
     },
     {
+      "audit": "X02",
       "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F03",
-      "audit": "X02",
-      "summary": "fetch_relevant_pending_episodes uses exact n.namespace=$namespace (missing legacy ''/NULL default-silo rows), _wait_for_pending_episodes skips post-refresh namespace re-check, and fetch_linked_entity_uuids_for_episodes omits tenant_scope_cypher and ErasureMarker (episode_lifecycle_processing.py:247, episode_lifecycle_self.py:42-72).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "fetch_relevant_pending_episodes uses exact n.namespace=$namespace (missing legacy ''/NULL default-silo rows), _wait_for_pending_episodes skips post-refresh namespace re-check, and fetch_linked_entity_uuids_for_episodes omits tenant_scope_cypher and ErasureMarker (episode_lifecycle_processing.py:247, episode_lifecycle_self.py:42-72)."
     },
     {
+      "audit": "X02",
       "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F04",
-      "audit": "X02",
-      "summary": "_memory_admitted rejects default-silo entities when namespace='' (stamped_namespace('')=='' != 'default') and ENTITY_METADATA_FIELDS omits n.group_id fallback, misattributing legacy tenant-b group_id-only entities as 'default' (recall_pipeline_history.py:107-119, cypher.py:443).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "_memory_admitted rejects default-silo entities when namespace='' (stamped_namespace('')=='' != 'default') and ENTITY_METADATA_FIELDS omits n.group_id fallback, misattributing legacy tenant-b group_id-only entities as 'default' (recall_pipeline_history.py:107-119, cypher.py:443)."
     },
     {
+      "audit": "A02",
       "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F05",
-      "audit": "A02",
-      "summary": "fetch_relevant_pending_episodes filters raw n.processing_state IN ['PENDING','ENRICHING'] instead of effective_state_cypher, making verbatim-skipped client episodes invisible to pending wait/fallback (episode_lifecycle_processing.py:245).",
-      "issue_number": null,
-      "resolution": null
+      "status": "open",
+      "summary": "fetch_relevant_pending_episodes filters raw n.processing_state IN ['PENDING','ENRICHING'] instead of effective_state_cypher, making verbatim-skipped client episodes invisible to pending wait/fallback (episode_lifecycle_processing.py:245)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F06",
       "audit": "A05",
-      "summary": "_wait_for_pending_episodes aborts remaining waits on updated is None (deleted mid-flight), falsely marks timed_out=True when timeout_s<=0 with READY rows, leaves record_mcp_event unguarded (dropping results on telemetry error), and logs raw query (#1287) (recall_support_pending.py:112-144).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F06",
+      "status": "open",
+      "summary": "_wait_for_pending_episodes aborts remaining waits on updated is None (deleted mid-flight), falsely marks timed_out=True when timeout_s<=0 with READY rows, leaves record_mcp_event unguarded (dropping results on telemetry error), and logs raw query (#1287) (recall_support_pending.py:112-144)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F07",
       "audit": "A10",
-      "summary": "_wait_for_pending_episodes ignores limit parameter (hardcodes limit=3, #1287), _pending_fallback_results mishandles limit<0, and post-break refresh does serial N+1 fetch_episode_processing round trips (recall_support_pending.py:44,76,95,147-152).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F07",
+      "status": "open",
+      "summary": "_wait_for_pending_episodes ignores limit parameter (hardcodes limit=3, #1287), _pending_fallback_results mishandles limit<0, and post-break refresh does serial N+1 fetch_episode_processing round trips (recall_support_pending.py:44,76,95,147-152)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F08",
       "audit": "A02",
-      "summary": "_observation_dedup_skip_ids adds the winning assertion_id to skip when obs_hits contains duplicate assertion_id rows, dropping ALL copies instead of keeping one (recall_pipeline_core.py:211-219, recall_pipeline_run.py:584-585).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F08",
+      "status": "open",
+      "summary": "_observation_dedup_skip_ids adds the winning assertion_id to skip when obs_hits contains duplicate assertion_id rows, dropping ALL copies instead of keeping one (recall_pipeline_core.py:211-219, recall_pipeline_run.py:584-585)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F09",
       "audit": "A14",
-      "summary": "Observation dedup continue skips populating obs_subject_displays (G17 named-third-party subject gate), and _valid_at_sort_key fails on Neo4j [UTC] bracketed zone suffixes (recall_pipeline_run.py:584-596, recall_pipeline_core.py:63-72).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F09",
+      "status": "open",
+      "summary": "Observation dedup continue skips populating obs_subject_displays (G17 named-third-party subject gate), and _valid_at_sort_key fails on Neo4j [UTC] bracketed zone suffixes (recall_pipeline_run.py:584-596, recall_pipeline_core.py:63-72)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F10",
       "audit": "A09",
-      "summary": "RetrievalTuningConfig.enable_observation_dedup defaults to False while MemorySettings/FEATURES default to True (retrieval_tuning.py:288, recall_pipeline_run.py:155); _memory_admitted checks only is_view (missing legacy is_quantstate/view_kind), skips memory_retired on Views, and lacks scalar_view_authority_enabled=False kill switch (recall_pipeline_history.py:72,83-103).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F10",
+      "status": "open",
+      "summary": "RetrievalTuningConfig.enable_observation_dedup defaults to False while MemorySettings/FEATURES default to True (retrieval_tuning.py:288, recall_pipeline_run.py:155); _memory_admitted checks only is_view (missing legacy is_quantstate/view_kind), skips memory_retired on Views, and lacks scalar_view_authority_enabled=False kill switch (recall_pipeline_history.py:72,83-103)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F11",
       "audit": "X03",
-      "summary": "search_assertion_embeddings lacks valid_at<=now/activation_pending and ErasureMarker/erasing_ops fences, letting future-dated or erase-sealed assertions enter obs_hits/_obs_times (memory_queries_candidate.py:67-75, recall_pipeline_run.py:506-579).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F11",
+      "status": "open",
+      "summary": "search_assertion_embeddings lacks valid_at<=now/activation_pending and ErasureMarker/erasing_ops fences, letting future-dated or erase-sealed assertions enter obs_hits/_obs_times (memory_queries_candidate.py:67-75, recall_pipeline_run.py:506-579)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F12",
       "audit": "A04",
-      "summary": "_asof_state_for and _expiry_for call synchronous graph I/O directly on the async event loop without asyncio.to_thread (recall_pipeline_run.py:681-706,848,936).",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F12",
+      "status": "open",
+      "summary": "_asof_state_for and _expiry_for call synchronous graph I/O directly on the async event loop without asyncio.to_thread (recall_pipeline_run.py:681-706,848,936)."
     },
     {
-      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F13",
       "audit": "A11",
-      "summary": "Tests miss scope=None/'' under Py3.12 str(Enum), ProcessingState enums, is_quantstate=True/is_view=False Views, ErasureMarker/evidence-projection pending episodes, duplicate assertion_id in dedup, and [UTC] zone suffixes.",
-      "issue_number": null,
-      "resolution": null
+      "finding_id": "7d64c8bb-cd77-4b18-b8e6-924e44fcc89b/F13",
+      "status": "open",
+      "summary": "Tests miss scope=None/'' under Py3.12 str(Enum), ProcessingState enums, is_quantstate=True/is_view=False Views, ErasureMarker/evidence-projection pending episodes, duplicate assertion_id in dedup, and [UTC] zone suffixes."
     }
   ],
   "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
@@ -208,28 +195,100 @@
   "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
   "reviewer": "Antigravity (code-reviewer + orchestrator)",
   "schema": 1,
-  "scope_notes": "Snapshot template for S3.1.5; complete verdicts, findings and unknowns before filing.",
+  "scope_notes": "Review of S3.1.5 at 3fa38201. Finding detail and evidence are in the linked review.",
   "supersedes_review_uuid": null,
   "unit": "S3.1.5",
   "unknowns": [],
-  "verdicts": {
-    "A01": "pass",
-    "A02": "fail",
-    "A03": "fail",
-    "A04": "fail",
-    "A05": "fail",
-    "A06": "pass",
-    "A07": "pass",
-    "A08": "pass",
-    "A09": "fail",
-    "A10": "fail",
-    "A11": "fail",
-    "A12": "pass",
-    "A13": "pass",
-    "A14": "fail",
-    "A15": "pass",
-    "X01": "fail",
-    "X02": "fail",
-    "X03": "fail"
-  }
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F11.",
+      "verdict": "fail"
+    }
+  ]
 }
