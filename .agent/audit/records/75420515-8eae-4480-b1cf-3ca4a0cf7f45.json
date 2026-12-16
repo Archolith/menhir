@@ -1,0 +1,243 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3c69de18734bb1089b17fdc36ebf59f61aaf6297",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "8090f30a38c15855d2e209d2f323e091f5656ce4",
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py"
+      },
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "47a93b85312c1aac010e818804175545c45196ab",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "59e4bf4594ff00c778c3e2a2ec06448b6b028f84",
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py"
+      },
+      {
+        "blob": "48ef902259e6cf458bfd185c4fee45a18e28a8b8",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py"
+      },
+      {
+        "blob": "3aa3d2f6fd6513e5221ce10c03557f9bf1c6eeaf",
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py"
+      },
+      {
+        "blob": "8d642d161ab5ec81e5ed218d876ce9571117618f",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "3cf3900225fdb14a78a2d9db536e354886db6bb6",
+        "path": "tests/infrastructure/test_billing_breakers.py"
+      },
+      {
+        "blob": "038dbb4b8cf2d2e4e3675c9e5d6fb705993ddd9f",
+        "path": "tests/services/test_add_episode_timeout_cancels_before_retry.py"
+      },
+      {
+        "blob": "91939228c672354842b23ffb2156b3ad5677ce4b",
+        "path": "tests/test_entity_kinds.py"
+      },
+      {
+        "blob": "8087eb36e83536956770f628b5f804b7bb9da2fa",
+        "path": "tests/test_graphiti_client.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_graphiti_client.py tests/test_entity_kinds.py tests/services/test_add_episode_timeout_cancels_before_retry.py tests/infrastructure/test_billing_breakers.py [62 passed, 1 warning in 5.81s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "c14fdc34554c37b384403ef2ba62d6978bae39a4a22af65326288c6fe9e28d2f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F01",
+      "status": "open",
+      "summary": "no test that fence + native lacking publish_fence raises RuntimeError (:230-235) (src/menhir/infrastructure/graphiti_client_add_episode.py:230-235) [P2]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F02",
+      "status": "open",
+      "summary": "_ENTITY_TYPES_UNSUPPORTED_WARNED split-brain (:49,301-312) (src/menhir/infrastructure/graphiti_client_add_episode.py:49,301-312; src/menhir/infrastructure/graphiti_client_core.py:20; src/menhir/infrastructure/graphiti_client.py:30,83) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F03",
+      "status": "open",
+      "summary": "timeout path sets _indices_ready with no test (:118-126) (src/menhir/infrastructure/graphiti_client_add_episode.py:118-126) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F04",
+      "status": "open",
+      "summary": "_count_existing_indices catches only OSError/RuntimeError/AttributeError (:81-94) (src/menhir/infrastructure/graphiti_client_add_episode.py:81-94) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F05",
+      "status": "open",
+      "summary": "non-CancelledError from inner task replaces original exception (:68-78) (src/menhir/infrastructure/graphiti_client_add_episode.py:68-78) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "75420515-8eae-4480-b1cf-3ca4a0cf7f45/F06",
+      "status": "open",
+      "summary": "`attempt` param never read (:136) (src/menhir/infrastructure/graphiti_client_add_episode.py:136) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "75420515-8eae-4480-b1cf-3ca4a0cf7f45",
+  "reviewed_at": "2026-12-16T14:52:15Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.5 at c49df407. Lanes (S7.2.5; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Sole production caller passes fence kwargs when a claim fence exists (enrichment_steps_failure.py:275-292,307); legacy unfenced claims remain reachable (finding 7). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 7: unfenced branch performs no erasure check in this wrapper.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 3, 9.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 2, 6.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Kept-conflict writes are MERGE-idempotent on the natural key (graphiti_edge_invalidation.py:72-92); no duplication found in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Unfenced kept-conflict path blanks fact text (line 413) and logs only uuids (lines 417-421). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 10: two different Falkor-detection mechanisms in one publish flow.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "entity_types_mode is read from the instance attribute set at construction (lines 176, 302), covered by tests/test_entity_kinds.py:170-200. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Native call is bounded by the caller's timeout wrapper and the LLM breaker (lines 488-499); index build is timeout-bounded (line 115). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 1: docstring \"never fails the episode\" (line 401) is not implemented for the telemetry call in the handler.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 8, 14.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 7.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Writes are scoped by episode uuid / edge group_id carried on the kept records; no cross-namespace write in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 14.",
+      "verdict": "pass"
+    }
+  ]
+}

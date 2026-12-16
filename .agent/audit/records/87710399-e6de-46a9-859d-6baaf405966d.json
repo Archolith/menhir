@@ -1,0 +1,443 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "072ec4c2502fbcd4c1e2c82fac99a02c60c077c7",
+        "path": "src/menhir/core/backend_client.py"
+      },
+      {
+        "blob": "432b9e752f9beef250d88ea44742c8b179c960d8",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "95f2d1e3335a2b280a63efd72056c9535ddea1ee",
+        "path": "src/menhir/core/backend_client_ops_records.py"
+      },
+      {
+        "blob": "10fae43ddf47072a32b1d482e58aa5c35488ad76",
+        "path": "src/menhir/core/backend_impl.py"
+      },
+      {
+        "blob": "be6569a13a6d25014afa8c1394882b58d5a54b74",
+        "path": "src/menhir/core/backend_protocol.py"
+      },
+      {
+        "blob": "f96e9b1423532ac6c9f85b9d227137db0c729f22",
+        "path": "src/menhir/core/backend_runtime.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "204a0f001039da38fd961709bebf319380921d82",
+        "path": "src/menhir/core/backend_runtime_data_ops.py"
+      },
+      {
+        "blob": "1f6f83da0a2410be07038d1a2e088e69313bc262",
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py"
+      },
+      {
+        "blob": "9145861fec26b1dc837f9d5011177fe8f07fe9b9",
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py"
+      },
+      {
+        "blob": "be2c5d7cb4c4463287766bc8afbcfb2f30cfef8d",
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py"
+      },
+      {
+        "blob": "fccd1a8cf25fe32562de53a4da789355692137b4",
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py"
+      },
+      {
+        "blob": "bd127732ef7ad7089b9070c610074a0996e375be",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "cf41d6df4954785df23e8646eb5437690c9391ec",
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py"
+      },
+      {
+        "blob": "5940920c78c1351bd785eea170c452a661c02d5c",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "306cd8148663c2d29648adf5e589922fb02f9c7f",
+        "path": "src/menhir/core/backend_runtime_ops.py"
+      },
+      {
+        "blob": "f08c6a0ebda865b83e1da0d1687f96a11a50820b",
+        "path": "src/menhir/core/backend_shared.py"
+      },
+      {
+        "blob": "f9e2027ffea45e34a2f336636a4e6380e7a49a65",
+        "path": "src/menhir/core/request_context.py"
+      },
+      {
+        "blob": "9a4039d4de44fdeba19f33512f0e89316a3e06c9",
+        "path": "src/menhir/core/runtime.py"
+      },
+      {
+        "blob": "3c36917dc7273b53141862105be8dd3267a0b50a",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "3a3055f7c07a91a88bc580efa74545f8ae58a754",
+        "path": "src/menhir/mcp/tools/ops/get_provenance.py"
+      },
+      {
+        "blob": "ff62d1d9fee1ffe18c0efb7ec0ff3c67589e8bd0",
+        "path": "src/menhir/mcp/tools/ops/view_entropy.py"
+      },
+      {
+        "blob": "3df5cc09c147b0d6b95c806c173e7025a3705a73",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "d80b5a89db8067e2a1cd93f109b763fe0e3b7180",
+        "path": "src/menhir/services/scalar_view_items.py"
+      },
+      {
+        "blob": "ec9734bbe02e8390abec4344104bf8726155535f",
+        "path": "src/menhir/services/view_entropy.py"
+      },
+      {
+        "blob": "092804926063c701a7b5254b03790dd0cac9119e",
+        "path": "tests/test_backend_build_ops.py"
+      },
+      {
+        "blob": "8300eb9d46268a927ac45644148e22a7ba64730e",
+        "path": "tests/test_backend_signature_parity.py"
+      },
+      {
+        "blob": "c39fcd87dbf1b724f01be3699e3e2ac1af70c0d4",
+        "path": "tests/test_beacon_provider.py"
+      },
+      {
+        "blob": "750c873994f28d816e15dfedf6b25fd4b28a6d92",
+        "path": "tests/test_cf139_takeover_respects_benchmark_mode.py"
+      },
+      {
+        "blob": "35a3f5c3af14a8afa8c366e4db5206119f20da55",
+        "path": "tests/test_delete_memories_batch.py"
+      },
+      {
+        "blob": "57d7ec67497886ca56abef1eb47053f34be9eb14",
+        "path": "tests/test_operator_warnings.py"
+      },
+      {
+        "blob": "785806c54883710b23798d8981d45345e7071e31",
+        "path": "tests/test_source_search_status_409.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_admin.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/wiki_ingest.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/core/backend_runtime_data_ops_queue.py",
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/service_access.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_backend_build_ops.py tests/test_backend_signature_parity.py tests/test_beacon_provider.py tests/test_cf139_takeover_respects_benchmark_mode.py tests/test_operator_warnings.py tests/test_source_search_status_409.py tests/test_delete_memories_batch.py [124 passed, 1 warning in 11.97s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d627beca33c4e499b5e05eae8e44c9db87414576d4efd7b9397f6bfea6e53648"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F01",
+      "status": "open",
+      "summary": "delete_namespace uses unstripped namespace downstream (backend_runtime_data_ops_delete.py:37-63,99) (src/menhir/core/backend_runtime_data_ops_delete.py:37-63, 98-100) [P2]; see also S6.1.7 F03 (same defect (namespace whitespace is stripped for the refusal check but the raw value is used downstream))"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F02",
+      "status": "open",
+      "summary": "RuntimeProvider artifact/temporal mutators unguarded (backend_runtime_admin_ops.py:669-690,733-755,885-888) (src/menhir/core/backend_runtime_admin_ops.py:669-690, 733-755, 885-888) [P3]; see also S6.1.3 F02 (same defect (artifact/temporal mutators have no backend-boundary namespace guard; production reaches only the guarded MCP tools))"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F03",
+      "status": "open",
+      "summary": "candidate ops delegate unscoped when namespace omitted (backend_runtime_admin_ops.py:1004-1029) (src/menhir/core/backend_runtime_admin_ops.py:1004-1029) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F04",
+      "status": "open",
+      "summary": "fetch_episode_task_events / fetch_recent_failures / fetch_namespace_build_counts etc. lack boundary pin (admin_ops.py:355-386; data_ops_admin.py:25-45) (src/menhir/core/backend_runtime_admin_ops.py:355-386; src/menhir/core/backend_runtime_data_ops_admin.py:25-45) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F05",
+      "status": "open",
+      "summary": "source_search_status READY when model=None (admin_ops.py:55) (src/menhir/core/backend_runtime_admin_ops.py:53-59) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F06",
+      "status": "open",
+      "summary": "concurrent scheduler_force_takeover (src/menhir/core/backend_runtime_admin_ops.py:286-305) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F07",
+      "status": "open",
+      "summary": "reset_namespace two non-journaled steps (data_ops_admin.py:62-74) (src/menhir/core/backend_runtime_data_ops_admin.py:62-74) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F08",
+      "status": "open",
+      "summary": "recover_orphans dry_run returns unwrapped (admin_ops.py:266-273) (src/menhir/core/backend_runtime_admin_ops.py:266-273) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F09",
+      "status": "open",
+      "summary": "recall/records reads forward namespace unpinned at the backend boundary (data_ops_recall.py:64-77 etc.) (src/menhir/core/backend_runtime_data_ops_recall.py:64-77, 102-104, 151-167, 183-191, 210-218, 224-230; src/menhir/core/backend_runtime_data_ops_records.py:71-76, 85-92, 100-109, 117-125, 130-137, 142-151) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F10",
+      "status": "open",
+      "summary": "fetch_node_receipts has no namespace param (data_ops_records.py:61-66) (src/menhir/core/backend_runtime_data_ops_records.py:61-66) [P3]; see also S6.1.3 F03 (same defect (fetch_node_receipts / get_artifact_relationships have no namespace parameter at the backend boundary))"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F11",
+      "status": "open",
+      "summary": "get_scalar_view_items None namespace -> default silo (data_ops_recall.py:110-128) (src/menhir/core/backend_runtime_data_ops_recall.py:110-128) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F12",
+      "status": "open",
+      "summary": "view_entropy(namespace=None) (src/menhir/core/backend_runtime_data_ops_recall.py:173-191) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F13",
+      "status": "open",
+      "summary": "`_to_jsonable` passes Decimal/date/time through (src/menhir/core/backend_shared.py:81-96) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F14",
+      "status": "open",
+      "summary": "dict key collision `{1:'a','1':'b'}` (src/menhir/core/backend_shared.py:92-96) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F15",
+      "status": "open",
+      "summary": "`_background_errors` unbounded across scope keys (src/menhir/core/backend_shared.py:31-51) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F16",
+      "status": "open",
+      "summary": "drain_client_warnings non-atomic, untruncated warnings (backend_shared.py:59-78) (src/menhir/core/backend_shared.py:59-78) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F17",
+      "status": "open",
+      "summary": "`_known_fields` applied only to FileEntry (src/menhir/core/backend_shared.py:99-104, 131-142, 167-172) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F18",
+      "status": "open",
+      "summary": "bool/float coerced by int() (backend_shared.py:116-125) (src/menhir/core/backend_shared.py:116-125) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F19",
+      "status": "open",
+      "summary": "`items[-1][\"id\"]` KeyError (records.py:41-47) (src/menhir/core/backend_runtime_data_ops_records.py:41-47) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F20",
+      "status": "open",
+      "summary": "`dict(counts)` on None in fetch_flagged_pin_counts (records.py:122-125) vs client `or {}` (src/menhir/core/backend_runtime_data_ops_records.py:122-125 (cf. src/menhir/core/backend_client_ops_records.py:81)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F21",
+      "status": "open",
+      "summary": "asdict on non-dataclass in history/timeline (src/menhir/core/backend_runtime_data_ops_recall.py:100-108, 149-171) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F22",
+      "status": "open",
+      "summary": "unclamped limits (src/menhir/core/backend_runtime_data_ops_recall.py:21, 67, 98, 103, 142, 161; src/menhir/core/backend_runtime_data_ops_records.py:71, 85) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F23",
+      "status": "open",
+      "summary": "no pinned-forwarding tests at boundary (tests/test_backend_signature_parity.py, tests/test_backend_build_ops.py (listed unit tests); src/menhir/core/backend_runtime_data_ops_recall.py:64-77; src/menhir/core/backend_runtime_data_ops_records.py:61-66) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F24",
+      "status": "open",
+      "summary": "six copies of namespace-kwargs pattern (src/menhir/core/backend_runtime_data_ops_records.py:68-151; src/menhir/core/backend_runtime_data_ops_recall.py:221-231) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "87710399-e6de-46a9-859d-6baaf405966d/F25",
+      "status": "open",
+      "summary": "frontier_shadow comment vs code (recall.py:36-43) (src/menhir/core/backend_runtime_data_ops_recall.py:36-40) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "87710399-e6de-46a9-859d-6baaf405966d",
+  "reviewed_at": "2026-12-16T14:15:24Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.5 at c49df407. Lanes (S6.1.5-L1, S6.1.5-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.1.5-L1] RuntimeProvider composition and HTTP dispatch registration reach these ops; no dead entry point found in lane files [S6.1.5-L2] All lane methods match `backend_protocol_recall.py` signatures and are composed into RuntimeProviderDataOpsMixin per I2. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F05, F13, F14, F17, F18, F19, F21.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.1.5-L1] findings 1, 2, 3 [S6.1.5-L2] Pinned-namespace invariant not enforced at this backend boundary for most reads (findings 1-4), unlike I11's two pinned reads.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06, F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F14, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02, F03, F04, F09, F10, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F08, F13, F20, F21.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.1.5-L1] scheduler benchmark gate wired via settings.benchmark_mode at backend_runtime_admin_ops.py:296 [S6.1.5-L2] `frontier_shadow`/`retrieval_tuning` wiring in `recall` (recall.py:41-63) matches I10; no setting in lane files is dead. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F15, F16, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F23.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F24.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F17, F25.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.1.5-L1] no memory-quality evidence construction in lane files [S6.1.5-L2] Lane files forward to recall/context services; no quality logic of their own to audit.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "[S6.1.5-L1] erasure abstentions raise/log distinctly (backend_runtime_data_ops_delete.py:114-146) [S6.1.5-L2] `get_scalar_view_items` raises a named RuntimeError without an adapter (recall.py:122-124) rather than returning silent absence. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.1.5-L1] delete/erase delegate to erasure coordinator, no bare graph delete in lane files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02, F03, F04, F09, F10, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.1.5-L1] no current-time assertions in lane files [S6.1.5-L2] No current-value/time logic in lane files.",
+      "verdict": "not_run"
+    }
+  ]
+}

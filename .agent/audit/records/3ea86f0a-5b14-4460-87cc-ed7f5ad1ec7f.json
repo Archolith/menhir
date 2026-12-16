@@ -1,0 +1,273 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "1ad21e6ce58a12972bdfaf71ab1cc061de6575fb",
+        "path": "src/menhir/infrastructure/graphiti_llm_adapter.py"
+      },
+      {
+        "blob": "82e2b258f52e40ab05b910598b72689eb0d003a7",
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py"
+      },
+      {
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48",
+        "path": "src/menhir/infrastructure/graphiti_request_log.py"
+      },
+      {
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc",
+        "path": "src/menhir/infrastructure/model_profiles.py"
+      },
+      {
+        "blob": "98821ae05f12202f7f1a2d663bb70cd8e17e4245",
+        "path": "src/menhir/infrastructure/openai_calls.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "1e43f5f35cf01d80d475934750e1872aa34bc6f7",
+        "path": "src/menhir/infrastructure/openai_request_policy.py"
+      },
+      {
+        "blob": "ac1adde1eafa2e91124c5c5ce77ca6b858c0bd31",
+        "path": "tests/infrastructure/test_model_profiles.py"
+      },
+      {
+        "blob": "43f9ba4fdbb42364bc9dfbf82f04c45e0098abb6",
+        "path": "tests/infrastructure/test_openai_calls.py"
+      },
+      {
+        "blob": "6706a2f9ac6960bf8863f25483e476707e829362",
+        "path": "tests/infrastructure/test_openai_request_policy.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/anchored_time_attach_client.py",
+      "src/menhir/infrastructure/anchored_time_resolver.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+      "src/menhir/infrastructure/graphiti_llm_adapter.py",
+      "src/menhir/infrastructure/providers.py",
+      "src/menhir/infrastructure/sync_llm.py",
+      "src/menhir/infrastructure/view_embedder.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_openai_calls.py tests/infrastructure/test_model_profiles.py tests/infrastructure/test_openai_request_policy.py [44 passed, 1 warning in 1.28s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "5d0a7991f3329a8d555f23ebc9063e51b8799fabeb956044a322bdfdaf225e47"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F01",
+      "status": "open",
+      "summary": "apply_openai_request_policy resolves profile from model only, not endpoint (openai_request_policy.py:33-35) (src/menhir/infrastructure/openai_request_policy.py:33-35) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F02",
+      "status": "open",
+      "summary": "flex timeout not added when caller preset service_tier=flex (model_profiles.py:100-104) (src/menhir/infrastructure/model_profiles.py:100-104) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F03",
+      "status": "open",
+      "summary": "MENHIR_OPENAI_SERVICE_TIER unvalidated (model_profiles.py:100-102) (src/menhir/infrastructure/model_profiles.py:100-102) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F04",
+      "status": "open",
+      "summary": "_is_openai_endpoint substring match (model_profiles.py:35-37) (src/menhir/infrastructure/model_profiles.py:35-37) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F05",
+      "status": "open",
+      "summary": "settle_paid_chat outside the release try (openai_calls.py:83,111) (src/menhir/infrastructure/openai_calls.py:83, 111) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F06",
+      "status": "open",
+      "summary": "failed embedding send keeps its migrate charge (openai_calls.py:120-133, graphiti_replay_serving.py:534-558) (src/menhir/infrastructure/openai_calls.py:120-123, 130-133) [P3]; related #469; see also S7.2.4 F05 (same defect (migrate charge is settled before the send, so a failed send keeps its charge))"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F07",
+      "status": "open",
+      "summary": "listed tests miss I1/I2/I3, acreate_embedding, shape=True, preset flex (tests/infrastructure/test_openai_calls.py:1-148; tests/infrastructure/test_openai_request_policy.py:71-78) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F08",
+      "status": "open",
+      "summary": "model_profiles module docstring omits DeepSeek substring exception (:12-14) (src/menhir/infrastructure/model_profiles.py:12-14) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F09",
+      "status": "open",
+      "summary": "openai_calls module docstring overstates ResilientChatClient shaping (:11-13) (src/menhir/infrastructure/openai_calls.py:11-13) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F10",
+      "status": "open",
+      "summary": "DeepSeekProfile.matches uses substring on model and endpoint (model_profiles.py:72-73) (src/menhir/infrastructure/model_profiles.py:72-73) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f/F11",
+      "status": "open",
+      "summary": "ResilientChatClient.__getattr__ recurses when _inner missing; async-only create (src/menhir/infrastructure/openai_calls.py:151-152, 164-165, 177-178) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3ea86f0a-5b14-4460-87cc-ed7f5ad1ec7f",
+  "reviewed_at": "2026-12-16T14:50:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.2 at c49df407. Lanes (S7.2.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points are wired to live callers: Graphiti adapter proxy, reranker construction, view embedder and source embedding write all route through these functions No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F10, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. I7 flex-timeout transition does not hold for a caller-preset flex tier (#2)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Profiles and client wrappers are stateless; ordinal/budget mutation is delegated to locked replay-serving code No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Owned files write no memory records; they only forward requests and delegate settle/release to replay serving No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: profile resolution differs between the shaping facade and other callers",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #6: a failed embedding still consumes the migrate budget; otherwise backoff is bounded in openai_rate_limit",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: profile resolved twice per request with divergent endpoint handling",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Owned files store no evidence values; they only shape and forward caller-built requests No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Failures propagate to callers; 429 logging in openai_rate_limit names category/code without prompt content No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text reads in owned files; erasure fencing is upstream of the caller-built request No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace reads or writes in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-time values are produced or consumed in owned files No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

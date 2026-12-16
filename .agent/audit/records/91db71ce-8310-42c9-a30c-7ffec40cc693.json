@@ -1,0 +1,272 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "cfdd793c4e4c476f632675ce6b5f28e99de330e5",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "9a7a802f5b2995fc30928c449b6e84b88ccbc3b3",
+        "path": "src/menhir/services/counting_consolidation_rebuild.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "0dc6c331c8126b3ce53779762e6252e3b56dab04",
+        "path": "src/menhir/services/scalar_state_service_core.py"
+      },
+      {
+        "blob": "969ded9055881604842f64ea5bb1c5f8094518df",
+        "path": "src/menhir/services/scalar_state_service_rebuild.py"
+      },
+      {
+        "blob": "968970912d7cbd5f39ccea456a12c44789b4ccd7",
+        "path": "src/menhir/services/scalar_state_service_reconcile.py"
+      },
+      {
+        "blob": "ee5d8a908e33174aaff2b0fce0c93705fa670fea",
+        "path": "src/menhir/services/scalar_state_service_repair.py"
+      },
+      {
+        "blob": "8f17f914ec80de8813ba73a6a687e69d6d83812b",
+        "path": "src/menhir/services/typed_scalar_perception.py"
+      },
+      {
+        "blob": "c9d4b497071e5c57f6b0dfc770d93012e35d17ea",
+        "path": "src/menhir/services/typed_scalar_persistence.py"
+      },
+      {
+        "blob": "e955247dc9788b129913688ef918060d114d5092",
+        "path": "src/menhir/services/typed_scalar_service.py"
+      },
+      {
+        "blob": "215fdf91752cd4e3ea6fbd4822f6a457fa5313ab",
+        "path": "src/menhir/services/view_projection_repair.py"
+      },
+      {
+        "blob": "a521edbe5bebe28e275f07fbf2cfe88448a8b68a",
+        "path": "tests/test_cf132_stale_skipped_completeness.py"
+      },
+      {
+        "blob": "ab3226f3890ce4230a1e27ed4eef37d344ec87f4",
+        "path": "tests/test_rebuild_gates_success_u6.py"
+      },
+      {
+        "blob": "07a392aefbeeabfae3034e5fcb0e42de6f60abfb",
+        "path": "tests/test_scalar_history_service.py"
+      },
+      {
+        "blob": "b84644d6e6586778665b1fda055d9a96b92f30bb",
+        "path": "tests/test_scalar_state_merge.py"
+      },
+      {
+        "blob": "f517644a6ed860c2069aeb287eca157f8f786f9e",
+        "path": "tests/test_scalar_state_view.py"
+      },
+      {
+        "blob": "c9c982702d9dfe2f7ad9bad07d75cc5de761c6d5",
+        "path": "tests/test_typed_scalar_bind_persist.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/services/counting_consolidation_rebuild.py",
+      "src/menhir/services/typed_scalar_perception.py",
+      "src/menhir/services/typed_scalar_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf132_stale_skipped_completeness.py tests/test_rebuild_gates_success_u6.py tests/test_scalar_history_service.py tests/test_scalar_state_merge.py tests/test_scalar_state_view.py tests/test_typed_scalar_bind_persist.py [166 passed, 1 warning in 3.53s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "826177ad9f086f919e11970444239ecdd7657d041789c6c2b06542761a4cbbcc"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F01",
+      "status": "open",
+      "summary": "rebuild certifies complete after a `deduped` write whose winner_sig differs (rebuild.py:82-96,160) (src/menhir/services/scalar_state_service_rebuild.py:82-96, 160) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F02",
+      "status": "open",
+      "summary": "_projection_complete vs _rebuild_succeeded disagree on absent history `complete` (src/menhir/services/scalar_state_service_core.py:156-161) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F03",
+      "status": "open",
+      "summary": "incomplete-but-not-raising merge/unmerge counted as repaired (reconcile.py:75-89,144-154,240-247) (src/menhir/services/scalar_state_service_reconcile.py:75-89, 144-154, 240-247) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F04",
+      "status": "open",
+      "summary": "stale_skipped slot excluded from desired_slots so reconcile retires the concurrent winner (rebuild.py:61-72,129-143) (src/menhir/services/scalar_state_service_rebuild.py:61-72, 129-143); related #928 [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F05",
+      "status": "open",
+      "summary": "(a) missing list_scalar_history_views skips reconciliation yet complete=True; (b) mark_projection_repair_complete False silently drops the row from re (src/menhir/services/scalar_state_service_rebuild.py:291-303) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F06",
+      "status": "open",
+      "summary": "no test for deduped-winner mismatch or incomplete merge replay (tests/test_cf132_stale_skipped_completeness.py:129-220 (existing coverage)) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "91db71ce-8310-42c9-a30c-7ffec40cc693/F07",
+      "status": "open",
+      "summary": "facade docstring claims rebuild_scalar_projections clears projection_pending; audit details embed raw scalar value/retired_value (rebuild.py:69-70,93, (src/menhir/services/scalar_state_service.py:16-18) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "91db71ce-8310-42c9-a30c-7ffec40cc693",
+  "reviewed_at": "2026-12-16T06:37:37Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.3 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired via typed_scalar_service `_rebuild` lambdas (260-267, 330-335) and adapter-owned service; consumers observed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`count_match` forced off when counting disabled (scalar_state_service.py:100); history flag threaded in repair paths. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Bounded scans via `limit` throughout; no unbounded loop found in owned files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicated completion policy is finding #2 (counted there, not here). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Fold reads only materializable assertions (scalar_state_service.py:119); tier forced at perception (typed_scalar_persistence.py:158, 250). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No erasure-marker handling in owned files; rebuilds fold durable assertions only — erasure honoured upstream, not verifiable here.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.3/L5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.3/L5. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

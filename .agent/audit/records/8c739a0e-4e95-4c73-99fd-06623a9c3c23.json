@@ -1,0 +1,282 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "949518036c3cbb1e11787dd1dd0b58af1cc857c8",
+        "path": "src/menhir/config/__init__.py"
+      },
+      {
+        "blob": "9a4039d4de44fdeba19f33512f0e89316a3e06c9",
+        "path": "src/menhir/core/runtime.py"
+      },
+      {
+        "blob": "fbc7823234aba32df72d5846c570d13850d1d3fe",
+        "path": "src/menhir/core/runtime_preflight.py"
+      },
+      {
+        "blob": "e047016507d04bc0ef0a2a2614b8dc84f01a8f54",
+        "path": "src/menhir/core/runtime_preflight_capabilities.py"
+      },
+      {
+        "blob": "5cef4f49f6f2555a63c9ab7c1109a0d3d160a30d",
+        "path": "src/menhir/core/runtime_preflight_env.py"
+      },
+      {
+        "blob": "2ef8fa6fc9d780de4bf6d8387150bcf5675493e1",
+        "path": "src/menhir/core/runtime_preflight_providers.py"
+      },
+      {
+        "blob": "90225fb33506eabf2cf7180992022ea9c475bd5e",
+        "path": "src/menhir/infrastructure/embedding_dimensions.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "53bffdd3b2e086a4606ab9317b53cba745c1eb64",
+        "path": "src/menhir/infrastructure/providers.py"
+      },
+      {
+        "blob": "3744e5af915f5c72ec5c3d53c6085c22b01f9929",
+        "path": "tests/test_cli_up.py"
+      },
+      {
+        "blob": "52512698838c23867f51c9dfe910eff3a5b2d415",
+        "path": "tests/test_decision_timeline_extension.py"
+      },
+      {
+        "blob": "37ace8c64319c18741ad2181bd391b122920b2e9",
+        "path": "tests/test_degraded_startup.py"
+      },
+      {
+        "blob": "43600d3744b2371063b3b266425f9668d48bc191",
+        "path": "tests/test_env_file_and_neo4j_probe.py"
+      },
+      {
+        "blob": "d48f0bb08fb9f57dcff42b43510d45b83af31469",
+        "path": "tests/test_main_checks.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/up.py",
+      "src/menhir/core/__init__.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/core/runtime_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cli_up.py tests/test_decision_timeline_extension.py tests/test_degraded_startup.py tests/test_env_file_and_neo4j_probe.py tests/test_main_checks.py [87 passed, 8 skipped, 1 warning in 4.57s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "13ad779bcd49ca292a9a4514a8d9ff4f71b019344816c19766608eeae6ad7020"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F01",
+      "status": "open",
+      "summary": "runtime_preflight_env.py:25-27 `.resolve()` on both sides collapses a POSIX venv symlink so the system interpreter passes (src/menhir/core/runtime_preflight_env.py:25-27) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F02",
+      "status": "open",
+      "summary": "runtime_preflight.py:457,473-474 reranker_ready stays True with same URL and blank reranker chat_model; feeds bootstrap.py:221 reranker_enabled (src/menhir/core/runtime_preflight.py:457-474) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F03",
+      "status": "open",
+      "summary": "runtime_preflight.py:378-385 one shared credential probe for three providers (src/menhir/core/runtime_preflight.py:378-385, 422-428, 459-465) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F04",
+      "status": "open",
+      "summary": "runtime_preflight.py:329-330 embedding-dimension health exception only logs warning (src/menhir/core/runtime_preflight.py:322-348; src/menhir/infrastructure/graph_backend.py:890-903) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F05",
+      "status": "open",
+      "summary": "runtime_preflight.py:64-73 find_spec vs \"importable\" docstring (src/menhir/core/runtime_preflight.py:64-73) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F06",
+      "status": "open",
+      "summary": "_last_neo4j_status module global race (runtime_preflight.py:83,314) (src/menhir/core/runtime_preflight.py:83, 93-111, 276-277, 314-316) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F07",
+      "status": "open",
+      "summary": "_last_unlisted_models overwritten, not unioned (:172) (src/menhir/core/runtime_preflight.py:123, 167-184, 373-374, 492) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F08",
+      "status": "open",
+      "summary": "_should_bypass_local_auth prefix matching (src/menhir/core/runtime_preflight.py:40-42, 145-146, 167) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F09",
+      "status": "open",
+      "summary": "up to 3x 90s 503 polling (src/menhir/core/runtime_preflight.py:148, 187-190, 395-472; src/menhir/cli/up.py:377-390) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F10",
+      "status": "open",
+      "summary": "test gaps (tests/test_main_checks.py:102-194, 310-332; tests/test_env_file_and_neo4j_probe.py:135-165; tests/test_openai_credential_probe.py:38-133; tests/test_degraded_startup.py:46-98) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "8c739a0e-4e95-4c73-99fd-06623a9c3c23/F11",
+      "status": "open",
+      "summary": "triplicated provider dispatch (src/menhir/core/runtime_preflight.py:386-400, 421-455, 456-480) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "8c739a0e-4e95-4c73-99fd-06623a9c3c23",
+  "reviewed_at": "2026-12-16T14:13:53Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.2 at c49df407. Lanes (S6.1.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 8 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points exported via `core/__init__.py` and consumed by `cli/up.py`, `cli/__init__.py`, `core/runtime_init.py`, `core/runtime.py` (searched, not fully read). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F04, F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "503 retry loop bounded by 90s deadline (lines 148, 187–190); other errors fail fast into degraded snapshot rather than hanging. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory subjects/values handled in this lane; snapshot is runtime capability state only.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Distinct `ok`/`unauthorized`/`unreachable`/`unknown` statuses and credential outcomes surface in failures/report; caveat in finding 4 (health-check exception only a warning log). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory text read, rewritten, exported, or recalled in these files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace-scoped reads/writes in these files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time values; only `time.monotonic()` deadline for 503 polling (line 148).",
+      "verdict": "not_run"
+    }
+  ]
+}

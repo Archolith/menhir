@@ -1,0 +1,276 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e12b22ce712a1a1e7ab26d2cd3901ed6004c80f0",
+        "path": "src/menhir/core/runtime_saga.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "8ada2685262d4eadf369f44055deb0060f7a7bca",
+        "path": "src/menhir/core/runtime_startup.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "5d3839134cae095b0b8feb58b0620ea3412abd90",
+        "path": "src/menhir/mcp/tools/ops/force_scheduler_takeover.py"
+      },
+      {
+        "blob": "e7d5d78ffbd84aa42aedc2bdd9217a052f032c61",
+        "path": "src/menhir/mcp/tools/ops/pause_scheduler.py"
+      },
+      {
+        "blob": "9d01dc6c450f92183a2fee9d987385096c6a343d",
+        "path": "src/menhir/mcp/tools/ops/resume_scheduler.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "d070cfa64be1a2504dec1dc1594d9b11a34576c9",
+        "path": "src/menhir/services/maintenance_scheduler_core.py"
+      },
+      {
+        "blob": "9095aaab021ab6fb6fb929413b2921db73c056c1",
+        "path": "src/menhir/services/maintenance_scheduler_lease.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "301d26cfc0e8230b99870f9451869d48da451636",
+        "path": "src/menhir/services/maintenance_scheduler_startup.py"
+      },
+      {
+        "blob": "81b0c12d211e41f30448da5336418798896bde58",
+        "path": "src/menhir/services/projection_reconciliation.py"
+      },
+      {
+        "blob": "b2b8a720842c2e59400e2b1b2454aa0b79275cf4",
+        "path": "src/menhir/services/projection_upgrade.py"
+      },
+      {
+        "blob": "bd14fe4dfe2a2d21d0eac3997312419fd90655aa",
+        "path": "src/menhir/services/verifier_sync.py"
+      },
+      {
+        "blob": "171ca0e2c4ef84e0b59f12a427b66da0eb05976a",
+        "path": "tests/test_cf240_scheduler_stop_start_race.py"
+      },
+      {
+        "blob": "1d64abe91989470ec2031dcdba177e23fc5c3b55",
+        "path": "tests/test_cf241_force_takeover_overlap.py"
+      },
+      {
+        "blob": "b9e718c2b3730c787bc201f165834eb325bbec6b",
+        "path": "tests/test_high_wave6_scheduler_authz.py"
+      },
+      {
+        "blob": "0e05b3ebcb94c27357659a0516bddf59bf50ad6d",
+        "path": "tests/test_scheduler_lease_standby.py"
+      },
+      {
+        "blob": "ba0820f61e2cfdaac420dd167aa650d7290452fb",
+        "path": "tests/test_scheduler_lease_wiring.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/core/runtime_shutdown.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/maintenance_scheduler_jobs.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf240_scheduler_stop_start_race.py tests/test_cf241_force_takeover_overlap.py tests/test_scheduler_lease_wiring.py tests/test_scheduler_lease_standby.py tests/test_high_wave6_scheduler_authz.py [55 passed, 1 warning in 7.18s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "c90bc0056585e8b784be94cbb9ce2d62cb65912336ffcb46eeea68af506f402f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F01",
+      "status": "open",
+      "summary": "runtime_scheduler.py:196-200 artifact reconcile spawned even when the lease is not held (src/menhir/core/runtime_scheduler.py:196-200) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F02",
+      "status": "open",
+      "summary": "initial `start()` store error leaves `_want_running` True with no standby (src/menhir/services/maintenance_scheduler.py:372-391; src/menhir/services/maintenance_scheduler_startup.py:29-41) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F03",
+      "status": "open",
+      "summary": "authz test file does not pin the three scheduler tools (tests/test_high_wave6_scheduler_authz.py (whole file)) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F04",
+      "status": "open",
+      "summary": "status_snapshot per lane job and sync fetch on loop (src/menhir/services/maintenance_scheduler_lease.py:49-55; src/menhir/core/runtime_scheduler.py:181) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F05",
+      "status": "open",
+      "summary": "takeover deferral cap uses our lease duration (src/menhir/services/maintenance_scheduler_lease.py:96-108) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4/F06",
+      "status": "open",
+      "summary": "takeover reason unsanitized in logs (src/menhir/mcp/tools/ops/force_scheduler_takeover.py:35-52; src/menhir/services/maintenance_scheduler.py:360-370) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "daff1f95-11ca-4dce-b7a7-b51a5c0e61d4",
+  "reviewed_at": "2026-12-16T14:25:51Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.1 at c49df407. Lanes (S6.4.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Tools registered in OPS_TOOLS (ops/__init__.py:59-61); `_start_scheduler` wired from runtime init; standby/lease paths reachable via backend pause/resume/force-takeover. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lease row is the single admission record; duplicate projection workers rejected (maintenance_scheduler.py:318-324); no record creation in owned files beyond lease rows. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Backend pause/resume/force-takeover signatures match tool calls (backend_runtime_admin_ops.py:286-323); lease store protocol used consistently in owned files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 6: runtime defaults for scalar threshold/perceiver/approximate disagree with dataclass and settings defaults.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 12: 60+-name compatibility re-export block in maintenance_scheduler.py:73-136 couples importers to internals.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 6: dataclass comments state defaults (scalar_approximate \"default off\", threshold 2/3) that the runtime construction path overrides.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory evidence, subject, or value claims in owned files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 2, 8: takeover tool can report `takeover_applied: True` when no force-acquire occurred; pause of a standby scheduler is indistinguishable from not-running.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Owned files perform no memory reads feeding a model/rewrite/export; erasure jobs are only registered by name (maintenance_scheduler.py:311-315), implementations live outside this lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Owned files contain no namespace-scoped reads or writes; scheduler lease and jobs are global by design. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "`_lease_is_provable` is monotonic-deadline based (lease.py:140-156); displaced-owner expiry is converted via remaining wall-clock interval and capped (lease.py:103-108), subject to finding 9. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

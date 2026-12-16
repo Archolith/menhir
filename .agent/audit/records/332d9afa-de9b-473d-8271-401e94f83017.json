@@ -1,0 +1,272 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d97274eb89de907c110c19ea6cdc3132db4730e5",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "068456d85b81378a40faf0a8770191eebfc92630",
+        "path": "src/menhir/core/backend_protocol_telemetry.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "737ea846594b243dc00554a6de6cedf5d39552c0",
+        "path": "src/menhir/infrastructure/memory_queries_overview.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "560b956ded299576ca387c9d9c3797c60591bcf0",
+        "path": "src/menhir/infrastructure/telemetry/__init__.py"
+      },
+      {
+        "blob": "a3468c37f8b0a82d92449cb39c96b3a51266c8d9",
+        "path": "src/menhir/infrastructure/telemetry/helpers.py"
+      },
+      {
+        "blob": "09a7071a1779bcd68c04cd934f481266516ee074",
+        "path": "src/menhir/infrastructure/telemetry/operator_warnings_store.py"
+      },
+      {
+        "blob": "73303658b39f70ce62fec991163f6152f80e7b6a",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "d8e7b578167b893785f6edaca8e23e98f7ad10bd",
+        "path": "src/menhir/mcp/formatters_warnings.py"
+      },
+      {
+        "blob": "67e62091338e4931ff166f69f2e6a864b34ecf98",
+        "path": "src/menhir/mcp/tools/ops/acknowledge_warning.py"
+      },
+      {
+        "blob": "95daa18ec0688c96e834d49bd3336fc37b77dccf",
+        "path": "tests/mcp/test_error_contract_ops.py"
+      },
+      {
+        "blob": "228a2b7b606b129afa2455263b9a22cfba0aa174",
+        "path": "tests/test_conflict_operator_warning.py"
+      },
+      {
+        "blob": "57d7ec67497886ca56abef1eb47053f34be9eb14",
+        "path": "tests/test_operator_warnings.py"
+      },
+      {
+        "blob": "c4430bdb78a721b421ef4b259d115624b0a000cf",
+        "path": "tests/test_operator_warnings_followups.py"
+      },
+      {
+        "blob": "2552a5398bb94a79bf132b53f45f9811aa01a79e",
+        "path": "tests/test_sidecar_inventory_coverage.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/telemetry/__init__.py",
+      "src/menhir/infrastructure/telemetry/store.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_operator_warnings.py tests/test_operator_warnings_followups.py tests/test_conflict_operator_warning.py tests/test_sidecar_inventory_coverage.py tests/mcp/test_error_contract_ops.py [104 passed, 4 skipped, 1 warning in 5.02s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "8f9659cd17a545c68359de68592e697f49c0a97ec7747cb63c57f10abc67297d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F01",
+      "status": "open",
+      "summary": "unknown newest timestamp keeps ack open (store:264-269) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,33-45; src/menhir/infrastructure/memory_queries_overview.py:38-53,188,197-199) [P2]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F02",
+      "status": "open",
+      "summary": "future-dated watermark suppresses later failures (operator_warnings_store.py:264-269; admin_ops:520) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,310-322,324-342; src/menhir/core/backend_runtime_admin_ops.py:518-522; src/menhir/infrastructure/memory_queries_overview.py:116-117,134-143) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F03",
+      "status": "open",
+      "summary": "benchmark branch bypasses pinned redaction (formatters_warnings.py:252-254, legacy entry at :75-80) (src/menhir/mcp/formatters_warnings.py:75-81,249-256) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F04",
+      "status": "open",
+      "summary": "non-durable ack unpinned (admin_ops:514-530) (src/menhir/core/backend_runtime_admin_ops.py:514-530; src/menhir/infrastructure/telemetry/operator_warnings_store.py:111-137) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F05",
+      "status": "open",
+      "summary": "empty tier fails open in redaction (src/menhir/infrastructure/telemetry/operator_warnings_store.py:221-240; src/menhir/core/request_context.py:91-94) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F06",
+      "status": "open",
+      "summary": "module docstring omits conflicts (store:1) (src/menhir/infrastructure/telemetry/operator_warnings_store.py:1) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F07",
+      "status": "open",
+      "summary": "no tests for future/unparseable newest or pinned benchmark (tests/test_operator_warnings.py:207-214; tests/test_conflict_operator_warning.py:60-74; tests/test_operator_warnings_followups.py:415-423) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "332d9afa-de9b-473d-8271-401e94f83017/F08",
+      "status": "open",
+      "summary": "acked False while acked_by shown when watermark None (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269,271-286,310-322) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "332d9afa-de9b-473d-8271-401e94f83017",
+  "reviewed_at": "2026-12-16T07:51:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.2.6 at c49df407. Lanes (S4.2.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.2.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Tool registered in ops/__init__, operator tier in tool and `_OP_TIER_OPERATOR`, sink enabled via `enable_operator_warning_persistence` in runtime_init No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Incident pinning, reopen reset and active-only ack verified in store SQL No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Reopen/reset and sink reload-after-resolve tested; restart test passes by code inspection No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #5 (actor attribution)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Protocol/client/runtime agree on kind/subject/actor; runtime-only `_fresh` is additive No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Sink -> shared `telemetry_store`, mixin composed into `McpTelemetryStore`, schema initialised in `_ensure_ready` No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #9",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Redaction is a single shared function reused by backend and formatter mirror; no duplicated policy found No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Warnings carry counts/timestamps from the overview aggregate, not model text; subject/time scope is explicit No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Sink failures log kind/subject only; overview failure keeps last count at debug level No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Warning rows hold kind/subject/timestamps/actor only; table columns are listed in erasure_inventory, no memory text copied No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    }
+  ]
+}

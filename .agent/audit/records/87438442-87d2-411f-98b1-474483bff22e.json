@@ -1,0 +1,406 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "62d1315d12a98a8aea89f79a748282594039e553",
+        "path": "src/menhir/api/route_tools.py"
+      },
+      {
+        "blob": "d218c6a59fecd5bb9e6b13b9728309e1bd5b1f29",
+        "path": "src/menhir/api/routes.py"
+      },
+      {
+        "blob": "df491ac79068a9016529817b13b2adb17a0ad0e9",
+        "path": "src/menhir/api/routes_admin.py"
+      },
+      {
+        "blob": "97e3d1141691ba5bb8a6f293f1aeb59e112206dd",
+        "path": "src/menhir/api/routes_bootstrap.py"
+      },
+      {
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2",
+        "path": "src/menhir/api/routes_core.py"
+      },
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "de92c702a5b6a739177acac4c45754f3bfb6b200",
+        "path": "src/menhir/api/routes_ingest.py"
+      },
+      {
+        "blob": "09d75d665d97aa1326b3d6529a5468ca63e35f0b",
+        "path": "src/menhir/api/routes_mutations.py"
+      },
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "d8e846238c8a88236addb4fa1d781dd51fb3615e",
+        "path": "src/menhir/api/routes_support.py"
+      },
+      {
+        "blob": "ebb98c216bec92bd4ada0a8a562e5e6cdcbca140",
+        "path": "src/menhir/api/routes_support_admin.py"
+      },
+      {
+        "blob": "480d170f07b84c60a8becfee8d58adb163fb5c06",
+        "path": "src/menhir/api/routes_support_context.py"
+      },
+      {
+        "blob": "ae6f2d33d0dc00ef1ce52eb7723f9ebcb0626e50",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "c424d26f84894950cb1ee50ae3f4a4a837a1befa",
+        "path": "src/menhir/api/routes_support_recall.py"
+      },
+      {
+        "blob": "f570ceec67b78f6f1b1f81103d4142b6dc4145d5",
+        "path": "src/menhir/api/routes_support_status.py"
+      },
+      {
+        "blob": "a5e194a2c55766df03225703c375582fdcb70d41",
+        "path": "src/menhir/api/routes_support_tool_events.py"
+      },
+      {
+        "blob": "e6765dda8e4442d95818988a1bf6248ecc1f59ff",
+        "path": "src/menhir/api/routes_system.py"
+      },
+      {
+        "blob": "6aeccac1b0bea3a8ef0eb426a628b4d251c32eb6",
+        "path": "src/menhir/api/routes_tool_events.py"
+      },
+      {
+        "blob": "66cf49b9fe37a6e3960e03729c3073ec5d3e2bc5",
+        "path": "src/menhir/api/scrub_route.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "35d8bee40201db6bec796a9d29403896dab4e0c2",
+        "path": "src/menhir/tiers.py"
+      },
+      {
+        "blob": "1413060d4ddd1847440b7cec121148e71ea7c893",
+        "path": "tests/test_api_routes.py"
+      },
+      {
+        "blob": "70b1a871470fcfee80b6ad17c1cd890a58db9b8a",
+        "path": "tests/test_api_tier_enforcement.py"
+      },
+      {
+        "blob": "0c33474a7b6aea2ac3a1cfe364f8b3f623eab1c4",
+        "path": "tests/test_cf95_backend_invoke_body_not_logged.py"
+      },
+      {
+        "blob": "2ad91edc3d0cc711f517af16ec702069ca5e8f93",
+        "path": "tests/test_phase3_run_lane_failure.py"
+      },
+      {
+        "blob": "a4fee627ad00cdf4d72f2d83d362b7ab196566bd",
+        "path": "tests/test_ready_stats_contract.py"
+      },
+      {
+        "blob": "ebcba3d3372f90a6b2c1e5d426f73af546c6c909",
+        "path": "tests/test_recall_query_log.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_bootstrap.py",
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/api/routes_support_admin.py",
+      "src/menhir/api/routes_tool_events.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/explorer/explorer_app_helpers.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_api_routes.py tests/test_api_tier_enforcement.py tests/test_cf95_backend_invoke_body_not_logged.py tests/test_ready_stats_contract.py tests/test_recall_query_log.py tests/test_phase3_run_lane_failure.py [135 passed, 2 warnings in 7.90s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "cd18b82ef2b7f3b896327cf862643f336017e29b0bc49ffe4e33e7f75c297cd3"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F01",
+      "status": "open",
+      "summary": "TypeError from malformed kwargs maps to 500 (routes_handlers.py:439-470) (src/menhir/api/routes_handlers.py:439-470) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F02",
+      "status": "open",
+      "summary": "destructive-op audit recorded before outcome (routes_mutations.py:20-21 etc.) (src/menhir/api/routes_mutations.py:20-21; src/menhir/api/routes_handlers.py:264, :435-436, :496, :550) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F03",
+      "status": "open",
+      "summary": "phase3 reset delete then purge not atomic, raw namespace (src/menhir/api/routes_handlers.py:267-271) [P3]; see also S6.1.5 F01 (same defect (namespace whitespace is stripped for the refusal check but the raw value is used downstream))"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F04",
+      "status": "open",
+      "summary": "REST delete_memory flattens outcome to bool (routes_mutations.py:23-28) (src/menhir/api/routes_mutations.py:23-28) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F05",
+      "status": "open",
+      "summary": "recall query-log rows with NULL namespace not purged by namespace erasure (routes_recall.py:29-44; erasure_inventory.py:214-224, NAMESPACE_KEYED on `namespace`) (src/menhir/api/routes_recall.py:29-44) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F06",
+      "status": "open",
+      "summary": "no per-namespace mutual exclusion in phase3/run (src/menhir/api/routes_handlers.py:52-194 (phase3_run_impl, no lock/lease at this layer)) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F07",
+      "status": "open",
+      "summary": "flag then fetch failure -> 500 (routes_mutations.py:72-81) (src/menhir/api/routes_mutations.py:72-81) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F08",
+      "status": "open",
+      "summary": "sequential counter_history per row in /views (routes_handlers.py:225-243) (src/menhir/api/routes_handlers.py:225-243) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F09",
+      "status": "open",
+      "summary": "unbounded scalar offset (src/menhir/api/routes_recall.py:219, :250) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F10",
+      "status": "open",
+      "summary": "turn_text strip untested (routes_recall.py:234-240) (tests/test_api_routes.py:267-274; src/menhir/api/routes_recall.py:234-240) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F11",
+      "status": "open",
+      "summary": "`_require_tier` unknown required tier defaults to rank 0 (routes_support_core.py:24-30) (src/menhir/api/routes_support_core.py:24-30) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F12",
+      "status": "open",
+      "summary": "unpinned whitespace body namespace returned raw (routes_support_core.py:172-173) (src/menhir/api/routes_support_core.py:141-174) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F13",
+      "status": "open",
+      "summary": "caller-asserted x-menhir-user-id/session-id when no session bound (:122-129) (src/menhir/api/routes_support_core.py:122-129) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F14",
+      "status": "open",
+      "summary": "_service_payload \"ok\" vs _capability_payload all-False for capabilities None (:62-80, 97-108) (src/menhir/api/routes_support_core.py:62-80, 97-108) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F15",
+      "status": "open",
+      "summary": "many bare str/dict fields unbounded (routes_support_context.py:23,54,115,117; recall:47) (src/menhir/api/routes_support_context.py:23,54,115,117; src/menhir/api/routes_support_recall.py:19-20,47,173,226-232) [P3]; related #1282"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F16",
+      "status": "open",
+      "summary": "Phase3RunRequest.call_budget unbounded/negative (routes_support_status.py:67) (src/menhir/api/routes_support_status.py:63-67) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F17",
+      "status": "open",
+      "summary": "min_length/Literal gaps (src/menhir/api/routes_support_recall.py:15; src/menhir/api/routes_support_context.py:99-100,140-141; src/menhir/api/routes_support_status.py:64) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F18",
+      "status": "open",
+      "summary": "test gaps (tests/test_api_tier_enforcement.py:28-76 (coverage gap for routes_support_core.py:24-30,141-174; routes_support_status.py:67)) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F19",
+      "status": "open",
+      "summary": "destructive-op audit failure swallowed silently (:33-48) (src/menhir/api/routes_support_core.py:33-48) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F20",
+      "status": "open",
+      "summary": "occurred_at unvalidated str (src/menhir/api/routes_support_context.py:48,105) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F21",
+      "status": "open",
+      "summary": "unknown backend op -> bare RuntimeError -> 500 (routes_handlers.py:387-388) (src/menhir/api/routes_handlers.py:388-389) [P3]; duplicate of #1306"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F22",
+      "status": "open",
+      "summary": "empty bound tier skips `_require_tier` (src/menhir/api/routes_support_core.py:25-26) [P3]; duplicate of #1306"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "87438442-87d2-411f-98b1-474483bff22e/F23",
+      "status": "open",
+      "summary": "RecallRequest.query / TurnEvidenceRequest.text unbounded (src/menhir/api/routes_support_recall.py:15; src/menhir/api/routes_support_context.py:99) [P3]; duplicate of #1282"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "87438442-87d2-411f-98b1-474483bff22e",
+  "reviewed_at": "2026-12-16T14:16:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.7 at c49df407. Lanes (S6.1.7-L1, S6.1.7-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.1.7-L1] All routes register on the shared router via facade imports (routes.py:99-114); router carries `enforce_route_tool_allowlist` dependency (routes_core.py:19) [S6.1.7-L2] Models/helpers are the documented entry points (RecallRequest, TurnEvidenceRequest, _resolve_namespace) re-exported for route registration; no dead entry point found in lane files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F12, F16, F17, F21.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F11, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F03, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.1.7-L1] Settings→chat/embedder construction in phase3_run_impl (:70-93) and runtime→backend wiring (:420) observed; ready/stats reflect capabilities (routes_system.py:41-55, routes_mutations.py:104-115) [S6.1.7-L2] _get_backend (routes_support_core.py:111-119) visibly constructs RuntimeProvider from runtime_ctx.built/session and wraps it. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08, F09, F15, F16, F23.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.1.7-L1] Finding #13 [S6.1.7-L2] No duplicated policy beyond finding #5's payload inconsistency, counted under A08.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.1.7-L2] Finding #10: EpisodeAdmissionRequest accepts empty/unverified caller ids (docstring at :133-138 admits server cannot verify).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04, F14, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F20.",
+      "verdict": "fail"
+    }
+  ]
+}
