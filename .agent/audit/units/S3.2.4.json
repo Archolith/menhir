@@ -30,7 +30,7 @@
     },
     {
       "id": "I2",
-      "text": "related_attributes(lead, other) is False when either name is missing or empty, when the names are identical, or when the lead has no content nouns. Otherwise it is True exactly when every content noun of the lead is among the content nouns of the other (a subset test, so it is not symmetric): bike relates to bike_purchase, reading_goal does not relate to reading_session. KNOWN LIMIT, documented in the module: same-noun but different quantities still relate (page / page_count, leadership_position_count / women_leadership_position_count)."
+      "text": "related_attributes(lead, other) is False when either name is missing or empty, when the names are equal ignoring case and surrounding whitespace, or when the lead has no content nouns. Otherwise it is True exactly when every content noun of the lead is among the content nouns of the other (a subset test, so it is not symmetric): bike relates to bike_purchase, reading_goal does not relate to reading_session. KNOWN LIMIT, documented in the module: same-noun but different quantities still relate (page / page_count, leadership_position_count / women_leadership_position_count)."
     },
     {
       "id": "I3",
