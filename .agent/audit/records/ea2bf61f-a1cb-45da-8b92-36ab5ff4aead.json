@@ -1,0 +1,246 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "eac245f46569e095fd8db4f36c3c9daf864ea96d",
+        "path": "src/menhir/domain/scalar_identity.py"
+      },
+      {
+        "blob": "72fccabd55735b28624e8f3d640a6265ad8c7c68",
+        "path": "src/menhir/services/compositional_scalar_identity.py"
+      },
+      {
+        "blob": "b85f5fddb510e917d2ac332e9bab07f5d8e732b2",
+        "path": "src/menhir/services/structural_scalar_composer.py"
+      },
+      {
+        "blob": "39a8376dc44cd0bcefbf440afe27ca78d773779c",
+        "path": "src/menhir/services/structural_scalar_composer_constants.py"
+      },
+      {
+        "blob": "8e7c33eb762a05abfda0bff069ffa3f4f7f2d363",
+        "path": "src/menhir/services/structural_scalar_composer_rules.py"
+      },
+      {
+        "blob": "18184a27c7cad7051ca69e8759c14e009a131fe5",
+        "path": "src/menhir/services/structural_scalar_composer_safety.py"
+      },
+      {
+        "blob": "46c5bf33bdb2828c0d769fae7965fe7418e1aad3",
+        "path": "src/menhir/services/typed_scalar_rules_binding.py"
+      },
+      {
+        "blob": "acce77564370ea5e5a8d5c1c70db0912c0ff7c13",
+        "path": "tests/test_cf92_clock_value_contracts.py"
+      },
+      {
+        "blob": "7e219f4f2ec749b6e448a88757b8c51e35a83392",
+        "path": "tests/test_compositional_scalar_identity.py"
+      },
+      {
+        "blob": "7cc25f3746314c1d47e2a21fd272e2a60fcf3d92",
+        "path": "tests/test_compositional_scalar_structural.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/research_scalar_adapter.py",
+      "src/menhir/services/research_scalar_dependency_rules.py",
+      "src/menhir/services/research_scalar_isolated_adapter.py",
+      "src/menhir/services/research_scalar_isolated_adapter_cues.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf92_clock_value_contracts.py tests/test_compositional_scalar_identity.py tests/test_compositional_scalar_structural.py [165 passed, 1 warning in 2.50s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "660b99f9f9b4507ed9408e6e7fc5f4d909efe1ff041add2260033361e36d542c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F01",
+      "status": "open",
+      "summary": "Composer raises instead of abstaining (structural_scalar_composer.py:215-223, :164; scalar_identity.py:122-125) (src/menhir/services/structural_scalar_composer.py:215-223) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F02",
+      "status": "open",
+      "summary": "Docstring claims COMPOSITION_VERSION namespacing cannot be mixed, but the field is caller-settable (compositional_scalar_identity.py:57-58; scalar_ide (src/menhir/services/compositional_scalar_identity.py:57-58) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F03",
+      "status": "open",
+      "summary": "Whitespace-only/untrimmed value accepted on direct construction (scalar_identity.py:116-117) (src/menhir/domain/scalar_identity.py:116-117) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F04",
+      "status": "open",
+      "summary": "`when` copied verbatim, no normalization or future check (compositional_scalar_identity.py:97) (src/menhir/services/compositional_scalar_identity.py:97) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F05",
+      "status": "open",
+      "summary": "Missing tests for finding 1/3, I7 counts, ambiguous branch (tests/test_compositional_scalar_identity.py:1-188) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F06",
+      "status": "open",
+      "summary": "Private-name cross-module imports (structural_scalar_composer.py:47-58 etc.) (src/menhir/services/structural_scalar_composer.py:47-58) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F07",
+      "status": "open",
+      "summary": "Abstain receipt always has checks=() (structural_scalar_composer.py:116-129) (src/menhir/services/structural_scalar_composer.py:116-129,234) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead/F08",
+      "status": "open",
+      "summary": "Gate vs builder subject normalization disagree (structural_scalar_composer.py:164) (src/menhir/services/structural_scalar_composer.py:164) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "ea2bf61f-a1cb-45da-8b92-36ab5ff4aead",
+  "reviewed_at": "2026-12-16T06:37:30Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.1.6 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.1.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points exist and are consumed only by the research cluster (research_scalar_adapter.py:274, research_scalar_isolated_adapter.py:252); unwired-by-design per responsibility, no production consumer claimed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure functions over frozen dataclasses and an immutable _RULES tuple; no shared mutable state, deterministic replay pinned by test_structural_composition_is_deterministic_and_replay_stable. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable steps, persistence, or retry surface in this unit; failure is a returned abstention (except finding #1). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Provenance source_key must exactly equal build_source_key(...) (scalar_identity.py:70-73); grounding must match exactly once at exact offsets (structural_scalar_composer.py:149-157). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.6/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Structural gate and builder share the same SELF_TOKENS/SELF_SUBJECT_DISPLAY from typed_scalar_rules_binding.py:35-39; no backend interface in this unit. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No settings surface; canonical_self is threaded caller-to-builder (structural_scalar_composer.py:219, research_scalar_adapter.py:275). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.6/L10. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Unit consumes caller-supplied source_text/proposal only; no erasing_ops/marker check exists in-unit and no memory read feeds it directly",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace parameter or store access in-unit; identity carries no namespace field and semantic_key deliberately excludes provenance (scalar_identity.py:145-153)",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}

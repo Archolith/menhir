@@ -1,0 +1,222 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "0d0830d8e7ea3908a4e28068afbfa5819ac79fa9",
+        "path": "src/menhir/services/typed_scalar_rules.py"
+      },
+      {
+        "blob": "fe7eef4b5e7ccb3caa481e54fa30ecd9f777ba71",
+        "path": "src/menhir/services/typed_scalar_rules_commit.py"
+      },
+      {
+        "blob": "1fb74168339a89f461e8ec7fd818976febbe794e",
+        "path": "src/menhir/services/typed_scalar_rules_gate.py"
+      },
+      {
+        "blob": "7ffb90127b5114c2aed7f463b8448b3365aa849b",
+        "path": "src/menhir/services/typed_scalar_rules_parse.py"
+      },
+      {
+        "blob": "46ea0c01b0670b86e3afc4ecd3c24ff9ec51dfdd",
+        "path": "tests/test_gate_aligned_attribute_canon.py"
+      },
+      {
+        "blob": "e6a16403ac8942a169215ca1a7c7b57c6a68f121",
+        "path": "tests/test_gate_kind_split_564.py"
+      },
+      {
+        "blob": "8317e47d0a45df5e747e429be8b297f6301c7c3c",
+        "path": "tests/test_gate_relaxations.py"
+      },
+      {
+        "blob": "b4dec4e08e29d989558698ba961dc9f9c3bd6684",
+        "path": "tests/test_scalar_threshold_setting.py"
+      },
+      {
+        "blob": "6dc65d978ec33baa4cf91e6f4c60c10b559b1ca6",
+        "path": "tests/test_typed_scalar_gate.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/typed_scalar_rules.py",
+      "src/menhir/services/typed_scalar_rules_parse.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_gate_aligned_attribute_canon.py tests/test_gate_kind_split_564.py tests/test_gate_relaxations.py tests/test_scalar_threshold_setting.py tests/test_typed_scalar_gate.py [84 passed, 1 warning in 2.58s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "67d4ecaeba57e72f0122bfe4f07f7382ba9756ce674b089b8a81205c49847bc2"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "94457753-d8f6-4003-9fb8-278d6794e1b0/F01",
+      "status": "open",
+      "summary": "empty or inverted non-negative span commits (commit.py:199 checks `< 0` only; docstring 54-56 says never commit without a located span) (src/menhir/services/typed_scalar_rules_commit.py:199) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "94457753-d8f6-4003-9fb8-278d6794e1b0/F02",
+      "status": "open",
+      "summary": "align_spans decision order is grouped-then-singletons, docstring says first-seen order (gate.py:330-332 vs commit.py:58) (src/menhir/services/typed_scalar_rules_gate.py:330-333) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "94457753-d8f6-4003-9fb8-278d6794e1b0/F03",
+      "status": "open",
+      "summary": "`_readable_vote` docstring says unknown shapes returned unchanged; code always replaces \\x1f (gate.py:383-395) (src/menhir/services/typed_scalar_rules_gate.py:383-395) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "94457753-d8f6-4003-9fb8-278d6794e1b0/F04",
+      "status": "open",
+      "summary": "no test pins I1 order (validate threshold before k==0 return); test at 190-196 uses non-empty samples, k==0 tests use default threshold (tests/test_typed_scalar_gate.py:49-50, 190-196) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "94457753-d8f6-4003-9fb8-278d6794e1b0/F05",
+      "status": "open",
+      "summary": "abstained aligned decision source_key = members[0] (sample-order dependent); only commit path recomputes (commit.py:132 vs 197) (src/menhir/services/typed_scalar_rules_commit.py:132, 149-153, 160-164, 200-204) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "94457753-d8f6-4003-9fb8-278d6794e1b0",
+  "reviewed_at": "2026-12-16T06:37:26Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.1.3 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.1.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Facade re-export at typed_scalar_rules.py:160 and service forwarding pinned by tests/test_gate_relaxations.py:257-285. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Threshold-first, denominator k, scatter-before-tie, negative-span veto all confirmed in code. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure function, no shared state; order-dependence of abstained keys is finding #5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable steps in lane; nothing persisted or bound. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Sentinels excluded from winning but kept in distribution; joint identity vote never synthesizes a pair. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No logging or IO in lane; distribution carries vote labels by design for the audit trail. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No backend/adapter surface in lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Threshold and reconcile plumbing pinned by tests/test_scalar_threshold_setting.py and test_gate_relaxations.py PLUMBING lists. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.3/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Single gate implementation; facade re-exports privates but that is outside owns. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Vote includes subject/attribute/scope/value_kind/unit/operation/value/when; aligned span is an exact substring of a winner quote. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Every group yields a decision with veto, reason, agreement, k and full distribution; no silent skips. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No reads feeding a model, rewrite, export or recall in lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No reads or writes in lane; episode_uuid grouping only. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Gate votes on `when` verbatim with no now-bound; temporal disposition lives in the watched parse file, not executed here",
+      "verdict": "not_run"
+    }
+  ]
+}

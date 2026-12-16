@@ -1,0 +1,227 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "f573ddec8c63e5b7d794c0de371e2a6d0dd2260f",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "49a0dc4940c42d6a69d3cdcfc1aa94e545e41313",
+        "path": "src/menhir/services/typed_scalar_rules_grounding.py"
+      },
+      {
+        "blob": "9078db187e068558cb3fdec04436b5add78d1106",
+        "path": "src/menhir/services/typed_scalar_rules_semantics.py"
+      },
+      {
+        "blob": "7416bb6fb8ef06518e1a84406e808eaea8d004c2",
+        "path": "src/menhir/services/typed_scalar_rules_temporal.py"
+      },
+      {
+        "blob": "1360f5520e3ea39dc803545a6e75a24e8201fa47",
+        "path": "tests/test_approximate_operation_readers.py"
+      },
+      {
+        "blob": "91d8b8ead76c1f9f8b9abdd10c01768f25816b1b",
+        "path": "tests/test_approximate_operation_writer.py"
+      },
+      {
+        "blob": "8122888a8901e7f398f09017dd043b7f68d7a0f9",
+        "path": "tests/test_nonveridical_extraction_guards.py"
+      },
+      {
+        "blob": "4cb9384e5ac2bc3c0930d0cd7217813570768af5",
+        "path": "tests/test_scalar_hedged_abstention.py"
+      },
+      {
+        "blob": "249b650b629b1acab193cd13a6e319679b1d21f7",
+        "path": "tests/test_scalar_source_grounding_411.py"
+      },
+      {
+        "blob": "0c153dd5ebee496af85552cfe978cda09ce70c7d",
+        "path": "tests/test_scalar_temporal_matrix.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/typed_scalar_rules.py",
+      "src/menhir/services/typed_scalar_rules_binding.py",
+      "src/menhir/services/typed_scalar_rules_parse.py",
+      "src/menhir/services/typed_scalar_rules_proposal.py",
+      "src/menhir/services/typed_scalar_rules_source.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_approximate_operation_readers.py tests/test_approximate_operation_writer.py tests/test_nonveridical_extraction_guards.py tests/test_scalar_hedged_abstention.py tests/test_scalar_source_grounding_411.py tests/test_scalar_temporal_matrix.py [182 passed, 1 warning in 3.44s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "ae358fea9cb16b551c99aa5175f716c45675fb19108a41ac36c2550e88e6aa39"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "3ed94827-4380-46e0-b3bc-f460a1e4bbbf/F01",
+      "status": "open",
+      "summary": "negation on a later token of a multi-token attribute is never examined: `_attribute_positions('cat_allergy', 'I have cats but no allergy.')` -> [7] (o (src/menhir/services/typed_scalar_rules_grounding.py:360-377, 446-469) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ed94827-4380-46e0-b3bc-f460a1e4bbbf/F02",
+      "status": "open",
+      "summary": "`_CORRECTION_NOT_RE` matches \"not sure,\" -> classify_absolute_semantics returns 'correction' (src/menhir/services/typed_scalar_rules_semantics.py:60, 75) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ed94827-4380-46e0-b3bc-f460a1e4bbbf/F03",
+      "status": "open",
+      "summary": "'5m of cable' grounds 5,000,000 and not 5 (src/menhir/services/typed_scalar_rules_grounding.py:139-163) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "3ed94827-4380-46e0-b3bc-f460a1e4bbbf/F04",
+      "status": "open",
+      "summary": "no test with negation on a later attribute token or 'not sure,' (tests/test_scalar_source_grounding_411.py:65-158) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3ed94827-4380-46e0-b3bc-f460a1e4bbbf",
+  "reviewed_at": "2026-12-16T06:37:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.1.2 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.1.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired: parse calls `_approximate_relabel`/`is_ambiguous_exact`/`resolve_temporal_disposition`/`_scalar_source_mismatch` (typed_scalar_rules_parse.py:374-414); `classify_absolute_semantics` called at bind/persist (typed_scalar_rules_binding.py:347, typed_scalar_persistence.py:259). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "All lane functions are pure/deterministic over (span, value, operation); `advisory_subject_uuid` is source_key-stable (semantics:44-46), so re-perception is idempotent. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "`_attributed_drop` (grounding:479-489) marks unclean except span-judgement reasons; no durable-step ordering lives in this lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No logging, namespace, or disclosure surface in these modules; sentinel subject is a hash-derived key, not raw text (semantics:44-46). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "`_approximate_relabel` agrees with `validate_value` for `APPROXIMATE_OPERATION` (semantics:347-350; typed_assertion.py:238-246). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Approximate flag gates relabel at the parse caller (typed_scalar_rules_parse.py:374); flag-off path still drops via `is_ambiguous_exact`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is bounded by span/content length; regexes are module-level compiled (grounding:140-145, semantics:88-110, temporal:37-70). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.2/L7. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.2/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Drops carry distinct reason strings (`value_not_in_span`, `hedged_value`, `negated_value`, `temporal_*`) via the drop seam; no sensitive text logged in-lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No reads feeding a model/rewrite/export in this lane; functions consume already-grounded spans. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace reads or writes in-lane; all functions are namespace-agnostic pure span checks. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Explicit future source dates persist as `valid_at` but the as-of fold keeps them inactive until due (tests/test_scalar_temporal_matrix.py:150-173); model `when` is never persisted (temporal:165-174). No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
