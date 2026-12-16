@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S3.4.3",
+  "title": "Assertion pipeline",
+  "responsibility": "Run the observe -> rank -> decide handoff for one query: evaluate every candidate with the oracle executor, rank with the combiner, build a WardenContext per ranked candidate from the oracle packet, the query and candidate scopes and the candidate's recorded conflict metadata, run the warden chain, and bucket the results into admitted, flagged and refused AdmissionResults with score and reason. It also resolves the temporal lens from the query text when the caller did not pin one.",
+  "parent": "S3.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/assertion_pipeline.py"
+  ],
+  "watches": [
+    "src/menhir/domain/warden.py",
+    "src/menhir/domain/scope.py",
+    "src/menhir/domain/exhaustion.py",
+    "src/menhir/domain/oracles.py",
+    "src/menhir/domain/oracle_combiner.py",
+    "src/menhir/services/oracle_executor.py",
+    "src/menhir/services/retrieval_oracles.py",
+    "src/menhir/domain/query_intent.py",
+    "src/menhir/domain/intent_affinity.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/recall_support_adjacency.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/assertion_pipeline.py#AssertionPipeline.run",
+    "src/menhir/services/assertion_pipeline.py#_candidate_scope"
+  ],
+  "tests": [
+    "tests/test_assertion_pipeline.py",
+    "tests/test_conflict_recall_flags.py",
+    "tests/test_warden_safety_matrix.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "AssertionPipeline.__init__ chooses the chain as wardens or [ScopeWarden(), OracleAdmissionWarden()] plus ContradictionWarden() only when contradiction_interrupt is true. The fallback is 'wardens or default', so an explicitly empty wardens list silently becomes the default chain instead of an empty (admit-all) chain, and a caller-supplied non-empty list ignores contradiction_interrupt entirely (#1289). The executor falls back to OracleExecutor(default_oracles()) when none is given. The frontier reads pipeline.wardens to report applied_guards (enforced in watched recall_support_frontier.py)."
+    },
+    {
+      "id": "I2",
+      "text": "_resolve_intent returns the query unchanged when auto_intent is false or query.intent != 'current'. Otherwise it classifies query.text with classify_intent, maps the hits' intents through task_intents_to_lens, and returns dataclasses.replace(query, intent=lens) only when the lens is not 'current'. A no-cue query stays 'current'. run() resolves the intent first, so the executor, combiner and wardens all see the resolved lens; the caller's QueryContext is not mutated."
+    },
+    {
+      "id": "I3",
+      "text": "The lens string is mapped to the warden QueryIntent by _INTENT = {'current': CURRENT, 'historical': HISTORICAL, 'any': CURRENT}, with an unknown string falling back to CURRENT. So the 'any' lens (verify_currentness) is treated as CURRENT by every warden, even though the oracles see 'any'."
+    },
+    {
+      "id": "I4",
+      "text": "Ordering: run() asks the executor for per-candidate results, then re-keys them in the caller's candidate order (caller_order | any extra ids the executor returned) before calling combiner.rank, so equal combiner scores and an all-neutral oracle outage keep the caller's order, not id order. The loop assigns rank by enumerate over the combiner's ranked_ids, and looks up by_id[cid] and packets[cid] directly, so an id in the executor's results that is not one of the passed candidates raises KeyError out of run() (callers such as the frontier catch it and degrade)."
+    },
+    {
+      "id": "I5",
+      "text": "_candidate_scope builds a MemoryScope from candidate.metadata keys repo, project, branch and namespace, converting each present value to str and any key that is absent, None or '' to None. The query scope is MemoryScope(repo, project, branch, namespace) copied from the QueryContext. Both are always non-None objects, so ScopeWarden's 'scope unknown' branch is not reached through this pipeline; unset dimensions are handled inside scope_conflict. Scope is read from metadata only: the frontier supplies namespace and a derived project, and never repo or branch."
+    },
+    {
+      "id": "I6",
+      "text": "Each WardenContext carries candidate_id, the mapped intent, both scopes, the candidate's OraclePacket, and three conflict flags read from candidate.metadata: recorded_conflict is true when conflict_group_id is truthy and conflict_status == 'unresolved'; pending_conflict is true when conflict_group_id is truthy and conflict_status == 'pending_llm_review'; unsettled_conflict is true when conflict_status == 'auto-resolved' with no check of conflict_group_id (#1289). Any other status, including 'resolved' and 'false_positive', sets none. The pending and unsettled flags only change a result when ContradictionWarden is in the chain, which by default needs contradiction_interrupt=True."
+    },
+    {
+      "id": "I7",
+      "text": "Per ranked candidate the chain verdict is bucketed: REFUSE -> outcome.refused; FLAG -> outcome.flagged; ADMIT and ATTENUATE -> outcome.admitted. The AdmissionResult score is round(packet.combined_probability * verdict.factor, 6), and it carries rank, decision, label and the chain's joined reason. Every ranked candidate lands in exactly one bucket, and AssertionOutcome.ranked re-sorts the three buckets by rank. The pipeline itself never drops, reorders or relabels memories; gating on refused and flagged is the caller's job (enforced in watched recall_support_frontier.py)."
+    },
+    {
+      "id": "I8",
+      "text": "AssertionOutcome.oracle_failures counts candidates in the grouped results that have at least one failed oracle result (any(r.failed ...)), and AssertionOutcome.packets is the combiner's per-candidate packet dict returned unmodified. The pipeline neither retries nor raises on oracle failure; a failed oracle degrades through the executor and combiner (the executor keeps failures as results). The frontier reports the count as the 'oracle_failed' gap (enforced in watched recall_support_frontier.py), and the observe-only shadow in watched recall_support_adjacency.py builds the same pipeline without applying its outcome."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

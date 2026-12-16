@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "S4.2.3",
+  "title": "Conflict listing and resolution tools",
+  "responsibility": "List conflict groups with per-member older/newer tags, scope and origin hint and a suggested replace resolution, and resolve one group by keep_both, replace or discard_new with a non-mutating dry-run preview, namespace-scoped lookup, mutation and readback, and best-effort suppression rows; also register all five conflict tools in the package __init__.",
+  "parent": "S4.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/tools/conflict/__init__.py",
+    "src/menhir/mcp/tools/conflict/list_conflicts.py",
+    "src/menhir/mcp/tools/conflict/resolve_conflict.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_protocol_structure.py",
+    "src/menhir/core/backend_client_ops_conflicts.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
+    "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+    "src/menhir/mcp/formatters_queue.py",
+    "src/menhir/mcp/formatters_core.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/conflict/list_conflicts.py#ListConflictsTool",
+    "src/menhir/mcp/tools/conflict/resolve_conflict.py#ResolveConflictTool"
+  ],
+  "tests": [
+    "tests/test_conflict_tools.py",
+    "tests/test_conflict_detection_signal.py",
+    "tests/test_conflict_namespace_scope.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/mcp/tools/conflict/__init__.py imports all five conflict tool classes (:3-7) and exposes CONFLICT_TOOLS = [ListConflictsTool, ResolveConflictTool, RequeueForReviewTool, RunLLMReviewTool, ScanConflictsTool] (:9), so this unit owns the registry for tools owned by S4.2.1 as well. ListConflictsTool is NAMESPACED, readonly tier, read_only_hint=True and oauth menhir:read (src/menhir/mcp/tools/conflict/list_conflicts.py:67-72); ResolveConflictTool is NAMESPACED, operator tier and destructive_hint=True (src/menhir/mcp/tools/conflict/resolve_conflict.py:57-63)."
+    },
+    {
+      "id": "I2",
+      "text": "ListConflictsTool.endpoint resolves the status filter with _resolve_conflict_status_filter(status) (src/menhir/mcp/tools/conflict/list_conflicts.py:81), which maps 'all' to None and allows only unresolved/resolved/auto-resolved otherwise (src/menhir/mcp/formatters_queue.py:50-57), forwards namespace only when truthy (:86) and calls backend.list_conflict_groups(status=status_filter, limit=limit) (:87-89). McpToolRefusal is re-raised unchanged (:129-130) and any ValueError becomes McpToolRefusal code='invalid_argument' (:131-132)."
+    },
+    {
+      "id": "I3",
+      "text": "Members are sorted by node_created_at via _coerce_conflict_members (src/menhir/mcp/formatters_queue.py:67-71; sort key :60-64 puts missing dates last by uuid), then tagged 'older' for index 0 and 'newer' otherwise (src/menhir/mcp/tools/conflict/list_conflicts.py:106), with summary excerpt(content, 120) (:107) and status/scope defaulting to 'unknown' (:104-105). detected_at is _coerce_iso(created_at) (:97). _origin_note always reports recorded=False and promoted_bypass_possible only when a member scope is PROMOTED (:36-58). A suggested_resolution (replace, keep members[0], remove members[1]) is added only when len(members) >= 2 (:112-119)."
+    },
+    {
+      "id": "I4",
+      "text": "ResolveConflictTool.endpoint requires a non-blank group_id (src/menhir/mcp/tools/conflict/resolve_conflict.py:79-81) and an action in {keep_both, replace, discard_new} after strip/lower (:83-86). It builds scope={'namespace': namespace} only when namespace is truthy (:95), looks the group up with backend.list_conflict_groups(status=None, limit=_CONFLICT_LOOKUP_LIMIT) (:96-98; _CONFLICT_LOOKUP_LIMIT=5000 at :17) and raises code='not_found' when absent (:100-101). keep_both rejects any keep_uuid/remove_uuid (:106-108). For replace/discard_new, keep_uuid is required (:161-162), keep and any supplied remove must be members (:163-166) and remove must differ from keep (:167-168); remove is optional, and when omitted would_remove is every non-keep member sorted by uuid (:170)."
+    },
+    {
+      "id": "I5",
+      "text": "dry_run never calls resolve_conflict_group: keep_both returns its preview before the mutation (src/menhir/mcp/tools/conflict/resolve_conflict.py:109-120) and replace/discard_new returns before the mutation (:171-215), after only the read-only lookup (:96-98) and, for replace/discard_new, an optional estimate_bridges_for_nodes call (:174-181). PermissionError/ValueError from the estimator are re-raised (:182-184); any other estimator exception yields bridge_estimate=None, reported as unavailable (:185-189, :211)."
+    },
+    {
+      "id": "I6",
+      "text": "A real keep_both calls backend.resolve_conflict_group(resolution_status='resolved', allow_promoted_removal=..., **scope) (src/menhir/mcp/tools/conflict/resolve_conflict.py:121-127) and then records suppression for every pair in result['member_uuids'] with reviewed_by='user' (:129-139); replace/discard_new calls it with keep_uuid/remove_uuid (:217-225) and records suppression for each removed uuid paired with keep, reviewed_by='user' (:227-236). _record_suppression is best-effort and swallows Exception after the mutation (:274-293), so a failed suppression write does not roll back the resolve. Both paths re-list with limit=_CONFLICT_LOOKUP_LIMIT (:140-142, :237-239) to compute group_cleared and remaining_unresolved_in_group (:147-158, :245-256)."
+    },
+    {
+      "id": "I7",
+      "text": "In ResolveConflictTool.endpoint, McpToolRefusal is re-raised (src/menhir/mcp/tools/conflict/resolve_conflict.py:262-263); a ValueError whose text starts with 'Conflict resolve refused' becomes McpToolRefusal code='refused' with hint 'Nothing was changed; retry the resolve once the cause clears.' (:264-270), and any other ValueError becomes code='invalid_argument' (:271)."
+    },
+    {
+      "id": "I8",
+      "text": "KNOWN GAP, possible-issue #1293: resolve_conflict asks for 5000 groups (_CONFLICT_LOOKUP_LIMIT, src/menhir/mcp/tools/conflict/resolve_conflict.py:17, used at :96-98, :140-142 and :237-239), but the listing clamps limit to 1..200 in both backends (src/menhir/infrastructure/consolidation_queries_conflict_bridges.py:64; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:78) and defaults to newest-first (consolidation_queries_conflict_bridges.py:83, :137-138; _consolidation_cypher_resolution.py:89, :166-167), reached through the watched delegate src/menhir/infrastructure/memory_graph_adapter_conflicts.py:19-36. Resolve passes no oldest_first, so a group outside the newest 200 (status=None) is absent from rows and reported 'not found' (:100-101) even though it exists; the refresh lookup has the same gap and can misreport group_cleared. Lookup is therefore not complete."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

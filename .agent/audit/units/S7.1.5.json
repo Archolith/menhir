@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S7.1.5",
+  "title": "Graph backend port and repository contracts",
+  "responsibility": "The GraphBackend abstract port and its error types, runtime store opening and ownership, backend construction, and the typed Protocol contracts for graph repositories. Owns src/menhir/infrastructure/graph_backend.py and graph_repository_contracts.py.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/graph_repository_contracts.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graph_backend.py#GraphBackend",
+    "src/menhir/infrastructure/graph_backend.py#build_graph_backend",
+    "src/menhir/infrastructure/graph_backend.py#open_graph_store",
+    "src/menhir/infrastructure/graph_backend.py#resolve_falkor_db_path",
+    "src/menhir/infrastructure/graph_backend.py#runtime_graph_backend",
+    "src/menhir/infrastructure/graph_backend.py#SagaOwnershipRevoked"
+  ],
+  "tests": [
+    "tests/infrastructure/test_graph_repository_contracts.py",
+    "tests/infrastructure/test_graph_backend_sync_guards.py",
+    "tests/infrastructure/test_graph_backend_password_rotation.py",
+    "tests/infrastructure/test_falkor_embedded_startup.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graph_backend.py: SagaOwnershipRevoked (55-61) is deliberately a RuntimeError, not a Neo4j driver error, and GraphOperationNotImplemented (64-70) is a NotImplementedError."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graph_backend.py: GraphBackend (73-706) declares only name and store abstract, dialect (86-93) returns dialect_for(self), and every other method (132 by an AST count) raises GraphOperationNotImplemented(self.name, ...)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graph_backend.py: resolve_falkor_db_path (730-755) requires an explicit MENHIR_FALKOR_PATH to be absolute after ~ expansion and not a directory, and defaults to state_dir()/menhir.rdb."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graph_backend.py: open_graph_store (766-796) returns a FalkorLiteRepository only when uri is None, settings is not None and the selected backend is falkor (raising RuntimeError if falkordblite is not importable), and otherwise a Neo4jRepository built with neo4j_connection_options (832-846); acquire_graph_store_ownership (849-854) runs RETURN 1 AS ok for a FalkorLiteRepository."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graph_backend.py: build_graph_backend (950-964) returns an existing GraphBackend unchanged, wraps a FalkorLiteRepository in FalkorBackend and wraps anything else in Neo4jBackend; runtime_graph_backend (907-916) prefers adapter.backend, then artifacts.neo4j, then adapter.neo4j."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graph_backend.py: is_server_rolled_back_error (709-715) and is_store_busy_error (718-722) classify errors, and revocation_scope (943-947) imports the Neo4j revocation_scope lazily inside the function (945)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graph_repository_contracts.py: is a leaf module whose docstring (6-10) forbids runtime imports of implementations; every import other than typing sits under TYPE_CHECKING (16-36), and the aliases are at 250-258."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

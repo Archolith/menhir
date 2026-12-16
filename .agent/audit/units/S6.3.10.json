@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "S6.3.10",
+  "title": "Tool-usage CLI",
+  "responsibility": "The `menhir tool-usage` command in src/menhir/cli/tool_usage.py: read-only MCP call counts from the local telemetry sidecar, grouped by tool or client, with bounded --since-hours (1..87600), missing DB exits 1, bad values exit 2, and a tool counted as registered only when kind=='tool' and the operation is in production_tool_catalog().",
+  "parent": "S6.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/cli/tool_usage.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/tool_usage_query.py",
+    "src/menhir/api/mcp_remote.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/tool_usage.py#tool_usage"
+  ],
+  "tests": [
+    "tests/test_cli_tool_usage.py",
+    "tests/test_cli_tool_usage_followups.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Validation in src/menhir/cli/tool_usage.py: --since-hours must be between 1 and MAX_SINCE_HOURS (87600, 10 years) and --by must be 'tool' or 'client'; a bad value prints to stderr and exits 2 (114-133)."
+    },
+    {
+      "id": "I2",
+      "text": "Read-only DB access in src/menhir/cli/tool_usage.py: the telemetry DB is opened read-only via tool_usage_query, a missing DB exits 1 (142-145), and sqlite errors become one-line stderr messages so --json stdout is never polluted (20-44, 151-154)."
+    },
+    {
+      "id": "I3",
+      "text": "Registration rule in src/menhir/cli/tool_usage.py: a row counts as a tool call only when kind == 'tool' and the operation is in production_tool_catalog() (156-162); unused registered tools are listed (167-168, 205-214)."
+    },
+    {
+      "id": "I4",
+      "text": "Grouping in src/menhir/cli/tool_usage.py: --by client groups per tool/client with per-client rows; --by tool lists every registered tool with calls, ok, failed, denied, timeout and p50_ms (114-117, 171-184)."
+    },
+    {
+      "id": "I5",
+      "text": "JSON mode in src/menhir/cli/tool_usage.py emits since_hours, by, rows, unused_tools, registered_tool_count, oldest_event_at and optionally history_note/other_operations (186-199)."
+    },
+    {
+      "id": "I6",
+      "text": "History note in src/menhir/cli/tool_usage.py: _history_note reports when the telemetry window is not fully covered because retention prunes mcp_events, so 'no calls' means 'no calls recorded' (47-67, 155-156, 195-196, 207-214)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

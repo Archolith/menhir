@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "S5.2.3",
+  "title": "Structure read engine and coverage-aware impact",
+  "responsibility": "The read side of the structure graph behind the query_structure modes: GraphStructureReads, the store-backed reader (index coverage, exact indexed-path check, overview, contained repos, files, imports, tests, endpoints, context, linked memories and the level-by-level reverse-import blast radius with affected tests, function callers, open TODOs and coverage), and StructureReadMixin, the facade methods StructureGraphWriter composes (path normalization, documents, dependencies, cross_refs, affected-test command selection per stack root, structural-neighbor resolution, project listings). The writer that these reads mirror is S5.1.5, the tool that formats them is S5.2.1, and the path rewrite rules are S5.2.2.",
+  "parent": "S5.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graph_structure_reads.py",
+    "src/menhir/infrastructure/structure_queries_reads.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/structure_queries.py",
+    "src/menhir/infrastructure/structure_queries_core.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/domain/structure_paths.py",
+    "src/menhir/mcp/tools/recall/query_structure.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads",
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.get_project_coverage",
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.which_paths_indexed",
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.query_blast_radius",
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.query_context",
+    "src/menhir/infrastructure/graph_structure_reads.py#GraphStructureReads.query_linked_memories",
+    "src/menhir/infrastructure/structure_queries_reads.py#StructureReadMixin",
+    "src/menhir/infrastructure/structure_queries_reads.py#StructureReadMixin.query_affected_tests",
+    "src/menhir/infrastructure/structure_queries_reads.py#StructureReadMixin.resolve_structural_neighbors_bulk"
+  ],
+  "tests": [
+    "tests/test_structure_queries.py",
+    "tests/test_structure_query_paths.py",
+    "tests/test_structure_edges_c2.py",
+    "tests/infrastructure/test_cf143_dead_edge_types.py",
+    "tests/test_high_wave2_tenancy.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Coverage: unknown is never complete. get_project_coverage returns known False when the project row is absent or has no files_indexed (graph_structure_reads.py:53-63), so a project scanned before coverage tracking cannot be reported as fully indexed. which_paths_indexed matches paths EXACTLY, de-duplicated, and re-filters the returned rows against the requested set (:65-83); it must not normalize, because a second differing normalization let /src/a.py count as indexed while the traversal matched nothing (:68-70). The StructureGraphWriter wrappers for both only forward here (structure_queries_index.py:94-114)."
+    },
+    {
+      "id": "I2",
+      "text": "Blast radius is a level-by-level reverse-import breadth-first search, one single-hop query per level over a visited set, bounded by max_depth (default 5) and the same structure_project, because a variable-length match enumerates cycles (package __init__ edges) and ran over 16 minutes on Menhir's own graph (graph_structure_reads.py:469-519, :485-492). Each node is expanded once, a changed file is never re-reported as an importer (:505-506), and min_hop records the first hop that reached it, giving directly_affected (hop 1) and transitively_affected (:521-522)."
+    },
+    {
+      "id": "I3",
+      "text": "Affected tests come from TESTS edges plus direct and test-chain imports: the TESTS query covers changed and affected files (:546-561); importing_tests picks up a test that imports changed code directly or through test helpers only, not through source hops, so one change does not select the whole suite (:474-479, :510-516). _test_selection from structure_queries_core.py:46-59 maps a test file to itself and a conftest.py to its directory, and helpers select nothing (:562-568)."
+    },
+    {
+      "id": "I4",
+      "text": "depth_truncated: only files first reached at the limit can have importers beyond it, so one single-hop probe with LIMIT 1 from that frontier, excluding every seen path, decides it (:524-544). Caps are fetched as cap+1 and trimmed with a truncated flag: related memories use _RELATED_MEMORY_CAP and function callers use _FUNCTION_CALLER_CAP, both read off the structure_queries module so a test's monkeypatch applies (:455-459, :585-589, :660-663). The result carries unindexed_paths (requested paths absent from the index) and coverage, so an empty answer is distinguishable from an unscanned file (:678-697)."
+    },
+    {
+      "id": "I5",
+      "text": "query_linked_memories is tenant-scoped only when a namespace is given: None omits the predicate entirely, and a given namespace is predicated on group_id, so an unstamped node fails closed (:393-404). GONE memories are excluded, and nodes with structure_role are never returned (:410-411). Open TODOs match the todo's own TodoLocation by exact path and by project (a location with a NULL project matches any project, :617), a bare filename only by basename, and the namespace follows the requested-plus-default rule (:591-628). The tenancy guard test reads the namespace keyword off the query_linked_memories call in this method (tests/test_high_wave2_tenancy.py:77-92)."
+    },
+    {
+      "id": "I6",
+      "text": "query_context is one round trip with a CALL subquery per branch so row counts do not multiply, with null-filtered collects so an empty branch is [] rather than [null] (graph_structure_reads.py:290-351); a missing file returns an error payload that the tool reads as not indexed (:354-355). It raises ValueError on an empty path, both here and on the mixin (:287-288; structure_queries_reads.py:387-388). The imports, importers and tests branches all carry structure_project (CF-224; :325, :335, :341)."
+    },
+    {
+      "id": "I7",
+      "text": "query_affected_tests builds per-stack-root commands: with no paths it returns the project suites from the stamps, falling back to pytest (structure_queries_reads.py:192-200); with paths it runs the blast radius, takes the stored spellings it matched, selects the test files, and groups commands by (stack root, runner) from the scan stamps (:203-212, :274-291). A conftest directory selection takes the stamp of its conftest (:277-283). With no test selected it falls back to the suites of the changed files' stacks (:213-220). unindexed_paths, coverage, max_depth and depth_truncated are carried through (:230-235)."
+    },
+    {
+      "id": "I8",
+      "text": "resolve_structural_neighbors_bulk requires exactly one matching file across the supplied projects, else it returns None (structure_queries_reads.py:298-308); its neighbor query keeps every branch inside the project and stamps the same project_id or both null (:310-326, CF-224). The mixin's path-taking read methods normalize via _query_path/_query_paths first, except query_documents, which uses its path_filter as the STARTS WITH prefix without normalizing (:61-76) (:58, :108, :116, :176, :380, :389) and the backend reader does not (graph_structure_reads.py:9-12)."
+    },
+    {
+      "id": "I9",
+      "text": "Possible-issue #1301, routing inconsistency: query_overview, contained_repos, files, imports, tests, endpoints, blast_radius, linked_memories and context go through backend.structure_reads() (structure_queries_reads.py:45, :51, :59, :109, :117, :123, :177, :359, :390), but query_documents, query_dependencies and query_cross_refs run Cypher directly on self.neo4j (:84, :127, :138), and GraphStructureReads has no counterpart for them, so those three bypass the backend seam."
+    },
+    {
+      "id": "I10",
+      "text": "Possible-issue #1301, stale comments and references: the comment at graph_structure_reads.py:304-308 says the importer and tester branches are deliberately not filtered by structure_project, but the code now filters them (:335, :341) and the CF-224 comment at :331-334 says so. structure_queries_reads.py:39 points to a second caller at ':1096' in a file of 390 lines; the copy of the same comment in graph_structure_reads.py:101-106 says only 'a second caller'."
+    },
+    {
+      "id": "I11",
+      "text": "Possible-issue #1301, importer and test sides unfiltered by project: query_imports' incoming match and query_tests match the other side as an unqualified (a:Entity) / (t:Entity) (graph_structure_reads.py:232, :247, :256), and the blast radius TESTS query does the same (:551), so a same-path file in another project leaks into imported_by, tests and affected_tests, while query_context, the BFS and the neighbor resolver filter by project (:335, :341, :492)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.2.1",
+    "S5.2.2",
+    "S5.1.5"
+  ],
+  "exclusions": []
+}

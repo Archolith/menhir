@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "S6.1.3",
+  "title": "Backend protocol seam",
+  "responsibility": "The BackendProvider seam for MCP tools and resources: src/menhir/core/backend_protocol.py composes seven domain sub-protocols (ingest, recall, structure, operations, telemetry, todos, temporal) into the aggregate MemoryBackend protocol that both the HTTP BackendClient and the in-process RuntimeProvider implement, so callers depend on one async, serializable interface instead of reaching into BuildArtifacts or lifecycle state. Methods are grouped by domain, carry no callbacks, and pass session/namespace explicitly where needed; implementers convert domain objects and enum strings to plain dict/list/str/bool/int returns before crossing the seam.",
+  "parent": "S6.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/core/backend_protocol.py",
+    "src/menhir/core/backend_protocol_ingest.py",
+    "src/menhir/core/backend_protocol_ops.py",
+    "src/menhir/core/backend_protocol_recall.py",
+    "src/menhir/core/backend_protocol_structure.py",
+    "src/menhir/core/backend_protocol_telemetry.py",
+    "src/menhir/core/backend_protocol_temporal.py",
+    "src/menhir/core/backend_protocol_todos.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_client.py",
+    "src/menhir/core/backend_client_ops.py",
+    "src/menhir/core/backend_client_ops_candidates.py",
+    "src/menhir/core/backend_client_ops_conflicts.py",
+    "src/menhir/core/backend_client_ops_operator.py",
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_client_ops_recall.py",
+    "src/menhir/core/backend_client_ops_records.py",
+    "src/menhir/core/backend_client_ops_todos.py",
+    "src/menhir/core/backend_runtime.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/backend_runtime_data_ops.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
+    "src/menhir/core/backend_runtime_data_ops_records.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/core/backend_runtime_ops.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/backend_protocol.py#MemoryBackend",
+    "src/menhir/core/backend_protocol_ingest.py#IngestBackend",
+    "src/menhir/core/backend_protocol_ops.py#OperationsBackend",
+    "src/menhir/core/backend_protocol_recall.py#RecallBackend",
+    "src/menhir/core/backend_protocol_structure.py#StructureBackend",
+    "src/menhir/core/backend_protocol_telemetry.py#TelemetryBackend",
+    "src/menhir/core/backend_protocol_temporal.py#TemporalBackend",
+    "src/menhir/core/backend_protocol_todos.py#TodoBackend"
+  ],
+  "tests": [
+    "tests/test_backend_signature_parity.py",
+    "tests/test_backend_build_ops.py",
+    "tests/test_backend_estimate_bridges.py",
+    "tests/test_backend_record_turn_evidence.py",
+    "tests/test_menhir_client_contract.py",
+    "tests/test_session_rows_and_internal_dispatch.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Aggregate facade and design contract: src/menhir/core/backend_protocol.py states the seam principles - grouped by domain, all methods async, no callbacks in signatures, serializable returns (dict/list/str/bool/int/None), session passed explicitly (backend_protocol.py:8-13) - and notes RuntimeProvider must convert domain objects via model_dump and enum strings before calling services (:15-23) while BackendClient maps every method to an HTTP endpoint (:25-28). It imports the seven sub-protocols (:44-50) and composes them into @runtime_checkable MemoryBackend(IngestBackend, RecallBackend, StructureBackend, OperationsBackend, TelemetryBackend, TodoBackend, TemporalBackend, Protocol) with no methods of its own (:53-64); __all__ re-exports the aggregate and the sub-protocols (:67-80)."
+    },
+    {
+      "id": "I2",
+      "text": "Ingest and destructive operations: src/menhir/core/backend_protocol_ingest.py declares @runtime_checkable IngestBackend (backend_protocol_ingest.py:11-13). queue_episode requires keyword-only user_id and session_id, defaults source='mcp', and returns a QueueResult-shaped dict (:15-32); record_turn_evidence returns {turn_id, created, recorded_at, occurred_at}, is idempotent on turn_key/prompt_id, and documents ValueError for empty text or an unknown role (:46-72). Retention/erasure split bool and dict shapes: flag/unflag/promote_memory and delete_memory return bool (:75-90, :104-110), retire/restore_memory return status dicts (:92-102), and erase_memory returns a dict distinguishing erased/graph_already_absent/nothing_to_erase (:112-122). Namespace destruction is gated: delete_namespace refuses the default namespace and refuses over max_nodes unless force, with dry_run reporting only (:124-140); fetch_namespace_build_counts requires a non-blank namespace and raises on unknown sections (:142-156); promote_namespace_scope refuses the default/shared namespace (:162-167); reset_namespace is delete plus turn-evidence purge (:169-174)."
+    },
+    {
+      "id": "I3",
+      "text": "Recall and read operations: src/menhir/core/backend_protocol_recall.py declares @runtime_checkable RecallBackend (backend_protocol_recall.py:11-13). recall defaults preset='knowledge' and limit=10, takes namespace=None plus opt-in flags, and returns a RecallResult-shaped dict (:15-36); recall_history, get_scalar_view_items, recall_timeline, build_context (max_tokens=4000) and view_entropy all return dicts (:38-109), with view_entropy documented read-only and not bumping access stats (:106-108). Single-record reads are namespace-optional and nullable: fetch_memory_by_uuid returns dict|None (:111-115) and get_scan_fingerprint returns str|None (:179-181), while list_namespace_records requires namespace positionally and pages by after_id (:117-127) and get_namespace_status returns {namespace, known, similar} (:129-131). Flagged/scope/type listings return list[dict] except fetch_flagged_memory_bootstrap_version (str, :149-156) and fetch_flagged_pin_counts (dict[str,int], :158-165). ingest_document sits in this recall protocol and returns entity_written/structure_project/structure_path/content_length/narrative (:183-204)."
+    },
+    {
+      "id": "I4",
+      "text": "Structure scanning and conflicts: src/menhir/core/backend_protocol_structure.py declares @runtime_checkable StructureBackend (backend_protocol_structure.py:11-13). scan_and_write_project requires keyword-only name/force/session_id/user_id and returns {counts, narrative, skipped} (:15-32); write_project_structure takes a pre-serialized dict scan (callers must serialize ProjectScanResult) and returns dict[str,int] counts (:34-47); query_structure takes a flat params dict replacing **kwargs for serializability and returns dict|list (:49-60). Conflict operations are namespace-optional: list_conflict_groups (:62-67), resolve_conflict_group requiring keyword-only action and resolution_status (:69-81), estimate_bridges_for_nodes returning neighbour_counts/estimated_edges/over_cap (:83-90), requeue_conflicts_for_llm_review returning int (:92-97), scan_for_conflicts defaulting limit=150 (:99-104) and confirm_pending_conflicts (:106-111), returning dict/list/int shapes as declared."
+    },
+    {
+      "id": "I5",
+      "text": "Enrichment operations and scheduler control: src/menhir/core/backend_protocol_ops.py declares @runtime_checkable OperationsBackend (backend_protocol_ops.py:11-13). Receipt/processing reads are nullable dicts: fetch_node_receipts and fetch_episode_processing return dict|None (:15-25), list_episode_processing returns list[dict] filtered by states/limit/namespace (:27-32), and fetch_stale_enriching_episodes/fetch_session_entities return lists (:55-59, :82-86). Counters return int (get_queue_depth, get_failed_enrichment_count, get_max_enrichment_attempts, :34-40, :67-69); lease/episode resets return bool (:42-53); recover_stale_enrichment_leases returns dict[str,int] {recovered,total_stale} (:61-65). recover_orphans returns a RecoveryResult-shaped dict and explicitly excludes any on_progress callback from the protocol (:71-80). Scheduler control returns bool for force_takeover/pause/resume and dict|None for status_snapshot (:88-102)."
+    },
+    {
+      "id": "I6",
+      "text": "Telemetry and operator reads: src/menhir/core/backend_protocol_telemetry.py declares @runtime_checkable TelemetryBackend (backend_protocol_telemetry.py:11-13). Time-windowed fetches default since_hours=24: fetch_operation_stats returns list[dict] (:15-19) while fetch_failure_summary, fetch_enrichment_rate and fetch_lifecycle_summary return dicts (:21-37); episode-scoped task/failure/lifecycle events return lists (:39-55). record_conflict_resolution is the sole None-returning method, taking all keyword-only arguments (:57-68). fetch_memory_overview(namespace=None) counts every silo, while an explicit namespace scopes counts to that tenant (:70-76); operator warnings return {warnings:[...]} and acknowledge_operator_warning defaults subject/actor to '' meaning every subject (:78-86). Remaining reads return dict[str,dict] circuit-breaker snapshots (:88-90), dict[str,int] embedding-cache stats (:92-94) and a provider-config dict (:96-98)."
+    },
+    {
+      "id": "I7",
+      "text": "Temporal and candidate operations: src/menhir/core/backend_protocol_temporal.py declares @runtime_checkable TemporalBackend (backend_protocol_temporal.py:11-13). create_temporal requires keyword-only content/target_date, defaults source='claude-code', bypasses the enrichment queue and returns a dict (:15-33); list_temporal_in_window defaults window_days=30 and its namespace is opt-in scoping to one silo (:35-46); complete_temporal(uuid) returns bool with no namespace parameter (:48-50). create_candidate bypasses enrichment, is idempotent on (source,cluster_id), and returns a dict (:52-74). Candidate reads declare namespace explicitly so internal dispatch can force a pinned client's silo: list_candidates omits it to list every silo (:76-84) and fetch_candidate reads a candidate in another silo as None when scoped (:116-124). promote_candidate/reject_candidate return bool (:126-132), distinct from approve_candidate which embeds, promotes, then runs the contradiction check and returns a dict (:134-138)."
+    },
+    {
+      "id": "I8",
+      "text": "Todo and artifact operations: src/menhir/core/backend_protocol_todos.py declares @runtime_checkable TodoBackend (backend_protocol_todos.py:11-13). create_todo returns a dict and documents namespace defaulting to the shared 'default' silo so a stored todo always carries a non-null namespace (:15-32); list_todos/get_todo/list_artifacts/list_artifact_questions are namespace-opt-in, with a supplied namespace narrowing to that silo plus 'default' (:34-73). Artifact reads/writes return dict or list[dict] (get_artifact_relationships returns dict[str,list[dict]], :47-77), transition_artifact_status and fetch_artifact_corpus_audit are namespace-opt-in (:89-105), and close_stale_todos defaults older_than_days=60 and dry_run=True (:147-151). Several methods declare no namespace at all: get_artifact_relationships/link_artifacts/supersede_artifact (:75-87), relocate_artifact_source (:107-119) and the todo closers/linkers/deleter (:121-145)."
+    },
+    {
+      "id": "I9",
+      "text": "Possible issue: namespace-less todo/artifact mutators in src/menhir/core/backend_protocol_todos.py - link_artifacts/supersede_artifact (:79-87), relocate_artifact_source (:107-119), close_todo/supersede_todo/resolve_todo/reopen_todo/link_memory_to_todo/delete_todo (:121-145) - declare no namespace parameter, unlike neighbouring reads (:34-73) and unlike TemporalBackend candidates whose namespace is declared so dispatch can force a pinned silo (backend_protocol_temporal.py:81-82, :121-122); so the protocol gives internal dispatch no namespace argument to force on these writes, and any silo check for a pinned client has to live in the implementers or the REST layer."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.1.1",
+    "S5.1.3",
+    "S6.1.2"
+  ],
+  "exclusions": []
+}

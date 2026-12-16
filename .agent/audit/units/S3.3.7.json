@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "S3.3.7",
+  "title": "Evidence-kind mapping",
+  "responsibility": "Map freeform episode source labels to evidence kinds conservatively (unknown or agent-harness labels collapse to agent_inference) and provide pure self-reinforcement guard predicates over evidence-kind sets and retrieval-touch outcomes (external anchor, synthetic-only, productive-touch heat and meta-depth budget) using the domain/truth/kinds vocabulary.",
+  "parent": "S3.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/self_reinforcement.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/retrieval_oracles.py",
+    "src/menhir/domain/truth/kinds.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/domain/warden.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/self_reinforcement.py#evidence_kind_for_source",
+    "src/menhir/domain/self_reinforcement.py#has_external_anchor",
+    "src/menhir/domain/self_reinforcement.py#is_synthetic_only",
+    "src/menhir/domain/self_reinforcement.py#resolve_touch",
+    "src/menhir/domain/self_reinforcement.py#within_meta_depth_budget"
+  ],
+  "tests": [
+    "tests/domain/test_self_reinforcement.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "evidence_kind_for_source normalizes with (source or '').strip().lower(), returns SOURCE_LABEL_TO_KIND[s] when the label is a known external-anchor label (in the default registry: user, log, test, git, file, external, manual, timestamp, each mapping to itself), returns s unchanged when s is already a SELF_SOURCE_KINDS kind (agent_inference, llm_summary, retrieval_trace, memory_call_hint), and otherwise returns 'agent_inference'. None, '', unknown labels and agent-harness names such as 'claude-code' or 'codex' therefore collapse to agent_inference, as does 'graphiti', which is neither a source label nor a self kind in the default registry."
+    },
+    {
+      "id": "I2",
+      "text": "has_external_anchor(support_kinds) is True iff any kind is in ANCHOR_KINDS (the eight anchor kinds in I1), so an empty support set is False. is_synthetic_only(support_kinds) is True for an empty support set and otherwise True iff every kind is in SELF_SOURCE_KINDS. A kind in neither set (for example 'graphiti' in the default registry) makes both predicates False for a support set containing only that kind: it is neither an external anchor nor synthetic-only."
+    },
+    {
+      "id": "I3",
+      "text": "resolve_touch(outcome=None) returns TouchOutcome.PENDING; an outcome in PRODUCTIVE_OUTCOMES ({user_confirmed, test_passed, code_compiled, external_supported, answer_accepted, contradiction_resolved, manual_approved}) returns PRODUCTIVE; any other outcome, including '', returns UNPRODUCTIVE. durable_heat_allowed(outcome=...) is True only for PRODUCTIVE, so in this module retrieval alone (None or an unrecognized outcome) never allows durable heat to rise."
+    },
+    {
+      "id": "I4",
+      "text": "within_meta_depth_budget(meta_depth, budget=_DEFAULT_META_DEPTH_BUDGET) returns meta_depth <= budget with the default budget equal to 2, so depths 1 and 2 are within budget and 3 is not unless an explicit larger budget is passed. The comparison is inclusive and performs no validation of negative depths."
+    },
+    {
+      "id": "I5",
+      "text": "The module is pure functions over strings and sequences with no graph access and no mutation: it imports ANCHOR_KINDS, SELF_SOURCE_KINDS and SOURCE_LABEL_TO_KIND (as _SOURCE_LABEL_TO_KIND) from the watched domain/truth/kinds, where they are legacy projections of DEFAULT_EVIDENCE_KIND_REGISTRY, and those imported names are re-exported to consumers such as retrieval_oracles. Because the functions read those frozen default-registry projections directly, kinds added to an extended EvidenceKindRegistry via with_definition in truth/kinds do not affect evidence_kind_for_source, has_external_anchor or is_synthetic_only here."
+    },
+    {
+      "id": "I6",
+      "text": "This module defines only the predicates and TouchOutcome above; it defines and invokes no Warden, and no warden enforcement of provenance trust should be inferred from it. Despite the module docstring stating that guards 2 and 5 are surfaced as Wardens in domain/warden.py, warden.py does not import this module. In production src the consumed surface is evidence_kind_for_source (recall_support_frontier._attach_frontier_metadata) and the re-exported ANCHOR_KINDS/SELF_SOURCE_KINDS constants (retrieval_oracles.EvidenceOracle, which is excluded from default_oracles); has_external_anchor, is_synthetic_only, resolve_touch, durable_heat_allowed and within_meta_depth_budget have no production caller in src outside tests, and equivalent registry methods exist on EvidenceKindRegistry in truth/kinds."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
