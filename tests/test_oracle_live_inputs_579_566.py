@@ -702,13 +702,15 @@ async def test_absolute_file_context_normalizes_against_project_root_for_structu
     # clock, and that recency gap, not the structure boost, could decide the 0.80 tie.
     _now = datetime.now(timezone.utc)
     same_time = {"last_accessed": _now, "created_at": _now}
+    # Put e-other first so list order opposes the structure oracle; the oracle must break the
+    # exact 0.80 tie in favour of e-match (#1039).
     stub_graphiti_client.search_scored_results = [
-        ("e-match", "Auth Module Note", 0.80),
         ("e-other", "Other Module Note", 0.80),
+        ("e-match", "Auth Module Note", 0.80),
     ]
     stub_memory_graph_adapter.candidate_metadata = [
-        _row("e-match", "Auth Module Note", "Auth handling details.", **same_time),
         _row("e-other", "Other Module Note", "Other handling details.", **same_time),
+        _row("e-match", "Auth Module Note", "Auth handling details.", **same_time),
     ]
     stub_memory_graph_adapter.candidate_provenance_rows = [
         {

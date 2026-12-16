@@ -1481,6 +1481,21 @@ def test_oracle_residual_preserves_head_and_can_adjust_close_tail() -> None:
 
 
 @pytest.mark.unit
+def test_oracle_breaks_exact_upstream_score_tie_regardless_of_input_order() -> None:
+    """#1039: tied upstream final_scores share upstream rank so oracle preference wins."""
+    scored = [
+        SimpleNamespace(uuid="e-other", final_score=0.80),
+        SimpleNamespace(uuid="e-match", final_score=0.80),
+        SimpleNamespace(uuid="e-lower", final_score=0.60),
+    ]
+    oracle_rank = {"e-match": 0, "e-other": 1, "e-lower": 2}
+
+    blended = _blend_oracle_order(scored, oracle_rank, oracle_weight=0.25)
+
+    assert [row.uuid for row in blended] == ["e-match", "e-other", "e-lower"]
+
+
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_recall_warden_gate_drops_superseded(
     stub_graphiti_client, stub_memory_graph_adapter
