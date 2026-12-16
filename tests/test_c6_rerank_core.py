@@ -166,12 +166,16 @@ def _fake_ort(monkeypatch, tmp_path, active):
     monkeypatch.setitem(sys.modules, "tokenizers", SimpleNamespace(Tokenizer=Tok))
 
 
-def test_cuda_requested_but_session_on_cpu_reports_cpu(monkeypatch, tmp_path, caplog):
+def test_cuda_requested_but_session_on_cpu_raises_and_is_not_cached(monkeypatch, tmp_path):
     _fake_ort(monkeypatch, tmp_path, ["CPUExecutionProvider"])
-    with caplog.at_level(logging.WARNING):
-        scorer = cer.load_reranker(str(tmp_path), "cuda")
-    assert scorer.device == "cpu"
-    assert "CUDA was requested" in caplog.text
+    with pytest.raises(cer.RerankUnavailable, match="cuda never falls back"):
+        cer.load_reranker(str(tmp_path), "cuda")
+    assert cer._CACHE == {}
+
+
+def test_auto_reports_cpu_when_only_cpu_is_active(monkeypatch, tmp_path):
+    _fake_ort(monkeypatch, tmp_path, ["CPUExecutionProvider"])
+    assert cer.load_reranker(str(tmp_path), "auto").device == "cpu"
 
 
 def test_cuda_active_is_reported_as_cuda(monkeypatch, tmp_path):

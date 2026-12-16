@@ -293,10 +293,10 @@ def load_reranker(model_dir: str, device: str = "auto") -> PairScorer:
         get_providers = getattr(session, "get_providers", None)
         active = list(get_providers()) if callable(get_providers) else list(providers)
         device_in_use = "cuda" if active and active[0] == "CUDAExecutionProvider" else "cpu"
-        if providers[0] == "CUDAExecutionProvider" and device_in_use != "cuda":
-            logging.getLogger(__name__).warning(
-                "recall rerank: CUDA was requested (%s) but the session runs on %s; scoring on cpu",
-                device, active)
+        if device == "cuda" and device_in_use != "cuda":
+            # An explicit cuda request never falls back; nothing is cached for it.
+            raise RerankUnavailable(
+                f"CUDA was requested but ONNX Runtime activated {active}; cuda never falls back")
         scorer = OnnxCrossEncoder(
             session=session, tokenizer=tokenizer,
             input_names=frozenset(i.name for i in session.get_inputs()),
