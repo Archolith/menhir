@@ -1,0 +1,427 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "faa5697c6a7566152933317a4825d89218989cbc",
+        "path": "src/menhir/api/server.py"
+      },
+      {
+        "blob": "8fb9db696af5642931241bc152fe8ab859482173",
+        "path": "src/menhir/cli/ingest_reextract.py"
+      },
+      {
+        "blob": "f70deecf4426c87282e57c0878d168893ad39be1",
+        "path": "src/menhir/cli/ingest_replay.py"
+      },
+      {
+        "blob": "caec0d1210293b69cc9cb7bd5df549b57faaf3ed",
+        "path": "src/menhir/cli/tool_usage.py"
+      },
+      {
+        "blob": "949518036c3cbb1e11787dd1dd0b58af1cc857c8",
+        "path": "src/menhir/config/__init__.py"
+      },
+      {
+        "blob": "e35f1f09247ef884abebb00fafcf9a7afeb728ff",
+        "path": "src/menhir/config/auth_mode.py"
+      },
+      {
+        "blob": "b96ef7a1d0cfab018491bc2883b580af3fac4dd8",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "a86236c355de73442a5d5d397143a6d0d3b01631",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "cc8de9cfb38e367d3d24c9fd350e6546e13e2ed9",
+        "path": "src/menhir/config/graph_backend_config.py"
+      },
+      {
+        "blob": "145a978a6486be66120509e264bfcac26297a81d",
+        "path": "src/menhir/config/loopback.py"
+      },
+      {
+        "blob": "0a731e08dc99e2d68ff8b0955e95a1e5b207c5b7",
+        "path": "src/menhir/config/result_settings.py"
+      },
+      {
+        "blob": "d28cae1eea6207c05c222e8aece7337a87bafe7c",
+        "path": "src/menhir/config/settings.py"
+      },
+      {
+        "blob": "53e45c4e1e436906841f380ce75e2149191be8fe",
+        "path": "src/menhir/config/settings_helpers.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "d8af69e736475ed54a2a9605e3971613e58ea17d",
+        "path": "src/menhir/config/settings_model_core.py"
+      },
+      {
+        "blob": "1698ea6327090353660e6043be6c058df417839f",
+        "path": "src/menhir/config/settings_model_env.py"
+      },
+      {
+        "blob": "8900cf7be264d4746550b2aa29576fa27bb97f63",
+        "path": "src/menhir/config/settings_model_validation.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "41d4a91f74dd236239500631a8aa48db0f691907",
+        "path": "src/menhir/env_file.py"
+      },
+      {
+        "blob": "fb44b95de91fccd6a00a0faf9e30a013aa8cb597",
+        "path": "src/menhir/infrastructure/paths.py"
+      },
+      {
+        "blob": "6aaacfa40fa2fcdea4591927cfa9bd0fb8330560",
+        "path": "tests/config/test_cf35_uri_credential_redaction.py"
+      },
+      {
+        "blob": "ebf1d0233d9401bd93c04bea835d1eb9b0bf24ed",
+        "path": "tests/config/test_cf38_settings_secret_repr.py"
+      },
+      {
+        "blob": "fc048fa27d94f3df04ee970931c5ccd3efc52747",
+        "path": "tests/config/test_cf94_csv_parser_single_source.py"
+      },
+      {
+        "blob": "10477a4d732f69c8fcb643c402b60c8223492eff",
+        "path": "tests/config/test_settings_minimums.py"
+      },
+      {
+        "blob": "aa2a764fe63e3fee0e2d9c0f4deedcc64239891f",
+        "path": "tests/infrastructure/test_state_dir_paths.py"
+      },
+      {
+        "blob": "43600d3744b2371063b3b266425f9668d48bc191",
+        "path": "tests/test_env_file_and_neo4j_probe.py"
+      },
+      {
+        "blob": "f3155ae7987c1a8e1098d1de7d13fd511eb3514e",
+        "path": "tests/test_env_file_state_dir_fallback.py"
+      },
+      {
+        "blob": "345771639fb65c3aa2fd28b7d4234178e8f807c8",
+        "path": "tests/test_loopback_auth_safety.py"
+      },
+      {
+        "blob": "ece68f1a2cc55ce59ae74d881dd827935c0eef41",
+        "path": "tests/test_migration_p3_migrate_serving.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/__init__.py",
+      "src/menhir/api/auth.py",
+      "src/menhir/api/auth_code_store.py",
+      "src/menhir/api/client_token_store.py",
+      "src/menhir/api/oauth_authorize.py",
+      "src/menhir/api/oauth_client_store.py",
+      "src/menhir/api/oauth_keys.py",
+      "src/menhir/api/oauth_preflight.py",
+      "src/menhir/api/oauth_refresh_store.py",
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/server.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/artifacts.py",
+      "src/menhir/cli/beacon.py",
+      "src/menhir/cli/cli_setup_core.py",
+      "src/menhir/cli/cli_setup_discovery.py",
+      "src/menhir/cli/console.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/projection_ops.py",
+      "src/menhir/cli/retire_cmd.py",
+      "src/menhir/cli/saga_ops.py",
+      "src/menhir/cli/secrets_cmd.py",
+      "src/menhir/cli/serve_ops.py",
+      "src/menhir/cli/setup.py",
+      "src/menhir/cli/tool_usage.py",
+      "src/menhir/config/__init__.py",
+      "src/menhir/config/authority_gates.py",
+      "src/menhir/config/graph_backend_config.py",
+      "src/menhir/config/oauth.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/explorer_app_helpers.py",
+      "src/menhir/infrastructure/audit_trail.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/consolidation_audit.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/model_profiles.py",
+      "src/menhir/infrastructure/telemetry/helpers.py",
+      "src/menhir/infrastructure/telemetry/store.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/local_profile.py",
+      "src/menhir/mcp/server.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+      "src/menhir/operator_diagnostics.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/config/test_settings_minimums.py tests/config/test_cf35_uri_credential_redaction.py tests/config/test_cf38_settings_secret_repr.py tests/config/test_cf94_csv_parser_single_source.py tests/infrastructure/test_state_dir_paths.py tests/test_env_file_and_neo4j_probe.py tests/test_env_file_state_dir_fallback.py tests/test_loopback_auth_safety.py tests/test_migration_p3_migrate_serving.py [148 passed, 1 warning in 2.96s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "a72f982ca07514cba650aa737124622ab3145c75fbfb10793fb4de78af68b585"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F01",
+      "status": "open",
+      "summary": "empty primary env var wins over aliases/defaults (src/menhir/config/settings_helpers.py:47-53; src/menhir/config/settings_model_env.py:46-50,88,119,178) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F02",
+      "status": "open",
+      "summary": "malformed MENHIR_CLIENT_NAMESPACES/TOOLS entries dropped silently (src/menhir/config/settings_helpers.py:73-82,92-100) [P2]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F03",
+      "status": "open",
+      "summary": "env_file.py:37-39,53-56 missing ENV_FILE silent (src/menhir/env_file.py:37-39,49-56) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F04",
+      "status": "open",
+      "summary": "settings_model.py:39 URL fields lack repr=False (src/menhir/config/settings_model.py:39,45,49,218,524) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F05",
+      "status": "open",
+      "summary": "frozen dataclass with mutable dicts (src/menhir/config/settings_model.py:28-29,401,413) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F06",
+      "status": "open",
+      "summary": "non-finite float settings (nan/inf) are accepted from env and by programmatic construction (settings_model_env.py, settings_model_validation.py:19,45) (src/menhir/config/settings_helpers.py:33-44 | src/menhir/config/settings_model_validation.py:19,45-54,87-93) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F07",
+      "status": "open",
+      "summary": "negative telemetry retention accepted (src/menhir/config/settings_model_env.py:208-211,282-287) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F08",
+      "status": "open",
+      "summary": "RESULT_SETTINGS_FIELDS omits entity_types_mode (src/menhir/config/result_settings.py:25-38; src/menhir/config/settings_model.py:201-204) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F09",
+      "status": "open",
+      "summary": "closed-set string settings unvalidated (src/menhir/config/settings_model.py:32-34,188,193,382,468; src/menhir/config/settings_model_env.py:37,134-135,227,323-326) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F10",
+      "status": "open",
+      "summary": "is_loopback_host exact set (src/menhir/config/loopback.py:3-8) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F11",
+      "status": "open",
+      "summary": "reconcile mode typo silently becomes \"audit\" (src/menhir/config/settings_model_core.py:31-33) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F12",
+      "status": "open",
+      "summary": "re-export of private `_LOOPBACK_HOSTS` (src/menhir/config/settings_helpers.py:8) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F13",
+      "status": "open",
+      "summary": "paths.py:117,124 repo_root_for_project joins `..` / absolute project (src/menhir/infrastructure/paths.py:102-128) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F14",
+      "status": "open",
+      "summary": "dotenv guard scope/docstring (graphiti_core only; pre-bound refs; positional stream) (src/menhir/env_file.py:1-2,16,60,75-80,83-89) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F15",
+      "status": "open",
+      "summary": "missing tests for L1-L5 (tests/config/test_settings_minimums.py:18-35; tests/infrastructure/test_state_dir_paths.py:60-70; tests/test_env_file_and_neo4j_probe.py:70-91) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "c2fe627b-63de-4331-92c2-3fcc1a432e57/F16",
+      "status": "open",
+      "summary": "`__post_init__` re-reads MENHIR_OPENAI_FLEX_TIMEOUT_S (src/menhir/config/settings_model_validation.py:25-30,105) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c2fe627b-63de-4331-92c2-3fcc1a432e57",
+  "reviewed_at": "2026-12-16T14:57:04Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.3.6 at c49df407. Lanes (S7.3.6-L1, S7.3.6-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.3.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S7.3.6-L1] from_env is the single loader and settings are consumed via the shim/mixins; no unregistered entry point found in these files [S7.3.6-L2] __post_init__ runs on construction, guard installed at menhir/__init__.py:11, paths helpers imported by ingest/telemetry/oauth callers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F06, F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.3.6-L1] Frozen snapshot can still be mutated through client_namespaces/client_tools dicts: finding #2",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "[S7.3.6-L1] No durable steps, restart or retry logic in these files [S7.3.6-L2] No interruption/retry/terminal-state logic in these files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.3.6-L1] graph_backend and provider/mode strings are unvalidated free text: finding #8",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.3.6-L1] Several settings are parsed but not validated, and result-affecting ones are not fingerprinted: findings #7, #8 [S7.3.6-L2] Validation ends in assert_bind_safe(self) at :187; env/paths helpers wired to server/CLI callers",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "[S7.3.6-L1] Parsers are linear scans over env strings; no repeated or unbounded work found [S7.3.6-L2] Work is O(1) per construction except discarded re-parses at :25-30 (finding 7) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F12, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S7.3.6-L1] No memory evidence, timestamps or confidence values handled in these files [S7.3.6-L2] No memory evidence/subject/time handling in these files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S7.3.6-L1] No memory-text reads feeding a model/rewrite/export in these files [S7.3.6-L2] No memory-text reads feeding a model in these files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S7.3.6-L1] No effective-time values used as current in these files [S7.3.6-L2] No current/future-dated value handling in these files",
+      "verdict": "not_run"
+    }
+  ]
+}

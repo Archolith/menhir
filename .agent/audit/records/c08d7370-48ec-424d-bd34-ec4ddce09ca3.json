@@ -1,0 +1,420 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "77f1a868ad831aa4515145dd8b522cf4a40ccd71",
+        "path": "src/menhir/infrastructure/erasure_subjects.py"
+      },
+      {
+        "blob": "fb44b95de91fccd6a00a0faf9e30a013aa8cb597",
+        "path": "src/menhir/infrastructure/paths.py"
+      },
+      {
+        "blob": "560b956ded299576ca387c9d9c3797c60591bcf0",
+        "path": "src/menhir/infrastructure/telemetry/__init__.py"
+      },
+      {
+        "blob": "24450165adf317ef2c04076e0581f499675d1ebb",
+        "path": "src/menhir/infrastructure/telemetry/async_writer.py"
+      },
+      {
+        "blob": "dba565b421d93242bd6f7bc235d443813e5212b5",
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py"
+      },
+      {
+        "blob": "55234ab92941399ca946ed04d03a22c97dc7ae85",
+        "path": "src/menhir/infrastructure/telemetry/event_store.py"
+      },
+      {
+        "blob": "a3468c37f8b0a82d92449cb39c96b3a51266c8d9",
+        "path": "src/menhir/infrastructure/telemetry/helpers.py"
+      },
+      {
+        "blob": "b2fe9a1f583a3512b362fc57dd3c5a867fcb92bf",
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store.py"
+      },
+      {
+        "blob": "ed17238f8de1c6255fd6ca488dc609a1d9066024",
+        "path": "src/menhir/infrastructure/telemetry/recall_store.py"
+      },
+      {
+        "blob": "c68ed0428619dd389f47c2463cba143ea07f398c",
+        "path": "src/menhir/infrastructure/telemetry/recorders.py"
+      },
+      {
+        "blob": "b2dccf11164088dd9df938d374a92a93ed27846b",
+        "path": "src/menhir/infrastructure/telemetry/schema_migrations.py"
+      },
+      {
+        "blob": "73303658b39f70ce62fec991163f6152f80e7b6a",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "ca590384e92622c231f619e06d43c2d2167f4f6c",
+        "path": "tests/infrastructure/test_cf145_telemetry_wal.py"
+      },
+      {
+        "blob": "aa52139c98e263317d7912087ea10e79c0b2e716",
+        "path": "tests/infrastructure/test_cf178_failure_count_bound.py"
+      },
+      {
+        "blob": "a392e594696c00c3a7e078d17bc1e8d47e894827",
+        "path": "tests/infrastructure/test_cf276_telemetry_conn_closed.py"
+      },
+      {
+        "blob": "cd023f1bb9c142d251ddefe869f77c38d3ab992f",
+        "path": "tests/test_cf118_telemetry_preview_after_gates.py"
+      },
+      {
+        "blob": "633e64bdafdf13e29ac8941ae8fdfc73ad47987b",
+        "path": "tests/test_concurrent_schema_add_column.py"
+      },
+      {
+        "blob": "8c393f76354cb988de38800efb43581aa2039495",
+        "path": "tests/test_mcp_telemetry.py"
+      },
+      {
+        "blob": "9c98a5704fb37b95115904af113d6c91e9b47967",
+        "path": "tests/test_sidecar_lineage_columns.py"
+      },
+      {
+        "blob": "2a13c373a0b73fb3c23d484eda09107d98cd51ec",
+        "path": "tests/test_telemetry_drain_timeout_warning.py"
+      },
+      {
+        "blob": "0ab9a997b585229ac4339b16b3e8893d166adc88",
+        "path": "tests/test_telemetry_logger_binding.py"
+      },
+      {
+        "blob": "4e42d8fe3b2ad40e59999ab09a0e009c24742d92",
+        "path": "tests/test_telemetry_off_loop_writer.py"
+      },
+      {
+        "blob": "8f88664ce89996beb3e34a173dca894f1eb35e53",
+        "path": "tests/test_telemetry_synchronous_normal.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_admin.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/tool_usage.py",
+      "src/menhir/core/backend_runtime.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_init.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/core/runtime_shutdown.py",
+      "src/menhir/infrastructure/audit_trail.py",
+      "src/menhir/infrastructure/circuit_breaker.py",
+      "src/menhir/infrastructure/consolidation_audit.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/erasure_subjects.py",
+      "src/menhir/infrastructure/graph_operations.py",
+      "src/menhir/infrastructure/graph_operations_ownership.py",
+      "src/menhir/infrastructure/graph_operations_prepare.py",
+      "src/menhir/infrastructure/graph_operations_reads.py",
+      "src/menhir/infrastructure/graph_operations_transitions.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/graphiti_replay_outcomes.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/infrastructure/ingest_apply_runs.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/metric_receipts.py",
+      "src/menhir/infrastructure/migration_batches.py",
+      "src/menhir/infrastructure/pending_actions.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+      "src/menhir/infrastructure/telemetry/erasure_purge.py",
+      "src/menhir/infrastructure/telemetry/event_store.py",
+      "src/menhir/infrastructure/telemetry/event_store_lab_runs.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
+      "src/menhir/infrastructure/telemetry/llm_usage_store.py",
+      "src/menhir/infrastructure/telemetry/operator_warnings_store.py",
+      "src/menhir/infrastructure/telemetry/recall_store_diagnostics.py",
+      "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
+      "src/menhir/infrastructure/telemetry/recall_store_receipts.py",
+      "src/menhir/infrastructure/telemetry/recall_store_sessions.py",
+      "src/menhir/infrastructure/telemetry/tool_usage_query.py",
+      "src/menhir/mcp/contracts.py",
+      "src/menhir/mcp/contracts_query_auth.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/telemetry/__init__.py",
+      "src/menhir/mcp/telemetry/tracker.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/merge_recoverability.py",
+      "src/menhir/services/metric_write_coordinator_saga.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/recall_support_pending.py",
+      "src/menhir/services/recall_support_rehydration.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/scheduler_lease.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py",
+      "src/menhir/services/scheduler_tasks_counters.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py",
+      "src/menhir/services/sidecar_compaction.py",
+      "src/menhir/services/source_embedding_repair.py",
+      "src/menhir/services/subject_export.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_telemetry_off_loop_writer.py tests/test_telemetry_drain_timeout_warning.py tests/test_telemetry_synchronous_normal.py tests/infrastructure/test_cf145_telemetry_wal.py tests/infrastructure/test_cf276_telemetry_conn_closed.py tests/test_mcp_telemetry.py tests/test_cf118_telemetry_preview_after_gates.py tests/test_sidecar_lineage_columns.py tests/infrastructure/test_cf178_failure_count_bound.py tests/test_telemetry_logger_binding.py tests/test_concurrent_schema_add_column.py [80 passed, 1 warning in 7.34s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d1cf06d4689f718d6b79d66dab22810775bd7fc6cbf5f6fe66be27508a119d09"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A05",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F01",
+      "status": "open",
+      "summary": "async_writer.py:119-126 docstring says `record_destructive_op` stays synchronous, but recorders.py:462 routes it via `record_mcp_event` -> `store.record`, which the (src/menhir/infrastructure/telemetry/async_writer.py:122-126; src/menhir/infrastructure/telemetry/recorders.py:452-476) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F02",
+      "status": "open",
+      "summary": "helpers.py:268-272,290 dict KEYS and numeric values pass through `_preview_of` unredacted (src/menhir/infrastructure/telemetry/helpers.py:268-272, 160-165) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F03",
+      "status": "open",
+      "summary": "recorders.py:39 `record_llm_usage_event(event=object())` raises AttributeError before the try (src/menhir/infrastructure/telemetry/recorders.py:39-40, 72-74) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F04",
+      "status": "open",
+      "summary": "helpers.py:53 invalid `MENHIR_TELEMETRY_BUSY_TIMEOUT_S` raises at import (src/menhir/infrastructure/telemetry/helpers.py:53, 81-83) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F05",
+      "status": "open",
+      "summary": "recorders.py:112-128 falls back to DEFAULT_NAMESPACE for unknown lineage (src/menhir/infrastructure/telemetry/recorders.py:112-128; src/menhir/infrastructure/telemetry/schema_migrations.py:81-99, 235-260) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F06",
+      "status": "open",
+      "summary": "helpers.py:284-288 `//user:pass@host/path` kept under safe key (src/menhir/infrastructure/telemetry/helpers.py:284-288) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F07",
+      "status": "open",
+      "summary": "duplicated `_NON_EPISODE_SUBJECT_KEY` in recorders.py:22 and schema_migrations.py:24 (src/menhir/infrastructure/telemetry/recorders.py:22; src/menhir/infrastructure/telemetry/schema_migrations.py:24) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F08",
+      "status": "open",
+      "summary": "helpers.py:83-85 bare `pass` on busy_timeout pragma; eviction resets count (src/menhir/infrastructure/telemetry/helpers.py:83-85; src/menhir/infrastructure/telemetry/async_writer.py:108-111; src/menhir/infrastructure/telemetry/recorders.py:100-109) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F09",
+      "status": "open",
+      "summary": "store.py:63,397 singleton binds `db_path` at import (src/menhir/infrastructure/telemetry/store.py:63,397) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F10",
+      "status": "open",
+      "summary": "store.py:3-11,26-30 unused imports (json, math, datetime, timezone, Iterable, telemetry_db_path, _json_default, _preview_of, _size_of, _span_days, _utc_now_iso). Grep: (src/menhir/infrastructure/telemetry/store.py:3-11,13,24-33) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F11",
+      "status": "open",
+      "summary": "store.py:270-275 no CHECK on pair order (src/menhir/infrastructure/telemetry/store.py:270-275) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F12",
+      "status": "open",
+      "summary": "store.py:82-84,108 \"six siblings\" vs \"five writers\" (src/menhir/infrastructure/telemetry/store.py:82-84,108) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "c08d7370-48ec-424d-bd34-ec4ddce09ca3/F13",
+      "status": "open",
+      "summary": "schema_migrations.py:342-359 comment \"rows written after this migration are never rewritten\" is false for post-migration NULL rows, which get restamped `pre-cf29` at the (src/menhir/infrastructure/telemetry/schema_migrations.py:342-359) [P3]; duplicate of #892"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c08d7370-48ec-424d-bd34-ec4ddce09ca3",
+  "reviewed_at": "2026-12-16T14:54:39Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.3.1 at c49df407. Lanes (S7.3.1-L1, S7.3.1-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.3.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S7.3.1-L1] Facade re-exports and `enable_*` switches wired in `__init__.py:30-44`; recorders reachable via singleton default args [S7.3.1-L2] Singleton and class are imported by recorders/tracker/CLI hook (store.py:397); `_ensure_ready` is invoked by every mixin method No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F04, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F05, F06, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "[S7.3.1-L2] `_connect` returns the shared seam's connection (95); no backend-specific branching in this file No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.3.1-L1] Bounded queue (10_000) and failure-count map (512) confirmed; WAL pragma per connect is documented cheap no-op [S7.3.1-L2] Finding #2: full schema+lineage run per new instance, no per-path cache",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.3.1-L1] Findings 1, 2, 4, 6 have no covering assertions in the listed tests [S7.3.1-L2] test_mcp_telemetry.py constructs fresh stores per test and exercises `_ensure_ready` reopen (756-757); no store.py-specific gap found beyond findings #1/#2 which no listed test asserts",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S7.3.1-L1] Write-side telemetry only; no memory-value reads in these files [S7.3.1-L2] No memory-value/confidence logic in store.py; tables only",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S7.3.1-L1] No model-feeding reads in these files; `record_memory_revision_unless_erased` delegates to the store check (recorders.py:421-449) [S7.3.1-L2] Schema delegates to `ensure_lineage_columns` (391) which installs the CF-165 redaction triggers (other lane); no read path in this file bypasses it No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S7.3.1-L1] No current-value reads in these files [S7.3.1-L2] No current-value time comparisons in store.py",
+      "verdict": "not_run"
+    }
+  ]
+}
