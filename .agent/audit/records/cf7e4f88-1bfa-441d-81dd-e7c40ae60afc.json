@@ -1,0 +1,232 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "4692b0a4016af9c1832aca61e3fc5cd789b2fc21",
+        "path": "src/menhir/infrastructure/anchored_time_attach.py"
+      },
+      {
+        "blob": "22bc24d83abf2e91aaca5ed5d469c3ff3137ba8d",
+        "path": "src/menhir/infrastructure/anchored_time_attach_client.py"
+      },
+      {
+        "blob": "2c567bc25bfd6a768b98f57fce7009e45e231125",
+        "path": "src/menhir/infrastructure/anchored_time_placement.py"
+      },
+      {
+        "blob": "b4c4c165ca6d68cc52cc166cd9140edb269fc1cd",
+        "path": "src/menhir/infrastructure/anchored_time_planning.py"
+      },
+      {
+        "blob": "a464948273b09f26f2d9b2dd952bf5b14ae295b9",
+        "path": "src/menhir/infrastructure/anchored_time_since.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "53fe8736e84ab8f675a87fe6a492d89975f9775d",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py"
+      },
+      {
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py"
+      },
+      {
+        "blob": "02a69ce27d7bd10cd1da3af4db9fc1a05e7e33ec",
+        "path": "tests/test_anchored_time_attach.py"
+      },
+      {
+        "blob": "1e47fb35d36f298831903fd17f21e3a67c8c3f2e",
+        "path": "tests/test_anchored_time_attach_budget_count.py"
+      },
+      {
+        "blob": "c19f8d3730b423290ba29edf3558a978630d697b",
+        "path": "tests/test_anchored_time_attach_hook.py"
+      },
+      {
+        "blob": "9f0c7d2c04689034430733050dfa17da2df2b1ea",
+        "path": "tests/test_anchored_time_attach_sets.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_core.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_anchored_time_attach.py tests/test_anchored_time_attach_budget_count.py tests/test_anchored_time_attach_hook.py tests/test_anchored_time_attach_sets.py [453 passed, 1 warning in 6.30s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "2843c408d98577fe4a008f08ecfaaa435884a7efdf1792d35af56e4419cdf59c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "cf7e4f88-1bfa-441d-81dd-e7c40ae60afc/F01",
+      "status": "open",
+      "summary": "decide() agrees for a kind outside REQUIRED_RELATION when answer.relation is None (anchored_time_attach.py:155-163) (src/menhir/infrastructure/anchored_time_attach.py:155-163) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "cf7e4f88-1bfa-441d-81dd-e7c40ae60afc/F02",
+      "status": "open",
+      "summary": "attach imports private names across modules (src/menhir/infrastructure/anchored_time_attach.py:19-27) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "cf7e4f88-1bfa-441d-81dd-e7c40ae60afc/F03",
+      "status": "open",
+      "summary": "attach cache has no in-flight dedup (anchored_time_attach_client.py:98-149) (src/menhir/infrastructure/anchored_time_attach_client.py:98-149) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "cf7e4f88-1bfa-441d-81dd-e7c40ae60afc/F04",
+      "status": "open",
+      "summary": "timeout/empty/parse_error outcomes carry no error_class (client:123-144) (src/menhir/infrastructure/anchored_time_attach_client.py:123-144) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "cf7e4f88-1bfa-441d-81dd-e7c40ae60afc",
+  "reviewed_at": "2026-12-16T06:37:51Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.3.3 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.3.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Wired under resolver flag in graphiti_client_construction.py:198-208, passed to hook, consumed in _attach_check with report fields. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "V3 unverified on missing/failed answer prevents writes; plan_overlay attach handling tested. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Non-ok statuses and exceptions leave Graphiti times, failures not cached, cancellation propagates. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Unknown relations and duplicate fact indexes dropped in parse_answers (lines 123-134). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Caller logs episode_id/status/counts only; no turn or fact text logged in this lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Pure decide logic plus LLM client mirroring resolver statuses; no backend-specific behavior. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_ANCHORED_TIME_ATTACH_MODEL/resolver switch \u2192 AnchoredTimeAttacher construction \u2192 hook \u2192 report attach_* fields. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.3/L4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Docstrings match production path (plan candidates filtered by written before decide_all). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Blind prompt plus same-position containment in agrees() supports time evidence without resolver anchoring. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.3/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No stored-node reads in this lane; cache key is content-addressed over turn/facts/date/model/prompt version. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-time use in this lane; speech_date supplied by caller and future guards live in plan_overlay. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

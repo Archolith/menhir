@@ -1,0 +1,294 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "fa5ddd96dfe5a8959b2860191c15ba19b92a37e9",
+        "path": "src/menhir/infrastructure/anchored_time_persist.py"
+      },
+      {
+        "blob": "b4c4c165ca6d68cc52cc166cd9140edb269fc1cd",
+        "path": "src/menhir/infrastructure/anchored_time_planning.py"
+      },
+      {
+        "blob": "7554c05af6441e41228f662c60bff87d2ab4c062",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "47a93b85312c1aac010e818804175545c45196ab",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+      },
+      {
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py"
+      },
+      {
+        "blob": "83b8d24170805b0eb9b825371fa43802265ad55e",
+        "path": "src/menhir/infrastructure/memory_queries_derived.py"
+      },
+      {
+        "blob": "8d642d161ab5ec81e5ed218d876ce9571117618f",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "5a47c9b3960fc9f9405c499850d4cbedbda9b70f",
+        "path": "src/menhir/services/erasure_fence_registry.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "77888a3c6a3e8c81ba30e60e023419bf31bcbb3a",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "be7e80618d89bc4a7a94edefcc46d3ae782db1b5",
+        "path": "tests/test_anchored_time_expiry.py"
+      },
+      {
+        "blob": "cd22253892db371ccce33cedb3ab5082f2ba74d9",
+        "path": "tests/test_anchored_time_expiry_live.py"
+      },
+      {
+        "blob": "b110ee543f5c9ace795d251dba551b9092dd383b",
+        "path": "tests/test_anchored_time_persist.py"
+      },
+      {
+        "blob": "806c5b2da785deabe8cadde9cdb4a10c38934f37",
+        "path": "tests/test_anchored_time_persist_live.py"
+      },
+      {
+        "blob": "2d0ae33d9e7449420bae16ebb78b86634b0fedb8",
+        "path": "tests/test_anchored_time_persist_lock_live.py"
+      },
+      {
+        "blob": "4ec57ebc82695d2cf4254de892931ee8cf03b988",
+        "path": "tests/test_anchored_time_persist_owner.py"
+      },
+      {
+        "blob": "cfbcf46a814e44bf31e6fc15505c0723fac852fb",
+        "path": "tests/test_anchored_time_report_slot.py"
+      },
+      {
+        "blob": "c338ffce2b314afeb8a16dec7342e0dbd24e0953",
+        "path": "tests/test_anchored_time_restatement.py"
+      },
+      {
+        "blob": "ab6ea32b22e4c02fce28135b977dc3fd8869bafd",
+        "path": "tests/test_anchored_time_restatement_live.py"
+      },
+      {
+        "blob": "1ec9c85529b597b954df9302e6967c01c1d30fd3",
+        "path": "tests/test_edge_source_preserved_live.py"
+      },
+      {
+        "blob": "d8ebdbf4132188c5682c017f37c1008dde8b91c1",
+        "path": "tests/test_graph_text_inventory.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/memory_queries_derived.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_anchored_time_expiry.py tests/test_anchored_time_expiry_live.py tests/test_anchored_time_persist.py tests/test_anchored_time_persist_live.py tests/test_anchored_time_persist_lock_live.py tests/test_anchored_time_persist_owner.py tests/test_anchored_time_report_slot.py tests/test_anchored_time_restatement.py tests/test_anchored_time_restatement_live.py tests/test_edge_source_preserved_live.py tests/test_graph_text_inventory.py [110 passed, 25 skipped, 1 warning in 5.55s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "3dde2f88050a919185e2c79330bfc06aba08310a1e92a1d345e23f97d8500d62"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F01",
+      "status": "open",
+      "summary": "EXPIRY_PERSIST_CYPHER uses Neo4j-only datetime(r.invalid_at).epochSeconds/.nanosecond (anchored_time_persist.py:104-105), returned for every backend ( (src/menhir/infrastructure/anchored_time_persist.py:92-109, 194-195) [P2]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F02",
+      "status": "open",
+      "summary": "persist_anchored_time_in_tx has no test (src/menhir/infrastructure/anchored_time_persist.py:198-227) [P2]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F03",
+      "status": "open",
+      "summary": "persist_anchored_time reads result.records (257); Falkor driver returns a tuple (src/menhir/infrastructure/anchored_time_persist.py:253-261) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F04",
+      "status": "open",
+      "summary": "module docstring line 12 \"Failure never fails ingest\" vs in-tx propagation (209-212, 223) (src/menhir/infrastructure/anchored_time_persist.py:12, 209-211, 223) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F05",
+      "status": "open",
+      "summary": "unfenced persist can rewrite time_expression after an erase scrub (src/menhir/infrastructure/graphiti_client_add_episode.py:523-536) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d8825859-6541-4837-bd05-45dfc79c1584/F06",
+      "status": "open",
+      "summary": "contract_rows/persist entry points do not check owner/status (src/menhir/infrastructure/anchored_time_persist.py:171-195, 198-227, 230-269) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d8825859-6541-4837-bd05-45dfc79c1584",
+  "reviewed_at": "2026-12-16T06:37:52Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.3.4 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.3.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Falkor path (EXPIRY_PERSIST_CYPHER on graph_backend=falkor) not executed: falkordblite not installed; confirmed from code only.",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Default-on resolver (settings_model.py:209) reaches both fenced in-tx and unfenced persist callers in graphiti_client_add_episode.py:334,528. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Dummy SET/REMOVE lock plus eligibility re-read (77-87, 92-109) proven by live race tests; FalkorDB atomicity covered by finding #1. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Rows filtered to this call's edge_uuids (118-127), duplicate/replay/other-episode counterexamples covered live. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_ANCHORED_TIME_RESOLVER default True wires hook, preserved attributes and expiry flag (graphiti_client_core.py:195-247). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "One UNWIND MATCH-by-uuid statement per call, 5s timeout outside tx (253-256); in-tx path has no local timeout but runs inside the publish tx. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "PERSIST and EXPIRY statements share the _ELIGIBLE fragment and prefix, pinned by test_expiry_statement_shape. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Contract bound to this call's episode, tenant/group and returned edges (65-70, 118-127); speech_date is UTC date of reference_time at both callers. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "tenant_scope_cypher + group_id + episode membership checked before and after the lock (65-70, 80-84, 95-99). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No \"now\" comparison in this module; stamp requires exact invalid_at equality and never touches expired_at (102-108). No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

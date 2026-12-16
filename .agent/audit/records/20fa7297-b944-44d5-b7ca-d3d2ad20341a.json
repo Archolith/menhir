@@ -1,0 +1,251 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ebb98c216bec92bd4ada0a8a562e5e6cdcbca140",
+        "path": "src/menhir/api/routes_support_admin.py"
+      },
+      {
+        "blob": "432b9e752f9beef250d88ea44742c8b179c960d8",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "1883bb3ab4092f6f46b874d9a212d938fac4907b",
+        "path": "src/menhir/core/backend_protocol_recall.py"
+      },
+      {
+        "blob": "bd127732ef7ad7089b9070c610074a0996e375be",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "b4f058a41d615fe342f56c1c696aa2e362f0749d",
+        "path": "src/menhir/explorer/feature_taxonomy.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "4c0181b2723b6507311e8c4624660a774e434d7d",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "ff62d1d9fee1ffe18c0efb7ec0ff3c67589e8bd0",
+        "path": "src/menhir/mcp/tools/ops/view_entropy.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "ec9734bbe02e8390abec4344104bf8726155535f",
+        "path": "src/menhir/services/view_entropy.py"
+      },
+      {
+        "blob": "70b1a871470fcfee80b6ad17c1cd890a58db9b8a",
+        "path": "tests/test_api_tier_enforcement.py"
+      },
+      {
+        "blob": "9327f1b83136141677dab71c9c4c71bc049f904e",
+        "path": "tests/test_feature_taxonomy.py"
+      },
+      {
+        "blob": "b06a33ce4bd304172d44de93051e6ec4d19a526c",
+        "path": "tests/test_mcp_gateway.py"
+      },
+      {
+        "blob": "2530b44554a2cd722937882cbca76a0a2a17b8b0",
+        "path": "tests/test_view_entropy.py"
+      },
+      {
+        "blob": "021a241f052d4aaeb8576be52e9df527ae655c1b",
+        "path": "tests/test_view_entropy_bounds.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_data_ops_recall.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_api_tier_enforcement.py tests/test_feature_taxonomy.py tests/test_mcp_gateway.py tests/test_view_entropy.py tests/test_view_entropy_bounds.py [52 passed, 1 warning in 4.43s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1acd8343185337fd429485593bd31ddde38e21dba41a6ea159a80961b1855d47"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "20fa7297-b944-44d5-b7ca-d3d2ad20341a/F01",
+      "status": "open",
+      "summary": "default-silo views (group_id \"\") are recalled with namespace=None (all silos) and the tool maps namespace=\"\" to None, so list_views(namespace=None) li (src/menhir/services/view_entropy.py:99-108) [P2]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "20fa7297-b944-44d5-b7ca-d3d2ad20341a/F02",
+      "status": "open",
+      "summary": "no per-view try/except: one recall failure aborts the probe (src/menhir/services/view_entropy.py:102-109) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "20fa7297-b944-44d5-b7ca-d3d2ad20341a/F03",
+      "status": "open",
+      "summary": "rows with empty name/uuid skipped silently and views_probed counts survivors (view_entropy.py:100-101) (src/menhir/services/view_entropy.py:100-101,124-128) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "20fa7297-b944-44d5-b7ca-d3d2ad20341a/F04",
+      "status": "open",
+      "summary": "test asserts `call[\"namespace\"] is None` (tests/test_view_entropy.py:126) and omits default-spelling/failure cases (tests/test_view_entropy.py:126) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "20fa7297-b944-44d5-b7ca-d3d2ad20341a/F05",
+      "status": "open",
+      "summary": "tool doc \"Empty = the default/shared namespace set\" and service comment claim silo-only; code is all silos (src/menhir/mcp/tools/ops/view_entropy.py:26,58) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "20fa7297-b944-44d5-b7ca-d3d2ad20341a",
+  "reviewed_at": "2026-12-16T06:37:56Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.3.6 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.3.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Registered in OPS_TOOLS, tool_profiles, feature_taxonomy, _BACKEND_METHODS, protocol/client/runtime backend chain all present. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.6/L5, S2.3.6/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure read, sequential, idempotent; supersession race noted in finding #6; lane claims dropped on verification: S2.3.6/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "HTTP 400 ValueError re-raised as ValueError (backend_client.py:60-61) so endpoint refusal works in both modes; list_views adapter signature matches. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No setting governs this probe; defaults hardcoded consistently",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.6/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Reachability-only metric, no value/accuracy claim; summary note states this (view_entropy.py:134-137). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.6/L10. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.6/L5. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
