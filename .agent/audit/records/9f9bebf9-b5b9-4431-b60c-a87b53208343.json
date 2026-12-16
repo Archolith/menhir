@@ -1,0 +1,249 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "4fccafb5bccea4e0a57724b2541860dcfaabb7ec",
+        "path": "src/menhir/domain/git_staleness.py"
+      },
+      {
+        "blob": "babe055954befacc320e9f867f2a8df86cf3efb7",
+        "path": "src/menhir/domain/repo_snapshot.py"
+      },
+      {
+        "blob": "3ba14e6c296ca0a02fad9cb8c9b940750c66d05d",
+        "path": "src/menhir/domain/structure_temporal.py"
+      },
+      {
+        "blob": "b088b29e3d83d909e38e6a1063c3797c6348bdff",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04",
+        "path": "src/menhir/infrastructure/git_log.py"
+      },
+      {
+        "blob": "68d96cc74e8e2cd31e832ab13260cfdde16f2fbc",
+        "path": "tests/domain/test_repo_snapshot.py"
+      },
+      {
+        "blob": "a53fe2879a015886a60355a89d1d8e557c6a14cd",
+        "path": "tests/domain/test_structure_temporal.py"
+      },
+      {
+        "blob": "5b4f4fc81a6121b37f5465e9c6a558ce6416fb4e",
+        "path": "tests/test_cf136_parser_copies.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/repo_snapshot.py",
+      "src/menhir/domain/structure_temporal.py",
+      "src/menhir/infrastructure/git_log.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_structure_temporal.py tests/domain/test_repo_snapshot.py tests/test_cf136_parser_copies.py [29 passed, 1 warning in 1.18s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "55b6d29eb2a5dde730714b28ac0b54e58a725df5f83404cab7f74bcb827812bc"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F01",
+      "status": "open",
+      "summary": "GitChange producers/consumers have no production caller (git_staleness.py:19-44; structure_temporal.py:116-142; git_log.py:52-195) (src/menhir/domain/git_staleness.py:19-44; src/menhir/domain/structure_temporal.py:116-142; src/menhir/infrastructure/git_log.py:52-195) [P3]; related #1301"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F02",
+      "status": "open",
+      "summary": "GitChange validates nothing (git_staleness.py:30-37) (src/menhir/domain/git_staleness.py:30-37) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F03",
+      "status": "open",
+      "summary": "`descends_from` is a singleton of since_commit, branch/worktree_hash always None (git_log.py:131, 183-192; git_staleness.py:23-27) (src/menhir/infrastructure/git_log.py:131,183-192; src/menhir/domain/git_staleness.py:23-27) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F04",
+      "status": "open",
+      "summary": "copy/typechange statuses and malformed lines dropped silently (git_log.py:152-181) (src/menhir/infrastructure/git_log.py:152-154,162-164,169-181) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F05",
+      "status": "open",
+      "summary": "docstring names `derive_structural_staleness`, which does not exist (git_log.py:3-5) (src/menhir/infrastructure/git_log.py:3-5) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F06",
+      "status": "open",
+      "summary": "unparseable window_end is open; future changes get maximal recency (structure_temporal.py:35-45, 160-170) (src/menhir/domain/structure_temporal.py:35-45,160-170) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F07",
+      "status": "open",
+      "summary": "no direct tests for GitChange frozenness/defaults/matches (tests/domain/test_structure_temporal.py:59-68; test_repo_snapshot.py:48-73) (tests/domain/test_structure_temporal.py:59-68; tests/domain/test_repo_snapshot.py:48-73; tests/test_cf136_parser_copies.py:35-73) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F08",
+      "status": "open",
+      "summary": "O(candidates x changes) scan, no producer cap (structure_temporal.py:81-85, 160-166; git_log.py:130-193) (src/menhir/domain/structure_temporal.py:81-85,160-166; src/menhir/infrastructure/git_log.py:130-193) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F09",
+      "status": "open",
+      "summary": "dead `_parse` alias pinned only by a test (git_staleness.py:14-16) (src/menhir/domain/git_staleness.py:14-16) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "9f9bebf9-b5b9-4431-b60c-a87b53208343/F10",
+      "status": "open",
+      "summary": "GitChange carries no repo/namespace (git_staleness.py:30-44) (src/menhir/domain/git_staleness.py:30-44; src/menhir/domain/structure_temporal.py:82-85) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9f9bebf9-b5b9-4431-b60c-a87b53208343",
+  "reviewed_at": "2026-12-16T13:53:44Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.3.4 at c49df407. Lanes (S5.3.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.3.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #8 (watched resolver race); GitChange itself is immutable.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Pure value type, no durable steps/interruption points in owned file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Only paths/hashes/dates carried; no secrets or logging of raw text in owned/watched producers. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No Neo4j/FalkorDB adapter in unit; git_log↔domain field mismatch is finding #3 under A02. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Oracle recency falls back to neutral 0.5 on unparseable/open window (structure_temporal.py:167-168); time-fence issue is X03/#6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No model-facing reads, rewrites, exports or recall in owned file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F06.",
+      "verdict": "fail"
+    }
+  ]
+}

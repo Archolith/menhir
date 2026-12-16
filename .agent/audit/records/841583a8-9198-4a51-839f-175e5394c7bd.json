@@ -1,0 +1,316 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d218c6a59fecd5bb9e6b13b9728309e1bd5b1f29",
+        "path": "src/menhir/api/routes.py"
+      },
+      {
+        "blob": "d8e846238c8a88236addb4fa1d781dd51fb3615e",
+        "path": "src/menhir/api/routes_support.py"
+      },
+      {
+        "blob": "a5e194a2c55766df03225703c375582fdcb70d41",
+        "path": "src/menhir/api/routes_support_tool_events.py"
+      },
+      {
+        "blob": "6aeccac1b0bea3a8ef0eb426a628b4d251c32eb6",
+        "path": "src/menhir/api/routes_tool_events.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "9e551c8ca26840003ccaa14b9e46cd3e2013b692",
+        "path": "src/menhir/infrastructure/falkor_backend/queries.py"
+      },
+      {
+        "blob": "d3eddc8e4e20345113819247fd632ee077bc6c17",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "1207532d46573e09133a51d46e1974cfce60e4f1",
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "96769b3729ac3c340e52dacd9e34fa0b8828ed5c",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_tool_events.py"
+      },
+      {
+        "blob": "a903ddbb69c66f17d4c68bc39af8360a00b3b8f5",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "093f38a77c9b11bbced7bfdedc1fcd05f8c6515e",
+        "path": "src/menhir/infrastructure/neo4j_backend/entity_reads.py"
+      },
+      {
+        "blob": "ed08f2c1c39f036b7be96f8dd8b5b2e0ad057c63",
+        "path": "src/menhir/infrastructure/neo4j_backend/projections.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "d4b684cc3b957a4dfa7ea648a3035a888a457463",
+        "path": "src/menhir/infrastructure/tool_event_repository.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "53232fb24a5ae5a776237e51f9a83dcfdb1ce896",
+        "path": "tests/infrastructure/test_cf106_stale_anchor_tenancy.py"
+      },
+      {
+        "blob": "8b2beed868089141382fd4a0500fcbf064bf7aac",
+        "path": "tests/infrastructure/test_issue_923_stale_anchor_uuid_filter.py"
+      },
+      {
+        "blob": "0375e282e6ea4182409e16424a29992c1ac92b6c",
+        "path": "tests/test_hook_center_tool_events.py"
+      },
+      {
+        "blob": "cab40276299d15d17fb85a866c1d8cc47443d66a",
+        "path": "tests/test_stale_anchor_verifications.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_hook_center_tool_events.py tests/test_stale_anchor_verifications.py tests/infrastructure/test_cf106_stale_anchor_tenancy.py tests/infrastructure/test_issue_923_stale_anchor_uuid_filter.py [113 passed, 19 skipped, 2 warnings in 3.59s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "13f12f0a7634830304f5e556e09984f57c4a6b72a00fe3acf4eb93c8323fb723"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F01",
+      "status": "open",
+      "summary": "verification receipts survive memory erasure (tool_event_repository.py:296-298, 372-436) (src/menhir/infrastructure/tool_event_repository.py:296-298, 372-436) [P2]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F02",
+      "status": "open",
+      "summary": "`latest_stale_anchor_verifications` has no namespace predicate (tool_event_repository.py:468-479) (src/menhir/infrastructure/tool_event_repository.py:468-479) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F03",
+      "status": "open",
+      "summary": "`verified_at=None` is accepted but such receipts are skipped by latest (tool_event_repository.py:262-269, 347, 501-503) (src/menhir/infrastructure/tool_event_repository.py:262-269, 347, 501-503) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F04",
+      "status": "open",
+      "summary": "future verified_at ranks as effective time when created_at is unparseable (tool_event_repository.py:74-84) (src/menhir/infrastructure/tool_event_repository.py:74-84, 257-269) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F05",
+      "status": "open",
+      "summary": "dirty_at stamped with server arrival time, retries move it (tool_event_repository.py:126-128; projections.py:110) (src/menhir/infrastructure/tool_event_repository.py:126-128 (delegating to backend dirty_at=datetime()/falkor_now() in neo4j_backend/projections.py:110 and falkor_backend/queries.py:161,175)) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F06",
+      "status": "open",
+      "summary": "mixin annotation says dict[str, ...], repository returns tuple keys (memory_graph_adapter_tool_events.py:36) (src/menhir/infrastructure/memory_graph_adapter_tool_events.py:36 vs src/menhir/infrastructure/tool_event_repository.py:442) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F07",
+      "status": "open",
+      "summary": "docstrings say \"only event_type and path required\" and \"strict UTC\" (routes_support_tool_events.py:15-16; tool_event_repository.py:258-261) (src/menhir/api/routes_support_tool_events.py:15-16; src/menhir/infrastructure/tool_event_repository.py:258-261) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F08",
+      "status": "open",
+      "summary": "no LIMIT on receipts per uuid (tool_event_repository.py:468-493) (src/menhir/infrastructure/tool_event_repository.py:468-493) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F09",
+      "status": "open",
+      "summary": "Falkor fallback is three statements, Neo4j one (falkor_backend/queries.py:196-244) (src/menhir/infrastructure/falkor_backend/queries.py:196-244 (via tool_event_repository.py:176-180)) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F10",
+      "status": "open",
+      "summary": "ownership check accepts any owned Entity uuid, no anchor edge required (tool_event_repository.py:320-331) (src/menhir/infrastructure/tool_event_repository.py:320-331) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "841583a8-9198-4a51-839f-175e5394c7bd/F11",
+      "status": "open",
+      "summary": "non-ValueError propagates as 500 (routes_tool_events.py:40-52) (src/menhir/api/routes_tool_events.py:40-52) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s5-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "841583a8-9198-4a51-839f-175e5394c7bd",
+  "reviewed_at": "2026-12-16T13:52:44Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.3.2 at c49df407. Lanes (S5.3.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.3.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 19 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Routes register on import via routes.py:108, mixin composed in memory_graph_adapter.py:59,101,179, both backends expose tool_events() No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Validation precedes marking (167-172) and receipt CREATE (300-331); stale predicate excludes retired memories (47, 57-58) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Structural mark precedes reconciliation and survives its failure (routes_tool_events.py:54-82); ownership check precedes CREATE No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 9",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 5, 11",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Adapter mixin delegates to self._tool_events built from backend.tool_events() on both backends No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 1, 2, 4, 11 have no covering test; FakeNeo4j substring routing in tests cannot catch Cypher-semantics defects",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}
