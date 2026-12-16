@@ -230,3 +230,59 @@ async def test_count_question_answered_only_by_pending_memories_gets_note(
                            pending_wait_timeout_s=0.01)
     assert [r.memory_type for r in res.results] == ["EPISODIC_PENDING"]
     assert res.query_hint is not None and "No counted total came back" in res.query_hint
+
+
+class _SlottedVerdict:
+    def __init__(self, kind: str, basis: str | None, attribute: str, scope: str = "") -> None:
+        self.kind = kind
+        self.basis = basis
+        self.attribute = attribute
+        self.scope = scope
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("attribute", ["goal", "owned", "weight", "museum_goal"])
+def test_unrelated_stated_verdict_does_not_suppress_count_note(attribute: str) -> None:
+    """#1192: an unrelated current stated verdict must not hide the count-unavailable note."""
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    query = "How many museum visits have I made?"
+    verdicts = [_SlottedVerdict("current", None, attribute)]
+    hint = _count_unavailable_note(_Svc(), query, "proj", verdicts)
+    assert hint is not None
+    assert hint.startswith("No counted total came back for this question;")
+
+
+@pytest.mark.unit
+def test_matching_counted_verdict_suppresses_count_note() -> None:
+    """#1192: a current counted verdict for the asked slot suppresses the note."""
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    query = "How many museum visits have I made?"
+    verdicts = [
+        _SlottedVerdict("current", None, "goal"),
+        _SlottedVerdict("current", "counted", "museum_visit_count"),
+    ]
+    assert _count_unavailable_note(_Svc(), query, "proj", verdicts) is None
+
+
+@pytest.mark.unit
+def test_unrelated_counted_verdict_does_not_suppress_count_note() -> None:
+    """#1192: a counted verdict for a different slot must not suppress the note."""
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    query = "How many museum visits have I made?"
+    verdicts = [_SlottedVerdict("current", "counted", "concert_ticket_count")]
+    hint = _count_unavailable_note(_Svc(), query, "proj", verdicts)
+    assert hint is not None
+    assert hint.startswith("No counted total came back for this question;")
+
+
+@pytest.mark.unit
+def test_matching_stated_verdict_suppresses_count_note() -> None:
+    """#1192: a current stated verdict for the asked slot itself still suppresses the note."""
+    from menhir.services.recall_pipeline import _count_unavailable_note
+
+    query = "How many museum visits have I made?"
+    verdicts = [_SlottedVerdict("current", None, "museum_visit_count")]
+    assert _count_unavailable_note(_Svc(), query, "proj", verdicts) is None
