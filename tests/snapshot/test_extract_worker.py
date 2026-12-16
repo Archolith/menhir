@@ -29,6 +29,7 @@ import pytest
 
 from menhir.snapshot.extract_worker import (
     ERR_WORKER_CRASHED,
+    ERR_WORKER_OUTPUT_TOO_LARGE,
     ERR_WORKER_TIMEOUT,
     ERR_WORKER_UNREADABLE,
     run_extraction,
@@ -252,3 +253,102 @@ def test_a_childs_refusal_crosses_as_a_code_and_its_message_does_not(
     assert excinfo.value.code == "snapshot.path.traversal"
     assert "SECRET-PATH" not in str(excinfo.value)
     assert "etc/passwd" not in str(excinfo.value)
+
+
+# --- 4. bounded output capture and no preexec_fn (#1338) -----------------------------------------
+
+
+def test_stdout_flood_is_killed_with_bounded_parent_memory_and_clean_root(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """A child flooding stdout is killed once it crosses the cap; parent memory stays bounded."""
+    import tracemalloc
+
+    root = tmp_path / "roots" / "snap-1"
+    # Writes 32 MiB in 64 KiB chunks after creating a partial root.
+    script = (
+        "import pathlib, sys;"
+        f"p = pathlib.Path(r'{root}');"
+        "p.mkdir(parents=True, exist_ok=True);"
+        "(p / 'partial.py').write_bytes(b'x');"
+        "chunk = b'A' * 65536\n"
+        "for _ in range(512):\n"
+        "    sys.stdout.buffer.write(chunk)\n"
+        "    sys.stdout.buffer.flush()\n"
+    )
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ExtractionError) as excinfo:
+            _run(
+                tmp_path,
+                leases,
+                max_stdout_bytes=128 * 1024,
+                child_argv=_child_that(script),
+            )
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert excinfo.value.code == ERR_WORKER_OUTPUT_TOO_LARGE
+    assert not root.exists()
+    # Peak parent allocation must stay far below the 32 MiB flood.
+    assert peak < 4 * 1024 * 1024, f"parent peak memory was {peak} bytes"
+
+
+def test_stderr_flood_is_killed_with_bounded_parent_memory_and_clean_root(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """A child flooding stderr is killed once it crosses the cap; parent memory stays bounded."""
+    import tracemalloc
+
+    root = tmp_path / "roots" / "snap-1"
+    script = (
+        "import pathlib, sys;"
+        f"p = pathlib.Path(r'{root}');"
+        "p.mkdir(parents=True, exist_ok=True);"
+        "(p / 'partial.py').write_bytes(b'x');"
+        "chunk = b'E' * 65536\n"
+        "for _ in range(512):\n"
+        "    sys.stderr.buffer.write(chunk)\n"
+        "    sys.stderr.buffer.flush()\n"
+    )
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ExtractionError) as excinfo:
+            _run(
+                tmp_path,
+                leases,
+                max_stderr_bytes=64 * 1024,
+                child_argv=_child_that(script),
+            )
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert excinfo.value.code == ERR_WORKER_OUTPUT_TOO_LARGE
+    assert not root.exists()
+    assert peak < 4 * 1024 * 1024, f"parent peak memory was {peak} bytes"
+
+
+def test_run_extraction_does_not_use_preexec_fn(
+    tmp_path: Path, leases: LeaseStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """preexec_fn is unsafe in a threaded server and must not be passed to subprocess.Popen."""
+    import subprocess as _subprocess
+
+    real_popen = _subprocess.Popen
+    seen_kwargs: list[dict[str, object]] = []
+
+    def spy_popen(*args, **kwargs):
+        seen_kwargs.append(dict(kwargs))
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(_subprocess, "Popen", spy_popen)
+
+    outcome = _run(tmp_path, leases)
+    assert outcome.file_count == 2
+    assert seen_kwargs
+    for kwargs in seen_kwargs:
+        assert "preexec_fn" not in kwargs or kwargs["preexec_fn"] is None

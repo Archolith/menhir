@@ -1,8 +1,8 @@
 """Does the extraction child's memory ceiling actually fire?
 
-Until now it was a line of code and a claim: `run_extraction` installs an `RLIMIT_AS` ceiling via
-`preexec_fn`, the module docstring says so, and nothing ever proved a child hits it. A limit that
-has never stopped anything is indistinguishable from a limit that does not work.
+Until now it was a line of code and a claim: `run_extraction` passes the memory ceiling via
+environment variable and the worker installs `RLIMIT_AS` itself (without `preexec_fn`, which is
+unsafe in a threaded server).
 
 **These SKIP on Windows rather than pretending to pass.** `RLIMIT_AS` is POSIX-only, which the
 worker states plainly; a test that quietly passed on a platform where the mechanism does not exist
@@ -73,9 +73,14 @@ def test_the_memory_ceiling_actually_stops_a_child_that_allocates_past_it(
             lease_root=leases.root,
             lease_ttl_s=_TTL,
             memory_limit_bytes=64 * 1024 * 1024,
-            # Asks for ~512 MiB against a 64 MiB ceiling. `bytearray` touches the pages, so this
-            # is a real allocation rather than a lazy reservation the kernel might permit.
-            child_argv=_child_that("x = bytearray(512 * 1024 * 1024); print(len(x))"),
+            # Invokes the worker's self-applied ceiling (from env, without preexec_fn) then asks
+            # for ~512 MiB against a 64 MiB ceiling. `bytearray` touches the pages, so this is a
+            # real allocation rather than a lazy reservation the kernel might permit.
+            child_argv=_child_that(
+                "from menhir.snapshot.extract_worker import _apply_memory_limit_from_env; "
+                "_apply_memory_limit_from_env(); "
+                "x = bytearray(512 * 1024 * 1024); print(len(x))"
+            ),
         )
 
     assert excinfo.value.code == ERR_WORKER_CRASHED

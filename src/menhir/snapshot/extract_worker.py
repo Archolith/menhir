@@ -25,9 +25,12 @@ parsing attacker-chosen bytes is both useless to the caller and a place for thos
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +44,10 @@ from menhir.snapshot.extraction_writer import (
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS, SnapshotLimits
 
 __all__ = [
+    "DEFAULT_MAX_STDERR_BYTES",
+    "DEFAULT_MAX_STDOUT_BYTES",
     "ERR_WORKER_CRASHED",
+    "ERR_WORKER_OUTPUT_TOO_LARGE",
     "ERR_WORKER_TIMEOUT",
     "ERR_WORKER_UNREADABLE",
     "WorkerOutcome",
@@ -51,6 +57,7 @@ __all__ = [
 ERR_WORKER_TIMEOUT = "snapshot.extract.worker_timeout"
 ERR_WORKER_CRASHED = "snapshot.extract.worker_crashed"
 ERR_WORKER_UNREADABLE = "snapshot.extract.worker_unreadable_reply"
+ERR_WORKER_OUTPUT_TOO_LARGE = "snapshot.extract.worker_output_too_large"
 
 #: Wall-clock ceiling for one extraction. Generous against a real 64 MiB bundle and far short of
 #: "a hung parser nobody notices until the disk fills".
@@ -59,6 +66,18 @@ DEFAULT_TIMEOUT_S = 300.0
 #: Address-space ceiling for the child, POSIX only. 1 GiB is several times what streaming a
 #: bundle to disk needs and well under what a bomb wants.
 DEFAULT_MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024
+
+#: Maximum bytes the parent will buffer from the worker's stdout JSON reply.
+#: A valid reply for 10,000 files with paths and SHA-256 digests is ~1-2 MiB; 16 MiB leaves
+#: generous headroom while preventing a compromised worker from exhausting server memory.
+DEFAULT_MAX_STDOUT_BYTES = 16 * 1024 * 1024
+
+#: Maximum bytes the parent will drain from the worker's stderr before killing it.
+#: stderr is never propagated to callers, so any flood is strictly hostile or broken.
+DEFAULT_MAX_STDERR_BYTES = 64 * 1024
+
+_MEMORY_LIMIT_ENV = "MENHIR_EXTRACT_MEMORY_LIMIT_BYTES"
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -69,17 +88,149 @@ class WorkerOutcome:
     digests: dict[str, str]
 
 
-def _child_preexec(memory_limit_bytes: int):  # pragma: no cover -- POSIX only
-    """Apply the address-space ceiling inside the child, before it parses anything."""
+def _apply_memory_limit(memory_limit_bytes: int) -> None:  # pragma: no cover -- POSIX only
+    """Apply the address-space ceiling inside the child, without using preexec_fn."""
+    if sys.platform == "win32" or memory_limit_bytes <= 0:
+        return
     try:
         import resource
     except ImportError:
-        return None
+        return
 
-    def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_AS, (memory_limit_bytes, memory_limit_bytes))
+    _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    effective = memory_limit_bytes
+    if hard != resource.RLIM_INFINITY:
+        effective = min(effective, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (effective, effective))
 
-    return apply
+
+def _apply_memory_limit_from_env() -> None:  # pragma: no cover -- POSIX only
+    """Read the memory ceiling passed by the parent and apply it before reading any input."""
+    raw = os.environ.get(_MEMORY_LIMIT_ENV)
+    if not raw:
+        return
+    try:
+        limit = int(raw)
+    except ValueError:
+        return
+    _apply_memory_limit(limit)
+
+
+def _run_bounded_subprocess(
+    argv: list[str],
+    *,
+    stdin_bytes: bytes,
+    timeout_s: float,
+    max_stdout_bytes: int,
+    max_stderr_bytes: int,
+    env: dict[str, str],
+) -> tuple[int, bytes, bool]:
+    """Run `argv` with bounded stdout/stderr consumption and a wall-clock timeout.
+
+    Returns `(returncode, stdout_bytes, output_exceeded)`. Raises `subprocess.TimeoutExpired`
+    if the deadline elapses before the child exits or overflows its output cap.
+    """
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    assert proc.stdin is not None
+    assert proc.stdout is not None
+    assert proc.stderr is not None
+
+    overflow = threading.Event()
+    stdout_chunks: list[bytes] = []
+
+    def _kill_for_overflow() -> None:
+        overflow.set()
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    def _write_stdin() -> None:
+        try:
+            proc.stdin.write(stdin_bytes)
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    def _read_stdout() -> None:
+        total = 0
+        try:
+            while True:
+                chunk = proc.stdout.read(_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_stdout_bytes:
+                    _kill_for_overflow()
+                    break
+                stdout_chunks.append(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+
+    def _drain_stderr() -> None:
+        total = 0
+        try:
+            while True:
+                chunk = proc.stderr.read(_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_stderr_bytes:
+                    _kill_for_overflow()
+                    break
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
+
+    threads = (
+        threading.Thread(target=_write_stdin, daemon=True),
+        threading.Thread(target=_read_stdout, daemon=True),
+        threading.Thread(target=_drain_stderr, daemon=True),
+    )
+    for thread in threads:
+        thread.start()
+
+    try:
+        returncode = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        proc.wait()
+        for thread in threads:
+            thread.join(timeout=1.0)
+        if overflow.is_set():
+            return proc.returncode or -1, b"", True
+        raise
+
+    deadline = time.monotonic() + 2.0
+    for thread in threads:
+        remaining = max(0.0, deadline - time.monotonic())
+        thread.join(timeout=remaining)
+
+    if overflow.is_set():
+        return returncode, b"", True
+    return returncode, b"".join(stdout_chunks), False
 
 
 def run_extraction(
@@ -92,6 +243,8 @@ def run_extraction(
     limits: SnapshotLimits = PROVISIONAL_LIMITS,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     memory_limit_bytes: int = DEFAULT_MEMORY_LIMIT_BYTES,
+    max_stdout_bytes: int = DEFAULT_MAX_STDOUT_BYTES,
+    max_stderr_bytes: int = DEFAULT_MAX_STDERR_BYTES,
     child_argv: list[str] | None = None,
 ) -> WorkerOutcome:
     """Extract `archive_path` into `root` in a child process.
@@ -123,21 +276,17 @@ def run_extraction(
     )
     argv = child_argv or [sys.executable, "-m", "menhir.snapshot.extract_worker"]
 
-    popen_kwargs: dict[str, object] = {}
-    if sys.platform != "win32":
-        preexec = _child_preexec(memory_limit_bytes)
-        if preexec is not None:
-            popen_kwargs["preexec_fn"] = preexec
+    child_env = os.environ.copy()
+    child_env[_MEMORY_LIMIT_ENV] = str(memory_limit_bytes)
 
     try:
-        completed = subprocess.run(
+        returncode, stdout_bytes, output_exceeded = _run_bounded_subprocess(
             argv,
-            input=job,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-            **popen_kwargs,  # type: ignore[arg-type]
+            stdin_bytes=job.encode("utf-8"),
+            timeout_s=timeout_s,
+            max_stdout_bytes=max_stdout_bytes,
+            max_stderr_bytes=max_stderr_bytes,
+            env=child_env,
         )
     except subprocess.TimeoutExpired as exc:
         # The child was killed. It ran no `except`, so its own cleanup never happened and the
@@ -148,18 +297,25 @@ def run_extraction(
             ERR_WORKER_TIMEOUT, f"extraction exceeded its {timeout_s:.0f}s deadline"
         ) from exc
 
-    if completed.returncode != 0:
+    if output_exceeded:
+        shutil.rmtree(root, ignore_errors=True)
+        raise ExtractionError(
+            ERR_WORKER_OUTPUT_TOO_LARGE,
+            "the extraction worker exceeded its output limit",
+        )
+
+    if returncode != 0:
         # Includes a segfault and an OOM kill, neither of which produces a usable reply. stderr is
         # deliberately NOT propagated: the child was parsing attacker-chosen bytes.
         shutil.rmtree(root, ignore_errors=True)
         raise ExtractionError(
             ERR_WORKER_CRASHED,
-            f"the extraction worker exited with status {completed.returncode}",
+            f"the extraction worker exited with status {returncode}",
         )
 
     try:
-        reply = json.loads(completed.stdout)
-    except ValueError as exc:
+        reply = json.loads(stdout_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
         shutil.rmtree(root, ignore_errors=True)
         raise ExtractionError(
             ERR_WORKER_UNREADABLE,
@@ -196,7 +352,8 @@ def run_extraction(
 
 
 def _main() -> int:
-    """Child entrypoint: read one job from stdin, write one JSON result to stdout."""
+    """Child entrypoint: apply memory limit, read one job from stdin, write one JSON result."""
+    _apply_memory_limit_from_env()
     try:
         job = json.loads(sys.stdin.read())
         archive_path = Path(job["archive_path"])
