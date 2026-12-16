@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "S1.2.6",
+  "title": "Canonical self binding",
+  "responsibility": "Rewrite the proven human self node to its deterministic per-namespace identity before dedup, only on declared subject authority.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/episode_lifecycle_self.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+    "src/menhir/infrastructure/self_binding.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/typed_scalar_rules_binding.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/self_binding.py#bind_canonical_self",
+    "src/menhir/infrastructure/self_binding.py#bind_inferred_self",
+    "src/menhir/infrastructure/self_binding.py#resolve_bind_mode",
+    "src/menhir/domain/self_identity.py#proves_self_subject"
+  ],
+  "tests": [
+    "tests/test_self_binding.py",
+    "tests/test_self_binding_corpus.py",
+    "tests/test_self_resolver_bypass.py",
+    "tests/test_inferred_self_tier.py",
+    "tests/test_canonical_self_automatic_memory.py",
+    "tests/test_self_endpoint_collision.py",
+    "tests/test_self_identity_producer_census.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An unrecognized binding mode fails safe to off."
+    },
+    {
+      "id": "I2",
+      "text": "No name shape promotes a node; only an exact node uuid selected by a structured declaration proves self."
+    },
+    {
+      "id": "I3",
+      "text": "Two proving nodes, a proving node outside the namespace group, or a non-proving holder of the canonical identity raise rather than guess."
+    },
+    {
+      "id": "I4",
+      "text": "Observe mode reports what it would bind and mutates nothing."
+    },
+    {
+      "id": "I5",
+      "text": "A self-subject endpoint is dispatched only in enforce mode, for its own episode and namespace."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/self_identity.py: `GATE_APPROVED_HUMAN_SOURCES` is exactly `{user, manual}` and is documented as trustworthy only while the gated intake remains the single production writer of persisted source (142-156). `eligible_self_evidence` fails closed for `None`/missing kind, folded never-self source kinds, and assistant/tool/system roles, then requires USER for TRUSTED_USER_TURN or USER plus episode and subject node for EXPLICIT_SELF_SUBJECT (651-676). `declare_self_subject` refuses promotion unless the context is TRUSTED_USER_TURN with USER role, an episode uuid, and a non-blank printable node uuid of at most 256 chars from a non-never-self source (553-565), and `proves_self_subject` requires eligible evidence, EXPLICIT_SELF_SUBJECT, and an exact subject-node uuid match (599-605)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/self_identity.py: `self_subject_endpoint_for_claim` returns None unless the claim is an eligible verbatim evidence projection with source `user`, exactly one user turn-evidence record, matching projected/turn uuids, `content == turn_text`, no diff, and matching namespaces (283-336). A reserved-marker collision in an otherwise eligible projection raises `SelfSubjectEndpointCollisionError` instead of returning None (338-341). `SelfSubjectEndpointEnvelope.__post_init__` rejects any version, episode/turn, namespace, or marker tuple that does not recompute to the expected sha256-derived marker (249-271, 274-280)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/self_identity.py: `inferred_subject_endpoint_for_claim` returns None when an anchored endpoint exists, when a non-agent-quoted evidence projection is present, for assistant/tool/system roles, for never-self sources, or on reserved-prefix collision (434-465). `InferredSubjectEndpointEnvelope.__post_init__` recomputes its marker from version, namespace, and episode uuid and rejects mismatches (406-422, 429-431). `self_context_for_pending_episode` grants USER/TRUSTED_USER_TURN only for gate-approved persisted sources, otherwise UNKNOWN/no evidence with `subject_node_uuid=None`, so a retry cannot strengthen evidence (608-648). `self_uuid_for_namespace` and `inferred_self_uuid_for_namespace` use distinct uuid5 name strings `menhir-self:` and `menhir-inferred-self:` over the normalized logical namespace (381-385, 493-502)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/episode_lifecycle_self.py: `ensure_self_entity` raises on an empty namespace, derives the uuid via `self_uuid_for_namespace`, and writes `group_id` via `namespace_to_group_id` rather than the logical name (90-108). Its single statement takes `fence_lock_cypher` and MERGEs the plain `:Entity` only when `coalesce(size(f.erasing_ops),0)=0`, returning None when the fence is closed (113-132). The MERGE sets `is_self=true` and `entity_role='self'` and stamps `created_epoch` from the fence on create (118-125)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/episode_lifecycle_self.py: After a successful ensure, `ensure_self_entity` calls `detect_self_forks` and only logs `SELF_FORKS_REQUIRE_MIGRATION` without absorbing or deleting forks (133-143). `detect_self_forks` is read-only, checks both physical group spellings, excludes the canonical uuid, inferred-self nodes, nodes with `self_tier`, and derived views via `non_derived_view_cypher` (171-209)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/episode_lifecycle_self.py: `link_self_tiers` is MATCH-only for both anchored (`is_self`) and inferred (`entity_role='inferred_self'`) nodes in the namespace group and MERGEs `INFERRED_VIEW_OF` without creating either node (145-169). `lookup_entities_by_normalized_names` and `fetch_linked_entities_for_episode` do not query inline here but delegate to `(self._backend or build_graph_backend(self.neo4j))` (232-236, 261-263). `fetch_linked_entity_uuids_for_episodes` returns `{}` for empty input and dedupes uuids with `dict.fromkeys` in one UNWIND query (57-67)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_record_self_binding` raises `InvalidSelfSubjectDeclarationError` before binding when an EXPLICIT_SELF_SUBJECT identity's episode uuid differs from `receipt.episode_key` (42-60). It dispatches to `_bind_subject_endpoint` only when `receipt.self_subject_endpoint is not None`, otherwise to `bind_canonical_self` (61-65). On `AmbiguousSelfBindingError` it records an AMBIGUOUS result and returns it only in OBSERVE mode, otherwise re-raising (66-77)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_bind_inferred_endpoint` validates the preallocated owned node, episode scope, physical group, single exact marker, unique non-blank node uuids, and absence of pre-stamped reserved self uuids before any mutation (156-177). It also requires current-episode attribution on every marker edge and index_map entry `0` for the marker uuid (186-195). Only the owned author node (deepcopy) and the edges are copied; other nodes are reused, and `nodes`/`edges`/`index_map` are replaced only after `bind_inferred_self` succeeds (197-214)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_quarantine_inferred_markers` removes marker nodes and every edge touching them in place and pops their `index_map` entries (114-140). `_record_inferred_binding` quarantines markers when no inferred endpoint exists and, on `AmbiguousSelfBindingError`, quarantines instead of failing extraction while returning an AMBIGUOUS result (217-244). Both `_record_self_binding_decision` and the inferred telemetry block swallow telemetry exceptions so observability cannot fail an ingest (82-96, 245-259)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/self_binding.py: `bind_canonical_self` returns NOT_ELIGIBLE without evaluating nodes in OFF mode and counts self-like names without mutating in the ineligible-evidence branch (244-258). An EXPLICIT_SELF_SUBJECT declaration whose node is absent raises `InvalidSelfSubjectDeclarationError`, while self-like nodes without a proving node return SELF_LIKE_UNRESOLVED (273-294). It raises on more than one proving node, on a proving node outside the expected physical group, or on a non-proving node already holding the canonical uuid (299-334)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/self_binding.py: `bind_canonical_self` snapshots keeper uuid/name, edge endpoints, edge `name`/`fact` text, and `index_map` before rewriting, and `_rollback` restores them on any exception before raising `AmbiguousSelfBindingError` (354-388, 446-451). The rewrite changes keeper name/uuid, both edge endpoint directions, exact receipt-marker occurrences in edge text, and merges index_map entries under the canonical uuid (390-445). `SelfBindResult.bound` is true only for BOUND outcomes in ENFORCE mode (212-220)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/self_binding.py: `bind_inferred_self` requires the inferred marker prefix, exactly one keeper, the expected physical group, and no other node holding either tier's deterministic uuid (502-523). It stamps `entity_role='inferred_self'` and `self_tier='inferred'`, removes `is_self`, replaces marker text with `the user`, and rolls back all structures on failure (525-558, 560-601). `telemetry_details` emits only enums, counts, uuids, and namespace, collapsing non-`user`/`manual` source kinds to `other` and subject declaration to a boolean (172-210)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "id": "S2.3.5",
+  "title": "Experience counters and Metric write saga",
+  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga. It also owns the sidecar folds that feed the counters: src/menhir/infrastructure/telemetry/recall_store_folds.py.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/metric_receipts.py",
+    "src/menhir/infrastructure/quantstate_repository.py",
+    "src/menhir/infrastructure/telemetry/recall_store_folds.py",
+    "src/menhir/services/failure_counter_bridge.py",
+    "src/menhir/services/instability_counter_bridge.py",
+    "src/menhir/services/metric_write_coordinator.py",
+    "src/menhir/services/metric_write_coordinator_common.py",
+    "src/menhir/services/metric_write_coordinator_reconcile.py",
+    "src/menhir/services/metric_write_coordinator_saga.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/infrastructure/falkor_schema.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py",
+    "src/menhir/infrastructure/schema.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/view_embedder.py",
+    "src/menhir/infrastructure/view_query_repository.py",
+    "src/menhir/infrastructure/view_repository.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/saga_reconcile_dispatcher_routing.py",
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_counters.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/failure_counter_bridge.py#sync_failure_counters",
+    "src/menhir/services/instability_counter_bridge.py#sync_instability_counters",
+    "src/menhir/services/metric_write_coordinator_saga.py#MetricSagaWriteMixin.record_telemetry_absolute",
+    "src/menhir/services/metric_write_coordinator_reconcile.py#MetricReconcileMixin.reconcile",
+    "src/menhir/infrastructure/metric_receipts.py#MetricReceiptStore.append"
+  ],
+  "tests": [
+    "tests/test_cf244_metric_chain_cas.py",
+    "tests/test_experience_counters_task.py",
+    "tests/test_metric_coordinator_live.py",
+    "tests/test_metric_saga_sidecar.py",
+    "tests/test_metric_write_coordinator.py",
+    "tests/test_saga_heartbeat_wiring.py",
+    "tests/test_saga_reconcile_dry_run.py",
+    "tests/test_saga_recovery_matrix_live.py",
+    "tests/test_saga_review_fixes.py",
+    "tests/test_saga_writer_counterexamples.py",
+    "tests/test_telemetry_stats.py",
+    "tests/test_view_class_metric.py",
+    "tests/test_view_counter_embedding.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Each counter is the absolute lifetime count recomputed at a cutoff captured with the fold; an unchanged value creates no new version."
+    },
+    {
+      "id": "I2",
+      "text": "Nothing touches the graph until the journal row and the receipt commit together in one SQLite transaction, and inputs are frozen at prepare."
+    },
+    {
+      "id": "I3",
+      "text": "Only failure_events and memory_revisions are accepted source tables."
+    },
+    {
+      "id": "I4",
+      "text": "Drift from the expected before- or after-state is never auto-repaired; the row goes to review."
+    },
+    {
+      "id": "I5",
+      "text": "Revision folds exclude scope and need at least two revisions."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/telemetry/recall_store_folds.py: the Metric receipts fold the sidecar through the cutoff-bound fold_failures_bounded (119-163) and fold_revisions_bounded (165-225), which capture cutoff_id = MAX(id) and fold only after_id < id <= cutoff_id in one transaction (docstring 122-127) with deterministic (recorded_at, id) ordering (206); the revisions fold drops erased rows (225 via _drop_erased_rows 227-243) while the failures fold returns row ids and counts only. The unbounded fold_failures_by_operation (45-70) has no production caller (only failure_counter_bridge.py:46 and instability_counter_bridge.py:60 use the bounded folds) and does not call _drop_erased_rows, unlike fold_revisions_by_field (115). fetch_failure_summary (10-43) serves get_memory_stats."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/metric_receipts.py: `MetricReceiptStore.append` raises MetricReceiptError for a receipt_kind outside TELEMETRY_FOLD, RUN_TALLY and LEGACY_MIGRATION before touching the database (36, 120-121). Without `conn` it opens its own connection, commits and closes it; with `conn` it only inserts and never commits, so the caller commits the receipt together with its journal row (123-151). Any sqlite3.IntegrityError is reported as `already exists; receipts are append-only` (145-148), so a NOT NULL violation on metric_uuid or view_key is mislabelled with the same message (receipt_kind is validated before insertion). Table and indexes are created lazily once per store under a lock with a double check (53-93), and the op_id primary key is what enforces append-only (64)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/metric_receipts.py: `latest_for_key` defaults to committed_only, joining graph_operations and returning only a receipt whose operation state is COMMITTED, so a PREPARED or NEEDS_REVIEW orphan is never the chain head and a receipt with no journal row is invisible (162-206). Ties on created_at are broken by rowid descending (204, 210). With `conn` it reads inside the caller's transaction and restores the connection's row_factory afterwards (186-188, 192-216). `get` and `chain_for_key` do not filter by commit state: `chain_for_key` returns every receipt oldest first with a rowid tiebreak (218-231), and `get` returns None for an unknown op_id (153-160)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/quantstate_repository.py: back-compat shim. `QuantStateRepository` is an empty subclass of ViewRepository with no added behaviour, kept so imports and isinstance checks resolve to a distinct type (16-21); `__all__` re-exports QuantStateRepository and ViewRepository (24)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/metric_write_coordinator.py: facade and host dataclass. It re-exports ABSENT, MetricChainConflict, MetricDrift, MetricGraphAdapter, RunTallyRecorder, `_canonical`, `_sha256`, `chain_digest` and `state_fingerprint` from the common module and QUERY_VERSION, `_ALLOWED_SOURCE_TABLES` and the saga and reconcile mixins (39-55). `MetricWriteCoordinator` composes MetricSagaWriteMixin and MetricReconcileMixin (60-61). `__post_init__` defaults telemetry_db_path to the journal's db_path and calls `_ensure_ready` on both the journal and the receipt store, so the committed_only JOIN on graph_operations cannot hit a missing table on a fresh database (71-78). `view_key` strips the namespace without lower-casing it and lower-cases the stripped subject and counter, treating None as an empty namespace (81-85); it must equal ViewRepository._key."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/metric_write_coordinator_common.py: `chain_digest` hashes canonical JSON of the previous digest (empty when None), the sorted integer delta row ids and the float aggregate (54-68). `_canonical` uses sorted keys, compact separators and default=str (45-47). `state_fingerprint` of None hashes `{absent: True, view_key}` and is not equal to the `ABSENT` string constant, so the docstring's `fingerprints as ABSENT` is loose (71-72, 83-86); no other module in src or tests uses ABSENT beyond the facade import. For a state it covers uuid, view_key, value, type, sorted labels, view_current, receipt_op_id and current_count, with falsy value treated as 0.0 and current_count defaulting to 1, and it excludes access timestamps (87-104). `MetricDrift` means the graph is in neither expected state and `MetricChainConflict` means a concurrent fold moved the chain head before anything was written (108-118)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/metric_write_coordinator_saga.py: `record_telemetry_fold` and `record_telemetry_absolute` raise ValueError for a source_table outside `failure_events` and `memory_revisions` before any read or write (31, 92-93, 151-152). The fold reads the committed chain head, adds delta_count to the prior aggregate (0.0 with no head), chains the prior digest and sets enforce_chain_head True (97-123). The absolute path writes the recomputed count and the full row set, chains previous_receipt_op_id and digest for history, and does not enforce the chain head (155-176). `record_run_tally` writes a RUN_TALLY with source instrumentation and no source table, cutoff or rows (57-70). `fetch_metric` defaults the namespace to the coordinator's and reads through the adapter (178-183). The default namespace on the host is agent-experience (metric_write_coordinator.py 68)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/metric_write_coordinator_saga.py: `_saga_write` freezes every replay-sensitive input before any graph write (210-256). It reuses the existing uuid only when the before-state has a truthy uuid and an equal float value, and otherwise mints a new uuid (220-226); a before-state whose value is present but None raises TypeError in float() at this point, whereas a missing key compares as NaN and mints a new uuid. The request carries op_id, frozen valid_at, metric_uuid and `expected_before_sha256` (242-255), and the expected after-state is one Metric node with current_count 1 and this op's receipt id (231-241, 256). Warm-up of both stores happens before the write lock is taken (269-270). Journal prepare and receipt append share one connection and one commit, so a failed commit writes nothing (271-322); `_apply` runs only afterwards (325)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/metric_write_coordinator_saga.py: with enforce_chain_head the transaction starts with BEGIN IMMEDIATE and re-reads the committed head inside it, raising MetricChainConflict before any journal row, receipt or graph change when the head differs from the one the fold accumulated onto (272-293). Receipt row ids are stored sorted, or None when the set is empty (317), and grouping is stored as canonical JSON or None (312)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/metric_write_coordinator_reconcile.py: `classify_prepared_row` is pure and returns SKIP for any non-METRIC_WRITE row (63-65), WOULD_NEEDS_REVIEW with `unparseable request_json` for a missing, non-string or invalid request_json (66-69), and WOULD_NEEDS_REVIEW with an `unclassifiable row` message when classification raises KeyError, TypeError, ValueError or AttributeError (73-79); other exceptions, such as a graph outage, are deliberately not caught (70-72). `_classify_replay` checks in order: observed fingerprint equal to the journal's expected_after (only when that is truthy) gives WOULD_MARK_ALREADY_APPLIED, a request without expected_before_sha256 gives WOULD_NEEDS_REVIEW and fails closed, a fingerprint that differs from expected_before gives WOULD_NEEDS_REVIEW, otherwise WOULD_REPLAY (113-137). It never mutates and makes one fetch_metric_state call (101)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/metric_write_coordinator_reconcile.py: `_apply` wraps `_apply_owned` in the ownership heartbeat (139-157). `_apply_owned` classifies once and then branches (177-291). An already-applied row is settled through commit_or_settle with after_graph_work False, returns created False and replayed True and flags completed_by_other_owner when another owner settled it (185-198). A needs-review outcome marks the journal NEEDS_REVIEW before raising MetricDrift, with a distinct message for a missing precondition (206-219). A record_metric exception closes the operation through close_after_failed_mutation, whose proof re-reads the state and requires expected_before to be present, and re-raises (222-246). A `stale_skipped` result marks NEEDS_REVIEW and raises MetricDrift (254-265). The after-state is verified against expected_after only when expected_after is truthy; a mismatch quarantines and raises MetricDrift (268-279), and success settles with after_graph_work True and returns the record result with op_id (281-291)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/metric_write_coordinator_reconcile.py: `reconcile` raises NotImplementedError when dry_run is False and otherwise runs the observation-only sweep, since a per-coordinator sweep cannot claim rows (294-317); `_replay_prepared` is the live sweep for an authority that already owns the rows (319-332). `replay_prepared_row` returns SKIPPED for a non-METRIC_WRITE row (348-349), marks NEEDS_REVIEW and returns DRIFTED for an unparseable request_json, where only TypeError and ValueError are caught so a row without a request_json key raises KeyError (350-358), and maps completed_by_other_owner and StaleTransitionError to STALE, MetricDrift to DRIFTED, and any other exception to FAILED (359-376). `_reconcile_sweep` scans PREPARED rows up to limit; dry-run reports per-row outcomes with zero replayed, drifted and failed counts, and live mode counts only REPLAYED, DRIFTED and FAILED, leaving STALE and SKIPPED uncounted (378-448)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

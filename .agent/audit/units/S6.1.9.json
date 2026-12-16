@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "id": "S6.1.9",
+  "title": "MCP tool and resource contracts and registration",
+  "responsibility": "The contract every MCP tool and resource inherits: the BaseTool invocation gate (query-auth refusal, trusted identity, tier, client allowlist, namespace pin, write-namespace validation, background warnings), the BaseJsonResource read gate, tenancy scope and metadata validation that fail startup, and registration of the ingest, recall, conflict and ops tool groups. The query-auth policy module, individual tool modules and the conflict group package marker are owned elsewhere.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/contracts.py",
+    "src/menhir/mcp/contracts_core.py",
+    "src/menhir/mcp/contracts_metadata.py",
+    "src/menhir/mcp/contracts_resource.py",
+    "src/menhir/mcp/contracts_scope.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/mcp/tools/base.py",
+    "src/menhir/mcp/tools/ingest/__init__.py",
+    "src/menhir/mcp/tools/ops/__init__.py",
+    "src/menhir/mcp/tools/recall/__init__.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/contracts_query_auth.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/tools/conflict/__init__.py",
+    "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/mcp/server.py",
+    "src/menhir/api/mcp_remote.py",
+    "src/menhir/tiers.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/contracts_tool.py#BaseTool",
+    "src/menhir/mcp/contracts_tool.py#BaseJsonTool",
+    "src/menhir/mcp/contracts_resource.py#BaseJsonResource",
+    "src/menhir/mcp/contracts_scope.py#assert_tool_scopes_declared",
+    "src/menhir/mcp/contracts_scope.py#tool_allowed_for_request",
+    "src/menhir/mcp/contracts_scope.py#resource_listed_for_request",
+    "src/menhir/mcp/contracts_metadata.py#validate_tool_metadata",
+    "src/menhir/mcp/contracts_core.py#ToolScope",
+    "src/menhir/mcp/tools/__init__.py#register_all_tools",
+    "src/menhir/mcp/tools/__init__.py#registered_tools"
+  ],
+  "tests": [
+    "tests/mcp/test_cf34_absent_tier_is_refused.py",
+    "tests/mcp/test_snapshot_staging_tools.py",
+    "tests/test_cf33_memory_stats_scoping.py",
+    "tests/test_client_namespace_pin.py",
+    "tests/test_client_tool_allowlist.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade: src/menhir/mcp/contracts.py re-exports names from contracts_core, contracts_query_auth, contracts_scope, contracts_resource, contracts_metadata and contracts_tool, plus many imported helpers and privates, so existing callers and tests import them from one module (:36-51, :53-123); src/menhir/mcp/tools/base.py re-exports BaseTool, BaseTextTool and BaseJsonTool from it (:5-7)."
+    },
+    {
+      "id": "I2",
+      "text": "Core helpers: src/menhir/mcp/contracts_core.py ToolScope has exactly NAMESPACED, OBJECT and GLOBAL, collected in ALL (:64-89). _safe_precompute runs a pre-runner computation, logs the traceback on failure and returns the fallback so the call still goes through the protected path (:19-35). render_json is compact, key-sorted and falls back to isoformat or str (:38-41, :60-61). _as_fastmcp_tool_result converts a CallToolResult for standalone fastmcp and keeps isError (:44-57); _tier_allows delegates to tiers.tier_allows (:95-97)."
+    },
+    {
+      "id": "I3",
+      "text": "Startup validation: src/menhir/mcp/contracts_scope.py assert_tool_scopes_declared raises one aggregated RuntimeError when a tool has no scope, an unknown scope, NAMESPACED without a `namespace` parameter, GLOBAL with one, or OBJECT without an id-like parameter (:36-93, :17-33). src/menhir/mcp/contracts_metadata.py validate_tool_metadata aggregates missing title/description, non-bool safety hints, malformed oauth_scopes, an unknown required_tier and oauth_scopes that differ from the tier's mapping readonly=menhir:read, agent=menhir:write, operator=menhir:admin (:8-75)."
+    },
+    {
+      "id": "I4",
+      "text": "Invocation gate: src/menhir/mcp/contracts_tool.py BaseTool.execute runs in this order inside track_mcp_call: query-string auth refusal for tools outside QUERY_AUTH_ALLOWED_TOOLS and the add_memory rate budget (:153-167), require_trusted_client_identity (:172), refusal when no tier is bound (:190-196), tier check with an OAuth scope denial preferred over a plain PermissionError (:197-211), then the client allowlist where a bound policy decides alone and an empty one denies all, else MENHIR_CLIENT_TOOLS (:220-233). Operator-tier tools record a destructive op (:235-236). The pinned namespace overrides any caller value only when the endpoint declares `namespace` (:123-143, :237), and a tool with writes_namespace has the resulting namespace validated as a group id, raising McpToolRefusal (:238-243)."
+    },
+    {
+      "id": "I5",
+      "text": "After a call: src/menhir/mcp/contracts_tool.py BaseTool.execute drains client warnings and appends them as '[background-error]' lines only to a str result, logging instead for non-text results, and a drain failure never fails the completed call (:263-283). error_result builds the isError CallToolResult with an {ok:false, tool, error} envelope (:73-96); BaseJsonTool.error_mapper renders the same envelope as JSON (:383-390). register passes title, annotations from the three declared hints, and an oauth2 securitySchemes meta, and picks structured_output or output_schema off by SDK signature (:309-352)."
+    },
+    {
+      "id": "I6",
+      "text": "Resource gate: src/menhir/mcp/contracts_resource.py BaseJsonResource.execute refuses query-string auth outright (:82-85), an unbound tier (:86-92), an untrusted client identity (:94), a tier below required_tier (:95-98), a resource with no governing_tool (:103-105), a client not allowed the governing tool (:106-115) and, for refuse_when_pinned resources, any pinned client (:118-122), before building the payload (:123-125). pinned_namespace returns the pin or None for resource reads to pass into the backend explicitly (:54-62). resource_listed_for_request in src/menhir/mcp/contracts_scope.py applies the query-auth, governing-tool, tier and refuse_when_pinned conditions, skips the tier check when no tier is bound and has no trusted-identity check, so a listing can show a read that execute refuses (:109-125); tool_allowed_for_request lets a bound policy decide alone (:96-106)."
+    },
+    {
+      "id": "I7",
+      "text": "Registration: src/menhir/mcp/tools/__init__.py ALL_TOOLS concatenates the ingest, recall, conflict and ops groups (:17); registered_tools adds the snapshot and observation staging tools only when staging_enabled() (:21-39); register_all_tools validates scope and metadata for the full list before instantiating and registering any tool (:42-50). The group modules src/menhir/mcp/tools/ingest/__init__.py (:24), src/menhir/mcp/tools/recall/__init__.py (:12) and src/menhir/mcp/tools/ops/__init__.py (:46-89) build INGEST_TOOLS, RECALL_TOOLS and OPS_TOOLS lists by import, so a tool missing from its list is never registered or validated."
+    },
+    {
+      "id": "I8",
+      "text": "Possible issue: src/menhir/mcp/contracts_tool.py:186 comments that bind_stdio_local_trust() is at mcp/server.py:63, but the call is at src/menhir/mcp/server.py:89 (#1306). Separately src/menhir/mcp/contracts.py __all__ lists 'FastMCP' (:122), which is imported only under TYPE_CHECKING (:33-34), so `from menhir.mcp.contracts import *` would raise AttributeError at runtime."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.8",
+    "S6.1.10"
+  ],
+  "exclusions": []
+}

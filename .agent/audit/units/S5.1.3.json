@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "id": "S5.1.3",
+  "title": "Project ingest orchestration, MCP tool and structure watcher",
+  "responsibility": "Orchestrate project-structure ingestion end to end: path containment guard, topology refusal, operator-only identity transfer, identity settlement, scan-generation fence, the ProjectScanner walk, background structural write with re-checked ownership, fingerprint-skip with binding refresh, and the unattended structure watcher that re-scans known projects on a timer without minting identities. Owns the `ingest_project` MCP tool and the `execute_project_ingest` application workflow. Two strays live in owned files and are named here: `ingest_document` (core/backend_runtime_data_ops_ingest.py:18-96) is document ingest, and the `query_structure` routing (core/backend_runtime_data_ops_structure.py:247-306) is an S5.2 stray.",
+  "parent": "S5.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/project_ingest.py",
+    "src/menhir/mcp/tools/ingest/ingest_project.py",
+    "src/menhir/services/scheduler_tasks_structure.py",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_structure.py",
+    "src/menhir/services/remote_projects.py",
+    "src/menhir/services/observation_apply.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops.py",
+    "src/menhir/mcp/tools/ingest/ingest_document.py",
+    "src/menhir/mcp/tools/recall/query_structure.py",
+    "src/menhir/services/project_identity_service.py",
+    "src/menhir/infrastructure/structure_write_fence.py",
+    "src/menhir/infrastructure/repo_topology.py",
+    "src/menhir/core/ingest_guard.py",
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/maintenance_scheduler.py",
+    "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/services/beacon_evidence.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/project_ingest.py#execute_project_ingest",
+    "src/menhir/services/project_ingest.py#build_project_narrative",
+    "src/menhir/mcp/tools/ingest/ingest_project.py#IngestProjectTool.endpoint",
+    "src/menhir/mcp/tools/ingest/ingest_project.py#ingest_project",
+    "src/menhir/services/scheduler_tasks_structure.py#refresh_structure_graphs",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py#IngestScanMixin.scan_and_write_project",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py#IngestScanMixin.ingest_document",
+    "src/menhir/core/backend_runtime_data_ops_structure.py#StructureOpsMixin.write_project_structure",
+    "src/menhir/core/backend_runtime_data_ops_structure.py#StructureOpsMixin.query_structure"
+  ],
+  "tests": [
+    "tests/test_project_ingest_service.py",
+    "tests/test_structure_watcher.py",
+    "tests/test_ingest_document_tool.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "scan_and_write_project ordering (src/menhir/core/backend_runtime_data_ops_ingest.py:176-254): path containment guard via ensure_ingest_path_allowed (:178), topology refusal via classify_root + ensure_scan_root_owns_identity (:188-198), operator-only identity_action gate (:219-223), settle_project_identity (:225-232), begin_structure_scan generation (:241-243), then ProjectScanner.scan (:245). A claim of None returns resolution.as_dict() without scanning (:233-237)."
+    },
+    {
+      "id": "I2",
+      "text": "Unchanged fingerprint yields skipped plus a binding refresh (src/menhir/core/backend_runtime_data_ops_ingest.py:256-279); the background write task re-checks ownership via classify_root and ensure_scan_root_owns_identity before writing and never raises, pushing errors through _push_background_error instead (:305-371)."
+    },
+    {
+      "id": "I3",
+      "text": "Stray: ingest_document (src/menhir/core/backend_runtime_data_ops_ingest.py:66-154) is document ingest, not a project-structure scan: it runs no topology classify and no begin_structure_scan, so it does not take part in the scan-generation fence. Named as a stray only; the file's dominant responsibility is scan_and_write_project (:156-379)."
+    },
+    {
+      "id": "I4",
+      "text": "Stray: query_structure routing (src/menhir/core/backend_runtime_data_ops_structure.py:284-343) serves S5.2 structure queries, not this unit's write responsibility. It has explicit branches for projects, orphan_structure_projects, beacon_evidence, beacon_projects_for_repository and documents, and otherwise falls back to graph_adapter.query_structure, while write_project_structure (:19-176) and _background_symbol_rescan (:178-282) dominate the file."
+    },
+    {
+      "id": "I5",
+      "text": "execute_project_ingest outcome mapping (src/menhir/services/project_ingest.py:192-199): needs_decision returns ProjectIngestOutcome with needs_decision set (:192-193); skipped returns skipped=True with project_id (:194-199); a non-directory path returns error before any backend work (:173-177). The docstring states namespace scopes only the episode; the structure graph is shared (:165-170)."
+    },
+    {
+      "id": "I6",
+      "text": "Episode outcomes (src/menhir/services/project_ingest.py:202-250): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:216; _scan_idempotency_key :46-47); a FAILED idempotent replay reports FAILED (:222-236); a queue timeout reports OUTCOME_UNKNOWN (:242-245); no narrative yields NO_NARRATIVE (:202)."
+    },
+    {
+      "id": "I7",
+      "text": "Watcher never mints an identity (src/menhir/services/scheduler_tasks_structure.py:91-107): settle_project_identity is called with no action, and claim None yields status identity_needs_decision and skipped, never a minted project_id. Detail statuses are remote_check_unavailable (nothing is scanned when the remote-project set is unknown), remote, path_missing, identity_refused, identity_error (:98), identity_needs_decision, scan_error, binding_error (:137), refreshed, frozen_for_migration and write_error; there is no skipped status, only a skipped counter, and the unchanged-fingerprint path (:139) adds no detail entry (:56-167)."
+    },
+    {
+      "id": "I8",
+      "text": "ingest_project MCP tool is NAMESPACED with writes_namespace=True (src/menhir/mcp/tools/ingest/ingest_project.py:55-64) and delegates to execute_project_ingest, forwarding session_id, user_id, force_identity, identity_action, adopt_project_id and namespace (:103-115)."
+    },
+    {
+      "id": "I9",
+      "text": "write_project_structure refuses caller-supplied identity and validates against the graph binding (src/menhir/core/backend_runtime_data_ops_structure.py:67-141): it reads active_project_id_for_root, rejects a supplied project_id that differs from the bound id (:97-102), requires identity_generation from the caller (:117-123), and re-binds without supplying the generation (:125-129). The write requires active_project_id_for_root to resolve (:82-96) and passes allow_unobservable_root=True (:140)."
+    },
+    {
+      "id": "I10",
+      "text": "Known gap (possible-issue #1299): begin_structure_scan runs at src/menhir/core/backend_runtime_data_ops_ingest.py:241-243 before the fingerprint compare (:256-261), and the watcher does the same at src/menhir/services/scheduler_tasks_structure.py:108-111 before its compare (:122-125). So a scan that ends skipped still bumps structure_scan_generation every cycle. The publication guard requires equality with the current generation whenever a scan_generation is supplied (src/menhir/infrastructure/structure_write_fence.py:258-259), so a bump made after an in-flight scan began makes that scan's publication fail as stale."
+    },
+    {
+      "id": "I11",
+      "text": "Known gap (possible-issue #1299): the project name defaults to the raw path tail, path.rstrip('/\\\\').split('/')[-1].split('\\\\')[-1] (src/menhir/core/backend_runtime_data_ops_ingest.py:177), while execute_project_ingest uses os.path.basename(os.path.normpath(path)) (src/menhir/services/project_ingest.py:16-18, :172). Two derivations of the default name exist and are not shared. The background write is started with asyncio.create_task and the task is kept through _retain_task so it cannot be garbage-collected mid-flight (src/menhir/core/backend_runtime_data_ops_ingest.py:369-371)."
+    },
+    {
+      "id": "I12",
+      "text": "The ProjectIngestBackend Protocol (src/menhir/services/project_ingest.py:21-43) declares only force_identity on scan_and_write_project, while execute_project_ingest also forwards identity_action and adopt_project_id when set (:189-190), so the Protocol does not describe the call actually made. The idempotency key is built at :46-47 and applied at :216."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

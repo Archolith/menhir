@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "id": "S5.3.3",
+  "title": "Stale-anchor advisory constants and labeling helper",
+  "responsibility": "The advisory vocabulary for a memory anchored to a changed file (the reason, the action and advisory texts for the plain, outdated and still-valid cases, and the allowed verification outcomes) and the pure helper label_stale_anchors that marks recall items from stale-anchor rows. The stale rows come from S5.3.2, the recall pipeline that attaches them is in the recall section, and the text rendering is in the MCP formatters.",
+  "parent": "S5.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/services/stale_labeling.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/infrastructure/tool_event_repository.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/stale_labeling.py#label_stale_anchors"
+  ],
+  "tests": [
+    "tests/test_recall_stale_labels.py",
+    "tests/test_stale_anchor_verifications.py",
+    "tests/test_issue_923_922_recall_degradation.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "label_stale_anchors is label-only and in place: it sets stale_anchor on every item, returns None, removes nothing and changes no score or rank (stale_labeling.py:38-65, :80-96). With no items or no stale rows it sets stale_anchor False on every item and returns (:66-68, :99-102)."
+    },
+    {
+      "id": "I2",
+      "text": "Matching is exact. The stale rows are indexed by memory_uuid and, separately, by name (:70-78); an item is matched by its uuid when it has one and by name only when it has no uuid (:80-88). An item with a uuid that is not in the stale rows is never retried by name (:83-88). No fuzzy matching."
+    },
+    {
+      "id": "I3",
+      "text": "A matched item gets stale_anchor True, stale_reason STALE_REASON ('file_changed_after_anchor', :12), and the dirty_at, anchored_at and path fields copied from the row, as None when the row lacks them (:89-94); an unmatched item gets stale_anchor False (:95-96). The row keys are those produced by ToolEventRepository._stale_anchored_memories_impl (tool_event_repository.py:237-240)."
+    },
+    {
+      "id": "I4",
+      "text": "The constants are the shared advisory text: STALE_ACTION and STALE_ADVISORY (:13-18) are the default, STALE_ACTION_OUTDATED and STALE_ADVISORY_OUTDATED (:19-24) apply to an outdated verification, and STALE_ADVISORY_STILL_VALID (:25-29) to a still_valid one. They are consumed by the MCP formatters (formatters.py:26-28; formatters_memory.py:18-19), where _resolve_stale_advisory picks by verification outcome and every other outcome keeps the default (formatters_memory.py:202-214)."
+    },
+    {
+      "id": "I5",
+      "text": "Possible-issue #1286, label_stale_anchors has no production caller and recall inlines the label: the only callers are tests (test_recall_stale_labels.py:14, test_issue_923_922_recall_degradation.py:19) and a docs-reference list (tests/test_docs_tool_references.py:29); the recall pipeline builds the same stale_anchor_info dict inline, with the reason as a string literal 'file_changed_after_anchor' (recall_pipeline_run.py:1752-1762), so the helper's matching rules (uuid first, name fallback) are not the rules production uses, which keys by uuid only (:1745-1749, :1752)."
+    },
+    {
+      "id": "I6",
+      "text": "Possible-issue #1304, duplicated outcome tuple and hard-coded reason: ALLOWED_VERIFICATION_OUTCOMES here (stale_labeling.py:30-35) duplicates ToolEventRepository.ALLOWED_VERIFICATION_OUTCOMES (tool_event_repository.py:255), which is the one validation reads (:301), and nothing in src reads this copy; the recall pipeline hard-codes the stale_reason literal instead of importing STALE_REASON (recall_pipeline_run.py:1756), so the two can drift."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.3.2"
+  ],
+  "exclusions": []
+}

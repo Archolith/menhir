@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "id": "S3.3.4",
+  "title": "Task intent, content role and affinity",
+  "responsibility": "Classify a query's task intent deterministically from keyword cues, derive a candidate's content role(s) from prefetched metadata, map intent x role to an affinity weight, and select the temporal lens the oracle stack should use, without recomputing lifecycle or supersession status.",
+  "parent": "S3.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/query_intent.py",
+    "src/menhir/domain/intent_affinity.py",
+    "src/menhir/domain/artifact_role.py"
+  ],
+  "watches": [
+    "src/menhir/services/retrieval_oracles.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/domain/temporal_lens.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/query_intent.py#classify_intent",
+    "src/menhir/domain/intent_affinity.py#resolve_affinity",
+    "src/menhir/domain/intent_affinity.py#task_intents_to_lens",
+    "src/menhir/domain/artifact_role.py#derive_content_role",
+    "src/menhir/domain/artifact_role.py#derive_work_artifact_projection"
+  ],
+  "tests": [
+    "tests/test_query_intent.py",
+    "tests/test_intent_oracle.py",
+    "tests/test_artifact_role.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "classify_intent lowercases the text and scans intents in _PRECEDENCE order (AVOID_REPEAT, RECALL_PERSONAL_HISTORY, DEBUG_FAILURE, EXPLAIN_DECISION, VERIFY_CURRENTNESS, EVIDENCE_LOOKUP, CHANGE_ANALYSIS, PLAN_NEXT_ACTION, UNDERSTAND_SYSTEM), recording at most one IntentHit per intent (the first matching cue, then break) and returning the hits in precedence order with IntentConfidence.HIGH. With no cue match it returns ([IntentHit(UNDERSTAND_SYSTEM, '')], LOW), and primary_intent returns hits[0].intent or UNDERSTAND_SYSTEM for an empty list. Cue patterns are whole-word lookarounds (?<!\\w ... (?!\\w)) with internal whitespace as \\s+; the stem cue 'crash' allows any \\w* suffix, other alphanumeric-final cues allow an optional (?:s|es|ed|ing|ly)? inflection, and non-alphanumeric-final cues allow no suffix."
+    },
+    {
+      "id": "I2",
+      "text": "INTENT_ROLE_MATRIX is the full 9 x 10 table keyed by TaskIntent then ContentRole in _ROLES column order (FAILURE, INCIDENT, DECISION, EXPERIMENT, BENCHMARK, TEST, PLAN, RUNBOOK, EVIDENCE, REFERENCE). affinity() is direct dict indexing INTENT_ROLE_MATRIX[intent][role]. Affinity weights are PREFER=1.0, NEUTRAL=0.25, PENALIZE=0.05 and IGNORE=0.0, with ranking order IGNORE(0) < PENALIZE(1) < NEUTRAL(2) < PREFER(3); for example DEBUG_FAILURE prefers FAILURE/INCIDENT/TEST/RUNBOOK/EVIDENCE and penalizes BENCHMARK/PLAN/REFERENCE, while UNDERSTAND_SYSTEM prefers only REFERENCE."
+    },
+    {
+      "id": "I3",
+      "text": "resolve_affinity takes the maximum affinity over the intents x roles cross-product (most-helpful-wins): it iterates intents in the caller's order and roles in _ROLES column order (not set order), replacing the best pair only on a strictly higher _RANK, so ties keep the earliest intent and column. affinity_to_weight maps the winning Affinity through _WEIGHT. When intents or roles are empty (no pair examined) it returns (NEUTRAL, UNDERSTAND_SYSTEM, REFERENCE)."
+    },
+    {
+      "id": "I4",
+      "text": "task_intents_to_lens maps only AVOID_REPEAT and RECALL_PERSONAL_HISTORY to TemporalLens.HISTORICAL and VERIFY_CURRENTNESS to TemporalLens.ANY; every other intent, and an empty list, maps to TemporalLens.CURRENT. When intents disagree the priority HISTORICAL > ANY > CURRENT wins. This module only selects the lens value carried in QueryContext.intent; it does not recompute supersession, which the temporal/belief producers own."
+    },
+    {
+      "id": "I5",
+      "text": "derive_content_role builds a set of ContentRoles from prefetched metadata: artifact_type lowercased through _ARTIFACT_TYPE (including doc->REFERENCE, review->DECISION, and implementation_report/investigation/handoff->EVIDENCE), then each artifact_types entry stripped/lowercased through the same table, then anchor roles ('/plans/' or a '-plan.md' suffix -> PLAN, substring 'bench' -> BENCHMARK, substring 'runbook' -> RUNBOOK, startswith 'test_' or '/tests/' in the anchor or a '_test.py' suffix -> TEST), then TEST when 'test' is in evidence_kinds. If nothing matched it returns {REFERENCE}; multiple roles are returned together for the downstream max-affinity reduction."
+    },
+    {
+      "id": "I6",
+      "text": "derive_work_artifact_projection skips non-Mapping rows and rows with no status, superseded_by or artifact_type. A row is superseded when its uppercased status is 'SUPERSEDED' or superseded_by is non-empty, otherwise active. artifact_status='historical' and superseded_by (the first of the sorted distinct replacements) are projected only when there is at least one superseded row and no active row. artifact_type/artifact_types come from the preferred bucket (active if any, else superseded), restricted to known _ARTIFACT_TYPE values and sorted: one known type yields a single artifact_type string, several yield an artifact_types tuple, and none yields no type keys."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S6.4.3",
+  "title": "SQLite scheduler lease store",
+  "responsibility": "The cross-process SQLite scheduler lease in src/menhir/services/scheduler_lease.py: BEGIN IMMEDIATE try_acquire/renew/release/force_acquire, fetch with wall-clock expiry, process-local scheduler registration, and enrichment_allowed single-process gating.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/telemetry/helpers.py",
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/process_liveness.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/mcp/tools/ops/force_release_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/scheduler_lease.py#SchedulerLeaseStore.try_acquire",
+    "src/menhir/services/scheduler_lease.py#SchedulerLeaseStore.renew",
+    "src/menhir/services/scheduler_lease.py#SchedulerLeaseStore.force_acquire",
+    "src/menhir/services/scheduler_lease.py#enrichment_allowed"
+  ],
+  "tests": [
+    "tests/test_scheduler_lease_wiring.py",
+    "tests/test_scheduler_lease_standby.py",
+    "tests/test_enrichment_lease_gate.py",
+    "tests/test_reconciliation_gate.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/services/scheduler_lease.py: try_acquire runs under BEGIN IMMEDIATE (125), inserts when no row exists (134-144), and takes over when the existing owner matches, the lease has expired, or the dead-local-owner conditions hold (177-192)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/scheduler_lease.py: dead-local-owner reclaim requires all of a different owner, an unexpired lease, the same hostname, host_pid_namespace_is_verifiable(), and a dead PID (165-171)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/scheduler_lease.py: renew updates only where owner_id matches and lease_expires_at > now; a lapsed lease cannot be resurrected (209-223)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/scheduler_lease.py: release deletes only a row owned by owner_id (225-236); force_acquire upserts unconditionally under BEGIN IMMEDIATE and returns the previous row with expired computed (271-302)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/scheduler_lease.py: fetch computes expired = lease_expires_at <= now (252-254)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/scheduler_lease.py: enrichment_allowed returns True only when the live lease belongs to the locally registered owner and that owner's provable() is true; a foreign or unprovable live lease returns False; no live lease or a store error returns not strict (44-70)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/scheduler_lease.py: local registrations are keyed by lease name behind a lock; clear_local_scheduler removes an entry only if the owner matches (26-41)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/scheduler_lease.py: lease expiry uses wall-clock time.time (_now_epoch, 105-107; fetch, 253); the scheduler's monotonic proof deadline belongs to S6.4.1, not this store."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -75,6 +75,21 @@
       "code": "A15",
       "name": "Observability",
       "description": "Can an operator distinguish failure from legitimate absence without sensitive logs?"
+    },
+    {
+      "code": "X01",
+      "name": "Erasure fence",
+      "description": "Text copied from memory (reads that feed a model, rewrite, export or recall) honours erasing_ops, erase markers and the namespace seal."
+    },
+    {
+      "code": "X02",
+      "name": "Namespace isolation",
+      "description": "Every read and write is fenced to the caller's namespace, including joined nodes."
+    },
+    {
+      "code": "X03",
+      "name": "Effective time",
+      "description": "Values used as current are bounded by now; future-dated rows (e.g. activation_pending) stay advisory."
     }
   ],
   "reachability": [

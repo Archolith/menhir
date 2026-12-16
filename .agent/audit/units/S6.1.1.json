@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "S6.1.1",
+  "title": "Runtime lifecycle and state",
+  "responsibility": "Process-wide runtime lifecycle: the runtime facade and shared constants, the RuntimeState singleton and its init lock, lazy/shared service initialization with the saga write-admission refusal, startup bootstrap and the MCP lifespan, startup artifact reconcile, and ordered shutdown that always clears state. The saga gate lives in runtime_saga.py, the scheduler in runtime_scheduler.py and capability preflight in S6.1.2; this unit only calls them.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/runtime.py",
+    "src/menhir/core/runtime_core.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/core/runtime_shutdown.py",
+    "src/menhir/core/runtime_startup.py",
+    "src/menhir/core/runtime_support.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime_saga.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/core/runtime_preflight.py",
+    "src/menhir/core/backend_runtime.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/runtime_init.py#_initialize_services",
+    "src/menhir/core/runtime_init.py#_get_services",
+    "src/menhir/core/runtime_init.py#mcp_lifespan",
+    "src/menhir/core/runtime_shutdown.py#_shutdown_runtime",
+    "src/menhir/core/runtime_startup.py#_run_startup_artifact_reconcile",
+    "src/menhir/core/runtime_support.py#RuntimeState"
+  ],
+  "tests": [
+    "tests/test_artifact_reconciliation_entrypoints.py",
+    "tests/test_cf238_bootstrap_receipt_identity.py",
+    "tests/test_thread_safety.py",
+    "tests/test_settings_event_history_runtime.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Facade and constants: src/menhir/core/runtime.py is a re-export facade over runtime_core, runtime_startup, runtime_saga, runtime_scheduler, runtime_shutdown and runtime_init names with an explicit __all__, so callers and tests import the runtime surface from one module. src/menhir/core/runtime_core.py holds the shared logger 'menhir.core.runtime' and the constants INIT_TIMEOUT = 30, SAGA_GATE_WAIT_SECONDS = 300.0 and _SAGA_GATE_POLL_SECONDS = 2.0 (whole file, 19 lines)."
+    },
+    {
+      "id": "I2",
+      "text": "State and bootstrap receipts: src/menhir/core/runtime_support.py RuntimeState is a dataclass with a dict-like API and clear_all (:22-85, :38-49); _state and _init_lock are module singletons (:98-99). _bootstrap_receipt_key joins reader_id, workspace selection key and namespace into one key (:115-132), _remember_flagged_bootstrap_read records it (:135-143) and _has_recent_flagged_bootstrap_read checks it (:146-155), so a receipt is per reader, workspace and namespace rather than global."
+    },
+    {
+      "id": "I3",
+      "text": "Initialization: src/menhir/core/runtime_init.py _initialize_services refuses re-init while the saga write-admission refusal is set, raising SagaRecoveryNotWriteReady (:40-45); writable maintenance requires neither candidate_readonly nor benchmark_mode (:49-51); preflight runs in a thread and a missing venv or Neo4j is blocking (:60-78). The startup saga observe runs before pending-episode resume (:158-160); resume runs under asyncio.wait_for(INIT_TIMEOUT) and a timeout or error is skipped, not fatal (:162-182). Built artifacts are cleaned up when the init fails and _state.built is not the candidate (:186-191). candidate_readonly requires a graph backend and ready schema and returns early (:129-141, :192-198); benchmark_mode returns early (:199-206); the scheduler starts only when capabilities.enrichment_ready and the orphan-recovery task is created (:210-215)."
+    },
+    {
+      "id": "I4",
+      "text": "Shared initialization: src/menhir/core/runtime_init.py _get_services takes a fast path when built and session exist and extensions is None, otherwise shares one init_task under _init_lock; naming a different extension registry while initializing raises ValueError, and the awaiter uses asyncio.shield with a finally that clears init_task (:223-261, :239-240, :252-258)."
+    },
+    {
+      "id": "I5",
+      "text": "Startup and lifespan: src/menhir/core/runtime_init.py _bootstrap_runtime_on_startup re-raises CancelledError and SagaRecoveryNotWriteReady and logs and swallows every other exception, so a degraded start does not crash the server (:264-316, :270-303). mcp_lifespan awaits the startup task only when _saga_recovery_is_armed(), and its finally cancels it and calls _shutdown_runtime (:319-341, :331-332); start_runtime/stop_runtime wrap these (:344-364)."
+    },
+    {
+      "id": "I6",
+      "text": "Shutdown: src/menhir/core/runtime_shutdown.py _cleanup_built_artifacts closes ingest_service, recall_service, graphiti_client and backend in that order, each in its own try/except so one failure cannot skip the rest (:20-85). _shutdown_runtime cancels the orphan task, stops the scheduler, cleans up, and always calls _clear_runtime_state in a finally (:88-100); _schedule_shutdown_runtime and _shutdown_runtime_sync are the scheduled and synchronous entry forms (:103-129)."
+    },
+    {
+      "id": "I7",
+      "text": "Startup scan and artifact reconcile: src/menhir/core/runtime_startup.py _run_initial_structure_scan runs the refresh_structure_graphs job once and logs, never raises (:12-22). _run_startup_artifact_reconcile returns on mode 'off', on an unset repo path or repository, or an adapter without fetch_artifact_corpus_audit (:34-57); an audit failure only logs (:59-67); only mode 'safe_apply' applies, gated on the audit's plan_digest as expected_digest with allow_new_repository=False and failures logged (:81-105)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.2",
+    "S6.1.5"
+  ],
+  "exclusions": []
+}

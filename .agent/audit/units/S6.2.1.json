@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "S6.2.1",
+  "title": "Request authentication and credential tiers",
+  "responsibility": "Decide, per request and per auth mode, who the caller is and which tier it holds, and bind that to the request context.",
+  "parent": "S6.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/auth.py",
+    "src/menhir/api/auth_client_token.py",
+    "src/menhir/api/auth_core.py",
+    "src/menhir/api/auth_dispatch.py",
+    "src/menhir/api/auth_mode.py",
+    "src/menhir/api/auth_oauth.py",
+    "src/menhir/api/auth_session.py",
+    "src/menhir/api/client_token_store.py",
+    "src/menhir/config/auth_mode.py",
+    "src/menhir/core/request_context.py",
+    "src/menhir/mcp/contracts_query_auth.py",
+    "src/menhir/mcp/tools/ops/get_client_context.py",
+    "src/menhir/mcp/tools/ops/list_clients.py",
+    "src/menhir/mcp/tools/ops/mint_client.py",
+    "src/menhir/mcp/tools/ops/revoke_client.py",
+    "src/menhir/tiers.py"
+  ],
+  "watches": [
+    "src/menhir/api/production_routes.py",
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_support_admin.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/cli/serve_ops.py",
+    "src/menhir/config/settings_helpers.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/explorer/explorer_app_helpers.py",
+    "src/menhir/mcp/contracts_resource.py",
+    "src/menhir/mcp/contracts_scope.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/operator_diagnostics.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/auth_dispatch.py#BearerAuthDispatchMixin.__call__",
+    "src/menhir/api/auth.py#BearerAuthMiddleware._resolve_tier",
+    "src/menhir/api/auth_client_token.py#BearerAuthClientTokenMixin._call_with_client_token",
+    "src/menhir/api/auth_oauth.py#BearerAuthOAuthMixin._call_with_oauth",
+    "src/menhir/api/auth_core.py#authenticate_oauth_bearer",
+    "src/menhir/config/auth_mode.py#resolve_auth_mode",
+    "src/menhir/api/client_token_store.py#ClientTokenStore.mint_bootstrap",
+    "src/menhir/tiers.py#tier_allows",
+    "src/menhir/mcp/tools/ops/mint_client.py#MintClientTool.endpoint"
+  ],
+  "tests": [
+    "tests/test_api_auth.py",
+    "tests/test_auth_mode.py",
+    "tests/test_client_token_store.py",
+    "tests/test_client_token_tier_auth.py",
+    "tests/test_api_tier_enforcement.py",
+    "tests/test_loopback_auth_safety.py",
+    "tests/test_loopback_cross_origin.py",
+    "tests/test_loopback_dns_rebinding.py",
+    "tests/test_loopback_multiclient_provenance.py",
+    "tests/test_query_auth_policy.py",
+    "tests/test_mcp_client_tools.py",
+    "tests/mcp/test_cf34_absent_tier_is_refused.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Exactly one auth mode owns protected traffic, chosen by the precedence OAuth, client token, static keys, none; under OAuth or client-token modes static keys and self-declared identity headers are not honoured for protected traffic (in client-token mode the admin path still accepts the static operator key, api/auth_client_token.py:59)."
+    },
+    {
+      "id": "I2",
+      "text": "Two configured tier keys with the same value refuse startup."
+    },
+    {
+      "id": "I3",
+      "text": "Under no-auth, a request with a forwarding header, a non-loopback Host or a cross-origin browser origin is refused; otherwise the caller is operator, clamped to readonly while force-readonly is set."
+    },
+    {
+      "id": "I4",
+      "text": "Identity headers are ignored for OAuth and client-token callers; identity comes from the verified token or the stored record."
+    },
+    {
+      "id": "I5",
+      "text": "An unauthenticated loopback caller may mint only the first bootstrap token while none is active, and only without forwarding header, with loopback Host and without cross-origin browser origin; every other REST admin action needs the operator key or an operator-tier token. The MCP mint tool additionally refuses an undeclared client name when per-client restrictions are configured; the REST mint route does not apply that rule (#1268)."
+    },
+    {
+      "id": "I6",
+      "text": "Token values are stored only as sha256 hashes and the raw value is returned once at mint."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

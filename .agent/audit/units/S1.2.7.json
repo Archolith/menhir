@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S1.2.7",
+  "title": "Protocol-2 publish fence",
+  "responsibility": "Fence every enrichment publish to the claim that owns it, so a writer that lost its claim or gate can never publish, and requeue fenced work.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/publish_fence.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/services/enrichment_steps_finalize.py",
+    "src/menhir/services/ingest_worker.py",
+    "src/menhir/services/lifecycle_decay.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/publish_fence.py#MenhirPublishFence.before_write",
+    "src/menhir/infrastructure/publish_fence.py#MenhirPublishFence.after_write",
+    "src/menhir/infrastructure/publish_fence.py#run_fenced_call",
+    "src/menhir/infrastructure/publish_fence.py#check_fence",
+    "src/menhir/infrastructure/publish_fence.py#requeue_fenced",
+    "src/menhir/infrastructure/publish_fence.py#execute_copy_fenced"
+  ],
+  "tests": [
+    "tests/test_menhir_publish_fence_online.py",
+    "tests/test_fence_lock_off_event_loop.py",
+    "tests/test_fence_lock_off_event_loop_online.py",
+    "tests/test_erasure_r2_post_publish_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A publish or fenced write proceeds only while the queue node is ENRICHING under the same owner and claim instant, carries no erasure marker, and (when a gate is given) the erasure epoch is unchanged with no erase in flight; a failed check aborts it."
+    },
+    {
+      "id": "I2",
+      "text": "A fenced-out episode is requeued with its attempt refunded and a backoff, not failed, and nothing is written when its queue node is erased."
+    },
+    {
+      "id": "I3",
+      "text": "A fenced write that runs on an event-loop thread is logged as an error, and the enrichment steps run fenced writes on a worker thread."
+    },
+    {
+      "id": "I4",
+      "text": "The copy fence used by consolidation (execute_copy_fenced) refuses a copy when the erasure epoch moved since it was read, an erase is in flight, or a source carries an erasure marker (a stray: consolidation-owned behaviour)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/publish_fence.py: `_failed_check` returns the first failure in fixed order: queue_node_missing, claim_namespace_blank, namespace_mismatch, not_enriching, owner_changed, claim_instant_changed, erasure_marker, then gate epoch/erasing_ops, then publish already_linked/uuid_not_reserved (414-448). `MenhirPublishFence.before_write` runs `LOCK_CYPHER` as a separate statement before `RECHECK_CYPHER` on Neo4j and raises `PublishFenced` on any failed check (493-517). On FalkorDBLite it skips `LOCK_CYPHER` and uses the native recheck cypher (501-508, 162-176)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/publish_fence.py: `after_write` on Neo4j runs `LINK_CYPHER` first and raises `link_target_missing` on zero links, whereas on FalkorDBLite `LINK_CYPHER` is deferred to the final commit step after extras (555-558, 626-640). A replay context without a candidate capture raises a divergence instead of publishing, and with a capture it calls `check_universe` before `PUBLISH_SEQ_CYPHER` and `PENDING_FINALIZE_CYPHER` (559-603). `PUBLISH_SEQ_CYPHER` keeps an existing twin seq and otherwise assigns `coalesce(f.publish_seq,0)+1` under the fence lock (200-215)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/publish_fence.py: `run_fenced` and `run_fenced_call` lock and recheck before any caller statement on Neo4j, and on FalkorDBLite hold `fence_locks` and recheck natively, raising `FenceLost` with nothing written on failure (696-728, 741-768). `check_fence` is the read-only variant with no lock statement (771-780). `requeue_fenced` writes only for the still-ENRICHING owner with matching instant and no marker, refunds one attempt, and backs off `5*2^n` seconds capped at 600 (295-312, 783-851). `execute_copy_fenced` with `read_epoch=None` skips only the epoch comparison while marker and erasing_ops checks still refuse (918-921, 949-954, 964-969). With `key_from_uuid` the key comes from that Entity, raising CopyFenced key_node_missing when it is absent and key_mismatch when an explicit key differs, and with neither key it raises key_node_missing, so there is no default fallback (926-940); the key is resolved inside the transaction on Neo4j (957-958) and before the lock on FalkorDBLite (943-944)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

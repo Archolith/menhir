@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S6.2.2",
+  "title": "Client policy and per-client restrictions",
+  "responsibility": "Bind a verified client to its tier ceiling, tool allowlist, declared name and route access, and refuse what the policy does not cover.",
+  "parent": "S6.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/access_contract.py",
+    "src/menhir/api/client_policy.py",
+    "src/menhir/api/route_tools.py",
+    "src/menhir/api/routes_support_admin.py",
+    "src/menhir/mcp/local_profile.py"
+  ],
+  "watches": [
+    "src/menhir/api/mcp_remote.py",
+    "src/menhir/api/oauth_authorize_settings.py",
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/config/settings_helpers.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/mcp/contracts_resource.py",
+    "src/menhir/mcp/contracts_scope.py",
+    "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/tool_profiles.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/client_policy.py#load_client_policy",
+    "src/menhir/api/client_policy.py#ClientPolicyAuthority.require_client",
+    "src/menhir/api/client_policy.py#ClientPolicyAuthority.require_authorization",
+    "src/menhir/access_contract.py#validate_access_contract_v3",
+    "src/menhir/mcp/local_profile.py#loopback_tool_allowlist",
+    "src/menhir/api/route_tools.py#enforce_route_tool_allowlist",
+    "src/menhir/api/routes_support_admin.py#_required_tier_for_operation"
+  ],
+  "tests": [
+    "tests/test_client_policy_v3.py",
+    "tests/test_update_client_policy.py",
+    "tests/test_production_runtime_surface.py",
+    "tests/test_client_tool_allowlist.py",
+    "tests/test_high_wave11_pin_identity.py",
+    "tests/test_loopback_tool_profile.py",
+    "tests/test_rest_route_tool_allowlist.py",
+    "tests/test_mcp_oauth_challenges.py",
+    "tests/test_resource_tier_gate.py",
+    "tests/test_menhir_client_contract.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A production OAuth token is accepted by the policy authority only if its client is in the policy, its scopes equal the client's policy scopes and its tier does not exceed the client's maximum."
+    },
+    {
+      "id": "I2",
+      "text": "With any per-client restriction configured, a self-named static-key caller must use a declared name; an unknown name is refused rather than treated as unrestricted (enforced by mcp/service_access.py, called at the transport boundary)."
+    },
+    {
+      "id": "I3",
+      "text": "A policy-bound tool allowlist filters even when empty (deny-all) and takes precedence over the MENHIR_CLIENT_TOOLS allowlist (mcp/contracts_scope.py)."
+    },
+    {
+      "id": "I4",
+      "text": "A REST route with no tool mapping is refused to an allowlisted client, except for routes in EXEMPT_ROUTES and the internal dispatch path (api/route_tools.py:83-84)."
+    },
+    {
+      "id": "I5",
+      "text": "Production access-contract loading requires v3 operator and agent scopes equal to the tier scopes, and the OAuth resource must equal the contract's primary endpoint."
+    },
+    {
+      "id": "I6",
+      "text": "The operator and agent tier sets list explicit internal backend operations; any operation in neither set defaults to readonly (api/routes_support_admin.py:227-232), and the assert at :181 checks only that both sets are subsets of _BACKEND_METHODS (#1269)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

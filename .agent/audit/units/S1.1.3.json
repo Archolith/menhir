@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "S1.1.3",
+  "title": "Secret scrubbing, scanning and blocking",
+  "responsibility": "Detect credentials in write-path text and read-path payloads and redact or refuse them per the secret policy.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/scrub_route.py",
+    "src/menhir/cli/secrets_cmd.py",
+    "src/menhir/core/backend_scrub.py",
+    "src/menhir/domain/payload_scrub.py",
+    "src/menhir/domain/recall_secret_guard.py",
+    "src/menhir/domain/secret_scrub.py",
+    "src/menhir/infrastructure/secret_scan_queries.py",
+    "src/menhir/services/secret_scan.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes.py",
+    "src/menhir/api/routes_core.py",
+    "src/menhir/api/routes_support_core.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/explorer/explorer_app_core.py",
+    "src/menhir/infrastructure/base/artifact_create.py",
+    "src/menhir/infrastructure/candidate_repository.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_maintenance.py",
+    "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/structure_queries_index.py",
+    "src/menhir/infrastructure/temporal_repository.py",
+    "src/menhir/infrastructure/todo_repository_create.py",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/services/candidate_service.py",
+    "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/secret_scrub.py#prepare_memory_text",
+    "src/menhir/domain/secret_scrub.py#ensure_scrubbed",
+    "src/menhir/domain/secret_scrub.py#detect_secrets",
+    "src/menhir/domain/secret_scrub.py#resolve_policy",
+    "src/menhir/domain/payload_scrub.py#scrub_payload",
+    "src/menhir/domain/recall_secret_guard.py#scrub_recall_result",
+    "src/menhir/core/backend_scrub.py#wrap_backend",
+    "src/menhir/services/secret_scan.py#scan_namespace"
+  ],
+  "tests": [
+    "tests/test_secret_scan.py",
+    "tests/test_payload_scrub.py",
+    "tests/test_recall_secret_guard.py",
+    "tests/test_backend_scrub.py",
+    "tests/test_api_response_scrub.py",
+    "tests/test_explorer_secret_scrub.py",
+    "tests/test_hook_secret_scrub.py",
+    "tests/test_secret_scrub_writers.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "ScrubbedText can only be constructed by prepare_memory_text within the module (__new__ requires the module _MINT token); the observed write-path writers persist text only through ensure_scrubbed/prepare_memory_text."
+    },
+    {
+      "id": "I2",
+      "text": "prepare_memory_text is idempotent (an existing ScrubbedText is returned unchanged) and the policy is one of redact, refuse or off."
+    },
+    {
+      "id": "I3",
+      "text": "Scrub and scan code never logs a matched value; scanning is count-only and read-only."
+    },
+    {
+      "id": "I4",
+      "text": "JSON REST responses are scrubbed by ScrubbingAPIRoute, awaited backend results are scrubbed by wrap_backend, and recall results pass scrub_recall_result before return."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/domain/secret_scrub.py: detection is bounded to a fixed allow-list of 22 detect-secrets plugins with no filters and no entropy plugins (20-48), plus four own full-token patterns for GitHub and GitLab tokens because the plugins capture only the prefix and left the token body behind (50-61). `detect_secrets` returns distinct (kind, value) pairs, whole PEM private-key blocks first and then line hits in line order, deduplicated across the whole text (the seen set is created before the line loop) and skips empty values (84-106). `redact` replaces longest values first so a shorter hit cannot split a longer one, and returns the original text when nothing is found (196-205). `SecretHit.value` carries the raw secret, so callers must not log it (78-81); SecretRefused carries kinds only (113-118)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/secret_scrub.py: `resolve_policy` reads MENHIR_SECRET_POLICY, defaults to redact when unset or blank, and raises ValueError for any other value (142-149); `non_refusing_policy` is off when the operator chose off and redact otherwise, so worker and failure paths never raise on legacy rows (152-154). Under policy refuse `prepare_memory_text` raises SecretRefused before returning anything, an explicit policy outside the three values raises ValueError, and policy off mints a ScrubbedText with no kinds (157-174). `embed_input_text` redacts first and truncates to EMBED_MAX_CHARS (8,000) second, using the non-refusing policy (177-186); `ensure_scrubbed` passes None through and otherwise scrubs a plain str so repositories store no unredacted text unless the operator chose policy off, which stores the text as given (189-193)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/payload_scrub.py: `_walk` redacts only string leaves of dicts, lists, tuples, sets and frozensets, leaves keys and non-string leaves alone, and rebuilds namedtuple and set subclasses with their own type (24-37); `scrub_payload` returns the value untouched under policy off and converts any detector exception into PayloadScrubFailed(WITHHELD_MESSAGE) after logging without the value (40-48). resolve_policy() is called outside that try (42), so an invalid MENHIR_SECRET_POLICY raises a bare ValueError rather than PayloadScrubFailed."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/recall_secret_guard.py: `scrub_recall_result` (97-114) redacts every string reachable from the result through `_scrub_value`, which walks dataclass fields, dict keys and values, lists, tuples and sets and returns the original objects when nothing changed (32-79). It is a no-op under policy off (105-106) and fails closed: any exception, including an invalid policy value, is logged and the result is returned with query empty, results empty, source_memories, authority_layer, trace, search_error, warden_notice and query_hint None, and the note replaced by WITHHELD_NOTE, so an unscanned existing note is dropped too (108-114). `scrub_read_result` (82-94) applies the same walk to history and timeline results and raises PayloadScrubFailed when the scan fails."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/api/scrub_route.py: `ScrubbingAPIRoute.get_route_handler` wraps every route handler so each response passes through `_scrub_response` (52-60). `_scrub_response` scrubs only responses whose media type contains application/json and whose body is bytes or bytearray; any other response, including a streaming body, and an unparseable JSON body pass through unchanged (20-28). A PayloadScrubFailed replaces the response with HTTP 500 and WITHHELD_MESSAGE (29-32); an unchanged payload returns the original object (33-34); a changed payload is rebuilt with the same response type, status code and background task and with content-length and content-type recomputed (35-48)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/core/backend_scrub.py: `ScrubbingBackend.__getattr__` forwards attribute access to the wrapped backend and returns non-callables untouched (24-27); a callable is wrapped so the decision is made per call: a non-awaitable result, including a sync callable's or an async generator's, is returned as is, and an awaitable result is awaited and passed through scrub_payload once, on a worker thread (29-43). Arguments are never scrubbed (module docstring 1-7) and writes to attributes go to the inner backend (45-46). `wrap_backend` is idempotent (52-56)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/cli/secrets_cmd.py: `menhir secrets scan` requires --namespace and is read-only: it opens the graph store, calls scan_namespace and prints counts by memory type and kind, never a value (20-62); it exits 1 when any node has a hit and 0 otherwise (63-64, EXIT_FINDINGS at 16), so a clean scan means nothing recognised, not nothing sensitive."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/secret_scan.py: `scan_namespace` pages the namespace through graph.secret_scan_page in BATCH=500 pages keyed by the last uuid and stops on an empty or short page (49-71, 17); each node's non-empty string values in the 14 `_TEXT_FIELDS` are scanned with detect_secrets and only the set of kinds per node is counted, so a node with several hits of one kind counts once (18-21, 57-68). ScanReport holds counts only and no value ever leaves the function (23-39); the module writes nothing."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/secret_scan_queries.py: three read-only Cypher queries feed the credential scan, `NODE_SCAN_QUERY` for Entity, Episodic, TurnEvidence, Todo, WorkArtifact and TypedAssertion nodes, `EVIDENCE_SCAN_QUERY` for Evidence nodes reached through SUPPORTED_BY, and `EDGE_SCAN_QUERY` for RELATES_TO edges with a non-null fact (33-69). Each is tenant-scoped, keeps rows with scan key greater than `$after`, and returns them ordered by key with `LIMIT $batch` (26-27). The node and edge queries skip rows with `erased_at` set or processing_substage `deleted_by_user` (17); the node query also skips nodes matched by an ErasureMarker whose subject_uuid equals the node's uuid, turn_id, assertion_id, episode_uuid or subject_uuid (40-43); the evidence query applies the erased test and the marker test to the owner, not to the Evidence node (47-58); the edge query has no marker check (61-67). `secret_scan_page` runs all three queries with the namespace normalized by `normalize_namespace`, sorts the merged rows by `str(uuid)` and returns the first `limit` (72-89). Callers are `src/menhir/infrastructure/falkor_backend/reads_provenance.py` (393) and `src/menhir/infrastructure/neo4j_backend/timeline_replay.py` (125)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

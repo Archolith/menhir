@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "id": "S6.2.4",
+  "title": "OAuth token verification, keys and stores",
+  "responsibility": "Verify bearer JWTs and map scopes to tiers; hold the signing key and the client, refresh and auth-code stores; validate OAuth configuration and preflight.",
+  "parent": "S6.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/auth_code_store.py",
+    "src/menhir/api/jose_provider.py",
+    "src/menhir/api/oauth.py",
+    "src/menhir/api/oauth_client_store.py",
+    "src/menhir/api/oauth_keys.py",
+    "src/menhir/api/oauth_preflight.py",
+    "src/menhir/api/oauth_refresh_store.py",
+    "src/menhir/config/oauth.py"
+  ],
+  "watches": [
+    "src/menhir/api/auth_core.py",
+    "src/menhir/api/oauth_authorize.py",
+    "src/menhir/api/oauth_token.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/config/settings_model_validation.py",
+    "src/menhir/infrastructure/paths.py",
+    "src/menhir/operator_diagnostics.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/oauth.py#OAuthTokenVerifier.verify_access_token",
+    "src/menhir/api/oauth.py#tier_from_scopes",
+    "src/menhir/api/jose_provider.py#verify_jwt",
+    "src/menhir/api/oauth_keys.py#configure_signing_key",
+    "src/menhir/api/oauth_client_store.py#reconcile_policy_clients",
+    "src/menhir/api/oauth_refresh_store.py#configure_refresh_store",
+    "src/menhir/api/auth_code_store.py#configure_auth_code_store",
+    "src/menhir/api/oauth_preflight.py#build_oauth_preflight",
+    "src/menhir/config/oauth.py#build_oauth_config"
+  ],
+  "tests": [
+    "tests/test_oauth_jwt_verifier.py",
+    "tests/test_oauth_jwks_diagnostics.py",
+    "tests/test_issue_950_jwks_bad_key.py",
+    "tests/test_jose_provider.py",
+    "tests/test_oauth_keys.py",
+    "tests/test_oauth_client_store.py",
+    "tests/test_oauth_refresh_store.py",
+    "tests/test_auth_code_store.py",
+    "tests/test_oauth_operator_preflight.py",
+    "tests/test_oauth_settings_snapshot.py",
+    "tests/test_cf97_diagnostic_url_reduction.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Scopes map to tiers by highest match (admin, write, read), and no matching scope yields no tier."
+    },
+    {
+      "id": "I2",
+      "text": "A forced key-set refetch happens only after a decode failure, when the token's kid is not in the cached set, and at most once per minimum interval; a token whose kid is cached never triggers one."
+    },
+    {
+      "id": "I3",
+      "text": "JWT crypto stays behind the jose_provider seam (joserfc is imported only there) and accepted algorithms come only from the configured allowed list, default RS256."
+    },
+    {
+      "id": "I4",
+      "text": "URLs with credentials are redacted in OAuth preflight output."
+    },
+    {
+      "id": "I5",
+      "text": "The permission-scope configuration is validated when the OAuth config is built."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

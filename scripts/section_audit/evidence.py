@@ -266,7 +266,7 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
         audit_set: set[str] = set()
         for code in audits_raw:
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
-                _diag(diags, rel, ident, code, "Audits must be audit codes such as A01")
+                _diag(diags, rel, ident, code, "Audits must be audit codes such as A01 or X01")
                 continue
             if code in audit_set:
                 _diag(diags, rel, ident, code, "Remove the duplicate audit code")
@@ -295,7 +295,7 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                     _diag(diags, rel, ident, key, "Remove unexpected exclusion field")
             code = item.get("audit")
             if not isinstance(code, str) or not AUDIT_CODE_RE.match(code):
-                _diag(diags, rel, ident, code, "Exclusion audit must be an audit code such as A04")
+                _diag(diags, rel, ident, code, "Exclusion audit must be an audit code such as A04 or X01")
                 continue
             if codes and code not in codes:
                 _diag(diags, rel, ident, code, "Exclusion audit code is not defined in taxonomy.json")
