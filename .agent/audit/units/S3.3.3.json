@@ -37,7 +37,7 @@
     },
     {
       "id": "I2",
-      "text": "FactTemporal is a frozen dataclass with four optional string fields defaulting to None: valid_at/invalid_at are world time and created_at/expired_at are belief time. is_current_belief is purely expired_at is None, with no parsing, so any non-None expired_at string counts as expired. is_valid_at returns False for an unparseable pivot, False when a parseable valid_at is after the pivot or a parseable invalid_at is at or before it, and True otherwise, skipping missing or unparseable bounds; was_known_at is symmetric on created_at/expired_at."
+      "text": "FactTemporal is a frozen dataclass with four optional string fields defaulting to None: valid_at/invalid_at are world time and created_at/expired_at are belief time. is_current_belief is purely not expired_at, with no parsing, so None and '' both count as absent and any non-empty expired_at string counts as expired. is_valid_at returns False for an unparseable pivot, False when a parseable valid_at is after the pivot or a parseable invalid_at is at or before it, and True otherwise, skipping missing or unparseable bounds; was_known_at is symmetric on created_at/expired_at."
     },
     {
       "id": "I3",
@@ -45,15 +45,15 @@
     },
     {
       "id": "I4",
-      "text": "temporal_role checks in a fixed order: a non-None expired_at returns HISTORICAL immediately, dominating world validity and any as_of. Otherwise, only when as_of parses, it returns NOT_YET_KNOWN when check_known_at is True (the default) and created_at is after the pivot, then NOT_YET_VALID when valid_at is after the pivot, then EXPIRED_WORLD when invalid_at is at or before the pivot. If as_of is None or unparseable those checks are skipped, and the result is UNKNOWN when both valid_at and created_at are None else CURRENT. World-time callers pass check_known_at=False so a fact learned after as_of is not flagged NOT_YET_KNOWN."
+      "text": "temporal_role checks in a fixed order: a non-empty expired_at returns HISTORICAL immediately, dominating world validity and any as_of. Otherwise, only when as_of parses, it returns NOT_YET_KNOWN when check_known_at is True (the default) and created_at is after the pivot, then NOT_YET_VALID when valid_at is after the pivot, then EXPIRED_WORLD when invalid_at is at or before the pivot. If as_of is None or unparseable those checks are skipped, and the result is UNKNOWN when both valid_at and created_at are None else CURRENT. World-time callers pass check_known_at=False so a fact learned after as_of is not flagged NOT_YET_KNOWN."
     },
     {
       "id": "I5",
-      "text": "world_time_key returns the string tuple (valid_at or '9999-12-31', created_at or '9999-12-31'), so missing bounds sort last, and order_by_world_time sorts by that key with the fact id as the final tie-break, making the output independent of input order. format_temporal_provenance emits, in order, 'happened <valid_at>', 'learned <created_at>', 'stopped being true <invalid_at>' and 'no longer believed since <expired_at>' for whichever fields are present, joined with ', ' and suffixed with ' [<role.value>]' from temporal_role(fact, as_of=as_of) with check_known_at left at its default True; with no fields present it returns exactly 'no temporal information' with no role suffix."
+      "text": "world_time_key returns the string tuple (valid_at or '9999-12-31', created_at or '9999-12-31'), so missing bounds sort last, and order_by_world_time sorts by that key with the fact id as the final tie-break, making the output independent of input order. format_temporal_provenance emits, in order, 'happened <valid_at>', 'learned <created_at>', 'stopped being true <invalid_at>' and 'no longer believed since <expired_at>' for whichever fields are non-empty (None and '' are both skipped), joined with ', ' and suffixed with ' [<role.value>]' from temporal_role(fact, as_of=as_of) with check_known_at left at its default True; with no fields present it returns exactly 'no temporal information' with no role suffix."
     },
     {
       "id": "I6",
-      "text": "derive_edge_temporal_projection returns {} for a falsy mapping or total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant. A missing or unparseable bound omits that projection entirely instead of raising."
+      "text": "derive_edge_temporal_projection returns {} for a falsy mapping, for a total, active or expired count that int() rejects with TypeError or ValueError, or for total <= 0, and {'all_facts_expired': True} only when active == 0 and expired > 0; mixed active and expired edges never set all_facts_expired, and active <= 0 otherwise returns {}. For active > 0 it projects valid_at only when the number of non-empty valid_ats equals active and every one parses, taking the earliest by parsed instant while preserving the raw string, and projects invalid_at only under the same completeness condition for invalid_ats, taking the latest parsed instant. A missing or unparseable bound omits that projection entirely instead of raising."
     }
   ],
   "audits": [

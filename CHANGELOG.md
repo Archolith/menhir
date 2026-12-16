@@ -1,3 +1,9 @@
+## 2026-12-15 - Fix: empty temporal stamps and malformed fact counts (S3 audit F3, R1)
+
+- `domain/temporal.py` now treats an empty-string stamp as absent in `is_current_belief`, `temporal_role` and `format_temporal_provenance`, as `was_known_at` already did. An empty `expired_at` used to make a current fact read as historical.
+- `derive_edge_temporal_projection` returns `{}` for counts that are not numbers instead of raising, so recall falls back to the node's own timestamps.
+- Updated the four S3.3.3 invariants that described the old behaviour.
+
 ## 2026-12-15 - Section audits: S3 invariant wording fixes
 
 - Corrected 15 S3 invariants across 11 units whose text did not match the code (text only). The `muse-ember-1.1` claim check found 14 of them, and each was re-read against the code on `main`.
