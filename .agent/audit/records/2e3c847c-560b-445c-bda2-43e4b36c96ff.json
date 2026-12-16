@@ -178,7 +178,7 @@
       "summary": "Zero tests for is_current_belief, world_time_key, order_by_world_time, format_temporal_provenance, unparseable as_of, expired_at+as_of, or derive_edge_temporal_projection edge cases."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

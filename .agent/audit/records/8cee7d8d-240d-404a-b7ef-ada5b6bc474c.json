@@ -183,7 +183,7 @@
       "summary": "read_flagged_memories omits limit validation (<=0 silently clamped to 1); post-LIMIT structural/flagged filtering causes shortfall; silent except Exception: pass hides list_todos failures (read_flagged_memories.py:67-89, recall_context_memories.py:111-186)."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

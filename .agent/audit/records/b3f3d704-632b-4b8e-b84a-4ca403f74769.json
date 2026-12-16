@@ -173,7 +173,7 @@
       "summary": "Zero tests for end-to-end run() under intent='any'/verify_currentness, wardens=[], prefetch/extra IDs, duplicate candidate IDs, ATTENUATE+FLAG, X03 future/anachronistic admission, X02 missing namespace, or outage oracle_failures."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

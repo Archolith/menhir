@@ -187,7 +187,7 @@
       "summary": "Zero tests in test_oracle_executor.py for batch_oracles, max_concurrency<1, failed=True/MISSING assertions, duplicate IDs/names, prefetch returning [], or non-oracle_combiner bare TemporalLens literals."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -181,7 +181,7 @@
       "summary": "Zero tests in S1.2.7 for I4 (execute_copy_fenced/read_copy_epoch/CopyFenced), zero FalkorDBLite tests, zero PUBLISH_SEQ/PENDING_FINALIZE tests, zero concurrent seal race tests, and AST census _calls_writer all(...) blind spot."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

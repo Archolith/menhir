@@ -208,7 +208,7 @@
       "summary": "Zero unit tests in S1.2.3 for I5 (EnrichmentDeadlineExceeded), I3 (handle_enrichment_failure), SelfSubjectEndpointCollisionError, compute_failed_retry_delay_s, recover_stale_leases, or >25 error signatures."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

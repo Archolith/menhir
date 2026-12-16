@@ -242,7 +242,7 @@
       "summary": "Zero tests for I3 (seal_memory PermissionError / caller_namespace=''), suppressed_node_uuids, or denylist population; vacuous lowercase 'namespace' assertion in test_erasure_veto.py:76; T14 lint accepts comments as gate evidence."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

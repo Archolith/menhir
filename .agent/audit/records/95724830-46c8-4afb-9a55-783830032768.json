@@ -378,7 +378,7 @@
       "summary": "formatters_queue._node_sort_key compares ISO timestamps lexicographically as strings (formatters_queue.py:59-63); fetch_orphan_episode_uuids bypasses self._execute() (episode_maintenance.py:344); fetch_exhausted_pending_episodes is dead (#1272)."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

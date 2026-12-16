@@ -211,7 +211,7 @@
       "summary": "Stale docstrings/CLI output: protocol.py:234-237 & sync.py:72 claim chunk_bytes is unmeasured/provisional; protocol_digest.py:36-38 claims mis-ordered manifests fail digest check while protocol.py:421 sorts first; duplicate _collision_key in archive_plan.py:111-118."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

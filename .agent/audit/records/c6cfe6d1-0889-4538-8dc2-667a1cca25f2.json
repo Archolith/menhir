@@ -274,7 +274,7 @@
       "summary": "Watched ErasureVeto still has no production caller (#1165, supersedes 4b7fd77e/F01); backend delegation in memory_queries_rederive.py is asymmetric (only 2/9 methods route via self._backend); _ENTITY_SCRUB_KEEP_KEYS lists 5 non-property names."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": "4b7fd77e-2f03-44f7-a0ea-52f874a418b9",
   "repository": "Archolith/menhir",

@@ -188,7 +188,7 @@
       "summary": "_StubAdapter.timeline_page does not clamp limit to 50 (hiding limit=50 paging break); zero tests for Falkor timeline queries, erasure fences, cross-ns twins, scalar_history_enabled=False, or MCP facts with invalid_at/expired_at."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -295,7 +295,7 @@
       "summary": "Test blind spots: test_falkor_operation_matrix_parity only tests suppressible_provenance on empty match; no tests for TurnEvidence join, multi-entity collateral suppression, I5 future-dated, I6 comparison/future+current, I7 cross-subject, erasure fence, or falsy/float _norm."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

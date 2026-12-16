@@ -172,7 +172,7 @@
       "summary": "Zero tests for warden_notice suppression, _pack_source_memories, query_hint/note drops, _count_match_lines/newer_approximate, exclude_todo_uuids, _BLANK_LINES collapsing, or MCP BuildContextTool refusal/header/footer paths."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

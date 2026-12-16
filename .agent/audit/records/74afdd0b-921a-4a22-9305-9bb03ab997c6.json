@@ -153,7 +153,7 @@
       "summary": "Zero tests for _kept_conflicts_extra, record_kept_conflicts_in_tx, _is_falkor_driver, cause_episode_uuids accumulation, cross-ns _stored_source, unstamped stored cause, or r.reference_time preservation."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

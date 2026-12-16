@@ -251,7 +251,7 @@
       "summary": "Zero FalkorDBLite tests for decay/compression/rehydration/bridge_and_delete_falkor; no tests for 0->1 Neo4j rehydrate epoch bump, peer-erasure SQLite revision leak, edge_count=None, or _MAX_CONSECUTIVE_LLM_FAILURES breaker."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

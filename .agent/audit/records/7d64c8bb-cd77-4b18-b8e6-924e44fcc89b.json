@@ -186,7 +186,7 @@
       "summary": "Tests miss scope=None/'' under Py3.12 str(Enum), ProcessingState enums, is_quantstate=True/is_view=False Views, ErasureMarker/evidence-projection pending episodes, duplicate assertion_id in dedup, and [UTC] zone suffixes."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

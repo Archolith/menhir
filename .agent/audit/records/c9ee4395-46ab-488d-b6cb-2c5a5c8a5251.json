@@ -188,7 +188,7 @@
       "summary": "test_self_identity_producer_census.py omits all inferred-tier producers (InferredSubjectEndpointEnvelope, inferred_subject_endpoint_for_claim, bind_inferred_self); zero tests for link_self_tiers, ensure_self_entity, detect_self_forks, or attributes=None rollback."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -145,7 +145,7 @@
       "summary": "RecallService dataclass defaults invert MemorySettings defaults (scalar_view_authority/scalar_history/counting/inferred_self all OFF); 4 counting/lead flags unwired in bootstrap; core/bootstrap passes ingest_service/lifecycle_service even when read_only=True; ~25 dead imports and stale docstrings in recall_service.py:7-58,81-97."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -181,7 +181,7 @@
       "summary": "Zero tests for TemporalOracle under intent='any'/as_of=None future valid_at/unparseable as_of, SemanticOracle NaN, StructureOracle/EvidenceOracle None/bare-string metadata, ScopeOracle '' vs 'default', or IntentOracle PENALIZE vs IGNORE."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

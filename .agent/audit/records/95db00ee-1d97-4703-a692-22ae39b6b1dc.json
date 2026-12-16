@@ -224,7 +224,7 @@
       "summary": "Tests pass namespace=None/file_context_project=None (missing namespace-only 100% match), omit weight=0.0/k<=0/duplicate-UUID RRF tests, omit _time_compatible tests, and omit active-FACET exception/backend=None tests."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -206,7 +206,7 @@
       "summary": "Zero tests for OnnxCrossEncoder._score multi-batch (>16) unscrambling, CrossEncoderRerankOracle.evaluate_batch, PrecomputedBatchOracle, all-NaN rerank fallback, or >512-token query truncation."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

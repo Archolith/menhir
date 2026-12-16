@@ -244,7 +244,7 @@
       "summary": "Authority-lane rollback snapshot has no direct test (duplicate of #1262); test_scalar_view_freshness.py:195-207 asserts the I3 counted-View lead violation; zero tests for valid_at > now, rerank=None cut/pruning, [UTC] in _valid_at_sort_key, or erasure/quarantine fences; minor doc/export drift (FOUNDATION_TIERS omitted from __all__, ScalarAuthorityVerdict.kind omits 'history')."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

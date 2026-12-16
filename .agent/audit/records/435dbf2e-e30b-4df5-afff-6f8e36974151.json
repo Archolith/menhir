@@ -157,7 +157,7 @@
       "summary": "Zero tests for MAX_FAMILY_CONTRIBUTION=3.0 cap, FAMILY_ALPHA/TARGET_LAMBDA/GAMMA/HISTORICAL_BOOST exact parameters, SCOPE SUPPORT/RELEVANCE CONTRADICT/CONFLICT/SAFETY/NEUTRAL, empty results=[], or _softmax sum-to-1/extreme scores."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

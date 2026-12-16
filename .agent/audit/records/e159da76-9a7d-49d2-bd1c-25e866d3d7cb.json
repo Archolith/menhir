@@ -195,7 +195,7 @@
       "summary": "Zero unit tests for I3 deterministic tie-break order, non-finite/negative inputs, conflict_signal/CONFLICT preset, per-memory-type policies, reranked trace, or dedicated ranking_explain.py unit coverage."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

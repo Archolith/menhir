@@ -227,7 +227,7 @@
       "summary": "Unit tests omit the synthetic-as-keeper half of I3, malformed dict field types for I2, eager loader + repair_turn_ids on Pass 1, correction retry with repair context, and CancelledError receipt cleanup."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

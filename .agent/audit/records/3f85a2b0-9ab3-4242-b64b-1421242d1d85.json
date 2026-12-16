@@ -191,7 +191,7 @@
       "summary": "Zero tests in the 4 S1.1.5 test files exercise snapshot_mode.py, snapshot_staging.py, or tools/__init__.py registration; test_root_sweep_online.py tests Neo4j P4 sweep rather than staging sweep."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

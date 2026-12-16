@@ -165,7 +165,7 @@
       "summary": "test_query_intent.py has 0 test cases for RECALL_PERSONAL_HISTORY; test_artifact_role.py has 0 tests for derive_work_artifact_projection or WorkArtifact types; test_intent_oracle.py omits IGNORE/PENALIZE and RECALL_PERSONAL_HISTORY lens conflicts."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

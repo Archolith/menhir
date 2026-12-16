@@ -308,7 +308,7 @@
       "summary": "No unit tests cover declarant='assistant' in admission_gate, unpinned /api/episode-admission cross-ns link, namespace='' projections, Falkor/Neo4j evidence_stats parity, erasure fences on turn writes/reads, or load_preceding_turn_evidence_context_with_ids."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

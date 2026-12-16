@@ -313,7 +313,7 @@
       "summary": "Zero unit tests for DeleteMemoriesTool, DeleteNamespaceTool, ErasureCoordinator with fence repository / RESIDUAL_CONTENT replay, erasure_compensation error paths, or purge_namespace_falkor."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

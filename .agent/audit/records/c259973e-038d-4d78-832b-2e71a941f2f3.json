@@ -170,7 +170,7 @@
       "summary": "Zero tests for _compute_adjacency malformed rows/weights/normalization/context_node_ids, _post_recall_updates rehydration/partial-failure, namespace/temporal/erasure filtering on fetch_adjacency_pairs, or FalkorDB parity; stale CF-247 comment in test_cf75_batched_recall_round_trips.py:28-37."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

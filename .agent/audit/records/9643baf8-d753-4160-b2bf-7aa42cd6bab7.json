@@ -188,7 +188,7 @@
       "summary": "Zero tests in unit test files for oracle_combined/rerank_results/explain, _attach_frontier_metadata work_artifacts/fact_temporal/non-dict rows, FRONTIER_TRACE, oracle_failures>0, or _plan_view_authority_suppression."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

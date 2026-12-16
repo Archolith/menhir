@@ -140,7 +140,7 @@
       "summary": "test_beacon_cli.py stubs _reader and generate_beacon (never testing --refresh/--expected-sha256, _reader/close errors, created=False, or root app); test_beacon_generation.py never tests real Neo4j/Falkor StructureGraphWriter and hard-fails fixture setup when MENHIR_TEST_BEACON_PYTHON is unset."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

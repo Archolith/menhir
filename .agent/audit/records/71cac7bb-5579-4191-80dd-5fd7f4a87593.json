@@ -144,7 +144,7 @@
       "summary": "StubMemoryGraphAdapter.search_episode_embeddings misses real adapter kwargs and ignores include_retired/limit/namespace; zero end-to-end tests for RecallHistoryTool.execute(), retired=True in MCP/REST, namespace_note, or limit_applied."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

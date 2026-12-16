@@ -200,7 +200,7 @@
       "summary": "Test blind spots: test_scalar_view_collapse_drilldown mocks _Adapter and never exercises /api/scalar-authority/{view_uuid}/contributors or whitespace namespace; test_cf113_contributor_pagination missed pre-SKIP OPTIONAL MATCH/collect and v.group_id=$namespace; test_api_response_scrub omits /api/scalar-authority/{view_uuid}/contributors."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

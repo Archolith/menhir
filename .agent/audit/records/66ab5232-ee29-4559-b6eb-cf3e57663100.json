@@ -190,7 +190,7 @@
       "summary": "Zero unit tests for count_similar_by_cosine, search_scored embed-breaker/Episodic/Falkor-dim-mismatch degradation, search_ranked_by_method all-failed/duplicate-methods/num_results/group_ids=[''], or embed_query/embedding_cache_stats."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

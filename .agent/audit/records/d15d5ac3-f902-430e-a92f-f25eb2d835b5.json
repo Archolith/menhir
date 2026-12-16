@@ -286,7 +286,7 @@
       "summary": "cli/wiki_ingest.py:71-72 silently swallows file read/parse exceptions and :114-115 hides ingest failure reasons; gate-exception fallback overwrites denial reason in ingest_intake.py:258-264 and temporal_repository.py:105-111."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

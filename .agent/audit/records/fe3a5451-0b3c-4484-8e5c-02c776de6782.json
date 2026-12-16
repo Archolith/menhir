@@ -189,7 +189,7 @@
       "summary": "Unit tests in S1.2.2 never exercise I1 worker deadline, I2 session-budget requeue, I4 verbatim skip, capture-on _mark_ready, coerce_reference_time, llm=None synthetic fallback, or diff redaction growth."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

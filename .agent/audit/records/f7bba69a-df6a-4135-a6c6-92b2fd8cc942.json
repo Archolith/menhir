@@ -295,10 +295,10 @@
       "audit": "A11",
       "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F10",
       "status": "open",
-      "summary": "test_cf30_every_rest_route_resolves_its_namespace (tests/test_high_wave4_pin_scope.py:81) parses the post-split re-export facade src/menhir/api/routes.py (0 '@router.' defs \u2014 vacuous, verified offline); FlagMemoryTool omitted from test_et002; zero Falkor/REST-flag coverage."
+      "summary": "test_cf30_every_rest_route_resolves_its_namespace (tests/test_high_wave4_pin_scope.py:81) parses the post-split re-export facade src/menhir/api/routes.py (0 '@router.' defs — vacuous, verified offline); FlagMemoryTool omitted from test_et002; zero Falkor/REST-flag coverage."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

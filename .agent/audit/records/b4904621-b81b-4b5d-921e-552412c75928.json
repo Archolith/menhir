@@ -136,7 +136,7 @@
       "summary": "test_beacon_publication.py never tests refresh with a changed payload (os.replace branch completely uncovered), >1 MiB payloads, symlinks, or invalid expected_sha256; test_beacon_compat.py never tests FileNotFoundError/TimeoutExpired/failure branches; duplicated constants across publication/generation/scanner."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

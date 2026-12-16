@@ -290,7 +290,7 @@
       "audit": "A07",
       "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F07",
       "status": "open",
-      "summary": "scrub_recall_result omits authority_layer, review_reason, stale_anchor_info, provenance, note, query, search_error, and trace \u2014 AND its fail-closed except Exception handler leaves them exposed (recall_secret_guard.py:21-62)."
+      "summary": "scrub_recall_result omits authority_layer, review_reason, stale_anchor_info, provenance, note, query, search_error, and trace — AND its fail-closed except Exception handler leaves them exposed (recall_secret_guard.py:21-62)."
     },
     {
       "audit": "A09",
@@ -323,7 +323,7 @@
       "summary": "Unit tests only use single-line secrets and clean fixtures; none catch TurnEvidence scan skip, PEM leak, policy='off'->'refuse' bypass, authority_layer omission, or kwargs TemplateResponse bypass."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

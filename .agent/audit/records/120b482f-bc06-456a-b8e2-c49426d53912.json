@@ -176,7 +176,7 @@
       "summary": "rate_recall crashes with AttributeError (internal error) on non-string score, fails to strip whitespace recall_id, and record_recall_feedback relies solely on SQLite trigger to clear reason; _log_recall_query re-parses ~80 env vars via MemorySettings.from_env() on every recall (rate_recall.py:87,102, feedback.py:90); RATABLE_OPERATIONS is test-only and rate_recall docstring omits recall_history/recall_timeline."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

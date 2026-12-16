@@ -130,7 +130,7 @@
       "summary": "test_scope.py has zero tests for namespace dimension, '' vs None, case sensitivity, MemoryScope immutability, or SCOPE_DIMENSIONS parity; test_warden.py/test_retrieval_oracles.py only test repo (never project/branch/namespace)."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

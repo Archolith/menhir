@@ -255,7 +255,7 @@
       "summary": "Zero tests for RecallMemoriesTool compact bounding/source_memories_note, module-level recall_memories(), FalkorDB native episode search/neighbors, or erasure fences on get_session_episode_neighbors."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

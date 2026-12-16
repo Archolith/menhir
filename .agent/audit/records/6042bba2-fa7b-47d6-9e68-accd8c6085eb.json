@@ -166,7 +166,7 @@
       "summary": "Zero tests for ATTENUATE+FLAG, competing FLAG ties, REFUSE+ATTENUATE, multi-warden factor multiplication, QueryIntent.CONFLICT, or ScopeWarden namespace/project/branch conflicts."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

@@ -242,7 +242,7 @@
       "summary": "Online test fixtures in test_promotion_online.py:82 and test_view_root_online.py:86 run unscoped 'MATCH (n:SnapshotEntity) DETACH DELETE n'; test_shadow_scan.py:200-217 runs non-hermetic git diff; sweep_view_roots has 0 tests."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s1-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

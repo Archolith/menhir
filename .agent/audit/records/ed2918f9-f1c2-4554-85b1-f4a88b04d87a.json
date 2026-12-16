@@ -162,7 +162,7 @@
       "summary": "test_stale_lead_demotion.py stubs newer_subject_assertions in every pipeline test (zero coverage of scalar_view_repository.py:418-442), completely omits the as_of (before=<date>) path (I5), and pins before=None on current leads."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",

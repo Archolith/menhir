@@ -145,7 +145,7 @@
       "summary": "test_self_reinforcement.py covers only 3/8 ANCHOR_KINDS, 1/4 SELF_SOURCE_KINDS, 2/7 PRODUCTIVE_OUTCOMES, omits 'graphiti'/mixed/case/blank/bare-str/negative-depth cases, and has no parity test against DEFAULT_EVIDENCE_KIND_REGISTRY."
     }
   ],
-  "linked_review_path": ".agent/reviews/menhir-s3-section-audit-results.md",
+  "linked_review_path": null,
   "method_version": 1,
   "prior_review_uuid": null,
   "repository": "Archolith/menhir",
