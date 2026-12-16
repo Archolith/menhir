@@ -10,6 +10,12 @@
 - The relevant-pending read returns only Menhir's own queue episodes, not evidence-projection nodes.
 - The recent-memories lane uses the shared tenant predicate, so rows that carry only `group_id` and both default-silo spellings match.
 - Not covered: the `ErasureMarker` half of the fence on bootstrap pins, the recent lane and FalkorDB neighbours, which needs a live-tested query shape.
+## 2026-12-15 - Fix: scalar View reads match both default-silo spellings (S3 audit R5-R7)
+
+- Scalar View list, slot, history and drill-down reads use the shared tenant predicate, so default-silo Views stored as `default` are found when the caller passes an empty namespace, and the reverse. When a slot has a current View under both spellings, the slot read returns the caller's.
+- `related_attributes` ignores case and padding, so a slot is no longer treated as its own newer rival.
+- MCP `recall_timeline` now returns `invalid_at`, `expired_at` and `time_basis` on facts and `episode_uuid` on history entries.
+- Not changed: View keys still include the spelling, so a slot written under both keeps two current Views until the spellings are unified, and `retire_counters_superseded_by_scalar` still matches one spelling.
 
 ## 2026-12-15 - Fix: empty temporal stamps and malformed fact counts (S3 audit F3, R1)
 

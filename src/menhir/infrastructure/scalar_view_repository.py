@@ -189,16 +189,15 @@ class ScalarViewRepositoryMixin:
     ) -> list[dict[str, Any]]:
         """Current kind='scalar_state' Views for one resolved entity (by view_subject_uuid) — the
         rebuild's reconciliation input: it retires any slot not in the freshly-folded desired set."""
-        ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
         rows = self._execute(
             f"""
             MATCH (n:Entity {{view_kind:'scalar_state', view_subject_uuid:$u}})
-            WHERE coalesce(n.view_current, true) {ns_filter}
+            WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
             RETURN n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
                    n.ss_scope AS scope, n.ss_kind AS value_kind, n.ss_unit AS unit,
                    n.group_id AS namespace
             """,
-            {"u": subject_uuid, "ns": (namespace or "")},
+            {"u": subject_uuid, **tenant_scope_params(namespace)},
         )
         return [dict(r) for r in rows]
 
@@ -272,12 +271,11 @@ class ScalarViewRepositoryMixin:
         The direct getter remains authoritative. Its result includes ``recall_eligible`` so the
         recall pipeline can reject an ineligible projection without hiding it from inspection.
         """
-        ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
         rows = self._execute(
             f"""
             MATCH (n:Entity {{view_kind:'scalar_state', view_subject_uuid:$u,
                               ss_attribute:$attr, ss_kind:$vk}})
-            WHERE coalesce(n.view_current, true) {ns_filter}
+            WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
               AND coalesce(n.ss_scope, '') = $scope AND coalesce(n.ss_unit, '') = $unit
             {self._view_evidence_lookup}
             RETURN n.uuid AS uuid, n.ss_value AS value,
@@ -288,10 +286,13 @@ class ScalarViewRepositoryMixin:
                    n.count_items AS count_items,
                    CASE WHEN {self._view_visibility}
                         THEN true ELSE false END AS recall_eligible
+            // '' and 'default' key separate Views, so one slot can have both: the caller's wins.
+            ORDER BY CASE WHEN n.view_key STARTS WITH $silo_prefix THEN 0 ELSE 1 END, n.view_key
             LIMIT 1
             """,
             {"u": subject_uuid, "attr": attribute, "vk": value_kind,
-             "scope": scope or "", "unit": unit or "", "ns": namespace or ""},
+             "scope": scope or "", "unit": unit or "", "silo_prefix": f"{(namespace or '').strip()}::",
+             **tenant_scope_params(namespace)},
         )
         return dict(rows[0]) if rows else None
 
@@ -318,11 +319,11 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[r:CURRENT_ANCHOR|CONTRIBUTED_TO|SUPERSEDED_ANCHOR]->(a:TypedAssertion)
-            WHERE ($namespace IS NULL OR v.group_id = $namespace)
+            WHERE """ + tenant_scope_cypher("v") + """
               AND """ + _PROVENANCE_OPERATION_FILTER + """
             RETURN count(*) AS total
             """,
-            params={"view_uuid": view_uuid, "namespace": namespace,
+            params={"view_uuid": view_uuid, **tenant_scope_params(namespace),
                     "include_occurrences": bool(include_occurrences)},
         )
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
@@ -330,7 +331,7 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[r:CURRENT_ANCHOR|CONTRIBUTED_TO|SUPERSEDED_ANCHOR]->(a:TypedAssertion)
-            WHERE ($namespace IS NULL OR v.group_id = $namespace)
+            WHERE """ + tenant_scope_cypher("v") + """
               AND """ + _PROVENANCE_OPERATION_FILTER + """
             WITH r, a,
                  CASE type(r) WHEN 'CURRENT_ANCHOR' THEN 0
@@ -358,7 +359,7 @@ class ScalarViewRepositoryMixin:
             RETURN contributors
             """,
             params={"view_uuid": view_uuid, "limit": safe_limit, "offset": safe_offset,
-                    "namespace": namespace, "include_occurrences": bool(include_occurrences)},
+                    **tenant_scope_params(namespace), "include_occurrences": bool(include_occurrences)},
         )
         row = dict(rows[0]) if rows else {}
         end = safe_offset + len(row.get("contributors") or [])
@@ -567,16 +568,15 @@ class ScalarViewRepositoryMixin:
 
         Used by the rebuild's reconciliation: retire any history View whose slot is absent
         from the freshly-projected desired set."""
-        ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
         rows = self._execute(
             f"""
             MATCH (n:Entity {{view_kind:'scalar_history', view_subject_uuid:$u}})
-            WHERE coalesce(n.view_current, true) {ns_filter}
+            WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
             RETURN n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
                    n.ss_scope AS scope, n.ss_kind AS value_kind, n.ss_unit AS unit,
                    n.group_id AS namespace
             """,
-            {"u": subject_uuid, "ns": (namespace or "")},
+            {"u": subject_uuid, **tenant_scope_params(namespace)},
         )
         return [dict(r) for r in rows]
 
@@ -587,17 +587,16 @@ class ScalarViewRepositoryMixin:
 
         Required because delete repair rebuilds history with the flag off as OPERATOR-audience
         Views; test_recall_timeline_history_visibility_live covers that path."""
-        ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
         rows = self._execute(
             f"""
             MATCH (n:Entity {{view_kind:'scalar_history', view_subject_uuid:$u}})
-            WHERE coalesce(n.view_current, true) {ns_filter}
+            WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
             {self._view_visibility_filter}
             RETURN n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
                    n.ss_scope AS scope, n.ss_kind AS value_kind, n.ss_unit AS unit,
                    n.group_id AS namespace
             """,
-            {"u": subject_uuid, "ns": (namespace or "")},
+            {"u": subject_uuid, **tenant_scope_params(namespace)},
         )
         return [dict(r) for r in rows]
 
@@ -613,10 +612,8 @@ class ScalarViewRepositoryMixin:
             f"""
             MATCH (n:Entity {{view_kind:'scalar_history'}})
             WHERE coalesce(n.view_current, true)
-              // group_id is the tenancy property, and the empty string is the DEFAULT
-              // silo's group id -- so it must not be coalesced to the NAME 'default'.
-              // Matches the convention of the sibling list_scalar_history_views above.
-              AND n.group_id = $namespace
+              // Both persisted spellings of the default silo ('' and 'default') match.
+              AND {tenant_scope_cypher('n')}
             {self._view_visibility_filter}
             RETURN n.uuid AS uuid, n.view_subject AS subject,
                    n.view_subject_uuid AS subject_uuid,
@@ -627,7 +624,7 @@ class ScalarViewRepositoryMixin:
                      n.ss_kind, n.ss_unit, n.uuid
             LIMIT $limit
             """,
-            {"namespace": (namespace or ""), "limit": max(1, min(int(limit), 500))},
+            {**tenant_scope_params(namespace or ""), "limit": max(1, min(int(limit), 500))},
         )
         return [dict(r) for r in rows]
 
@@ -713,11 +710,11 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE ($namespace IS NULL OR v.group_id = $namespace)
+            WHERE """ + tenant_scope_cypher("v") + """
               AND """ + _HISTORY_OPERATION_FILTER + """
             RETURN count(*) AS total
             """,
-            {"view_uuid": view_uuid, "namespace": namespace,
+            {"view_uuid": view_uuid, **tenant_scope_params(namespace),
              "include_occurrences": bool(include_occurrences)},
         )
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
@@ -725,7 +722,7 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE ($namespace IS NULL OR v.group_id = $namespace)
+            WHERE """ + tenant_scope_cypher("v") + """
               AND """ + _HISTORY_OPERATION_FILTER + """
             OPTIONAL MATCH (te:TurnEvidence {turn_id: a.episode_uuid})
             OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
@@ -747,7 +744,7 @@ class ScalarViewRepositoryMixin:
             RETURN entries
             """,
             {"view_uuid": view_uuid, "offset": safe_offset, "limit": safe_limit,
-             "namespace": namespace, "include_occurrences": bool(include_occurrences)},
+             **tenant_scope_params(namespace), "include_occurrences": bool(include_occurrences)},
         )
         row = dict(rows[0]) if rows else {}
         end = safe_offset + len(row.get("entries") or [])

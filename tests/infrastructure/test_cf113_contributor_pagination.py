@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.view_repository import ViewRepository
 
 
@@ -107,9 +108,9 @@ def test_namespace_predicate_is_preserved() -> None:
     repo.list_scalar_history_entries(view_uuid="v1", limit=8, offset=0, namespace="ns")
 
     for query, params in fake.calls:
-        assert "$namespace" in query
-        assert "v.group_id = $namespace" in query
-        assert params.get("namespace") == "ns"
+        assert tenant_scope_cypher("v") in query
+        for key, value in tenant_scope_params("ns").items():
+            assert params.get(key) == value
 
 
 def test_contributors_returned_dict_shape_is_unchanged() -> None:

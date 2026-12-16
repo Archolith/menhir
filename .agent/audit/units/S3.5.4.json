@@ -66,7 +66,7 @@
     },
     {
       "id": "I8",
-      "text": "The MCP tool maps ValueError to McpToolRefusal(code='invalid_argument') (recall_timeline.py:132-133), shapes entries, cursors and typed histories (:134-205), and asks for a namespace_note when the result has no entries and no histories (:201-205); the note appears only for a named, non-default namespace that the server reports as unknown. The namespace key used for cursor binding is '|'.join(namespace_to_group_ids(namespace) or ['*']) (timeline_service.py:285)."
+      "text": "The MCP tool maps ValueError to McpToolRefusal(code='invalid_argument') (recall_timeline.py:132-133), shapes entries, cursors and typed histories (:134-208), and asks for a namespace_note when the result has no entries and no histories (:204-208); the note appears only for a named, non-default namespace that the server reports as unknown. The namespace key used for cursor binding is '|'.join(namespace_to_group_ids(namespace) or ['*']) (timeline_service.py:285)."
     }
   ],
   "audits": [

@@ -37,7 +37,10 @@ def attribute_nouns(attribute: str | None) -> frozenset[str]:
 def related_attributes(lead_attribute: str | None, other_attribute: str | None) -> bool:
     """True when a different attribute names every content noun of the lead's attribute
     (bike -> bike_purchase; not reading_goal -> reading_session)."""
-    if not lead_attribute or not other_attribute or lead_attribute == other_attribute:
+    if not lead_attribute or not other_attribute:
+        return False
+    # Same slot spelled with different case/padding is the lead's own slot, never a newer rival.
+    if lead_attribute.strip().lower() == other_attribute.strip().lower():
         return False
     lead = attribute_nouns(lead_attribute)
     return bool(lead) and lead <= attribute_nouns(other_attribute)
