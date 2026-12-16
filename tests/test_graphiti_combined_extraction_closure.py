@@ -1348,7 +1348,11 @@ def test_every_policy_empty_clause_has_a_registered_reason() -> None:
     """Each reason the policy can return is in the published set (no free-text labels)."""
     import inspect
 
-    source = inspect.getsource(patches.policy_empty_reason)
+    from menhir.infrastructure import graphiti_extraction_policy_receipt as receipt_module
+
+    source = inspect.getsource(patches.policy_empty_reason) + inspect.getsource(
+        receipt_module._edge_suppression_reason
+    )
     returned = set(re.findall(r'return "([a-z_]+)"', source))
     assert returned == set(patches.POLICY_EMPTY_REASONS)
 

@@ -29,6 +29,10 @@ class PublicationDispatchSuppressed(PublicationIntentError):
     """A stable intent already exists, so another ambiguous dispatch is refused."""
 
 
+class PublicationQuarantined(PublicationIntentError):
+    """The remote outcome was quarantined, so its artifacts are not the episode's evidence."""
+
+
 class PublicationActivationBlocked(PublicationIntentError):
     """The optional protocol lacks a prerequisite needed to fail closed."""
 

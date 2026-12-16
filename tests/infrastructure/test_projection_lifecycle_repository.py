@@ -1387,3 +1387,93 @@ def test_projection_lifecycle_live_reconcile_marks_removed_targets_as_work(test_
     assert retired.target == target_a
     assert retired.target_present is False
     assert lifecycle.pending() == (retired,)
+
+
+def test_falkor_pending_skips_corrupt_page_and_preserves_diagnostics() -> None:
+    from unittest.mock import Mock
+
+    from menhir.infrastructure.falkor_backend.projection_lifecycle import FalkorProjectionLifecycleRepository
+
+    store = Mock()
+    repo = FalkorProjectionLifecycleRepository(store)
+    good = dict(_work_row(repo, _target()), current_definition_version=1)
+    bad = dict(good, work_key="broken", target_json="{")
+    store.execute.side_effect = [[bad], [], [good], [bad]]
+    token, = repo.pending(definition_id="scalar-state", limit=1)
+    assert token.target == _target()
+    quarantine = store.execute.call_args_list[1]
+    assert "SET w.quarantine_generation" in quarantine.args[0]
+    assert quarantine.kwargs["params"]["generation"] == bad["generation"]
+    assert store.execute.call_args_list[2].args[1]["seen_keys"] == ["broken"]
+    with pytest.raises(ProjectionLifecycleCorruptionError):
+        repo.pending()
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"receipt_derivation_id": "other"}, "derivation_receipt_id_mismatch"),
+    ({"receipt_definition_id": "other"}, "derivation_receipt_definition_mismatch"),
+    ({"receipt_generation": 1}, "derivation_receipt_generation_mismatch"),
+    ({"receipt_target_json": "{}"}, "derivation_receipt_target_mismatch"),
+    ({"receipt_target_present": False}, "derivation_receipt_presence_mismatch"),
+    ({"receipt_definition_version": 2}, "derivation_receipt_version_mismatch"),
+    ({"current_definition_version": 2, "retained_for_review": True, "applied_generation": 1},
+     "version_review_required"),
+])
+def test_falkor_freshness_checks_receipt_and_review(change, reason) -> None:
+    from unittest.mock import Mock
+
+    from menhir.infrastructure.falkor_backend.projection_lifecycle import FalkorProjectionLifecycleRepository
+
+    store = Mock()
+    repo = FalkorProjectionLifecycleRepository(store)
+    store.execute.return_value = [{**_freshness_row(repo, _target()), **change}]
+    assessment = repo.assess_freshness(
+        definition_id="scalar-state", target=_target(), current_projection_hash="projection-hash-2",
+    )
+    assert assessment.state == "stale"
+    assert reason in assessment.reason
+
+
+@pytest.mark.parametrize("override", [None, 5.0])
+def test_falkor_commit_budget_covers_materialization(monkeypatch, override) -> None:
+    from unittest.mock import MagicMock
+
+    from menhir.infrastructure.falkor_backend.projection_lifecycle import FalkorProjectionLifecycleRepository
+    from menhir.infrastructure.projection_lifecycle_repository_encoding import _work_token_from_row
+
+    store = MagicMock()
+    repo = FalkorProjectionLifecycleRepository(store, commit_timeout_s=10)
+    work = _work_row(repo, _target())
+    token = _work_token_from_row(work)
+    store.execute.side_effect = [[{"current_version": 1}], [work], [], [{"projection_hash": "ok", "derivation_id": "d"}]]
+    now = [100.0]
+    monkeypatch.setattr("menhir.infrastructure.falkor_backend.projection_lifecycle_pending.monotonic",
+                        lambda: now[0], raising=False)
+
+    def materialize(tx, token):
+        now[0] += 6
+        return "ok"
+
+    def commit():
+        return repo.commit(token, derivation_id="d", materialize=materialize, timeout_s=override)
+
+    if override is None:
+        assert commit().projection_hash == "ok"
+        assert store.execute.call_args.kwargs["timeout_s"] == 4
+    else:
+        with pytest.raises(TimeoutError):
+            commit()
+        assert store.execute.call_count == 3
+
+
+def test_projection_fence_deadline_releases_partially_acquired_locks() -> None:
+    from time import monotonic
+
+    from menhir.infrastructure.falkor import NamespaceFenceLocks
+
+    locks = NamespaceFenceLocks()
+    with locks.hold(["b"]):
+        with pytest.raises(TimeoutError), locks.hold(["a", "b"], deadline=monotonic()):
+            pytest.fail("contended lock was acquired")
+        with locks.hold(["a"], deadline=monotonic() + 1):
+            pass

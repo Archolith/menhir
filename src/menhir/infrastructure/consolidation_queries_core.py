@@ -43,6 +43,15 @@ def automatic_lifecycle_protection_cypher(variable: str = "n") -> str:
     )
 
 
+def lifecycle_mutation_protection_cypher(variable: str = "n") -> str:
+    """Automatic lifecycle protection plus exclusion of memory-retired nodes."""
+
+    return (
+        f"{automatic_lifecycle_protection_cypher(variable)} "
+        f"AND NOT {memory_retired_cypher(variable, native=False)}"
+    )
+
+
 def harmful_automatic_mutation_allowed_cypher(variable: str = "n") -> str:
     """Guard destructive automation without changing beneficial lifecycle behavior."""
 

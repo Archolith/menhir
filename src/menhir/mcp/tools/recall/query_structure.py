@@ -55,6 +55,27 @@ def _root_missing(projects: list[dict], project: str) -> str:
     return ""
 
 
+def _attr_value(value: object) -> str:
+    """Compact, single-line, ASCII-only rendering of a user-influenced attribution value."""
+    text = "".join(
+        c if c.isascii() and c.isprintable() and c not in "[]" else "?" for c in str(value)
+    )
+    text = " ".join(text.split())
+    return text[:60] or "?"
+
+
+def _last_write_tag(last_write: object) -> str:
+    """` [last write: by=.. auth=.. source=..]` for a project line, or "" when unattributed."""
+    if not isinstance(last_write, dict) or last_write.get("by") is None:
+        return ""
+    parts = [
+        f"{key}={_attr_value(last_write[key])}"
+        for key in ("by", "auth", "source")
+        if last_write.get(key) is not None
+    ]
+    return f" [last write: {' '.join(parts)}]"
+
+
 async def query_structure(
     query_type: str,
     project: str = "",
@@ -157,7 +178,8 @@ class QueryStructureTool(BaseTextTool):
                         f"{p.get('files_eligible')} files]"
                     )
                 lines.append(
-                    f"  {p['name']} ({p.get('stack', '?')}){tag} — {p.get('description', '')[:80]}"
+                    f"  {p['name']} ({p.get('stack', '?')}){tag}"
+                    f"{_last_write_tag(p.get('last_write'))} — {p.get('description', '')[:80]}"
                 )
             if partial_names:
                 lines.append("")

@@ -15,8 +15,12 @@ def _default_coordinator(graph_adapter: Any) -> Any:
 
 
 def _erase_and_clear(graph_adapter: Any, episode_uuid: str, factory: Callable[[Any], Any] | None) -> None:
+    from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+
     coordinator = (factory or _default_coordinator)(graph_adapter)
-    coordinator.erase_memory(episode_uuid)
+    outcome = coordinator.erase_memory(episode_uuid)
+    if outcome.get("reason") not in DELETION_SUCCEEDED_REASONS:
+        raise RuntimeError("Coordinator did not confirm complete twin erasure")
     getattr(graph_adapter, "clear_erasure_compensation")(episode_uuid)
 
 

@@ -11,28 +11,32 @@ from uuid import uuid4
 
 from menhir.domain.namespace import (
     normalize_namespace,
+    silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import (
-    MemoryQueryBase,
     NAMESPACE_ERASE_PREDICATE,
     NAMESPACE_SUBORDINATES_CALL,
     _NAMESPACE_ERASE_END,
     _NAMESPACE_ERASE_START,
+    MemoryQueryBase,
     logger,
 )
 
-
+# A head is doomed only when some version lies in the erased scope and no version lies
+# outside it. Sibling scope is the normalized silo key, never NULL: a NULL-namespace
+# version coalesces to 'default', so it counts as outside a named scope (and inside
+# the default scope) instead of making ``<> $namespace_key`` UNKNOWN.
 _NAMESPACE_ERASE_PREDICATE_NATIVE = (
     _NAMESPACE_ERASE_START
-    + """
+    + f"""
                OR (n:TypedEventAssertionHead
-                   AND any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE ev.namespace = $namespace)
-                   AND NOT any(ev2 IN [(n)-[:HAS_VERSION]->(ev2:TypedEventAssertion) | ev2] WHERE ev2.namespace <> $namespace))"""
+                   AND any(ev IN [(n)-[:HAS_VERSION]->(ev:TypedEventAssertion) | ev] WHERE {silo_key_cypher('ev')} = $namespace_key)
+                   AND NOT any(ev2 IN [(n)-[:HAS_VERSION]->(ev2:TypedEventAssertion) | ev2] WHERE {silo_key_cypher('ev2')} <> $namespace_key))"""
     + _NAMESPACE_ERASE_END
 )
-
 _NAMESPACE_SUBORDINATES_CALL_NATIVE = """
             CALL {
                 WITH direct
@@ -69,6 +73,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
         deleted_entity_uuids: Sequence[str] = (),
         *,
         namespace: str | None = None,
+        receipt_op: str | None = None,
     ) -> dict[str, Any]:
         """Tombstone merge_audit entries that copied erased content; such merges become irreversible.
 
@@ -164,9 +169,11 @@ class NamespaceEraseMixin(MemoryQueryBase):
                     MATCH (s:Entity {uuid: $uuid})
                     WHERE s.merge_audit = $old
                     SET s.merge_audit = $new, s.merge_irreversible = true
+                    """ + receipt_clause("$absorbed", "[]") + """
                     RETURN count(s) AS updated
                     """,
-                    params={"uuid": suuid, "old": old, "new": new},
+                    params={"uuid": suuid, "old": old, "new": new, "node_uuid": suuid,
+                            "receipt_op": receipt_op, "absorbed": found},
                 )
                 if written and int(written[0].get("updated", 0) or 0) > 0:
                     result["merge_audits_tombstoned"] += tombstoned
@@ -253,8 +260,9 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 f.last_reset_operation_id = $operation_id,
                 f.last_reset_at = {self._erasure_clock_expression}
             WITH f
-            OPTIONAL MATCH (a:TypedAssertion {{namespace: $namespace}})
-            WITH f, collect(DISTINCT CASE WHEN a IS NULL THEN null ELSE {{
+            OPTIONAL MATCH (a:TypedAssertion)
+            WHERE {silo_key_cypher('a')} = $namespace_key
+            WITH f, collect(DISTINCT CASE WHEN a IS NULL OR a.subject_uuid IS NULL THEN null ELSE {{
                      subject_uuid: a.subject_uuid,
                      namespace: a.namespace
                  }} END) AS repairs

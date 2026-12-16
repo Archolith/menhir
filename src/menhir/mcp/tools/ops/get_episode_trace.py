@@ -83,7 +83,8 @@ class GetEpisodeTraceTool(BaseJsonTool):
         )
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
-        row = await backend.fetch_episode_processing(normalized_uuid)
+        scope_kw: dict[str, str] = {"namespace": namespace} if namespace else {}
+        row = await backend.fetch_episode_processing(normalized_uuid, **scope_kw)
         row = effective_processing_row(row)
         task_events = await backend.fetch_episode_task_events(
             episode_uuid=normalized_uuid,

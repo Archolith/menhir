@@ -14,6 +14,24 @@ Use this file when the work is about tool selection, resource usage, bootstrap r
   - [endpoints.md](endpoints.md)
   - [mcp-tools.yaml](mcp-tools.yaml)
 
+### Stage and apply a local observation
+
+Operators can run `menhir sync --check --observation` locally to inspect structural metadata
+before opting into `menhir sync --send-observation PROJECT_KEY`. The latter requires a server
+with `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` and agent-tier access (the observation tools are
+agent tier; source-archive snapshot staging stays operator). Use an opaque quota key of
+1–128 ASCII letters, digits, underscores or hyphens. The CLI handles observation chunks and
+sends an envelope with the host label, scan root path and scan start time (Unix nanoseconds);
+`--name` and `--host-label` override the project name and host label (defaults: directory name
+and sanitized hostname). Never send source as a fallback. A `VALIDATED` result confirms the
+staged metadata passed validation, and the CLI then applies it through
+`apply_project_observation`, so the project is published and searchable — validation alone
+does not publish it. Applying is idempotent per upload, and an observation whose scan start
+is not after the last applied one is refused as stale (`observation.stale_order`), so send a
+fresh scan. Once applied, the project is a remote project (`remote:<host-label>` identity
+host): the structure watcher, background rescan and Beacon evidence skip it, and local ingest
+refuses it.
+
 ### Query project structure safely
 - start with `query_structure("projects")`
 - if the target repo is not listed, run `ingest_project(path="<absolute repo path>", name="<project-name>")` before using `overview`, `files`, `tests`, or `blast_radius`

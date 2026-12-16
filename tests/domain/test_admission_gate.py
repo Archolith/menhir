@@ -57,6 +57,65 @@ class TestAdmissionGate:
         assert verdict.effective_source == "agent_inference"
         assert "role is 'assistant'" in verdict.reason
 
+    def test_deny_user_role_assistant_declarant(self):
+        """role='user' with declarant='assistant' must not grant user tier."""
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence={
+                "turn_id": "turn123",
+                "role": "user",
+                "declarant": "assistant",
+                "text": "I bought a bicycle",
+                "session_id": "sess1",
+                "namespace": "ns1",
+            },
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is False
+        assert verdict.effective_source == "agent_inference"
+        assert "declarant is 'assistant'" in verdict.reason
+
+    def test_deny_user_role_blank_declarant(self):
+        """role='user' with blank declarant must not grant user tier."""
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence={
+                "turn_id": "turn123",
+                "role": "user",
+                "declarant": "",
+                "text": "I bought a bicycle",
+                "session_id": "sess1",
+                "namespace": "ns1",
+            },
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is False
+        assert verdict.effective_source == "agent_inference"
+        assert "declarant is ''" in verdict.reason
+
+    def test_deny_user_role_missing_declarant(self):
+        """role='user' with missing declarant must not grant user tier."""
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence={
+                "turn_id": "turn123",
+                "role": "user",
+                "text": "I bought a bicycle",
+                "session_id": "sess1",
+                "namespace": "ns1",
+            },
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is False
+        assert verdict.effective_source == "agent_inference"
+        assert "declarant is ''" in verdict.reason
+
     def test_deny_session_mismatch(self):
         """Explicit session mismatch denies the claim."""
         verdict = evaluate_user_tier_claim(

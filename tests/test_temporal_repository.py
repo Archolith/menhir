@@ -8,23 +8,31 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from unittest.mock import AsyncMock, MagicMock
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.temporal_repository import TemporalRepository
 
-
 @dataclass
 class _EchoNeo4j:
     """Stub Neo4j that records calls."""
 
+    cypher_engine: str | None = None
     calls: list[dict[str, object]] = field(default_factory=list)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
         self.calls.append({"query": query, "params": params or {}})
         return []
+
+
+class _EchoFalkor(_EchoNeo4j):
+    """Stub backend that reports the Falkor native-instant dialect."""
+
+    cypher_engine = "falkor"
+
 
 
 @pytest.mark.unit
@@ -125,6 +133,101 @@ def test_add_memory_tool_temporal_branch_normalizes_blank_namespace_to_none() ->
     )
 
 
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dialect_class", [_EchoNeo4j, _EchoFalkor], ids=["neo4j", "falkor"])
+def test_create_temporal_rejects_malformed_target_date_on_both_dialects(dialect_class) -> None:
+    neo4j = dialect_class()
+    repo = TemporalRepository(neo4j)
+
+    with pytest.raises(ValueError, match="target_date"):
+        repo.create_temporal(content="renew passport", target_date="2027-02-30")
+
+    assert neo4j.calls == []
+
+
+@pytest.mark.unit
+def test_create_temporal_stores_normalised_target_date() -> None:
+    neo4j = _EchoNeo4j()
+    repo = TemporalRepository(neo4j)
+
+    repo.create_temporal(content="renew passport", target_date="2027-02-16")
+
+    assert neo4j.calls[0]["params"]["target_date"] == "2027-02-16"
+
+
+@pytest.mark.unit
+def test_create_temporal_rejects_unflagged_bootstrap_scope() -> None:
+    neo4j = _EchoNeo4j()
+    repo = TemporalRepository(neo4j)
+
+    with pytest.raises(ValueError, match="bootstrap_scope requires flagged=true"):
+        repo.create_temporal(
+            content="renew passport",
+            target_date="2027-02-16",
+            user_flagged=False,
+            bootstrap_scope="general",
+        )
+
+    assert neo4j.calls == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("raw_scope", "expected"),
+    [
+        (" GENERAL ", "general"),
+        (" workspace: Project Alpha ", "workspace:project alpha"),
+        (None, None),
+        ("none", None),
+    ],
+)
+def test_create_temporal_normalizes_bootstrap_scope(raw_scope, expected) -> None:
+    neo4j = _EchoNeo4j()
+    repo = TemporalRepository(neo4j)
+
+    repo.create_temporal(
+        content="renew passport",
+        target_date="2027-02-16",
+        user_flagged=True,
+        bootstrap_scope=raw_scope,
+    )
+
+    assert neo4j.calls[0]["params"]["bootstrap_scope"] == expected
+
+
+@pytest.mark.unit
+def test_create_temporal_encodes_now_on_falkor() -> None:
+    neo4j = _EchoFalkor()
+    repo = TemporalRepository(neo4j)
+
+    with patch(
+        "menhir.infrastructure.temporal_repository.encode_instant",
+        return_value="encoded-now",
+    ) as mock_encode:
+        repo.create_temporal(content="renew passport", target_date="2027-02-16")
+
+    assert neo4j.calls[0]["params"]["now"] == "encoded-now"
+    mock_encode.assert_called_once()
+
+
+@pytest.mark.unit
+def test_complete_temporal_encodes_now_on_falkor() -> None:
+    neo4j = _EchoFalkor()
+    repo = TemporalRepository(neo4j)
+
+    with patch(
+        "menhir.infrastructure.temporal_repository.encode_instant",
+        return_value="encoded-now",
+    ):
+        assert repo.complete_temporal("uuid-1") is False
+
+    assert neo4j.calls[0]["params"]["now"] == "encoded-now"
+
+
+# ---------------------------------------------------------------------------
+# list_in_window tenancy predicate (CF-106)
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # list_in_window tenancy predicate (CF-106)
 # ---------------------------------------------------------------------------
@@ -169,7 +272,6 @@ def test_list_in_window_scoped_query_is_still_valid_shape() -> None:
 @pytest.mark.asyncio
 async def test_lifecycle_transitions_survive_real_graph_generic_reads(test_neo4j_repo, stub_graphiti_client):
     """Use actual writers and graph projections; only semantic search seeds are stubbed."""
-    from datetime import date
     from uuid import uuid4
 
     from menhir.infrastructure.artifact_repository import ArtifactRepository

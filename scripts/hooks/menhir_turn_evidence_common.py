@@ -228,11 +228,11 @@ def build_payload(hook_input: dict, *, source_kind: str, source_client: str, hoo
     Every producer's ``build_evidence_payload`` is a one-line call to this with its own constants and
     module-level ``git_fn`` (so ``monkeypatch.setattr(hook, "_git", ...)`` still works)."""
     prompt = hook_input.get("prompt")
-    if not prompt or not str(prompt).strip():
+    if not isinstance(prompt, str) or not prompt.strip():
         return None
     # Strip BEFORE triage, and store the stripped text: everything below stamps this record
     # `declarant='user'`, so whatever survives here is what Menhir will assert the user said.
-    prompt = strip_harness_blocks(str(prompt))
+    prompt = strip_harness_blocks(prompt)
     if not prompt:
         return None  # the turn was entirely host-injected -- the user said nothing to record
     is_candidate, reasons = triage_user_prompt(prompt)

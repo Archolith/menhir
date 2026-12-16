@@ -150,78 +150,227 @@
 - Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
 - MCP tool modules are owned by the unit of the operation they expose (recorded in `work-sections.md` under S6.1 and as rule 5 of the plan's ownership decision order).
 
-## 2026-12-14 - Section audits P4 step 1: report-only CI check
+## 2026-12-11 - Permanent section audits P0/P1: registry, inventory and three pilot units
 
-- New `python -m scripts.section_audit ci-report --event-name N [--event-path P] [--summary F]`: resolves
-  base/head from the event payload (pull_request base/head SHAs, never the merge commit; merge_group
-  base_sha/head_sha; push before/after; no comparison otherwise), runs `validate` at the head ref, the
-  coverage count lines and `impact` base..head, and prints one markdown section (also appended to
-  `--summary`). Always exits 0; Git, payload and tool errors become notices; a missing base commit
-  (shallow clone) prints a `fetch-depth: 0` notice.
-- New `section-audit` job in `.github/workflows/tests.yml` and the identical Forgejo copy: read-only
-  permissions, no secrets, full-depth checkout, nobody `needs` it. Gating (P4 step 2) and labels
-  (step 4) await maintainer agreement.
+- `scripts/section_audit/` (new): offline Git inventory, strict registry validation, `scope` lookup and `baseline-proposal` (`python -m scripts.section_audit ...`), with pinned `--ref` reads, deterministic JSON and 0/1/2 exit codes. No Menhir code is imported.
+- `.agent/audit/taxonomy.json`, `.agent/audit/units/S1.3.5.json`, `.agent/audit/units/S8.1.1.json`, `.agent/audit/units/S3.5.1.json`, `.agent/audit/history.json`: permanent review-unit registry seeded at base `e1c3cfea` (derived reconstruction, verifier sync, current scalar authority).
+- `.agent/audit/baseline.json`: seeded baseline of unassigned tracked source paths (658 of 661 at the audited base; 3 owned, zero overlap).
+- `.agent/audit/README.md`, `.agent/README.md`, `.agent/scripts-index.md`, `.agent/work-sections.md`, `.agent/plans/README.md`: operating contract, routing and script index for the registry. P2 evidence/staleness, pilot reviews and any blocking CI gate are explicitly not included.
+- `tests/section_audit/` (new): synthetic-Git-repository inventory/registry contract tests and real-registry checks (expected 27 parents, denominator, taxonomy, scopes).
 
-## 2026-12-14 - Section map: dissolve S8.1, add S3.6 scalar authority and S6.4 unattended execution
+## 2026-12-15 - Snapshot bundles stay inside the repository and inside the limits
 
-- `work-sections.md`: S8.1 "opt-in & unwired" dissolved; each slice moved to the section it serves (verifier
-  sync S2.3, facets S3.1, assertion pipeline S3.4, Beacon S3.5, belief S4.1, L4 artifacts S4.3, snapshot sync
-  S1.1, git staleness S5.3). Opt-in status is now an A01 finding, not a section.
-- New S3.6 Scalar Authority & Suppression (split from S3.5) and S6.4 Unattended Execution & Recovery (scheduler,
-  jobs, leases, sagas; split from S6.3).
-- Registry: S8.1.1 -> S2.3.1 and S3.5.1 -> S3.6.1, old IDs retired in `history.json` with successors; records
-  and findings stay as history and the successors start `never_reviewed`.
+- `menhir sync` no longer follows a symlink or Windows junction at a tracked path (or in a parent
+  directory) out of the repository; such paths are omitted, and `write_bundle` re-checks containment.
+- The archive planner enforces `SnapshotLimits.max_expansion_ratio` (now 100, the value it already
+  used), refuses entries claiming bytes from zero compressed bytes, and checks the raw entry name so
+  a backslash is refused on Windows too.
+- The file-count limit counts only files that would be bundled, so a late `.env` refusal is not hidden.
+- `prod.env`-style names are refused as secret risks. Manifest parsing refuses malformed omissions
+  and bool/float/negative counts instead of crashing or coercing. A failed `git status` stops the sync.
+- Upload client: broken replies, empty MCP content and bad chunk plans become upload errors and abort
+  the reservation. Keyless loopback now hides the snapshot staging tools; staging endpoints run their
+  file work off the event loop.
+- Snapshot staging receiver: uploads record their namespace and a pinned caller reaches only its own;
+  every chunk must match the declared plan exactly (zero chunk size and plans over 4096 chunks are
+  refused); record changes are serialised per upload so a sweep, abort and chunk cannot overwrite
+  each other; idle uploads cannot be revived, EXPIRED/FAILED stay final, zero-byte uploads seal at
+  begin, and a non-upload directory under the staging root no longer crashes begin or sweep.
 
-## 2026-12-14 - Section audits: cross-cutting X audit codes (erasure fence, namespace isolation, effective time)
+## 2026-12-14 - Client sync functional-test fixes
 
-- Audit codes may now be `A\d{2}` or `X\d{2}` (`AUDIT_CODE_RE` in `scripts/section_audit/registry.py`, shared with
-  `evidence.py`); diagnostics name both forms. X codes follow the A-code rules: every unit assigns or excludes
-  them with a reason.
-- `.agent/audit/taxonomy.json` adds X01 Erasure fence, X02 Namespace isolation and X03 Effective time; the three
-  pilot units (S8.1.1, S1.3.5, S3.5.1) assign them. Filed records are untouched; their taxonomy digest no longer
-  matches, so their cells read stale and the X cells read `never_reviewed`.
-- Tests cover assign-or-exclude, malformed codes, pre-X records and snapshot rows.
+- Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
+  so a route defined in several files is one node per file instead of one node whose content names
+  whichever file wrote last. `name` stays the route (`GET /`). Local ingest and client sync now agree.
+  Old `endpoint:{route}` nodes are removed by the existing complete-scan endpoint prune; a truncated
+  scan leaves them until the next complete one. The `endpoints` read orders by name then path.
+- Structure reads that sort by line (`context`, `symbols` per file, directory and whole project, on
+  Neo4j and Falkor) now break ties by name, then structure path, so two symbols on one line come back
+  in the same order after every re-ingest.
+- Publishing a checkout under a new name (`menhir sync <path> --name B`, or `ingest_project` with a
+  new name) when its identity already owns a structure project under name A is refused before any
+  write, instead of failing on the unique `(structure_project_id, structure_path)` constraint. The
+  guard is part of the publication statement on both backends. Local ingest raises
+  `StructureNameConflict`; observation apply returns `observation.name_conflict` (not `internal`) and
+  does not retry. Renaming an indexed checkout is not supported.
+- A local `ingest_project` of a folder that is already indexed, under a new name and without an
+  identity action, is now refused before the scan. Before, it reported "Scanned <new name> ... Graph
+  write running in background" and the background write then failed on the name check, so nothing was
+  written and only the server log said so. The MCP tool now returns an error with code
+  `name_conflict` and the same message as the publication check; over HTTP the backend answers 409
+  and the client re-raises it. A same-name re-ingest and `identity_action="new"` are unaffected. The
+  background check stays as the backstop for a race.
+- `query_structure(query_type="projects")` shows each project's last write, e.g.
+  `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
+
+## 2026-12-14 - FalkorDB projection queue and certification parity (#1284)
+
+- `projection_queue_reads.py` shares scoped pending scans and receipt validation across both backends. Malformed generations are quarantined while workers continue to valid work.
+- `projection_lifecycle_pending.py` and `falkor.py` apply one commit deadline to fence acquisition, reads and the final atomic command. A slow Python callback must return before the deadline can be checked again.
+- Added offline and embedded FalkorDB tests for corrupt work, stale receipts, review holds and timeouts.
+
+## 2026-12-14 - Preserve default namespace in isolated search lanes (#1281)
+
+- `graphiti_client_search.py` keeps explicit default searches scoped during fallback and rank tracing.
+- `test_cf175_concurrent_lanes.py` checks default, named and unrestricted searches in both paths.
+
+## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
+
+- The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
+  `get_project_observation_status`, `abort_project_observation`, `apply_project_observation`) are
+  now agent tier (OAuth scope `menhir:write`). The snapshot staging tools, `host_repository` and
+  `unhost_repository` stay operator tier; `list_hosted_repositories` stays readonly. The receive-mode
+  gate still applies.
+- Staging quotas count held bytes: a RECEIVING upload counts its declared size, any other staged
+  upload counts the bytes still on disk (zero once dropped). New `max_staged_bytes_per_principal`
+  (default 512 MiB, never above `disk_budget_bytes`; an explicit larger value is refused at
+  construction) and the instance `disk_budget_bytes` are both enforced at begin and re-checked after
+  the reservation is written, so concurrent begins cannot both be admitted. The refusal code is
+  `snapshot.upload.staged_bytes_for_principal`. Sealed-but-unapplied uploads no longer escape the
+  caps.
+- Concurrent begins can no longer both be admitted over a cap: the orphan sweep leaves a
+  recordless upload directory alone until it has been idle for 60 seconds (it may be a reservation
+  still being written), and a quota check that cannot read an existing record refuses the begin
+  (retriable `snapshot.upload.disk_budget`) instead of counting it as zero.
+- Every structure publication records who wrote it on the project identity, in the same statement
+  as the publication check (`last_write_by`, `last_write_source`, `last_write_auth`,
+  `last_write_at`). A refused write leaves the previous attribution untouched.
+  `query_structure(query_type="projects")` rows carry a `last_write` object (null if never
+  attributed). Source is `observation:<upload_id>` for remote applies, the session id for local
+  ingest, and `system:watcher` / `system:rescan` for background writes.
+- Under the shared static key the principal is the self-declared `x-menhir-user-id`, so the
+  per-principal cap is fairness, not isolation, and attribution reports `auth: self_declared`.
+  Registered client tokens and OAuth report `verified`; background writes report `system`.
+- `menhir sync --send-observation` and the standalone `menhir-scanner --send-observation` now accept
+  an agent key: `MENHIR_AGENT_KEY`, then (CLI only) `MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`.
+  Plain `menhir sync` (source-archive upload) still requires `MENHIR_OPERATOR_KEY`.
+- `menhir-scanner --send-observation` now prints the same success line as `menhir sync`:
+  `Applied observation: <outcome> (project <id>, scan generation <n>)`.
+- `pip install -e scanner` now stops with a message to use `pip install ./scanner` (the build
+  vendors menhir modules into the wheel, so an editable install could not import them).
+
+## 2026-12-13 - Apply client observations to remote projects (P3b)
+
+- `begin_project_observation` now requires `host_label`, `root_path` and `scan_started_at`
+  (positive integer, Unix nanoseconds) and takes optional `name`, defaulting to the last
+  component of `root_path`. The envelope is validated before anything is reserved
+  (`snapshot/observation_envelope.py`); invalid fields are refused with
+  `observation.host_label`, `observation.root_path`, `observation.name` or
+  `observation.scan_started_at`.
+- New operator-tier tool `apply_project_observation`, taking `upload_id`: it applies a
+  validated, sealed observation to the structure graph without reading the client
+  checkout (`services/observation_apply.py` settles the remote identity from the envelope
+  and the observation's repository, then writes the supplied scan). It is idempotent per
+  upload — repeating the call returns the stored outcome without applying again. Refusals
+  carry `observation.unhosted`, `observation.stale_order`, `observation.name_owned`,
+  `observation.stale_scan`, `observation.frozen`, `observation.invalid`,
+  `observation.not_validated` or `observation.apply_in_progress`.
+- `menhir sync --send-observation PROJECT_KEY` now sends that envelope, accepts `--name`
+  and `--host-label` (default: sanitized hostname), and applies the observation after
+  validation. It no longer leaves the graph unchanged: a validated send publishes the
+  project structure. It still never falls back to a source archive.
+- Ordering is never-backwards: an applied observation records its `scan_started_at` as
+  the identity's `last_observation_at`, and a later apply whose start is not after the
+  stored value is refused (`StaleObservation`, surfaced as `observation.stale_order`).
+  Local ingest passes no observation time and is unaffected.
+- The standalone scanner (`python -m menhir_scanner PATH --send-observation KEY`) sends the same
+  envelope, accepts `--name` and `--host-label`, and applies after validation, like `menhir sync`.
+- FalkorDB: the name-ownership check in the publication guard collects owner ids before matching
+  rival identities. The previous form failed with "No record was given to locate a value with
+  alias owner" when no project entity matched the name yet.
+- An apply whose scan generation is superseded by a concurrent write is retried, up to three
+  attempts in all; the result reports `attempts`.
+- The remote-project lookup fails closed: when the graph cannot answer it, local ingest and
+  the symbol rescan refuse, and the watcher reports every project as
+  `remote_check_unavailable` and scans none.
+- Remote projects — identity host `remote:<host_label>` — are skipped by the structure
+  watcher (status `remote`), the background symbol rescan and Beacon evidence capture,
+  and are refused by local ingest; they are updated only by observation upload
+  (`services/remote_projects.py`).
+- Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
+  `tests/infrastructure/test_p3b_observation_order.py` and
+  `tests/mcp/test_observation_apply_tool.py`.
+- Staging fixes: the staging sweep now actually protects an in-flight apply (a terminal
+  record whose apply is `applying`, started under an hour ago, keeps its record and bytes
+  past `terminal_retention_s`); and `apply_project_observation` decodes the staged
+  observation on a worker thread instead of blocking the event loop.
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-14 - Section audits P3: pilot reviews, first evidence records, widened units
+## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
 
-- Filed the three pilot reviews (S8.1.1 verifier sync, S1.3.5 derived reconstruction, S3.5.1 scalar view
-  authority) with immutable records under `.agent/audit/records/`; all offline, blocked verdicts where a live
-  engine or model was needed.
-- Confirmed findings filed as #1251-#1254 (scalar authority: future-dated suppression, comparison intent,
-  self-compared subject gate; rederive read without an erasure fence). S1.3.5/F01 duplicates #1165.
-- Widened the three units' watches, tests and invariants per the pilots' registry feedback (dispatch sites,
-  consumer chains, the reads feeding decisions, live tests); the pilot records now read `stale` by design.
-- `.agent/audit/README.md`: record workflow (snapshot UUID as finding prefix, `--evidence` for files read) and
-  "Writing a unit" lessons.
+- Operators can register a repository the server hosts: `host_repository(remote_url)` and
+  `unhost_repository(remote_url)` (operator tier) and `list_hosted_repositories`. The registry is
+  the Part 1 repository subset in the graph on both backends: `(:Repository {hosted})` with a
+  `(:RepositoryAlias {kind:'remote', key})` keyed by `remote_key`, uniquely constrained. Hosting is
+  idempotent; unhosting leaves existing projects alone.
+- Identity bindings can now live on a remote host: `remote_host(label)` returns `remote:<label>`
+  (label `[a-z0-9][a-z0-9.-]{0,63}`), which can never equal a server hostname. The host is threaded
+  through `bind_project_identity`, `lookup_project_root_binding`, `active_project_id_for_root` and
+  the backends' `write_project_structure`; every existing caller keeps the server host.
+- `settle_remote_checkout` binds a client checkout without reading the filesystem or running git:
+  only a hosted repository, a new `(host, root)` is minted, a binding naming another repository is
+  refused and never rebound. Nothing calls it yet; applying observations is the next phase.
+- Behaviour change for every structure write, local included: a structure name belongs to one
+  active identity. A write is refused with `StructureNameOwned` when another project id whose
+  binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
+  may be replaced.
+- Concurrency fix: on Neo4j two different identities publishing the same unclaimed structure name
+  at once could both commit a project entity (each locked only its own identity). A name-bearing
+  write now first takes an exclusive `(:StructureNameLock {name})` (unique constraint
+  `structure_name_lock_unique`, created by the schema bootstrap), then the identity guard, so the
+  loser is refused with `StructureNameOwned`. Lock order is name, then identity.
+- Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
+  online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-13 - Section audits P2 remediation: verdict-gated coverage, drift reports
+## 2026-12-13 - A linked Git worktree can be ingested as its own project
 
-- `scripts/section_audit/evidence.py`: a cell may be `current` only with a completed verdict (`pass`/`fail`) — `not_run`/`blocked` are `unknown` and all-`not_run` records are rejected at filing. Evidence completeness and the unit digest are verified against the registry at `reviewed_commit`, freshness compares working-tree bytes on local runs, and unreachable/shallow reviewed commits are `unknown` (ancestry deliberately not required; blob equality is the proof).
-- `scripts/section_audit/evidence.py`: self-invalidating evidence paths (changelogs, review files, other records, generated reports) are rejected in snapshots and records; nested unknown keys and malformed field types produce diagnostics instead of tracebacks; finding origin/resolution and supersede-sharing rules are cross-checked; free-text fields are scanned for credential-like patterns.
-- `scripts/section_audit/report.py`: reports render coverage with a `Registry diagnostics` section (still exit 1) when only registry drift exists, group findings by unit and audit, include unit tests in impact relevance, derive registration points from `entry_points`, take `last_verified_commit` from governing records only, and share one import graph per inventory.
-- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py`: verdict gating (template-only and blocked-supersedes-pass counterexamples), evidence completeness, unstaged-edit, shallow-clone, method/taxonomy/unit-digest and test-file staleness, historical deletion, two-audit partial rerun, self-invalidation, record hygiene, drifted-registry reports, grouped findings, fresh-inventory determinism, and impact test/entry-point coverage.
-- `.agent/audit/README.md`: lineage policy (why ancestry is not required under squash merges), partial-as-unit-rollup, and drifted-registry report behaviour recorded.
+- `ingest_project` (and the structure watcher) now accept a live linked worktree as a project of its
+  own. The first ingest returns `needs_decision`, like any new directory; an operator
+  `identity_action=new` gives it its own identity bound to that directory. Nothing adopts or touches
+  the primary checkout's project, and a worktree whose folder name matches an already-recorded
+  project still needs a distinct `name`.
+- Submodules, stale or unresolvable worktrees and directories missing on the host are still refused.
+  A write whose directory changed kind since the scan started is refused.
+- `normalize_repository` moved to `domain/repository_identity.py` as `remote_key` (same behaviour;
+  the old name remains an alias).
 
-## 2026-12-13 - Section audits P2: evidence records, coverage reports and impact
+## 2026-12-13 - One file-selection ruleset for local ingest and client scans
 
-- `scripts/section_audit/evidence.py` (new): strict evidence-record schema and validation under `.agent/audit/records/`, human-completed `snapshot` templates (never certifying), Git blob and canonical-JSON digest fingerprints, and derived per-unit/per-audit coverage (`current`/`stale`/`unknown`/`never_reviewed`/`justified_na`) with superseding-link, partial-rerun and stale-plus-open finding handling. Records are appended, never edited.
-- `scripts/section_audit/report.py` (new): deterministic coverage reports (Markdown/JSON, no timestamp; issue state labelled last observed) and `impact --base/--head` comparison (renames, affected units, ownership changes, new static callers, registration-point flags; dynamic-caller limits stated, never claimed complete).
-- `scripts/section_audit/__main__.py`: `snapshot`, `report` and `impact` commands wired into the existing 0/1/2 exit-code CLI.
-- `scripts/section_audit/inventory.py`: tracked blob OIDs recorded alongside modes for evidence fingerprints; `try_resolve_ref` helper for historical-commit freshness checks.
-- `tests/section_audit/test_evidence.py`, `tests/section_audit/test_report.py` (new): synthetic three-commit proofs (watched change stales only affected cells, pure rename visibility, partial re-review, competing records, stale-plus-open findings, archived lookup by UUID, historical deletion, new callers, byte-identical reports) plus a marker-gated live-tree evidence check.
-- `.agent/audit/README.md`, `.agent/scripts-index.md`: P2 contract, commands and status recorded; P3/P4/P5 remain unimplemented.
+- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
+  `ingest_project` and `menhir sync --observation` index the same files and report the same
+  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
+  included) the candidates are tracked files plus untracked files Git does not ignore
+  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
+  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
+  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
+  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
+  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
+  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
+  parent repository's ignore rules apply to a subdirectory scanned on its own.
+- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
+  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
+  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
+  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
+- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
+  `test_local_scanning_is_untouched_by_this_work`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
 
-## 2026-12-13 - Section audits: rebase onto god-file main, gate live registry checks
+## 2026-12-13 - Preview and stage project structure from a local scanner
 
-- Rebased `feat/section-audits-p0-p1` onto the god-file-merged `main` (`64bbb3b8`); `.agent/audit/baseline.json` regenerated at that base (884 unassigned + 3 owned = 887 tracked source files) and unit watches refreshed to the concrete split modules (`memory_queries_rederive.py`, `recall_pipeline_run.py`, `runtime_scheduler.py`, scheduler-task splits).
-- `.agent/audit/units/S1.3.5.json`: invariants I3-I5 corrected against `derived_rederive.py` — deletion applies to facts (entities are cleared to empty text), and provider failures (leave pending) are split from embedder failures (keep the rewrite, queue `embedding_missing`).
-- `scripts/section_audit/inventory.py`: regular-file-only denominator (symlinks/gitlinks excluded), gitignore-aware untracked candidates, and missing-`git` now exits 2 via `GitEvidenceError` instead of a traceback.
-- `scripts/section_audit/__main__.py`: CLI output written as bytes so JSON stays LF-only on Windows.
-- `scripts/section_audit/registry.py`: tracked-but-deleted-in-worktree files get an explicit diagnostic for owns/watches/tests/entry points; symlink mode is reported regardless of denominator membership.
-- `pytest.ini`, `.github/workflows/tests.yml`, `.forgejo/workflows/tests.yml`: live-tree registry checks moved behind the `section_audit_live` marker and deselected in CI until a P4 gate decision, so P1 remains non-blocking.
-- `tests/section_audit/`: cacheinfo-based symlink tests (no longer skipped on Windows), gitignore and missing-git tests, subprocess byte-determinism, pinned-`--ref` CLI, deleted-file, and space/non-ASCII path coverage.
-- `.agent/audit/README.md`, `.agent/scripts-index.md`, `.agent/plans/README.md`, `.agent/handoffs/HANDOFF-2026-12-11-section-audits-p0-p1.md`: post-godfile/GitHub state and marker gating recorded.
+- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
+  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
+  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
+- The observation is lossless for the scan: it carries signatures, first docstring lines,
+  descriptions, decorators, overloads, every edge and all coverage lists, and
+  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
+  same graph. Validation enforces safety bounds and refuses the whole observation instead of
+  dropping rows. No file contents or source bodies are sent. A signature ends where the
+  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
+  160 characters at most); a declaration with no body keeps its first source line. Scanner
+  schema version 13 invalidates stored fingerprints so projects re-scan.
+- Local `ingest_project` continues to use the shared scanner directly.
+
 
 ## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
 
@@ -385,14 +534,6 @@
   assigns do not false-flag. `scripts/quality_ratchet_baseline.json`
   redistributed with rule totals unchanged (import-cycle modules +4).
 - `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
-
-## 2026-12-11 - Permanent section audits P0/P1: registry, inventory and three pilot units
-
-- `scripts/section_audit/` (new): offline Git inventory, strict registry validation, `scope` lookup and `baseline-proposal` (`python -m scripts.section_audit ...`), with pinned `--ref` reads, deterministic JSON and 0/1/2 exit codes. No Menhir code is imported.
-- `.agent/audit/taxonomy.json`, `.agent/audit/units/S1.3.5.json`, `.agent/audit/units/S8.1.1.json`, `.agent/audit/units/S3.5.1.json`, `.agent/audit/history.json`: permanent review-unit registry seeded at base `e1c3cfea` (derived reconstruction, verifier sync, current scalar authority).
-- `.agent/audit/baseline.json`: seeded baseline of unassigned tracked source paths (658 of 661 at the audited base; 3 owned, zero overlap).
-- `.agent/audit/README.md`, `.agent/README.md`, `.agent/scripts-index.md`, `.agent/work-sections.md`, `.agent/plans/README.md`: operating contract, routing and script index for the registry. P2 evidence/staleness, pilot reviews and any blocking CI gate are explicitly not included.
-- `tests/section_audit/` (new): synthetic-Git-repository inventory/registry contract tests and real-registry checks (expected 27 parents, denominator, taxonomy, scopes).
 
 ## 2026-12-12 - GraphBackend contracts and execution visibility (#1257)
 

@@ -5,6 +5,7 @@ Part of menhir.services.enrichment_steps; re-exported by that facade.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -13,10 +14,15 @@ from menhir.infrastructure.graphiti_helpers import (
     SYNTHETIC_FACT_PREFIX,
     strip_synthetic_prefix,
 )
+from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
 )
+
+#: A hung repair LLM call must not hold a published episode; only the model call is bounded, the
+#: graph write after it is never cancelled. Tests monkeypatch this module global.
+_POST_PUBLISH_CALL_TIMEOUT_S = 60.0
 
 
 # ---------------------------------------------------------------------------
@@ -52,25 +58,37 @@ async def _repair_synthetic_edge_facts(
             if uuid and fact:
                 updates.append({"uuid": uuid, "fact": fact, "fact_source": "original"})
         if updates:
-            ctx.graph_adapter.update_edge_facts(updates)
+            await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
         return
+
+    repaired: list[str | None]
     if ctx.llm is None:
-        return
-
-    # Build stubs for LLM repair
-    stubs: list[dict[str, str]] = []
-    for _, edge in synthetic_edges:
-        stubs.append({
-            "source": getattr(edge, "name", "").split(" -> ")[0] if " -> " in getattr(edge, "name", "") else str(getattr(edge, "source_node_uuid", "")),
-            "target": getattr(edge, "name", "").split(" -> ")[-1] if " -> " in getattr(edge, "name", "") else str(getattr(edge, "target_node_uuid", "")),
-            "relation": getattr(edge, "name", "") or "related_to",
-        })
-
-    try:
-        repaired = await ctx.llm.repair_edge_facts(episode_content, stubs)
-    except Exception:
-        logger.debug("Edge fact repair LLM call failed", exc_info=True)
+        # No model to repair with: still write the fallback, or the raw prefix stays persisted.
         repaired = [None] * len(synthetic_edges)
+    else:
+        # Build stubs for LLM repair
+        stubs: list[dict[str, str]] = []
+        for _, edge in synthetic_edges:
+            name = str(getattr(edge, "name", None) or "")
+            stubs.append({
+                "source": name.split(" -> ")[0] if " -> " in name else str(getattr(edge, "source_node_uuid", "")),
+                "target": name.split(" -> ")[-1] if " -> " in name else str(getattr(edge, "target_node_uuid", "")),
+                "relation": name or "related_to",
+            })
+
+        try:
+            repaired = await await_with_backoff_aware_timeout(
+                ctx.llm.repair_edge_facts(episode_content, stubs),
+                timeout_s=_POST_PUBLISH_CALL_TIMEOUT_S,
+            )
+        except TimeoutError:
+            logger.warning(
+                "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
+            )
+            repaired = [None] * len(synthetic_edges)
+        except Exception:
+            logger.debug("Edge fact repair LLM call failed", exc_info=True)
+            repaired = [None] * len(synthetic_edges)
 
     # Build bulk update list
     updates: list[dict[str, str]] = []
@@ -97,7 +115,8 @@ async def _repair_synthetic_edge_facts(
         # extractor and keeps its existing treatment. An `llm_repaired` one is model prose about
         # attacker-influenced text and is held to the stricter bar.
         if repaired_fact and _is_admissible_repaired_fact(repaired_fact):
-            updates.append({"uuid": uuid, "fact": repaired_fact, "fact_source": "llm_repaired"})
+            # Stored stripped: admissibility was judged on the stripped text.
+            updates.append({"uuid": uuid, "fact": repaired_fact.strip(), "fact_source": "llm_repaired"})
         else:
             updates.append({
                 "uuid": uuid,
@@ -106,7 +125,7 @@ async def _repair_synthetic_edge_facts(
             })
 
     if updates:
-        ctx.graph_adapter.update_edge_facts(updates)
+        await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
 
     # #878: count what was written, so a rejected model answer counts as a fallback.
     repaired_count = sum(1 for u in updates if u["fact_source"] == "llm_repaired")
@@ -127,7 +146,9 @@ async def _repair_synthetic_edge_facts(
 #: An edge fact is a short declarative sentence about two entities. These are the bounds a real
 #: one stays inside; anything outside them is not a fact this pipeline produced.
 _MAX_REPAIRED_FACT_CHARS = 500
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+#: C0 controls except tab, DEL and the C1 range (which holds NEL), and the Unicode line and
+#: paragraph separators: every character that can end a line or act as structure when rendered.
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f  ]")
 
 
 def _is_admissible_repaired_fact(candidate: object) -> bool:

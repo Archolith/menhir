@@ -329,3 +329,109 @@ def test_a_chunk_of_real_content_never_reaches_telemetry() -> None:
     assert secret not in rendered
     assert "SECRET" not in rendered
     assert "b" * 32 in rendered
+
+
+# --- 051/053/063: namespace scope and chunk-plan enforcement through the real endpoints ----------
+
+
+def _pin(monkeypatch: pytest.MonkeyPatch, namespace: str) -> None:
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.snapshot_staging.get_pinned_namespace", lambda: namespace,
+        raising=False,  # absent on the unpatched code, where the pin is simply never consulted
+    )
+
+
+async def _chunk_call(upload_id: str, data: bytes, index: int = 0, declared: int | None = None):
+    return await PutProjectSnapshotChunkTool().endpoint(
+        upload_id=upload_id, index=index,
+        data_b64=base64.b64encode(data).decode(),
+        declared_len=len(data) if declared is None else declared, digest=sha256_hex(data),
+    )
+
+
+async def test_a_pinned_caller_cannot_reach_an_upload_from_another_namespace(
+    staging_on: None, session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same principal, different silo: put/status/abort all report not found (051)."""
+    from menhir.mcp.tools.ingest.snapshot_staging import AbortProjectSnapshotTool
+
+    begun = json.loads(
+        await BeginProjectSnapshotTool().endpoint(
+            project_key="proj", declared_bytes=8, chunk_bytes=8, namespace="silo-a"
+        )
+    )
+    upload_id = begun["upload_id"]
+
+    _pin(monkeypatch, "silo-b")
+    for call in (
+        GetProjectSnapshotStatusTool().endpoint(upload_id=upload_id),
+        _chunk_call(upload_id, b"01234567"),
+        AbortProjectSnapshotTool().endpoint(upload_id=upload_id),
+    ):
+        with pytest.raises(McpToolRefusal) as excinfo:
+            await call
+        assert excinfo.value.code == "snapshot.upload.not_found"
+
+    _pin(monkeypatch, "silo-a")
+    owned = json.loads(await GetProjectSnapshotStatusTool().endpoint(upload_id=upload_id))
+    assert owned["state"] == "RECEIVING"
+    sealed = json.loads(await _chunk_call(upload_id, b"01234567"))
+    assert sealed["state"] == "SEALED"
+
+
+async def test_an_unpinned_caller_still_reaches_its_own_namespaced_upload(
+    staging_on: None, session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    begun = json.loads(
+        await BeginProjectSnapshotTool().endpoint(
+            project_key="proj", declared_bytes=8, chunk_bytes=8, namespace="silo-a"
+        )
+    )
+    _pin(monkeypatch, "")
+
+    status = json.loads(await GetProjectSnapshotStatusTool().endpoint(upload_id=begun["upload_id"]))
+
+    assert status["state"] == "RECEIVING"
+
+
+async def test_the_endpoints_refuse_a_chunk_that_breaks_the_declared_plan(
+    staging_on: None, session
+) -> None:
+    """Declared 16 at 8 per chunk: a short non-final chunk, or a lying length, is refused (053)."""
+    begun = json.loads(
+        await BeginProjectSnapshotTool().endpoint(
+            project_key="proj", declared_bytes=16, chunk_bytes=8
+        )
+    )
+    upload_id = begun["upload_id"]
+
+    with pytest.raises(McpToolRefusal) as short:
+        await _chunk_call(upload_id, b"0123", index=0)
+    assert short.value.code == "snapshot.upload.chunk_length_mismatch"
+
+    with pytest.raises(McpToolRefusal) as lying:
+        await _chunk_call(upload_id, b"0123", index=0, declared=8)
+    assert lying.value.code == "snapshot.upload.chunk_length_mismatch"
+
+    status = json.loads(await GetProjectSnapshotStatusTool().endpoint(upload_id=upload_id))
+    assert status["received_bytes"] == 0
+
+
+async def test_a_zero_chunk_size_is_refused_not_defaulted(staging_on: None, session) -> None:
+    with pytest.raises(McpToolRefusal) as excinfo:
+        await BeginProjectSnapshotTool().endpoint(
+            project_key="proj", declared_bytes=16, chunk_bytes=0
+        )
+
+    assert excinfo.value.code == "snapshot.upload.declared_size_rejected"
+
+
+async def test_a_one_byte_chunk_plan_is_refused_before_it_plans_millions_of_chunks(
+    staging_on: None, session
+) -> None:
+    with pytest.raises(McpToolRefusal) as excinfo:
+        await BeginProjectSnapshotTool().endpoint(
+            project_key="proj", declared_bytes=64 * 1024 * 1024, chunk_bytes=1
+        )
+
+    assert excinfo.value.code == "snapshot.upload.declared_size_rejected"

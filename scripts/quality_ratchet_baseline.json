@@ -146,7 +146,6 @@
     "menhir.infrastructure.polyglot_treesitter_symbols",
     "menhir.infrastructure.project_scanner",
     "menhir.infrastructure.projection_lifecycle_repository",
-    "menhir.infrastructure.projection_lifecycle_repository_encoding",
     "menhir.infrastructure.projection_lifecycle_repository_reads",
     "menhir.infrastructure.projection_lifecycle_repository_writes",
     "menhir.infrastructure.publish_fence",
@@ -205,6 +204,7 @@
     "menhir.mcp.tools.ingest.ingest_document",
     "menhir.mcp.tools.ingest.ingest_project",
     "menhir.mcp.tools.ingest.list_candidates",
+    "menhir.mcp.tools.ingest.observation_staging",
     "menhir.mcp.tools.ingest.promote_memory",
     "menhir.mcp.tools.ingest.restore_memory",
     "menhir.mcp.tools.ingest.retire_memory",
@@ -686,7 +686,7 @@
       "src/menhir/infrastructure/project_scanner_edges.py": 3,
       "src/menhir/infrastructure/project_scanner_imports.py": 2,
       "src/menhir/infrastructure/project_scanner_symbols.py": 2,
-      "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": 2,
+      "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": 1,
       "src/menhir/infrastructure/publish_fence.py": 3,
       "src/menhir/infrastructure/self_binding.py": 2,
       "src/menhir/infrastructure/structural_anchoring.py": 1,
@@ -786,8 +786,7 @@
       "src/menhir/snapshot/archive_plan.py": 1,
       "src/menhir/snapshot/bundler.py": 1,
       "src/menhir/snapshot/extraction_writer.py": 1,
-      "src/menhir/snapshot/protocol.py": 2,
-      "src/menhir/snapshot/receive.py": 1
+      "src/menhir/snapshot/protocol.py": 2
     },
     "PLC2701": {
       "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py": 1
@@ -834,7 +833,6 @@
       "src/menhir/infrastructure/polyglot_treesitter_resolve.py": 2,
       "src/menhir/infrastructure/polyglot_treesitter_symbols.py": 2,
       "src/menhir/infrastructure/project_scanner.py": 1,
-      "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": 1,
       "src/menhir/infrastructure/self_binding.py": 2,
       "src/menhir/infrastructure/structure_queries_project.py": 1,
       "src/menhir/infrastructure/view_write_repository_write.py": 1,

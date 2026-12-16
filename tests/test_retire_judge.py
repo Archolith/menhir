@@ -490,7 +490,7 @@ def test_cli_full_run_uses_the_stub_chat_and_writes_the_report_file(monkeypatch,
     made: list[int] = []
     chat = _Chat(_resp("superseded", ["E1"]))
     _fake_cli_world(monkeypatch, candidates=[_cand("m1")], made_chats=made, chat=chat)
-    monkeypatch.setattr(svc, "gather_evidence", lambda cands, q: None)
+    monkeypatch.setattr(svc, "gather_evidence", lambda cands, q, namespace=None: None)
     out = tmp_path / "report.json"
     result = CliRunner().invoke(
         _cli_app(), ["retire", "judge", "--namespace", "ns", "--k", "3", "--out", str(out)])
@@ -499,3 +499,28 @@ def test_cli_full_run_uses_the_stub_chat_and_writes_the_report_file(monkeypatch,
     report = json.loads(out.read_text(encoding="utf-8"))
     assert report["items"][0]["verdict"] == "superseded" and report["llm_calls"] == 3
     assert "llm_calls=3" in result.output  # summary line, not the JSON, when --out is given
+
+
+def test_gather_evidence_passes_namespace_and_withholds_secret_straddling_clip():
+    content = "x" * 495 + AWS_KEY + " tail"
+    assert content[495:495 + len(AWS_KEY)] == AWS_KEY
+    assert detect_secrets(content)
+    calls: list[tuple[str, object, object]] = []
+
+    class _Queries:
+        def fetch_node_receipts(self, uuid: str, namespace: str | None = None) -> dict[str, Any]:
+            calls.append(("receipts", uuid, namespace))
+            return {"episodes": [{"uuid": "ep1", "content": content}]}
+
+        def fetch_temporal_facts(
+            self, uuids: list[str], namespace: str | None = None
+        ) -> list[dict[str, Any]]:
+            calls.append(("facts", uuids, namespace))
+            return [{"fact": "plain fact", "valid_at": None, "invalid_at": None, "expired_at": None}]
+
+    cand = _cand("m1", signals=["idle"], evidence=[])
+    svc.gather_evidence([cand], _Queries(), namespace="tenant-a")
+    assert calls == [("receipts", "m1", "tenant-a"), ("facts", ["m1"], "tenant-a")]
+    texts = [e["text"] for e in cand["evidence"]]
+    assert AWS_KEY not in texts[0] and AWS_KEY[:5] not in texts[0]
+    assert svc.WITHHELD in texts[0]

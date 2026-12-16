@@ -91,6 +91,13 @@ def test_shared_methods_have_identical_keyword_signatures() -> None:
 
 
 @pytest.mark.unit
+def test_apply_project_observation_is_exposed_by_all_surfaces() -> None:
+    """The observation apply operation must be available on every backend surface."""
+    for label, cls in _SURFACES.items():
+        assert "apply_project_observation" in _public_async_methods(cls), label
+
+
+@pytest.mark.unit
 def test_scan_for_conflicts_default_limit_is_150_everywhere() -> None:
     """SSOT-06: 100/150/500 default fragmentation, canonicalized on 150.
 

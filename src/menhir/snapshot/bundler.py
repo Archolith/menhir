@@ -24,6 +24,7 @@ content. Git's 100755/100644 is the same on every host.
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import zipfile
 from collections.abc import Callable, Sequence
@@ -39,6 +40,7 @@ from menhir.snapshot.protocol import (
     PROVISIONAL_LIMITS,
     FileRecord,
     GitProvenance,
+    BundlePathError,
     Omission,
     OmissionReason,
     SnapshotLimits,
@@ -145,7 +147,7 @@ def _default_runner(repo_path: str) -> GitRunner:
 def resolve_repo_root(path: str | os.PathLike[str], *, runner: GitRunner | None = None) -> Path:
     """Return the repository root containing *path*."""
     run = runner or _default_runner(str(path))
-    out = run(["rev-parse", "--show-toplevel"]).decode("utf-8", "strict").strip()
+    out = os.fsdecode(run(["rev-parse", "--show-toplevel"])).strip()
     if not out:
         raise BundlerError(ERR_NOT_A_REPO, "git did not report a repository root.")
     return Path(out)
@@ -163,7 +165,7 @@ def _git_text(run: GitRunner, args: list[str]) -> str | None:
 def _collect_provenance(run: GitRunner) -> GitProvenance:
     """Describe the source checkout: base commit, its tree, branch label, and clean/dirty.
 
-    Every field is a CLAIM about this machine -- see :class:`GitProvenance`. Each git call is
+    Every field is a CLAIM about this machine -- see :class:`GitProvenance`. Each label call is
     individually optional, because a repository with no commits has no HEAD and a detached one has
     no branch, and neither is a reason to fail a sync.
 
@@ -179,7 +181,9 @@ def _collect_provenance(run: GitRunner) -> GitProvenance:
     if branch == "HEAD":
         # Detached: `--abbrev-ref` echoes the literal, which is not a branch label.
         branch = None
-    status = _git_text(run, ["status", "--porcelain", "--untracked-files=no"])
+    # Not optional: a failed or timed-out status must stop the sync rather than be stamped as a
+    # clean tree, because `dirty=False` is a claim the server records.
+    status = run(["status", "--porcelain", "--untracked-files=no"]).strip()
     return GitProvenance(
         base_commit=base_commit,
         commit_tree=commit_tree,
@@ -246,6 +250,57 @@ def _list_index(run: GitRunner) -> list[_IndexEntry]:
     return entries
 
 
+#: Windows reparse tags for a symlink and a junction. `stat` only defines them on Windows.
+_REPARSE_TAG_SYMLINK = 0xA000000C
+_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+
+
+def _is_redirect(st: os.stat_result) -> bool:
+    """True for a symlink or Windows junction (mount point), which stat() would silently follow."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return getattr(st, "st_reparse_tag", 0) in (
+        _REPARSE_TAG_SYMLINK,
+        _REPARSE_TAG_MOUNT_POINT,
+    )
+
+
+def _within(root_resolved: Path, absolute: Path) -> bool:
+    """Whether *absolute*, with every link and junction in its ancestry resolved, is under the root."""
+    try:
+        resolved = absolute.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+    return os.path.normcase(os.fspath(resolved)).startswith(
+        os.path.normcase(os.fspath(root_resolved)).rstrip(os.sep) + os.sep
+    )
+
+
+def _read_contained(root_resolved: Path, absolute: Path) -> bytes:
+    """Read a regular file that lies inside the repository, or raise OSError.
+
+    The index says a tracked 100644 path is a regular file, but the working tree can hold a
+    symlink or junction at that path (or in a parent directory) pointing anywhere. Following it
+    would put a file from outside the repository into the bundle.
+    """
+    st = absolute.lstat()
+    if _is_redirect(st) or not stat.S_ISREG(st.st_mode) or not _within(root_resolved, absolute):
+        raise OSError(f"{absolute} is not a regular file inside the repository")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(absolute, flags)
+    try:
+        opened = os.fstat(fd)
+        # The path may have been swapped after the checks above; only the checked file may be read.
+        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(
+            opened.st_mode
+        ):
+            raise OSError(f"{absolute} changed between the containment check and the read")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read()
+    finally:
+        os.close(fd)
+
+
 def build_plan(
     root: str | os.PathLike[str],
     *,
@@ -268,6 +323,7 @@ def build_plan(
     if runner is None:
         # Re-bind to the repository root so `menhir sync src/` still enumerates the whole project.
         run = _default_runner(str(repo_root))
+    root_resolved = repo_root.resolve()
     active_policy = policy or SelectionPolicy(max_file_bytes=limits.max_file_bytes)
 
     records: list[FileRecord] = []
@@ -275,6 +331,7 @@ def build_plan(
     refusals: list[Refusal] = []
     deleted: list[str] = []
     total_bytes = 0
+    over_file_count = False
 
     for entry in _list_index(run):
         # Normalize first: a path git reports that this contract cannot represent is an omission,
@@ -296,20 +353,17 @@ def build_plan(
 
         absolute = repo_root / path
         try:
-            stat_result = absolute.stat()
+            stat_result = absolute.lstat()
         except OSError:
             # Tracked but absent: an upstream deletion, which the snapshot must express.
             deleted.append(path)
             continue
-        if not absolute.is_file():
+        if _is_redirect(stat_result):
+            omissions.append(Omission(path=path, reason=OmissionReason.SYMLINK))
+            continue
+        if not stat.S_ISREG(stat_result.st_mode) or not _within(root_resolved, absolute):
             omissions.append(Omission(path=path, reason=OmissionReason.UNREADABLE))
             continue
-
-        if len(records) >= limits.max_file_count:
-            raise BundlerError(
-                ERR_LIMIT_FILE_COUNT,
-                f"snapshot exceeds the {limits.max_file_count}-file limit.",
-            )
 
         # Classify on the stat size, BEFORE reading: invariant 6 wants the limit enforced ahead of
         # allocation, not after a 900 MB read has already happened.
@@ -321,8 +375,14 @@ def build_plan(
             omissions.append(Omission(path=path, reason=verdict.reason))
             continue
 
+        # Counted only for files that would be bundled, so excluded, oversized and refused paths
+        # past the limit neither trip it nor hide a later secret refusal.
+        if len(records) >= limits.max_file_count:
+            over_file_count = True
+            continue
+
         try:
-            data = absolute.read_bytes()
+            data = _read_contained(root_resolved, absolute)
         except OSError:
             omissions.append(Omission(path=path, reason=OmissionReason.UNREADABLE))
             continue
@@ -347,15 +407,30 @@ def build_plan(
             )
         )
 
-    manifest = SnapshotManifest.build(
-        display_name=display_name or repo_root.name,
-        files=records,
-        omissions=omissions,
-        project_id=project_id,
-        source_id=source_id,
-        provenance=_collect_provenance(run),
-        deleted_count=len(deleted),
-    )
+    if over_file_count:
+        extra = (
+            f" {len(refusals)} path(s) are also refused by the secret-risk policy."
+            if refusals
+            else ""
+        )
+        raise BundlerError(
+            ERR_LIMIT_FILE_COUNT,
+            f"snapshot exceeds the {limits.max_file_count}-file limit.{extra}",
+        )
+
+    try:
+        manifest = SnapshotManifest.build(
+            display_name=display_name or repo_root.name,
+            files=records,
+            omissions=omissions,
+            project_id=project_id,
+            source_id=source_id,
+            provenance=_collect_provenance(run),
+            deleted_count=len(deleted),
+        )
+    except BundlePathError as exc:
+        # Two tracked paths that collide on a case-insensitive or NFD filesystem.
+        raise BundlerError(exc.code, f"{exc.code}: {exc.path}") from exc
     return BundlePlan(
         root=repo_root,
         manifest=manifest,
@@ -410,6 +485,7 @@ def write_bundle(plan: BundlePlan, target: BinaryIO) -> None:
             f"{len(plan.refusals)} path(s) are refused by the secret-risk policy.",
         )
     manifest_bytes = plan.manifest.to_canonical_bytes()
+    root_resolved = plan.root.resolve()
     with zipfile.ZipFile(target, "w") as archive:
         info = zipfile.ZipInfo(MANIFEST_NAME, date_time=_ZIP_EPOCH)
         info.external_attr = 0o644 << 16
@@ -417,7 +493,14 @@ def write_bundle(plan: BundlePlan, target: BinaryIO) -> None:
         _write_entry(archive, info, manifest_bytes)
 
         for record in plan.manifest.files:
-            data = (plan.root / record.path).read_bytes()
+            try:
+                data = _read_contained(root_resolved, plan.root / record.path)
+            except OSError as exc:
+                raise BundlerError(
+                    ERR_CONTENT_CHANGED,
+                    "a file changed or became unreadable while the bundle was being written; "
+                    "re-run the sync.",
+                ) from exc
             if sha256_hex(data) != record.sha256:
                 raise BundlerError(
                     ERR_CONTENT_CHANGED,

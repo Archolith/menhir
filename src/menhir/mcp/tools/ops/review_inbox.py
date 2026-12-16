@@ -95,7 +95,7 @@ class ReviewInboxTool(BaseTextTool):
             title = (
                 f"Review inbox ({namespace}; TODOs and questions in {namespace}+default)"
             )
-        elif isinstance(backend, BackendClient):
+        elif isinstance(getattr(backend, "_inner", backend), BackendClient):
             # Over the stdio bridge a namespace pin exists only server-side, where it narrows
             # every read below; this process cannot see it, so it does not claim "all" (#507).
             title = "Review inbox (every namespace this client can read)"

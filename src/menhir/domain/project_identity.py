@@ -12,7 +12,8 @@ one a fork (``projects/forked/yawn.frontend`` against ``projects/yawn/yawn.front
 
 **Two refusals, because one does not cover the other.**
 
-* A *secondary checkout* (worktree, submodule) is refused on filesystem shape alone -- see
+* A *submodule* (a nested repository owned by a superproject; a live linked worktree is its own
+  project and is no longer refused) is refused on filesystem shape alone -- see
   :mod:`menhir.infrastructure.repo_topology`. This needs no graph state and catches a first-ever
   scan.
 * A *fork* is an independent clone, so it passes every git check. It is caught only by noticing
@@ -106,6 +107,7 @@ def ensure_scan_root_owns_identity(
     tier: str | None,
     force: bool = False,
     allow_unobservable_root: bool = False,
+    expected_kind: RootKind | None = None,
 ) -> None:
     """Raise :class:`ProjectIdentityRefused` unless this root may write as *project_name*.
 
@@ -121,6 +123,9 @@ def ensure_scan_root_owns_identity(
             compatibility write path, where a remote client scanned on its own machine and
             shipped the result. The shape refusal is unavailable there by construction; the
             recorded-root refusal below still applies and is what catches a fork.
+        expected_kind: The topology kind observed when the scan started. A detached write passes
+            it so a root that changed kind (clone -> worktree, worktree -> submodule) between scan
+            and write stops, rather than being judged only on whether its new kind is scannable.
 
     The override is checked FIRST for the two refusals but never suppresses
     :attr:`RootKind.UNRESOLVABLE`. Forcing means "I know this is a second checkout and I want it
@@ -153,21 +158,20 @@ def ensure_scan_root_owns_identity(
             f"The identity override requires {OPERATOR_TIER} tier; this request is {tier!r}."
         )
 
-    if topology.is_secondary_checkout and not may_force:
-        if topology.kind is RootKind.WORKTREE:
-            primary = topology.primary_worktree or "<unresolved>"
-            detail = (
-                f"It is a worktree; the primary checkout at {primary} holds this repository's "
-                "identity. Scanning here would overwrite that project's structure and prune the "
-                "files this branch does not have."
-            )
-        else:
-            detail = (
-                "It is a submodule of a superproject, so it has no alternate primary checkout. "
-                "Ingest it directly as its own project instead of through the parent."
-            )
+    if expected_kind is not None and topology.kind is not expected_kind:
         raise ProjectIdentityRefused(
-            f"Refusing to scan {topology.root} as project {project_name!r}. {detail} "
+            f"Refusing to write {topology.root} as project {project_name!r}: the directory was "
+            f"a {expected_kind.value} when the scan started and is now a {topology.kind.value}. "
+            "Its structure was read under a different shape; re-scan it."
+        )
+
+    # A live linked worktree is NOT refused: it is its own project, bound to its own directory.
+    # Only a submodule is refused here; the fork rule below still keeps a worktree from sharing a
+    # name with another root.
+    if topology.is_secondary_checkout and not may_force:
+        raise ProjectIdentityRefused(
+            f"Refusing to scan {topology.root} as project {project_name!r}. It is a submodule of "
+            "a superproject, so it has no alternate primary checkout. "
             "Pass the operator-tier override to scan it anyway."
         )
 

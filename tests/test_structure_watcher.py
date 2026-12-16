@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from unittest.mock import patch
@@ -13,7 +11,7 @@ import pytest
 
 from menhir.infrastructure.graph_backend import build_graph_backend
 
-from menhir.services.maintenance_scheduler import MaintenanceScheduler, _JobState
+from menhir.services.maintenance_scheduler import MaintenanceScheduler
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +76,9 @@ class _StubGraphAdapter:
 
         return _Neo4j()
 
+    def remote_structure_project_names(self) -> set[str]:
+        return set()
+
     def list_structure_projects(self) -> list[dict[str, str]]:
         return self._projects
 
@@ -92,7 +93,7 @@ class _StubGraphAdapter:
     def refresh_indexed_binding(self, *args: object, **kwargs: object) -> bool:
         return False
 
-    def write_project_structure(self, scan: object, session_id: str, user_id: str) -> dict[str, int]:
+    def write_project_structure(self, scan: object, session_id: str, user_id: str, **_: object) -> dict[str, int]:
         self._write_calls.append((getattr(scan, "name", ""), session_id, user_id))
         return {"entities": 5, "edges": 3}
 

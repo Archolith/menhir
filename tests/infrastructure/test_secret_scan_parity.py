@@ -1,0 +1,102 @@
+"""The credential scan pages every scanned label, skips erased nodes, and stays scoped (both engines)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.services.secret_scan import scan_namespace
+
+AWS = "AKIAIOSFODNN7EXAMPLE"
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def scan_repo(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> Iterator[Neo4jRepository | FalkorLiteRepository]:
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+    else:
+        pytest.importorskip("redislite.falkordb_client")
+        repo = FalkorLiteRepository(tmp_path / "secret-scan.rdb")
+        try:
+            yield repo
+        finally:
+            repo.close()
+
+
+@pytest.mark.online
+def test_scan_covers_every_label_skips_erased_and_foreign(scan_repo) -> None:
+    ns = f"scan-{uuid4().hex[:8]}"
+    ids = {name: uuid4().hex for name in (
+        "turn", "marked_turn", "live", "erased", "marked", "foreign", "art", "assertion",
+        "marked_assertion", "owner", "evidence", "edge", "other_end", "foreign_edge",
+        "owner2", "shared_evidence",
+    )}
+    secret = f"key {AWS}"
+    scan_repo.execute(
+        """
+        CREATE (:TurnEvidence {turn_id: $turn, namespace: $ns, text: $s})
+        CREATE (:TurnEvidence {turn_id: $marked_turn, namespace: $ns, text: $s})
+        CREATE (:ErasureMarker {subject_uuid: $marked_turn})
+        CREATE (:Entity {uuid: $live, namespace: $ns, name: 'live', content: $s})
+        CREATE (:Entity {uuid: $erased, namespace: $ns, name: 'gone', content: $s,
+                         erased_at: '2026-01-01T00:00:00'})
+        CREATE (:Entity {uuid: $marked, namespace: $ns, name: 'marked', content: $s})
+        CREATE (:ErasureMarker {subject_uuid: $marked})
+        CREATE (:Entity {uuid: $foreign, namespace: 'other-ns', name: 'f', content: $s})
+        CREATE (:WorkArtifact {artifact_uuid: $art, namespace: $ns, name: 'a', body: $s})
+        CREATE (:TypedAssertion {assertion_id: $assertion, assertion_key: $assertion,
+                                 namespace: $ns, stated_span: $s})
+        CREATE (:TypedAssertion {assertion_id: $marked_assertion, assertion_key: $marked_assertion,
+                                 namespace: $ns, stated_span: $s})
+        CREATE (:ErasureMarker {subject_uuid: $marked_assertion})
+        CREATE (o:Entity {uuid: $owner, namespace: $ns, name: 'owner', content: 'clean'})
+        CREATE (o)-[:SUPPORTED_BY]->(:Evidence {uuid: $evidence, artifact_id: 'x', note: $s})
+        CREATE (o2:Entity {uuid: $owner2, namespace: $ns, name: 'owner2', content: 'clean'})
+        CREATE (se:Evidence {uuid: $shared_evidence, artifact_id: 'y', note: $s})
+        CREATE (o)-[:SUPPORTED_BY]->(se)
+        CREATE (o2)-[:SUPPORTED_BY]->(se)
+        CREATE (a:Entity {uuid: $other_end, namespace: $ns, name: 'end', content: 'clean'})
+        CREATE (o)-[:RELATES_TO {uuid: $edge, group_id: $ns, namespace: $ns, fact: $s}]->(a)
+        CREATE (o)-[:RELATES_TO {uuid: $foreign_edge, group_id: 'other-ns', namespace: 'other-ns',
+                                 fact: $s}]->(a)
+        """,
+        {**ids, "ns": ns, "s": secret},
+    )
+    try:
+        backend = build_graph_backend(scan_repo)
+        report = scan_namespace(backend, ns)
+        # Six rows hold the secret (turn, live entity, work artifact, typed assertion, evidence
+        # note, edge fact) plus an Evidence shared by two live owners, counted once; the clean
+        # owner, second owner and edge-end entities are scanned too.
+        assert (report.nodes_scanned, report.nodes_with_hits) == (10, 7)
+        listed = [str(r["uuid"]) for r in backend.secret_scan_page(ns, after="", limit=50)]
+        keys = set(listed)
+        assert len(listed) == len(keys)  # the shared Evidence is one row, not one per owner
+        assert keys == {
+            ids[k] for k in ("turn", "live", "art", "assertion", "evidence", "edge", "owner", "other_end",
+                "owner2", "shared_evidence")
+        }
+        # Paging by the merged key visits each row exactly once.
+        seen: list[str] = []
+        after = ""
+        while page := backend.secret_scan_page(ns, after=after, limit=1):
+            seen.extend(str(r["uuid"]) for r in page)
+            after = str(page[-1]["uuid"])
+        assert sorted(seen) == sorted(keys) and len(seen) == len(set(seen))
+        # A caller passing no namespace is scoped to the default silo, never unscoped.
+        assert not keys & {str(r["uuid"]) for r in backend.secret_scan_page(None, after="", limit=500)}
+    finally:
+        scan_repo.execute(
+            "MATCH (n) WHERE n.namespace IN [$ns, 'other-ns'] OR n.subject_uuid IN $subjects "
+            "OR n.uuid IN $evid DETACH DELETE n",
+            {"ns": ns, "subjects": [ids["marked"], ids["marked_turn"], ids["marked_assertion"]],
+             "evid": [ids["evidence"], ids["shared_evidence"]]},
+        )

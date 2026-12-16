@@ -15,6 +15,7 @@ from menhir.infrastructure.self_binding import (
     resolve_inferred_mode,
 )
 from menhir.domain.utils import source_confidence_for
+
 from menhir.infrastructure.publish_fence import FenceLost
 from menhir.infrastructure.telemetry import (
     record_lifecycle_event,
@@ -37,8 +38,10 @@ from menhir.services.enrichment_steps_finalize import (
     _fence_check,
     _repair_turn_ids,
     _mark_ready,
+    _stamp_progress,
 )
 from menhir.services.enrichment_steps_helpers import (
+    claimed_namespace,
     _executor_kw,
     _compose_ctx_episode_body,
     _compensate_if_erased,
@@ -49,6 +52,7 @@ from menhir.services.enrichment_steps_repair import (
     _repair_synthetic_edge_facts,
     _anchor_to_structural_entities,
 )
+
 
 
 async def stamp_and_finalize(
@@ -66,32 +70,14 @@ async def stamp_and_finalize(
             return
         _compensate_if_erased(ctx, resolved_episode_uuid)
 
-    stamped_ok = ctx.graph_adapter.update_episode_processing(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    await _stamp_progress(
+        ctx,
         stage="stamping",
         substage="graphiti_response_received",
         progress=55.0,
-        steps_total=ctx.processing_steps_total,
         steps_completed=2,
         clear_llm_active=True,
     )
-    if not stamped_ok:
-        # CF-233: the stamp did not apply. The sibling terminal writes
-        # (mark_episode_ready/mark_episode_failed) have the identical bool contract and
-        # every caller checks it; these five discarded it, so a worker whose lease had
-        # already gone kept running the pipeline -- LLM calls included -- until the
-        # terminal write finally refused.
-        #
-        # Reported, NOT acted on, because False is ambiguous: episode_stamping returns
-        # it for lost ownership, for a missing node, AND for a call with no fields to
-        # set. Treating it as proof of ownership loss would repeat CF-205 exactly.
-        logger.warning(
-            "Episode progress stamp did not apply episode_id=%s worker=%s; "
-            "the episode is no longer owned by this worker or no longer exists",
-            ctx.episode_uuid,
-            ctx.worker_id,
-        )
 
     resolved_episode_uuid = graphiti_result.episode.uuid
     extracted_nodes = graphiti_result.nodes
@@ -107,7 +93,7 @@ async def stamp_and_finalize(
     raw_extraction_nonempty = _receipt_raw_nonempty(receipt, ctx.episode_uuid)
 
     # Replaces the old ownership read: owner, claim instant, ENRICHING, no marker, epoch unmoved.
-    _fence_check(ctx)
+    await asyncio.to_thread(_fence_check, ctx)
 
     # #906: from-link has no receipt; the publish recorded whether this extraction bound a self.
     self_bound = (
@@ -121,7 +107,7 @@ async def stamp_and_finalize(
         # Best-effort two-tier self link; never fails the episode.
         link_self_tiers = getattr(ctx.graph_adapter, "link_self_tiers", None)
         if link_self_tiers is not None:
-            namespace = str(ctx.claimed.get("namespace") or "default")
+            namespace = claimed_namespace(ctx)
             try:
                 await _fenced_write_off_loop(
                     ctx, lambda ex: link_self_tiers(namespace, **_executor_kw(ex))
@@ -274,7 +260,7 @@ async def stamp_and_finalize(
         user_id=str(ctx.claimed.get("user_id") or ""),
         source=str(ctx.claimed.get("source") or "claude-code"),
         source_confidence=source_confidence_for(str(ctx.claimed.get("source") or "claude-code")),
-        namespace=str(ctx.claimed.get("namespace") or "default"),
+        namespace=claimed_namespace(ctx),
         **stamp_kwargs,
         **_executor_kw(ex),
     ))
@@ -292,48 +278,35 @@ async def stamp_and_finalize(
                 changed_by="ingest",
                 episode_uuid=ctx.episode_uuid,
             )
-    stamped_ok = ctx.graph_adapter.update_episode_processing(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    await _stamp_progress(
+        ctx,
         stage="post_process",
         substage="metadata_stamped",
         progress=75.0,
-        steps_total=ctx.processing_steps_total,
         steps_completed=3,
     )
-    if not stamped_ok:
-        # CF-233: the stamp did not apply. The sibling terminal writes
-        # (mark_episode_ready/mark_episode_failed) have the identical bool contract and
-        # every caller checks it; these five discarded it, so a worker whose lease had
-        # already gone kept running the pipeline -- LLM calls included -- until the
-        # terminal write finally refused.
-        #
-        # Reported, NOT acted on, because False is ambiguous: episode_stamping returns
-        # it for lost ownership, for a missing node, AND for a call with no fields to
-        # set. Treating it as proof of ownership loss would repeat CF-205 exactly.
-        logger.warning(
-            "Episode progress stamp did not apply episode_id=%s worker=%s; "
-            "the episode is no longer owned by this worker or no longer exists",
-            ctx.episode_uuid,
-            ctx.worker_id,
-        )
     # Best-effort LLM repair of synthetic edge facts. #878: its writes are provenance only, so a
     # write error is logged, not an enrichment failure. #906: an edge that already carries a
     # fact_source was handled by an earlier attempt; from-link must not relabel it.
-    _fence_check(ctx)
+    # A lost claim aborts post-publish: FenceLost propagates to the worker, which requeues the
+    # episode; nothing here is swallowed silently.
+    await asyncio.to_thread(_fence_check, ctx)
     try:
         await _repair_synthetic_edge_facts(
             ctx,
             [e for e in extracted_edges if not getattr(e, "fact_source", None)],
             _compose_ctx_episode_body(ctx),
         )
+    except FenceLost:
+        raise
     except Exception:
         logger.warning(
             "Edge fact repair failed (best-effort) episode_id=%s", ctx.episode_uuid, exc_info=True
         )
     # Best-effort structural anchoring
-    _fence_check(ctx)
-    _anchor_to_structural_entities(
+    await asyncio.to_thread(_fence_check, ctx)
+    await asyncio.to_thread(
+        _anchor_to_structural_entities,
         ctx, [node.uuid for node in extracted_nodes], _compose_ctx_episode_body(ctx),
     )
     # Best-effort semantic correlation check (Step 8)
@@ -341,7 +314,7 @@ async def stamp_and_finalize(
     # Correlations create RELATES_TO edges (0.7–0.85 sim) or trigger merge (>0.95 sim).
     # Conflict-range pairs (0.85–0.95) are queued for LLM review below (#655).
     conflict_pairs: list[tuple[str, str]] = []
-    _fence_check(ctx)
+    await asyncio.to_thread(_fence_check, ctx)
     try:
         from menhir.services.correlation_service import CorrelationService
         correlation_service = CorrelationService(
@@ -350,7 +323,7 @@ async def stamp_and_finalize(
             llm=ctx.llm,  # Part 2: Pass LLM for judge-gated merge
         )
         # Part 1: namespace-scoped correlation search (deterministic veto gate)
-        namespace = str(ctx.claimed.get("namespace") or "default")
+        namespace = claimed_namespace(ctx)
         for node in extracted_nodes:
             # Part 5: kill the episode-body fallback — skip correlation for unnamed nodes
             node_name = str(getattr(node, "name", "") or "").strip()
@@ -359,13 +332,21 @@ async def stamp_and_finalize(
                 # Node has no identity claim — skip correlation
                 continue
             node_query = node_name or node_content
-            corr_result = await correlation_service.check_correlation(
-                node.uuid, node_query, namespace=namespace,
-            )
+            try:
+                corr_result = await correlation_service.check_correlation(
+                    node.uuid, node_query, namespace=namespace,
+                )
+            except FenceLost:
+                raise
+            except Exception:
+                logger.warning(
+                    "Correlation check failed for node=%s (best-effort)", node.uuid, exc_info=True
+                )
+                continue
             # One conflict per node is queued; later pairs are fallbacks for a pair that is
             # suppressed or cannot be written.
-            # A node absorbed by a merge is gone; its conflict pairs are moot. The scan stops at
-            # the merge, so only conflicts found on earlier hits can be in the results.
+            # A node absorbed by a merge is gone; its conflict pairs are moot. The scan stops
+            # at the merge, so only conflicts found on earlier hits can be in the results.
             results = corr_result.results or []
             if not any(r.action == "merged" for r in results):
                 conflict_pairs.extend(
@@ -378,19 +359,21 @@ async def stamp_and_finalize(
                     "Correlation check: node=%s related=%d merged=%d conflicts=%d",
                     node.uuid, corr_result.related, corr_result.merged, corr_result.conflicts,
                 )
+    except FenceLost:
+        raise
     except Exception:
         logger.warning("Correlation check failed (best-effort)", exc_info=True)
     # #655: persist conflicts found at write time instead of waiting for consolidation.
-    # The fence check sits outside the try, like the steps above, so FenceLost still
-    # reaches the worker.
     if conflict_pairs and ctx.lifecycle_service is not None:
         flagged: set[str] = set()
         for source_uuid, target_uuid in conflict_pairs:
             if source_uuid in flagged:
                 continue
-            _fence_check(ctx)
+            await asyncio.to_thread(_fence_check, ctx)
             try:
                 recorded = await ctx.lifecycle_service.record_conflict_pair(source_uuid, target_uuid)
+            except FenceLost:
+                raise
             except Exception:
                 logger.warning(
                     "Conflict queue write failed for %s <-> %s (best-effort)",
@@ -405,45 +388,38 @@ async def stamp_and_finalize(
                     source_uuid, target_uuid, recorded[0],
                 )
     if ctx.lifecycle_service is not None:
-        _fence_check(ctx)
+        await asyncio.to_thread(_fence_check, ctx)
         entity_uuids = [node.uuid for node in extracted_nodes]
-        freshness_map = ctx.graph_adapter.fetch_node_freshness(entity_uuids)
+        freshness_map = await asyncio.to_thread(
+            ctx.graph_adapter.fetch_node_freshness, entity_uuids
+        )
         episode_content = _compose_ctx_episode_body(ctx)
-        stamped_ok = ctx.graph_adapter.update_episode_processing(
-            ctx.episode_uuid,
-            worker_id=ctx.worker_id,
+        await _stamp_progress(
+            ctx,
             stage="rehydrating",
             substage="checking_compressed_nodes",
             progress=85.0,
-            steps_total=ctx.processing_steps_total,
             steps_completed=4,
         )
-        if not stamped_ok:
-            # CF-233: the stamp did not apply. The sibling terminal writes
-            # (mark_episode_ready/mark_episode_failed) have the identical bool contract and
-            # every caller checks it; these five discarded it, so a worker whose lease had
-            # already gone kept running the pipeline -- LLM calls included -- until the
-            # terminal write finally refused.
-            #
-            # Reported, NOT acted on, because False is ambiguous: episode_stamping returns
-            # it for lost ownership, for a missing node, AND for a call with no fields to
-            # set. Treating it as proof of ownership loss would repeat CF-205 exactly.
-            logger.warning(
-                "Episode progress stamp did not apply episode_id=%s worker=%s; "
-                "the episode is no longer owned by this worker or no longer exists",
-                ctx.episode_uuid,
-                ctx.worker_id,
-            )
         for node_uuid, freshness in freshness_map.items():
             if freshness != FreshnessState.COMPRESSED:
                 continue
             rehydrate_started = perf_counter()
-            rehydrated = await ctx.lifecycle_service.rehydrate_node(
-                node_uuid,
-                new_context=episode_content,
-                source_node_uuid=node_uuid,
-                source_episode_uuid=resolved_episode_uuid,
-            )
+            try:
+                rehydrated = await ctx.lifecycle_service.rehydrate_node(
+                    node_uuid,
+                    new_context=episode_content,
+                    source_node_uuid=node_uuid,
+                    source_episode_uuid=resolved_episode_uuid,
+                )
+            except FenceLost:
+                raise
+            except Exception:
+                logger.warning(
+                    "Rehydrate node failed (best-effort) node=%s episode_id=%s",
+                    node_uuid, ctx.episode_uuid, exc_info=True,
+                )
+                continue
             rehydrate_duration_ms = int((perf_counter() - rehydrate_started) * 1000)
             record_mcp_event(
                 kind="background",
@@ -458,32 +434,14 @@ async def stamp_and_finalize(
                 duration_ms=rehydrate_duration_ms,
                 success=rehydrated,
             )
-    stamped_ok = ctx.graph_adapter.update_episode_processing(
-        ctx.episode_uuid,
-        worker_id=ctx.worker_id,
+    await _stamp_progress(
+        ctx,
         stage="finalizing",
         substage="marking_ready",
         progress=95.0,
-        steps_total=ctx.processing_steps_total,
         steps_completed=5,
         clear_llm_active=True,
     )
-    if not stamped_ok:
-        # CF-233: the stamp did not apply. The sibling terminal writes
-        # (mark_episode_ready/mark_episode_failed) have the identical bool contract and
-        # every caller checks it; these five discarded it, so a worker whose lease had
-        # already gone kept running the pipeline -- LLM calls included -- until the
-        # terminal write finally refused.
-        #
-        # Reported, NOT acted on, because False is ambiguous: episode_stamping returns
-        # it for lost ownership, for a missing node, AND for a call with no fields to
-        # set. Treating it as proof of ownership loss would repeat CF-205 exactly.
-        logger.warning(
-            "Episode progress stamp did not apply episode_id=%s worker=%s; "
-            "the episode is no longer owned by this worker or no longer exists",
-            ctx.episode_uuid,
-            ctx.worker_id,
-        )
     marked_ready = await _mark_ready(
         ctx,
         resolved_episode_uuid=resolved_episode_uuid,

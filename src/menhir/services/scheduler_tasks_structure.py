@@ -7,9 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+from menhir.infrastructure.structure_write_fence import WRITE_AUTH_SYSTEM, WriteAttribution
 from menhir.services.scheduler_protocols import SchedulerGraphAdapter
 from menhir.services.scheduler_tasks_core import logger
+from menhir.services.remote_projects import RemoteProjectsUnknown, remote_project_names
 from menhir.services.scheduler_tasks_telemetry import _write_project_index
+
+#: Background writes have no request, so no caller to attribute: a stable system label.
+_WATCHER_ATTRIBUTION = WriteAttribution(
+    by="system", source="system:watcher", auth=WRITE_AUTH_SYSTEM
+)
 
 async def refresh_structure_graphs(
     graph_adapter: SchedulerGraphAdapter,
@@ -24,6 +31,22 @@ async def refresh_structure_graphs(
     if not projects:
         return {"projects_known": 0, "scanned": 0, "skipped": 0, "errors": 0}
 
+    try:
+        remote_names = remote_project_names(graph_adapter)
+    except RemoteProjectsUnknown as exc:
+        # Fail closed: without the remote set no project's recorded root may be touched.
+        logger.warning("Structure watcher scanned nothing: %s", exc)
+        return {
+            "projects_known": len(projects),
+            "scanned": 0,
+            "skipped": 0,
+            "errors": len(projects),
+            "details": [
+                {"project": p.get("name", ""), "status": "remote_check_unavailable"}
+                for p in projects
+            ],
+        }
+
     scanner = ProjectScanner()
     scanned = 0
     skipped = 0
@@ -33,6 +56,10 @@ async def refresh_structure_graphs(
     for proj in projects:
         name = proj.get("name", "")
         root_path = proj.get("root_path", "")
+        if name in remote_names:
+            skipped += 1
+            details.append({"project": name, "status": "remote"})
+            continue
         if not root_path or not await asyncio.to_thread(os.path.isdir, root_path):
             errors += 1
             details.append({"project": name, "status": "path_missing"})
@@ -103,6 +130,7 @@ async def refresh_structure_graphs(
                         refresh, name, scan.scan_fingerprint, scan.indexed_commit,
                         scan.indexed_repository, scan.indexed_dirty,
                         claim=claim, scan_generation=scan_generation,
+                        attribution=_WATCHER_ATTRIBUTION,
                     )
             except Exception as exc:
                 errors += 1
@@ -115,7 +143,10 @@ async def refresh_structure_graphs(
             # write_project_structure MERGEs thousands of nodes/edges — a heavy synchronous Neo4j
             # write. Offload it (like scanner.scan above) so the maintenance loop never freezes the
             # asyncio event loop while re-writing a large project's structure.
-            counts = await asyncio.to_thread(graph_adapter.write_project_structure, scan, "watcher", "system")
+            counts = await asyncio.to_thread(
+                graph_adapter.write_project_structure, scan, "watcher", "system",
+                attribution=_WATCHER_ATTRIBUTION,
+            )
             scanned += 1
             details.append({
                 "project": name,

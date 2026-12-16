@@ -50,6 +50,7 @@ AGENT_ALLOWED_TOOLS = frozenset(
         "close_todo",
         "get_todo",
         "list_todos",
+        "list_hosted_repositories",
         # Read-only Beacon memory evidence; the same structure facts query_structure exposes.
         "get_beacon_evidence",
         "get_scalar_view_items",
@@ -68,6 +69,8 @@ OPERATOR_REQUIRED_TOOLS = frozenset(
         "get_episode_trace",
         "ingest_document",
         "ingest_project",
+        "host_repository",
+        "unhost_repository",
         "list_clients",
         "pause_scheduler",
         "resolve_conflict",

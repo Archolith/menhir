@@ -10,6 +10,10 @@ from dataclasses import dataclass, field
 from html import escape as _html_escape
 
 from menhir.config import MemorySettings
+from menhir.domain.rederive_sources import (
+    REDERIVE_SOURCE_CHARS,
+    REDERIVE_TOTAL_CHARS,
+)
 from menhir.infrastructure.observability import LlmUsageControlSignal
 from menhir.infrastructure.openai_rate_limit import (
     describe_provider_error,
@@ -211,7 +215,9 @@ class LLMAdapter:
                 # met a handler written for faults.
                 raise
             except TimeoutError as exc:
-                logger.warning("LLM %s timed out; not retrying: %s", operation, exc)
+                logger.warning(
+                    "LLM %s timed out; not retrying: %s", operation, describe_provider_error(exc)
+                )
                 if raise_call_failures:
                     raise
                 return None
@@ -239,7 +245,7 @@ class LLMAdapter:
                     logger.error(
                         "LLM %s failed with a non-recoverable error; not retrying: %s",
                         operation,
-                        describe_provider_error(exc) if status is not None else exc,
+                        describe_provider_error(exc),
                     )
                     if raise_call_failures:
                         raise
@@ -253,15 +259,15 @@ class LLMAdapter:
                         attempt + 1,
                         max_retries + 1,
                         delay,
-                        exc,
+                        describe_provider_error(exc),
                     )
                     await sleep(delay)
 
         logger.error(
-            "LLM %s failed after %d attempts",
+            "LLM %s failed after %d attempts: %s",
             operation,
             max_retries + 1,
-            exc_info=last_error,
+            describe_provider_error(last_error),
         )
         if raise_call_failures and last_error is not None:
             raise last_error
@@ -398,40 +404,58 @@ class LLMAdapter:
         name: str,
         current_text: str,
         sources: list[str],
+        source_times: list[str | None] | None = None,
     ) -> tuple[str, str | None] | None:
         """Rewrite a graph item's text from its REMAINING source episodes only (erasure repair).
 
+        ``current_text`` is deliberately NOT sent to the model: it was derived partly from the
+        deleted sources, so echoing it would let erased content survive the rewrite.
+
         ``kind`` is ``'fact'`` or ``'entity'``. Returns ``("supported", rewrite)`` when the sources
-        support the item, ``("unsupported", None)`` when they do not (fact kind only), or ``None``
-        when the model gave no usable answer. A failed provider call raises its exception, so the
-        caller can tell an outage (no attempt spent) from an item fault (#874).
-        For ``'entity'`` the answer is always a summary rewrite, never ``unsupported``.
+        support the item, ``("unsupported", None)`` when they do not, or ``None`` when the model
+        gave no usable answer. A failed provider call raises its exception, so the caller can tell
+        an outage (no attempt spent) from an item fault (#874). ``source_times``, when given, is
+        aligned with ``sources`` (each source episode's stored time, or None) and rendered in the
+        prompt per source.
         """
         thinking_token = "/no_think\n" if self._wants_no_think() else ""
-        source_block = "\n".join(
-            _tagged_prompt_data("source", text, limit=2000) for text in sources
-        )
+        source_parts: list[str] = []
+        total_chars = 0
+        for idx, text in enumerate(sources):
+            if total_chars + len(text) > REDERIVE_TOTAL_CHARS:
+                break
+            part = _tagged_prompt_data("source", text, limit=REDERIVE_SOURCE_CHARS)
+            source_time = (
+                source_times[idx]
+                if source_times is not None and idx < len(source_times)
+                else None
+            )
+            if source_time:
+                part = _tagged_prompt_data("source_time", source_time, limit=100) + "\n" + part
+            source_parts.append(part)
+            total_chars += len(text)
+        source_block = "\n".join(source_parts)
         if kind == "fact":
             system_prompt = (
                 "You verify and rewrite a knowledge-graph fact after some of its source memories "
                 "were deleted. "
                 + _UNTRUSTED_DATA_NOTICE
-                + "Given the <relation> (subject, relation type, object), an optional "
-                "<current_fact>, and the remaining <source> fields, decide whether the sources "
+                + "Given the <relation> (subject, relation type, object) and the remaining "
+                "<source> fields, decide whether the sources "
                 "alone support a fact of that relation. If they do, reply 'SUPPORTED: ' followed "
                 "by one concise fact using ONLY information found in the sources. If they do not, "
                 "reply with exactly one word: UNSUPPORTED."
             )
             subject = _tagged_prompt_data("relation", name, limit=300)
-            if current_text.strip():
-                subject += "\n" + _tagged_prompt_data("current_fact", current_text, limit=1000)
         else:
             system_prompt = (
                 "You rewrite a knowledge-graph entity summary after some of its source memories "
                 "were deleted. "
                 + _UNTRUSTED_DATA_NOTICE
                 + "Given the entity <name> and the remaining <source> fields, reply 'SUPPORTED: ' "
-                "followed by a concise summary using ONLY information found in the sources."
+                "followed by a concise summary using ONLY information found in the sources. "
+                "If the sources do not support any summary for the entity, reply with exactly "
+                "one word: UNSUPPORTED."
             )
             subject = _tagged_prompt_data("name", name, limit=200)
         raw = await self._chat_text(
@@ -446,7 +470,7 @@ class LLMAdapter:
         if raw is None:
             return None
         token = _leading_verdict(raw)
-        if token == "UNSUPPORTED" and kind == "fact":
+        if token == "UNSUPPORTED":
             return ("unsupported", None)
         if token == "SUPPORTED":
             match = re.match(r"\s*SUPPORTED\s*[:\-]\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)

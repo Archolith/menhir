@@ -376,7 +376,57 @@ class TestStructureGraphWriter:
             (q, p) for q, p in neo4j.calls if "EXPOSES" in q and "edges" in p
         ]
         assert len(exposes_calls) == 1
-        assert exposes_calls[0][1]["edges"][0]["target_path"] == "endpoint:GET /health"
+        assert (
+            exposes_calls[0][1]["edges"][0]["target_path"]
+            == "endpoint:src/main.py:GET /health"
+        )
+
+    def test_same_route_in_two_files_writes_two_endpoint_nodes(self):
+        neo4j = RecordingNeo4j()
+        writer = StructureGraphWriter(neo4j=neo4j)
+        scan = _make_scan(
+            endpoints=[
+                EndpointEntry(name="GET /", file_path="a/app.py", kind="http_route"),
+                EndpointEntry(name="GET /", file_path="b/app.py", kind="http_route"),
+            ]
+        )
+
+        writer.write_project(scan, session_id="s1", user_id="u1")
+
+        ep_rows = [
+            row
+            for _, p in neo4j.calls
+            for row in p.get("rows", [])
+            if row.get("structure_role") == "endpoint"
+        ]
+        assert [r["structure_path"] for r in ep_rows] == [
+            "endpoint:a/app.py:GET /",
+            "endpoint:b/app.py:GET /",
+        ]
+        assert [r["name"] for r in ep_rows] == ["GET /", "GET /"]
+        assert [r["content"] for r in ep_rows] == [
+            "http_route: GET / in a/app.py",
+            "http_route: GET / in b/app.py",
+        ]
+
+    def test_complete_scan_prunes_old_route_only_endpoint_key(self):
+        """The endpoint prune keeps ONLY the per-file keys, so a legacy `endpoint:GET /health`
+        node (the old key) is outside the keep list and is deleted by the complete scan."""
+        neo4j = RecordingNeo4j()
+        writer = StructureGraphWriter(neo4j=neo4j)
+
+        writer.write_project(_make_scan(), session_id="s1", user_id="u1")
+
+        prunes = [
+            (q, p)
+            for q, p in neo4j.calls
+            if p.get("role") == "endpoint" and "keep" in p
+        ]
+        assert len(prunes) == 1
+        q, params = prunes[0]
+        assert params["keep"] == ["endpoint:src/main.py:GET /health"]
+        assert "endpoint:GET /health" not in params["keep"]
+        assert "NOT" in q and "$keep" in q and "DETACH DELETE" in q
 
     def test_query_linked_memories_orders_by_aggregated_last_accessed(self):
         class _QueryNeo4j(RecordingNeo4j):
@@ -551,6 +601,7 @@ class TestStructureGraphWriter:
 
         assert guard == {
             "project_known": True,
+            "remote": False,
             "root_path": "/srv/project",
             "scan_fingerprint": "fp-1",
             "files_discovered": 5,
@@ -593,11 +644,20 @@ def test_falkor_dialect_preserves_indexed_binding_guard() -> None:
 
     with pytest.raises(StaleStructureScan, match="identity or scan generation changed"):
         writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)
-    query, params = store.execute.call_args.args
+    # The first statement is the combined guard: identity CAS and name ownership are evaluated
+    # in the SAME statement as the write. A later call is only the owner diagnostic lookup.
+    query, params = store.execute.call_args_list[0].args
     assert "MATCH (p:ProjectIdentity {project_id: $project_id})" in query
     assert "n.scan_fingerprint = $fingerprint" in query
     assert params["identity_generation"] == claim.generation
     assert params["scan_generation"] == 5
+    assert "rival_owners = 0" in query
+    assert "OPTIONAL MATCH (owner:Entity {structure_project: $structure_name" in query
+    assert query.index("p.claim_generation") < query.index("rival_owners") < query.index("CALL {")
+    assert params["structure_name"] == "project"
+    # guard, owner lookup, rename lookup (this checkout already indexed under another name)
+    assert len(store.execute.call_args_list) == 3
+    assert "rival.project_id AS id" in store.execute.call_args_list[1].args[0]
 
     store.execute.return_value = [{"updated": 1}]
     assert writer.refresh_indexed_binding(*binding, project_id=claim.project_id, claim=claim, scan_generation=5)

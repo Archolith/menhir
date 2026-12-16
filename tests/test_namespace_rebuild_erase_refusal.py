@@ -2,7 +2,18 @@
 
 import pytest
 
-from menhir.infrastructure.namespace_rebuild_erase import erase_refusal
+from menhir.infrastructure.namespace_rebuild_erase import (
+    BUMP_EPOCH_CYPHER,
+    EDGE_CYPHER,
+    ENTITY_CYPHER,
+    FENCE_LOCK_CYPHER,
+    LOCK_AND_READ_CYPHER,
+    RESET_CYPHER,
+    UNPLANNED_CYPHER,
+    UNKNOWN_CYPHER,
+    erase_namespace_for_rebuild,
+    erase_refusal,
+)
 
 Q_UUID = "q1"
 NS = "ns"
@@ -21,6 +32,7 @@ def _ok_row(q=Q_UUID, **overrides):
         "twin_no_marker": True,
         "twin_found": True,
         "twin_owner": q,
+        "twin_key": NS,
         "anchored_turns": 0,
         "anchored_views": 0,
         "anchored_assertions": 0,
@@ -33,6 +45,46 @@ def _planned(q=Q_UUID, twin="t1"):
     return [(q, twin)]
 
 
+class _FakeTx:
+    """Offline tx: one shared unknown/kept entity is reported for both twins t1 and t2."""
+
+    def execute(self, query, params):
+        if query is FENCE_LOCK_CYPHER:
+            return [{"erasing_ops": 0, "epoch": 0}]
+        if query is LOCK_AND_READ_CYPHER:
+            return [_ok_row("q1"), _ok_row("q2", planned_twin="t2", twin_uuid="t2")]
+        if query is UNPLANNED_CYPHER:
+            return [{"n": 0}]
+        if query is UNKNOWN_CYPHER:
+            shared = params.get("node_uuid") in ("t1", "t2")
+            return [
+                {
+                    "unknown_n": 1 if shared else 0,
+                    "unknown_uuids": ["shared-unknown"] if shared else [],
+                }
+            ]
+        if query is BUMP_EPOCH_CYPHER:
+            return [{"epoch": 1}]
+        if query is EDGE_CYPHER:
+            return [{"dead_uuids": [], "live_n": 0, "conflicts_deleted": 0}]
+        if query is ENTITY_CYPHER:
+            shared = params.get("node_uuid") in ("t1", "t2")
+            return [
+                {
+                    "unknown_n": 0,
+                    "entities_deleted_uuids": [],
+                    "entities_flagged_uuids": ["shared-kept"] if shared else [],
+                    "shared_n": 1 if shared else 0,
+                }
+            ]
+        if query is RESET_CYPHER:
+            return [{"reset": len(params["planned"])}]
+        raise AssertionError(f"unexpected query: {query!r}")
+
+
+class _FakeNeo4j:
+    def execute_write(self, work):
+        return work(_FakeTx())
 def test_all_good() -> None:
     assert (
         erase_refusal([_ok_row()], _planned(), namespace_key=NS, erasing_ops=0, unplanned_twins=0)
@@ -172,6 +224,54 @@ def test_first_failing_row_in_plan_order() -> None:
     rows = [_ok_row("q1"), _ok_row("q2", state="PENDING"), _ok_row("q3", not_erased=False)]
     plan = [("q1", "t1"), ("q2", "t2"), ("q3", "t3")]
     assert erase_refusal(rows, plan, namespace_key=NS, erasing_ops=0, unplanned_twins=0) == "not_ready:q2"
+
+
+def test_legacy_null_seq_unplanned_twin_refused() -> None:
+    """Legacy twins have NULL publish_seq but still carry their queue owner."""
+    assert "t.menhir_memory_uuid IS NOT NULL" in UNPLANNED_CYPHER
+    assert (
+        erase_refusal([_ok_row()], _planned(), namespace_key=NS, erasing_ops=0, unplanned_twins=1)
+        == "unplanned_twins:1"
+    )
+
+
+def test_seq_only_unplanned_twin_refused() -> None:
+    """A twin with a publish seq but no queue owner is still counted as unplanned."""
+    assert (
+        "(t.menhir_memory_uuid IS NOT NULL OR t.ingest_graphiti_publish_seq IS NOT NULL)"
+        in UNPLANNED_CYPHER
+    )
+    assert (
+        erase_refusal([_ok_row()], _planned(), namespace_key=NS, erasing_ops=0, unplanned_twins=1)
+        == "unplanned_twins:1"
+    )
+
+
+@pytest.mark.parametrize("twin_key", ["other", "other-ns", "default", ""])
+def test_foreign_namespace_twin_refused(twin_key) -> None:
+    assert (
+        erase_refusal(
+            [_ok_row(twin_key=twin_key)], _planned(), namespace_key=NS, erasing_ops=0, unplanned_twins=0
+        )
+        == "twin_namespace_mismatch:q1"
+    )
+
+
+@pytest.mark.parametrize("twin_key", ["", None, "default"])
+def test_default_spelling_twin_matches_default_namespace(twin_key) -> None:
+    row = _ok_row(key="default", twin_key=twin_key)
+    assert (
+        erase_refusal([row], _planned(), namespace_key="default", erasing_ops=0, unplanned_twins=0)
+        is None
+    )
+
+
+def test_entity_shared_by_two_sources_counted_once() -> None:
+    res = erase_namespace_for_rebuild(
+        _FakeNeo4j(), NS, [("q1", "t1"), ("q2", "t2")], run_id="run-1", max_unknown=10
+    )
+    assert res.unknown == 1
+    assert res.entities_kept == 1
 
 
 def test_falkor_is_refused_before_any_graph_access(tmp_path, monkeypatch):

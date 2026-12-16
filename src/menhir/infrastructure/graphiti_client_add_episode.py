@@ -11,6 +11,7 @@ from typing import Any
 import asyncio
 import contextlib
 import inspect
+from dataclasses import replace
 from functools import partial
 from datetime import datetime
 from time import perf_counter
@@ -199,7 +200,12 @@ class AddEpisodeMixin:
     def _native_publish_kwargs(
         self, new_episode_uuid: str | None, publish_fence: MenhirPublishFence | None
     ) -> dict[str, Any]:
-        """Fence kwargs the installed native ``add_episode`` accepts; fail closed on a fence it cannot."""
+        """Fence kwargs the installed native ``add_episode`` accepts; fail closed on a fence it cannot.
+
+        With a fence, the reserved twin uuid must be present and match ``new_episode_uuid`` before
+        any LLM spend, and the installed add_episode must accept ``new_episode_uuid``; otherwise
+        the publish is vetoed with PublishFenced("uuid_not_reserved") instead of running unfenced.
+        """
         if new_episode_uuid is None and publish_fence is None:
             return {}
         try:
@@ -211,17 +217,32 @@ class AddEpisodeMixin:
         def accepts(name: str) -> bool:
             return name in params or accepts_kwargs
 
-        if publish_fence is not None and not accepts("publish_fence"):
-            raise RuntimeError(
-                "A publish fence was requested but the installed graphiti_core add_episode has no "
-                "publish_fence parameter (install the pinned archolith-graphiti-core); "
-                "refusing to publish unfenced."
+        if publish_fence is not None:
+            from menhir.infrastructure.publish_fence import PublishFenced
+
+            reserved_twin_uuid = str(
+                getattr(getattr(publish_fence, "claim", None), "reserved_twin_uuid", "") or ""
             )
+            if new_episode_uuid is None or str(new_episode_uuid) != reserved_twin_uuid:
+                raise PublishFenced("uuid_not_reserved")
+            # The existing RuntimeError for a missing publish_fence parameter already fails closed;
+            # only refuse a fence whose new_episode_uuid the installed add_episode cannot accept.
+            if not accepts("publish_fence"):
+                raise RuntimeError(
+                    "A publish fence was requested but the installed graphiti_core add_episode has no "
+                    "publish_fence parameter (install the pinned archolith-graphiti-core); "
+                    "refusing to publish unfenced."
+                )
+            if not accepts("new_episode_uuid"):
+                raise PublishFenced("uuid_not_reserved")
+            return {
+                "new_episode_uuid": new_episode_uuid,
+                "publish_fence": publish_fence,
+            }
+
         kwargs: dict[str, Any] = {}
         if new_episode_uuid is not None and accepts("new_episode_uuid"):
             kwargs["new_episode_uuid"] = new_episode_uuid
-        if publish_fence is not None:
-            kwargs["publish_fence"] = publish_fence
         return kwargs
 
     def _replay_kwargs(self, new_episode_uuid: str | None, receipt: Any) -> dict[str, Any]:
@@ -326,11 +347,17 @@ class AddEpisodeMixin:
         """Fence extra: record the edges the invalidation guard kept, inside the publish transaction."""
 
         async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+            from menhir.infrastructure.cypher_dialect import FALKOR, dialect_for
             from menhir.infrastructure.publish_fence import _tx_run
 
             if state.kept:
+                # The tx is the engine's own: the Falkor wrapper holds its repository.
+                native = dialect_for(getattr(tx, "_falkor_repo", tx)) is FALKOR
                 await record_kept_conflicts_in_tx(
-                    partial(_tx_run, tx), state.kept, cause_episode_uuid=episode_uuid
+                    partial(_tx_run, tx),
+                    state.kept,
+                    cause_episode_uuid=episode_uuid,
+                    native=native,
                 )
 
         return extra
@@ -371,15 +398,37 @@ class AddEpisodeMixin:
     async def _record_kept_conflicts(
         self, state: InvalidationGuardState, cause_episode_uuid: str | None = None
     ) -> None:
-        """Record unresolved conflicts for edges the guard kept; never fails the episode."""
+        """Record unresolved conflicts for edges the guard kept; never fails the episode.
+
+        This path has no erasure fence (a fenced call records inside its publish transaction),
+        so it copies no fact text: the record keeps both edge uuids and the facts are read from
+        the edges. A failed write is logged with the ids and counted as a lifecycle event; it is
+        not raised because the episode is already committed and a retry would re-extract it.
+        """
         if not state.kept:
             return
         try:
             await record_kept_conflicts(
-                self.client.driver, state.kept, cause_episode_uuid=cause_episode_uuid
+                self.client.driver,
+                [replace(item, kept_fact="", cause_fact="") for item in state.kept],
+                cause_episode_uuid=cause_episode_uuid,
             )
         except Exception:
-            logger.exception("Recording kept-edge conflicts failed; edges stay kept")
+            pairs = [(item.kept_edge_uuid, item.cause_edge_uuid) for item in state.kept]
+            logger.exception(
+                "Recording kept-edge conflicts failed; edges stay kept episode=%s pairs=%s",
+                cause_episode_uuid, pairs,
+            )
+            await asyncio.to_thread(
+                partial(
+                    record_lifecycle_event,
+                    component="graphiti_client",
+                    event="kept_conflict_write_failed",
+                    state="failed",
+                    episode_uuid=cause_episode_uuid,
+                    details={"pairs": len(pairs)},
+                )
+            )
 
     async def _add_episode_owned(
         self,
@@ -395,7 +444,10 @@ class AddEpisodeMixin:
         native_publish_kwargs: dict[str, Any] | None = None,
         fenced: bool = False,
     ) -> Any:
-        if receipt is not None and str(receipt.self_bind_mode) == "enforce":
+        if receipt is not None and "enforce" in (
+            str(receipt.self_bind_mode),
+            str(getattr(receipt, "inferred_bind_mode", "")),
+        ):
             # A partial construction must not reopen probabilistic self resolution.
             # Check before the native add_episode call can perform any persistence.
             if not menhir_resolution_hooks_installed(self.client):

@@ -135,13 +135,52 @@ def test_resolve_conflict_status_filter():
 
 def test_node_sort_key():
     member1 = {"node_created_at": "2024-01-01T10:00:00Z", "uuid": "uuid1"}
-    assert _node_sort_key(member1) == (0, "2024-01-01T10:00:00+00:00")
+    assert _node_sort_key(member1) == (0, datetime(2024, 1, 1, 10, 0, 0, tzinfo=timezone.utc))
 
     member2 = {"uuid": "uuid2"}
     assert _node_sort_key(member2) == (1, "uuid2")
 
     member3 = {}
     assert _node_sort_key(member3) == (1, "")
+
+
+def test_parse_graph_datetime_utc_normalised_and_zone_suffix():
+    parsed = _parse_graph_datetime("2024-01-01T12:00:00+02:00")
+    assert parsed == datetime(2024, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+    assert parsed.isoformat() == "2024-01-01T10:00:00+00:00"
+
+    parsed_suffix = _parse_graph_datetime("2024-01-01T12:00:00Z[UTC]")
+    assert parsed_suffix == datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    assert parsed_suffix.isoformat() == "2024-01-01T12:00:00+00:00"
+
+    assert _parse_graph_datetime("2024-01-01T12:00:00[UTC]") == datetime(
+        2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc
+    )
+
+
+def test_node_sort_key_orders_by_instant_not_string():
+    earlier = {"node_created_at": "2024-01-01T12:00:00+02:00", "uuid": "earlier"}  # 10:00 UTC
+    later = {"node_created_at": "2024-01-01T11:00:00+00:00", "uuid": "later"}  # 11:00 UTC
+    assert _node_sort_key(earlier) < _node_sort_key(later)
+    assert [m["uuid"] for m in sorted([later, earlier], key=_node_sort_key)] == ["earlier", "later"]
+    row = {"members": [later, earlier]}
+    assert [m["uuid"] for m in _coerce_conflict_members(row)] == ["earlier", "later"]
+
+
+def test_node_sort_key_zone_suffix_orders_by_instant():
+    suffix = {"node_created_at": "2024-01-01T10:30:00Z[UTC]", "uuid": "suffix"}
+    plain = {"node_created_at": "2024-01-01T11:00:00+00:00", "uuid": "plain"}
+    assert _node_sort_key(suffix) == (0, datetime(2024, 1, 1, 10, 30, 0, tzinfo=timezone.utc))
+    assert _node_sort_key(suffix) < _node_sort_key(plain)
+    assert [m["uuid"] for m in sorted([plain, suffix], key=_node_sort_key)] == ["suffix", "plain"]
+
+
+def test_node_sort_key_malformed_does_not_crash():
+    malformed = {"node_created_at": "not-a-date", "uuid": "bad"}
+    assert _node_sort_key(malformed) == (1, "bad")
+    assert _node_sort_key({"node_created_at": "not-a-date[UTC]", "uuid": "bad2"}) == (1, "bad2")
+    row = {"members": [malformed, {"node_created_at": "2024-01-01T11:00:00+00:00", "uuid": "good"}]}
+    assert [m["uuid"] for m in _coerce_conflict_members(row)] == ["good", "bad"]
 
 
 def test_coerce_conflict_members():

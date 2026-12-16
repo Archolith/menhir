@@ -4,7 +4,13 @@ artifact_type: plan
 artifact_status: PROPOSED
 ---
 
-# P4 graph write: what makes a partial write survivable
+# Publishing isolated project snapshots
+
+Under the [December 13 parent plan](menhir-mcp-snapshot-ingest-2026-09-16.md), consume validated structural records instead of requiring an extracted checkout. Retain invisible construction, atomic pointer changes and orphan cleanup. Bind every operation to the authorized owner, project and view. A successful write alone confers no shared publication authority.
+
+---
+
+## September 2026 design record
 
 Parent plan: `.agent/plans/menhir-mcp-snapshot-ingest-2026-09-16.md` (P4)
 Status: **PROPOSED — not approved, not implemented. No graph write exists yet.**

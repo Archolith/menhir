@@ -7,7 +7,8 @@ per-project stale prune, deleting the files that copy does not have.
 
 Two refusals, and neither covers the other:
 
-* a WORKTREE or SUBMODULE is refused on filesystem shape alone -- catches a first-ever scan;
+* a SUBMODULE is refused on filesystem shape alone -- catches a first-ever scan (a live linked
+  WORKTREE is its own project since P2, and the fork rule keeps it off another root's name);
 * a FORK is an independent clone that passes every git check, and is caught only by the project
   already recording a different `root_path` -- needs graph state, cannot catch a first scan.
 
@@ -94,11 +95,12 @@ def test_a_plain_directory_may_scan(tmp_path):
 
 
 @pytest.mark.unit
-def test_a_worktree_is_refused_and_names_its_primary(tmp_path):
+def test_a_worktree_may_scan_and_names_its_primary(tmp_path):
     root, primary = _worktree(tmp_path)
     t = classify_root(root)
     assert t.kind is RootKind.WORKTREE
-    assert not t.may_scan
+    assert t.may_scan
+    assert not t.is_secondary_checkout
     assert t.primary_worktree == primary.resolve()
 
 
@@ -226,17 +228,25 @@ def test_a_fork_is_refused_because_the_name_is_already_recorded_elsewhere(tmp_pa
 
 
 @pytest.mark.unit
-def test_a_worktree_is_refused_even_when_the_project_is_unknown(tmp_path):
-    """Shape alone must refuse, or a first-ever scan from a worktree claims the name outright."""
+def test_a_worktree_is_admitted_when_the_project_is_unknown(tmp_path):
+    """P2: a live worktree is its own project, so shape no longer refuses it.
+
+    Identity is still settled separately (needs_decision until an operator mints).
+    """
     root, _ = _worktree(tmp_path)
-    with pytest.raises(ProjectIdentityRefused, match="worktree"):
-        _guard(classify_root(root), recorded=None)
+    _guard(classify_root(root), recorded=None)
 
 
 @pytest.mark.unit
-def test_the_operator_override_admits_a_worktree(tmp_path):
+def test_a_worktree_needs_no_override(tmp_path):
+    """No `force_identity`, and not even operator tier, is needed for a worktree."""
     root, _ = _worktree(tmp_path)
-    _guard(classify_root(root), recorded=None, tier="operator", force=True)
+    _guard(classify_root(root), recorded=None, tier="agent", force=False)
+
+
+@pytest.mark.unit
+def test_the_operator_override_admits_a_submodule(tmp_path):
+    _guard(classify_root(_submodule(tmp_path)), recorded=None, tier="operator", force=True)
 
 
 @pytest.mark.unit
@@ -250,7 +260,7 @@ def test_the_operator_override_admits_a_recorded_path_mismatch(tmp_path):
 @pytest.mark.unit
 def test_an_agent_tier_override_is_refused(tmp_path):
     """Writing across an identity boundary is not an agent-tier decision."""
-    root, _ = _worktree(tmp_path)
+    root = _submodule(tmp_path)
     with pytest.raises(ProjectIdentityRefused, match="requires operator tier"):
         _guard(classify_root(root), recorded=None, tier="agent", force=True)
 
@@ -392,14 +402,15 @@ def test_the_compatibility_path_still_refuses_a_fork(tmp_path):
 
 
 @pytest.mark.unit
-def test_the_compatibility_path_still_refuses_an_observable_worktree(tmp_path):
+def test_the_compatibility_path_still_refuses_an_observable_submodule(tmp_path):
     """`allow_unobservable_root` must relax ONLY the unobservable case.
 
-    If the submitted root does exist here and is a worktree, the shape refusal is available and
+    If the submitted root does exist here and is a submodule, the shape refusal is available and
     must still fire -- otherwise the flag would be a general bypass rather than a narrow one.
+    (P2: a live worktree is no longer refused; the submodule carries this intent.)
     """
-    root, _ = _worktree(tmp_path)
-    with pytest.raises(ProjectIdentityRefused, match="worktree"):
+    root = _submodule(tmp_path)
+    with pytest.raises(ProjectIdentityRefused, match="submodule"):
         ensure_scan_root_owns_identity(
             topology=classify_root(root), project_name="canonical",
             recorded_root_path=None, tier="agent", allow_unobservable_root=True,

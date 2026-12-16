@@ -257,10 +257,13 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             row["turn_evidence_ids"] = seen[:5]
         return rows
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node (the "show me the sources" read): the source episodes that
         ``MENTIONS`` it, its first-class ``SUPPORTED_BY`` :Evidence, and its ``ANCHORED_TO``
-        structural paths. Returns None when no node has that uuid.
+        structural paths. Returns None when no node has that uuid (or, with ``namespace``, none
+        in that namespace; mentioning episodes of another namespace are not returned).
 
         Each episode also carries ``episode_id``: the uuid of Menhir's receipt node for that
         write (#92). The node that MENTIONS an entity is the one Graphiti mints inside
@@ -276,7 +279,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         label scan per episode."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return (self._backend or build_graph_backend(self.neo4j)).fetch_node_receipts(node_uuid)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_node_receipts(
+            node_uuid, namespace=namespace
+        )
 
     def fetch_adjacency_pairs(
         self,

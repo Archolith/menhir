@@ -25,10 +25,10 @@ def artifact_evidence_rows(evidence: list[dict[str, Any]] | None) -> list[dict[s
             continue
         rows.append({
             "uuid": str(uuid4()),
-            "kind": kind,
-            "ref": ref,
+            "kind": str(ensure_scrubbed(kind)),
+            "ref": str(ensure_scrubbed(ref)),
             "directness": float(item.get("directness", 1.0)),
-            "note": item.get("note"),
+            "note": ensure_scrubbed(item.get("note")),
             "is_structural": kind in STRUCTURAL_EVIDENCE,
         })
     return rows
@@ -48,6 +48,7 @@ def artifact_create_params(
     now: str,
 ) -> dict[str, Any]:
     summary = ensure_scrubbed(summary)
+    artifact_id = str(ensure_scrubbed(artifact_id))
     evidence_rows = artifact_evidence_rows(evidence)
     if status == ArtifactStatus.TRUSTED.value:
         try:
@@ -68,7 +69,7 @@ def artifact_create_params(
         "artifact_type": artifact_type,
         "status": status,
         "source": source,
-        "anchors": list(anchors or []),
+        "anchors": [str(ensure_scrubbed(a)) for a in anchors or []],
         "source_confidence": float(source_confidence),
         "evidence": evidence_rows,
         "now": now,

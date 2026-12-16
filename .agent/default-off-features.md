@@ -25,6 +25,7 @@ than experiments and are not listed.
 
 | Feature | Flag / env | Status | Source plan |
 |---|---|---|---|
+| Project observation staging | `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` | Operator only. Enables both the legacy archive tools and the separate metadata tools. Stages and validates observations without publication. | [Remote project ingest](plans/menhir-mcp-snapshot-ingest-2026-09-16.md) |
 | Shadow pass (observe-only oracle/warden trace) | `frontier_shadow` / `MENHIR_FRONTIER_SHADOW` | observe-only | oracle stack |
 | Verifier sync | `verifier_sync_enabled` / `MENHIR_VERIFIER_SYNC_ENABLED` | opt-in; see "Warden profiles" below | — |
 | Consolidation audit | `personal_memory_consolidation_audit_enabled` / `MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED` | opt-in diagnostics | — |

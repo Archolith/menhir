@@ -1120,6 +1120,8 @@ class TestExports:
             "FACT_TEXT_PRESENT",
             "SHADOW_CANDIDATE_FACT_EDGE_FIELDS",
             "LLM_RESET_SET",
+            # S1 lifecycle: the one clear-every-retry/backoff/park-field set the resets share.
+            "RETRY_STATE_RESET_SET",
             "build_reset_or_fail_query",
             # CF-200: the shared View-exclusion predicate. This test exists to force a deliberate
             # decision whenever the module's public surface changes, which is exactly what adding

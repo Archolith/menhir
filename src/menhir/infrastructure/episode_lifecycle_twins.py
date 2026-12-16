@@ -273,10 +273,10 @@ class EpisodeTwinMixin:
 
         turn_ids: list[str] = []
         projections: list[str] = []
-        scope = (caller_namespace or "").strip()
+        scope = normalize_namespace(caller_namespace) if caller_namespace is not None else None
         for row in rows:
             home = silo(row.get("n_namespace"), row.get("n_group_id"))
-            if scope and home != normalize_namespace(scope):
+            if scope and home != scope:
                 return []
             turn_id = row.get("turn_id")
             if not turn_id or silo(row.get("t_namespace")) != home:
