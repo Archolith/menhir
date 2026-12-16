@@ -1,0 +1,270 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c49a05e46cd4de59a13d820d8d8b2d8e5011a2ca",
+        "path": "src/menhir/domain/todo_location.py"
+      },
+      {
+        "blob": "df436cdd8492c964e06eb2298d4a6c6be034e9ba",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py"
+      },
+      {
+        "blob": "efb6334b2a7ed9df894434c408717a4990b7513a",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py"
+      },
+      {
+        "blob": "01797b32a5803abde2e0a73ecaaab21ec49c9817",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py"
+      },
+      {
+        "blob": "f3f1192e14b1dbf8bcc34ff59c7f2610bbbffc53",
+        "path": "src/menhir/infrastructure/todo_repository_core.py"
+      },
+      {
+        "blob": "f2f24dc7ea43cd93eef2d4ef7b12713f973cb793",
+        "path": "src/menhir/infrastructure/todo_repository_create.py"
+      },
+      {
+        "blob": "997deb3d47f407de9347f082fc9980e4a190ee16",
+        "path": "src/menhir/infrastructure/todo_repository_links.py"
+      },
+      {
+        "blob": "689f944796e97d1bc4ef5ba1438a51fe0f3d4664",
+        "path": "src/menhir/infrastructure/todo_repository_read.py"
+      },
+      {
+        "blob": "6d6cddb34fb3363ad90d39b9722d8012962d1bb0",
+        "path": "src/menhir/mcp/tools/ops/link_memory_to_todo.py"
+      },
+      {
+        "blob": "59049d99c0566354f9bdeff888bd5911166adbc3",
+        "path": "tests/domain/test_cf61_workspace_marker.py"
+      },
+      {
+        "blob": "2f293960bc50df0a1e6bb73e28427fd40469b131",
+        "path": "tests/test_cf76_default_namespace_single_source.py"
+      },
+      {
+        "blob": "fa74e513a41622088020698f6033a7dcdde43c04",
+        "path": "tests/test_high_wave3_retention_scans.py"
+      },
+      {
+        "blob": "03b0c99440794cea8aecb8d9ebabe6ade2c1bec1",
+        "path": "tests/test_todo.py"
+      },
+      {
+        "blob": "94f6329db6f5571730629eda87b5bfa0d1045cd9",
+        "path": "tests/test_todo_location.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_structure_reads.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_core.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/todo_repository_lifecycle.py",
+      "src/menhir/infrastructure/todo_repository_links.py",
+      "src/menhir/infrastructure/todo_repository_read.py",
+      "src/menhir/infrastructure/todo_repository_search.py",
+      "src/menhir/mcp/tools/ops/link_memory_to_todo.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_todo_location.py tests/test_todo.py tests/test_cf76_default_namespace_single_source.py tests/test_high_wave3_retention_scans.py tests/domain/test_cf61_workspace_marker.py [189 passed, 1 warning in 3.17s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "776db72992c5335e8fc3a3d0c363c8380b0ef448a1495525624e4993f4f1abc7"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F01",
+      "status": "open",
+      "summary": "no tests for POSIX/UNC paths, reversed ranges, workspace-dir project extraction, unresolved duplicates; predicate test asserts substrings (tests/test_todo_location.py (whole file); tests/test_high_wave3_retention_scans.py:354-362) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F02",
+      "status": "open",
+      "summary": "POSIX-absolute and UNC paths are resolved, not gated (todo_location.py:188-210) (src/menhir/domain/todo_location.py:188-210) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F03",
+      "status": "open",
+      "summary": "reversed/zero line ranges accepted (src/menhir/domain/todo_location.py:52-55, 129-143) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F04",
+      "status": "open",
+      "summary": "workspace directory ref with trailing slash loses project extraction (src/menhir/domain/todo_location.py:195-199, 208-212) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F05",
+      "status": "open",
+      "summary": "workspace marker matched mid-segment (src/menhir/domain/todo_location.py:195-199) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F06",
+      "status": "open",
+      "summary": "Falkor get_todo drops locations with path None (todos_and_artifacts_todo_read.py:145-147) while Neo4j returns them (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:145-147; cf. src/menhir/infrastructure/todo_repository_read.py:172-177) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F07",
+      "status": "open",
+      "summary": "code_ref_file_predicate docstring claims every reader shares it; only two write paths use it (src/menhir/domain/todo_location.py:295-300) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b7b73612-c737-46a4-ab63-ea01454ed05d/F08",
+      "status": "open",
+      "summary": "Falkor link whitelist diverges from domain TODO_LINK_RELATIONS (src/menhir/domain/todo_location.py:311-323; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:24-29; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:263-265; src/menhir/mcp/tools/ops/link_memory_to_todo.py:14, 57-63) [P2]; duplicate of #1294"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b7b73612-c737-46a4-ab63-ea01454ed05d",
+  "reviewed_at": "2026-12-16T07:54:19Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.3.6 at c49df407. Lanes (S4.3.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.3.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "parse_code_ref/code_ref_file_predicate reached from Neo4j and Falkor todo create and work-artifact write; TODO_LINK_RELATIONS reached from Neo4j links and MCP tool No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "parse_code_ref is pure/deterministic; duplicate resolved segments collapse deterministically (todo_location.py:283-287) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "no durable multi-step sequence inside todo_location.py; create-path retry behaviour is outside the owned file",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A06",
+      "notes": "unresolved segments retained with reason, never given a fabricated path in the prose/windows/escape cases (todo_location.py:185-210) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "raw_segment retained on the location node by design (todo_location.py:84); no logging in owned file; callers scrub code_ref via ensure_scrubbed before parsing No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F06, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Neo4j and Falkor create both pass known_projects and default_workspace_marker() (todo_repository_create.py:56-61; todos_and_artifacts_todo_create.py:43-48) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "_known_projects queried once per todo creation, not per segment (todo_repository_create.py:22-27 docstring and call site) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "no memory evidence/confidence values in owned file",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "owned file does not read memory text feeding a model/rewrite/export",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "_known_projects and file matching fenced to caller namespace plus default bucket in both backends (todo_repository_create.py:28-36, 74-75) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "no current/future-dated values in owned file",
+      "verdict": "not_run"
+    }
+  ]
+}

@@ -1,0 +1,320 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "4e22709bca7beb1c017d11088412bd8dc2a52c04",
+        "path": "src/menhir/domain/artifacts.py"
+      },
+      {
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7",
+        "path": "src/menhir/domain/models.py"
+      },
+      {
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "07ad41fc1dc478016ae826f58fe6590a5e11a5c7",
+        "path": "src/menhir/infrastructure/artifact_repository.py"
+      },
+      {
+        "blob": "0e5f02450099c707e8606d24705f5c15811084ba",
+        "path": "src/menhir/infrastructure/base/artifact_create.py"
+      },
+      {
+        "blob": "353a70fc78c6620fedd04c6f78c2e1e932dfd845",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py"
+      },
+      {
+        "blob": "4cc8d0e22567ccfc65d2fc48bfbee9af0fdeb336",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py"
+      },
+      {
+        "blob": "cfa375895e9ded349f35164923cfc35bb29cb45e",
+        "path": "src/menhir/infrastructure/graph_repository_contracts.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "c162c997531a062c2a149838afcb9c88d238be12",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py"
+      },
+      {
+        "blob": "6cf491583f32603a67bc2e35ce1cc69821cb56d0",
+        "path": "src/menhir/infrastructure/neo4j_backend/factories.py"
+      },
+      {
+        "blob": "acdef58c5a33ec637209029b7e169178cfad5b69",
+        "path": "src/menhir/services/artifact_service.py"
+      },
+      {
+        "blob": "d43a0239fda78e33e9af51ca6cc4d88b8325cb76",
+        "path": "tests/test_artifact_repository.py"
+      },
+      {
+        "blob": "e407408c9b5a61abda9b2e59e438777acd3b0753",
+        "path": "tests/test_artifact_service.py"
+      },
+      {
+        "blob": "377e10d2c17a54b6fdd9243aaac505be36ab7c3d",
+        "path": "tests/test_artifacts_domain.py"
+      },
+      {
+        "blob": "7e2f0d48f9521cdce3c3eb747ea6cd9ff0e5e49b",
+        "path": "tests/test_l4_artifact_loop_integration.py"
+      },
+      {
+        "blob": "597a3aea4cb98c18004e018379640de07a67eca4",
+        "path": "tests/test_l4_artifact_supersede.py"
+      },
+      {
+        "blob": "8af512c5c8decefc0b13b20a7bcd93268d0c54b1",
+        "path": "tests/test_secret_scrub_writers.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/services/artifact_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_artifacts_domain.py tests/test_artifact_repository.py tests/test_artifact_service.py tests/test_l4_artifact_loop_integration.py tests/test_l4_artifact_supersede.py tests/test_secret_scrub_writers.py [50 passed, 5 skipped, 1 warning in 2.30s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "66a55a93d2566c5bed39603a9d09f13d257a9c2a68b72a0dc78d738f2d56928e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F01",
+      "status": "open",
+      "summary": "tests are stub-substring/Neo4j-only; no tests for unknown evidence kinds, statuses, confidence range, duplicates (tests/test_artifact_repository.py:222-256; tests/test_l4_artifact_supersede.py:99-153; tests/test_artifacts_domain.py:46-76) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F02",
+      "status": "open",
+      "summary": "unknown/uppercase evidence kinds yield TRUSTED/PERSISTENT (domain/artifacts.py:106-108, artifact_create.py:53-60) (src/menhir/domain/artifacts.py:106-108; src/menhir/infrastructure/base/artifact_create.py:53-60) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F03",
+      "status": "open",
+      "summary": "non-candidate/trusted status stored verbatim (src/menhir/infrastructure/base/artifact_create.py:53-76) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F04",
+      "status": "open",
+      "summary": "confidence/directness unbounded (src/menhir/infrastructure/base/artifact_create.py:18-34, 73; src/menhir/domain/artifacts.py:67-93) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F05",
+      "status": "open",
+      "summary": "re-create ON MATCH overwrites summary/anchors of historical artifacts (artifact_repository.py:84,105-108) (src/menhir/infrastructure/artifact_repository.py:84, 105-108; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 73-76) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F06",
+      "status": "open",
+      "summary": "duplicate artifact_id nodes handled arbitrarily; no uniqueness constraint (src/menhir/infrastructure/artifact_repository.py:84, 141, 242-259; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 106, 193-210) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F07",
+      "status": "open",
+      "summary": "artifact_type/source unscrubbed; is_structural computed from pre-scrub kind (artifact_create.py:62-76) (src/menhir/infrastructure/base/artifact_create.py:62-76) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F08",
+      "status": "open",
+      "summary": "no production caller for ArtifactService/L4 delegates (src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py:18-55; src/menhir/services/artifact_service.py:61-135) [P3]; related #1295"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F09",
+      "status": "open",
+      "summary": "Falkor vs Neo4j defaults/types diverge (status/source defaults, created_at string vs datetime, null coalescing) (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:25-49, 68-69, 117 vs src/menhir/infrastructure/artifact_repository.py:45-57, 100-101, 149) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F10",
+      "status": "open",
+      "summary": "find_artifacts full scan; int(limit) raises on None (src/menhir/infrastructure/artifact_repository.py:208-235; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:160-188) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F11",
+      "status": "open",
+      "summary": "scope mapping and trusted confidence 0.9 duplicated (src/menhir/infrastructure/base/artifact_create.py:68; src/menhir/infrastructure/artifact_repository.py:132; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:14-16, 101; src/menhir/domain/artifacts.py:45, 96-103) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F12",
+      "status": "open",
+      "summary": "docstrings claim a wired single writer and \"trusted iff >=1 evidence\" (src/menhir/domain/artifacts.py:5-7, 19; src/menhir/infrastructure/artifact_repository.py:18-19) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F13",
+      "status": "open",
+      "summary": "promote/supersede return bare bool (src/menhir/infrastructure/artifact_repository.py:155, 196; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:127, 151) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F14",
+      "status": "open",
+      "summary": "reads have no erasure predicate (src/menhir/infrastructure/artifact_repository.py:211-216, 242-243; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:163-168, 193-194) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "ab694a3a-cfd6-452f-b611-5d61d48feecb/F15",
+      "status": "open",
+      "summary": "no namespace on artifact create/find/fetch (src/menhir/infrastructure/base/artifact_create.py:37-49, 62-76; src/menhir/infrastructure/artifact_repository.py:84, 90, 211-216, 242-243; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py:52, 58, 163-168, 193-194) [P3]; duplicate of #1295"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "ab694a3a-cfd6-452f-b611-5d61d48feecb",
+  "reviewed_at": "2026-12-16T07:54:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.3.7 at c49df407. Lanes (S4.3.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.3.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 5 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Create/promote/supersede are each single atomic Cypher statements; service supersede retry maps already-applied to success (artifact_service.py:125-127) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. find returns historical/candidate rows indistinguishable except by status field, no validity bound; finding #17",
+      "verdict": "pass"
+    }
+  ]
+}

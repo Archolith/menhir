@@ -1,0 +1,400 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "72f1dc7fac87f457daedfd873135525ac229875a",
+        "path": "src/menhir/cli/artifacts.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "50dfad8108c3491252e79cbad243e890f95806fe",
+        "path": "src/menhir/domain/artifact_reconciliation_model.py"
+      },
+      {
+        "blob": "e89bee904f1d443f87644d2a6c145829acf69e48",
+        "path": "src/menhir/domain/artifact_reconciliation_planner.py"
+      },
+      {
+        "blob": "0ee041489ab36568fb1c757721cf936f92d57ce9",
+        "path": "src/menhir/infrastructure/artifact_corpus_scanner.py"
+      },
+      {
+        "blob": "17604f59485a981c04b706ba36105e2429947cb4",
+        "path": "src/menhir/infrastructure/base/work_artifact_base.py"
+      },
+      {
+        "blob": "f85297180a157f84e8b7ed25b74eebf7cf1cfa46",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_snapshots.py"
+      },
+      {
+        "blob": "2d63401b3cacd59de96bc6d9c44e7704fd44536a",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_sources.py"
+      },
+      {
+        "blob": "df436cdd8492c964e06eb2298d4a6c6be034e9ba",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py"
+      },
+      {
+        "blob": "f49ee7a1bbb4a0d06b2cc39ccdd1568f63fe8e3e",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "06450deffd456831b65c3686e748dfde9c45bf13",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py"
+      },
+      {
+        "blob": "4a85dbd1b1e68b51a44a3ff8de6b839196a5584d",
+        "path": "src/menhir/infrastructure/work_artifact_repository.py"
+      },
+      {
+        "blob": "8972c85f4ed9294caf30552e7715f67534d3162e",
+        "path": "src/menhir/mcp/ownership.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "59947b320660df17c3efaa31bab8dc6ee0d2806a",
+        "path": "src/menhir/mcp/tools/ops/audit_artifact_corpus.py"
+      },
+      {
+        "blob": "106faf5413715e67b2d76ebd8e26194067b71e3a",
+        "path": "src/menhir/mcp/tools/ops/relocate_artifact_source.py"
+      },
+      {
+        "blob": "fbd8494b4c74ed45f6f5fd2e17d87c54501bda8a",
+        "path": "src/menhir/services/artifact_reconciliation_service.py"
+      },
+      {
+        "blob": "46df78180c516260516c7b1a314b5279db0295ab",
+        "path": "tests/core/test_corpus_audit_path_containment.py"
+      },
+      {
+        "blob": "75b66d8ffe7731dfed22970e8f91699b36e8daf8",
+        "path": "tests/infrastructure/test_artifact_parity_offline.py"
+      },
+      {
+        "blob": "95daa18ec0688c96e834d49bd3336fc37b77dccf",
+        "path": "tests/mcp/test_error_contract_ops.py"
+      },
+      {
+        "blob": "7ef229714fd53d0baeaf83139d69b30899f90935",
+        "path": "tests/test_artifact_reconciliation_entrypoints.py"
+      },
+      {
+        "blob": "6f354719d10a5f86d0f6a14398c5ac79bec11575",
+        "path": "tests/test_artifact_reconciliation_live.py"
+      },
+      {
+        "blob": "513cfbbdd77aa6708818339d694f1798ff133df3",
+        "path": "tests/test_artifact_source_reconciliation_io.py"
+      },
+      {
+        "blob": "d0b3e78207a892e6f3ac6a1da4c0155fc730e0e1",
+        "path": "tests/test_scan_symlink_containment.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/runtime_startup.py",
+      "src/menhir/infrastructure/base/work_artifact_base.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_artifact_reconciliation_entrypoints.py tests/test_artifact_source_reconciliation_io.py tests/test_artifact_reconciliation_live.py tests/test_scan_symlink_containment.py tests/core/test_corpus_audit_path_containment.py tests/mcp/test_error_contract_ops.py tests/infrastructure/test_artifact_parity_offline.py [156 passed, 30 skipped, 1 warning in 6.32s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "0305df4c65f326f7c3e64d67e089e322e81519295aafe5ea9ad57669992e94ee"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F01",
+      "status": "open",
+      "summary": "refusal text discloses locator_owner uuid of a foreign artifact (relocate_artifact_source.py:119-121) ((see lane output)) [P2]; related #1295"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F02",
+      "status": "open",
+      "summary": "manual relocate/adopt read `Path(repo_root)/new_path` with no containment (service.py:599-605,645-651) (src/menhir/services/artifact_reconciliation_service.py:599-605,645-651) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F03",
+      "status": "open",
+      "summary": "SourceRepository protocol drifts from calls made (service.py:46-78,213-227) (src/menhir/services/artifact_reconciliation_service.py:46-78,175,213-227,474-573,613,698-701) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F04",
+      "status": "open",
+      "summary": "unscoped snapshot query omits last_reconciled_at (snapshots.py:106-119) (src/menhir/infrastructure/base/work_artifact_base_snapshots.py:106-119,128-149) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F05",
+      "status": "open",
+      "summary": "no try/except around _apply_one (service.py:384-397) (src/menhir/services/artifact_reconciliation_service.py:384-397) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F06",
+      "status": "open",
+      "summary": "unbounded read_bytes for hashing (scanner.py:224-229) (src/menhir/infrastructure/artifact_corpus_scanner.py:224-229; src/menhir/services/artifact_reconciliation_service.py:602-605,648-651) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F07",
+      "status": "open",
+      "summary": "recording fake drops namespace from recorded calls (test_artifact_source_reconciliation_io.py:759-781) (tests/test_artifact_source_reconciliation_io.py:759-781) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F08",
+      "status": "open",
+      "summary": "by-locator refresh/relocate pass no expected_integrity (sources.py:211-227; service.py:479-508) (src/menhir/infrastructure/base/work_artifact_base_sources.py:211-227; src/menhir/services/artifact_reconciliation_service.py:479-508) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F09",
+      "status": "open",
+      "summary": "snapshot comprehensions drop rows without artifact_uuid; cursor read has no ORDER BY (snapshots.py:90,148,160) (src/menhir/infrastructure/base/work_artifact_base_snapshots.py:70-91,151-160) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F10",
+      "status": "open",
+      "summary": "git quoted paths not decoded (src/menhir/infrastructure/artifact_corpus_scanner.py:131-148) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F11",
+      "status": "open",
+      "summary": "Neo4j and Falkor mark_artifact_source_unresolved signatures diverge (repository.py:275-285 vs falkor:332-351) (src/menhir/infrastructure/work_artifact_repository.py:275-285; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py:332-351) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F12",
+      "status": "open",
+      "summary": "backfill counts and unguarded locator-key SET (repository.py:54-145; falkor:138-247) (src/menhir/infrastructure/work_artifact_repository.py:54-72,82-145; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py:138-163,225-247) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F13",
+      "status": "open",
+      "summary": "CLI reconcile/relocate paths unguarded (cli/artifacts.py:137-148,282-285,308-335,363-372,400-410) (src/menhir/cli/artifacts.py:137-148,282-285,308-335,363-372,400-410) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F14",
+      "status": "open",
+      "summary": "constraint creation tolerance and Falkor poll (repository.py:239-241; falkor:50-84,102-127) (src/menhir/infrastructure/work_artifact_repository.py:239-241; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py:50-84,102-127) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F15",
+      "status": "open",
+      "summary": "int(conflict_limit) unguarded and contradictions truncated silently (adapter:124-137; tool:100-106) (src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py:124-137; src/menhir/mcp/tools/ops/audit_artifact_corpus.py:100-106) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F16",
+      "status": "open",
+      "summary": "backfill defaults NULL medium to markdown and NULL status to RESOLVED (repository.py:108-119; falkor:206-221,346-351) (src/menhir/infrastructure/work_artifact_repository.py:108-119; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py:206-221,346-351) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F17",
+      "status": "open",
+      "summary": "audit tool read_only_hint=True with oauth_scopes menhir:write (audit_artifact_corpus.py:53-57) (src/menhir/mcp/tools/ops/audit_artifact_corpus.py:53-57) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F18",
+      "status": "open",
+      "summary": "adapter relocate splits lookup / owner check / relocate with a TOCTOU gap and calls a private method (adapter:171-196) (src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py:171-177) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F19",
+      "status": "open",
+      "summary": "two backend reasons lack specific explanations (relocate_artifact_source.py:106-129; sources.py:147-150) ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F20",
+      "status": "open",
+      "summary": "only one relocate test, no success/disagreement/namespace-forward case ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F21",
+      "status": "open",
+      "summary": "old_path == new_path reported as a successful move ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F22",
+      "status": "open",
+      "summary": "module docstring omits namespace and says Returns confirmation while refusals raise ((see lane output)) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "7aef0ea0-81e8-44db-92ef-282436e6e2b3/F23",
+      "status": "open",
+      "summary": "apply(), locator lookups, collision probe, audit tool and relocate path carry no namespace (duplicate of #1295 _source_uuid_at_locator / apply scope) (src/menhir/services/artifact_reconciliation_service.py:333-349; src/menhir/infrastructure/base/work_artifact_base_sources.py:104-112,164-183 | src/menhir/mcp/tools/ops/audit_artifact_corpus.py:33-35,68-74;...) [P2]; duplicate of #1295"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s4-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "7aef0ea0-81e8-44db-92ef-282436e6e2b3",
+  "reviewed_at": "2026-12-16T07:53:21Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.3.4 at c49df407. Lanes (S4.3.4-L1, S4.3.4-L2, S4.3.4-L3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.3.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 30 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution.",
+    "Findings marked unresolved need a live backend test to settle."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S4.3.4-L1] Entry points present in-lane: `ArtifactReconciliationService`, `scan_corpus`, `collect_git_evidence`, `SnapshotMixin`, `SourceMixin` with the stated behaviours [S4.3.4-L2] CLI commands registered on artifacts_app and MCP tool class present; consumers wired via _service/backend. [S4.3.4-L3] Registered in `OPS_TOOLS` (`ops/__init__.py:84`), CURATE profile, `menhir:write` oauth (:65); reachable via `execute` and the module-level function (:45-53). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F10, F13, F15, F21.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S4.3.4-L1] Finding #1 (cross-namespace state reachable through apply/locator paths) [S4.3.4-L2] Findings #1, #2, #4: namespace/default-premise fences not enforced in these files. [S4.3.4-L3] Write-side invariants (collision/freshness) are enforced downstream in one statement; this file adds the owner-disagreement refusal path via the backend result. Namespace invariant fails under X02, not here.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F08, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F09, F12, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F02, F17, F23.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03, F04, F11, F14, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S4.3.4-L2] _service builds backend work_artifacts repository; MCP endpoint forwards to backend audit. [S4.3.4-L3] `repository=\"\"` → `None` (:97) reaches the adapter's `repository_required` refusal; namespace pin reaches the guard via the endpoint parameter (:75, :85). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06, F12, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07, F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F13, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S4.3.4-L1] Finding #12 (snapshot reads carry no erasure fence) [S4.3.4-L3] No memory text is read, rewritten, exported or recalled; only a locator write.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F23.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S4.3.4-L2] No future-dated/current-value logic in these files; timestamps use now() at write time. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
