@@ -59,7 +59,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/telemetry/event_store_lab_runs.py: record_recall_lab_run (16-71) stores the run as produced and relies on read-time redaction (docstring 24-27); record_extraction_lab_run (122-180) falls back namespace, then source_namespace, then '__extraction_lab_unscoped__' (176-180). The fetch_* readers clamp their limits to 1..500 (106, 220); fetch_recall_lab_run (118-139) and fetch_extraction_lab_run (229-250) read one run."
+      "text": "src/menhir/infrastructure/telemetry/event_store_lab_runs.py: record_recall_lab_run (28-90) stores the run as produced and relies on read-time redaction (docstring 36-39); record_extraction_lab_run (141-205) falls back namespace, then source_namespace, then '__extraction_lab_unscoped__' (176-180). The fetch_* readers clamp their limits to 1..500 (106, 220); fetch_recall_lab_run (118-139) and fetch_extraction_lab_run (229-250) read one run."
     },
     {
       "id": "I5",

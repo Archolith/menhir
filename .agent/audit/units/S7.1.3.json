@@ -40,7 +40,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/schema.py: get_phase1_bootstrap_queries (683-703) returns DDL only when schema_only is set and DDL plus defaults otherwise; scalar-state activation DDL (get_scalar_state_activation_queries 437-522, SCALAR_STATE_REQUIRED_INDEXES 419-434) is not part of it (comment 719-722)."
+      "text": "src/menhir/infrastructure/schema.py: get_phase1_bootstrap_queries (709-730) returns DDL only when schema_only is set and DDL plus defaults otherwise; scalar-state activation DDL (get_scalar_state_activation_queries 437-522, SCALAR_STATE_REQUIRED_INDEXES 419-434) is not part of it (comment 719-722)."
     },
     {
       "id": "I3",

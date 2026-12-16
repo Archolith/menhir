@@ -42,11 +42,11 @@
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/llm.py: a 4xx other than 408 and 409 (_RETRYABLE_4XX, 33) and NotImplementedError are non-recoverable and not retried (233-246); TimeoutError is not retried either (213-217)."
+      "text": "src/menhir/infrastructure/llm.py: a 4xx other than 408 and 409 (_RETRYABLE_4XX, 33) and NotImplementedError are non-recoverable and not retried (239-252); TimeoutError is not retried either (217-223)."
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/llm.py: other failures retry with exponential delay capped at 60 s (247-258); after the last attempt the call returns None, or re-raises the last error when raise_call_failures is set (260-268)."
+      "text": "src/menhir/infrastructure/llm.py: other failures retry with exponential delay capped at 60 s (253-264); after the last attempt the call returns None, or re-raises the last error when raise_call_failures is set (266-274)."
     },
     {
       "id": "I5",

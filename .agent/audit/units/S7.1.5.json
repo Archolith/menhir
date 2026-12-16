@@ -35,7 +35,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/graph_backend.py: GraphBackend (72-682) declares only name and store abstract, dialect (86-93) returns dialect_for(self), and every other method (129 by an AST count) raises GraphOperationNotImplemented(self.name, ...)."
+      "text": "src/menhir/infrastructure/graph_backend.py: GraphBackend (73-706) declares only name and store abstract, dialect (86-93) returns dialect_for(self), and every other method (129 by an AST count) raises GraphOperationNotImplemented(self.name, ...)."
     },
     {
       "id": "I3",

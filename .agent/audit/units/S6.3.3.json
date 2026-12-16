@@ -42,7 +42,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "run never crashes in src/menhir/cli/hook.py: capture returns early and prints nothing (130-136), and any other exception prints a stderr line plus a degraded JSON envelope instead of propagating (129-141)."
+      "text": "run never crashes in src/menhir/cli/hook.py: capture returns early and prints nothing (130-136), and any other exception prints a stderr line plus a degraded JSON envelope instead of propagating (150-165)."
     },
     {
       "id": "I2",

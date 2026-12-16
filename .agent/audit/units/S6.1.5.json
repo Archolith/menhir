@@ -70,7 +70,7 @@
     },
     {
       "id": "I6",
-      "text": "Episode processing status: src/menhir/core/backend_runtime_admin_ops.py source_search_status returns UNAVAILABLE when not eligible, PENDING/missing or missing_in_flight when size is falsy (missing only for READY/FAILED processing_state), PENDING/size_mismatch, PENDING/model_mismatch unless the stamped model is current or in LEGACY_EMBEDDING_MODELS, UNKNOWN when expected_size is falsy, else READY (:38-59). fetch_episode_processing applies it only when source_search_eligible is in the row, popping eligible/size/model and adding source_search_status/source_search_reason, with model from comparable_model(embedder_model_name(...)) and expected size from expected_graphiti_embedding_dimension (:144-170)."
+      "text": "Episode processing status: src/menhir/core/backend_runtime_admin_ops.py source_search_status returns UNAVAILABLE when not eligible, PENDING/missing or missing_in_flight when size is falsy (missing only for READY/FAILED processing_state), PENDING/size_mismatch, PENDING/model_mismatch unless the stamped model is current or in LEGACY_EMBEDDING_MODELS, UNKNOWN when expected_size is falsy, else READY (:38-59). fetch_episode_processing applies it only when source_search_eligible is in the row, popping eligible/size/model and adding source_search_status/source_search_reason, with model from comparable_model(embedder_model_name(...)) and expected size from expected_graphiti_embedding_dimension (:164-192)."
     },
     {
       "id": "I7",
@@ -82,7 +82,7 @@
     },
     {
       "id": "I9",
-      "text": "Whole-namespace deletion: src/menhir/core/backend_runtime_data_ops_delete.py delete_namespace refuses empty or DEFAULT_NAMESPACE (after stripping) (:37-41), refuses a pinned caller naming another namespace rather than retargeting (:51-56), and refuses an empty graphiti group_id (:57-59). It counts nodes first; would_delete is force or count <= max_nodes (default 200) (:19-26, :61-64); dry_run returns count/by_label/not_covered without deleting regardless of force (:74-86), and exceeding the limit without force raises ValueError (:88-93). Deletion runs _erasure().erase_namespace; MEMBERSHIP_CAPTURE_FAILED and RESIDUAL_CONTENT raise RuntimeError instead of reporting deleted 0 (:98-127), and complete is True only for ERASED/GRAPH_ALREADY_ABSENT with no unaddressable/not_covered (:153-167). enqueue_pending_episode awaits ingest_service directly without _off_loop (:169-172)."
+      "text": "Whole-namespace deletion: src/menhir/core/backend_runtime_data_ops_delete.py delete_namespace refuses empty or DEFAULT_NAMESPACE (after stripping) (:37-41), refuses a pinned caller naming another namespace rather than retargeting (:51-56), and refuses an empty graphiti group_id (:57-59). It counts nodes first; would_delete is force or count <= max_nodes (default 200) (:19-26, :61-64); dry_run returns count/by_label/not_covered without deleting regardless of force (:74-86), and exceeding the limit without force raises ValueError (:88-93). Deletion runs _erasure().erase_namespace; MEMBERSHIP_CAPTURE_FAILED and RESIDUAL_CONTENT raise RuntimeError instead of reporting deleted 0 (:98-127), and complete is True only for ERASED/GRAPH_ALREADY_ABSENT with no unaddressable/not_covered (:153-167). enqueue_pending_episode awaits ingest_service directly without _off_loop (:169-177)."
     },
     {
       "id": "I10",

@@ -32,11 +32,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _native_publish_kwargs (199-225) raises RuntimeError when a fence is requested but the installed add_episode has no publish_fence parameter (214-219); it refuses to publish unfenced. new_episode_uuid is forwarded only when accepted (244)."
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _native_publish_kwargs (200-246) raises RuntimeError when a fence is requested but the installed add_episode has no publish_fence parameter (230-235); it refuses to publish unfenced. new_episode_uuid is forwarded only when accepted (244)."
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _add_episode_owned (398-405) requires the Menhir resolution hooks to be installed when self_bind_mode is enforce, before any persistence."
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: _add_episode_owned (447-457) requires the Menhir resolution hooks to be installed when self_bind_mode is enforce, before any persistence."
     },
     {
       "id": "I3",
@@ -52,7 +52,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: with a fence, the anchored-time persist, the kept-conflict records and (when entity_types_mode is on) the entity_kind mirror run as fence extras inside the publish transaction (170-178); unfenced, the kept-conflict records and the anchored-time persist run after the call (190-193, 523-536) and the entity_kind mirror does not run (it is added only as a fence extra, 176-177), and _record_kept_conflicts never fails the episode (371-382)."
+      "text": "src/menhir/infrastructure/graphiti_client_add_episode.py: with a fence, the anchored-time persist, the kept-conflict records and (when entity_types_mode is on) the entity_kind mirror run as fence extras inside the publish transaction (170-178); unfenced, the kept-conflict records and the anchored-time persist run after the call (190-193, 523-536) and the entity_kind mirror does not run (it is added only as a fence extra, 176-177), and _record_kept_conflicts never fails the episode (398-431)."
     },
     {
       "id": "I7",

@@ -47,7 +47,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: CLOSURE_SUBJECT_TYPES (685) is ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID') and is read by infrastructure/erasure_subjects.py (import 26, use 219); CONTEXT_HOLDER_COLUMNS (689-695) is the narrow allow-list a CONTEXT_HOLDER_UUID purge may blank (failure_events.error and the llm_usage_events provider_usage_json and error columns), and DENYLIST_EXCLUDED (717-732) lists the columns the denylist skips, with the reason strings in 697-713."
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: CLOSURE_SUBJECT_TYPES (685) is ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID') and is read by infrastructure/erasure_subjects.py (import 27, use 225); CONTEXT_HOLDER_COLUMNS (689-695) is the narrow allow-list a CONTEXT_HOLDER_UUID purge may blank (failure_events.error and the llm_usage_events provider_usage_json and error columns), and DENYLIST_EXCLUDED (717-733) lists the columns the denylist skips, with the reason strings in 697-713."
     },
     {
       "id": "I3",

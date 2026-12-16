@@ -138,7 +138,7 @@
     },
     {
       "id": "I22",
-      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `pending` (52-86) validates limit >= 1 and definition_version >= 1, and rejects a version without a definition_id (79-80). An unscoped call goes to `_pending_unscoped` (338-360), which is strict and raises on any corrupt row through `_pending_token` (316-336). A scoped call goes to `_pending_scoped` (362-436), which pages with an already-seen key list, skips quarantined generations (382-383), quarantines corrupt rows and keeps scanning (423-428), and raises ProjectionLifecycleCorruptionError once the scan budget max(1000, 10*limit) is used without filling the limit (431-435). A version-scoped read returns only work whose own version and the shared-current version both equal it (386-388)."
+      "text": "src/menhir/infrastructure/projection_queue_reads.py: `pending` (30-64) validates limit >= 1 and definition_version >= 1, and rejects a version without a definition_id (57-58). An unscoped call goes to `_pending_unscoped` (88-110), which is strict and raises on any corrupt row through `_pending_token` (67-86). A scoped call goes to `_pending_scoped` (112-186), which pages with an already-seen key list, skips quarantined generations (132-133), quarantines corrupt rows and keeps scanning (173-178), and raises ProjectionLifecycleCorruptionError once the scan budget max(1000, 10*limit) is used without filling the limit (181-185). A version-scoped read returns only work whose own version and the shared-current version both equal it (136-138)."
     },
     {
       "id": "I23",
@@ -150,7 +150,7 @@
     },
     {
       "id": "I25",
-      "text": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py: `assess_freshness` (677-869) requires definition_id and a ProjectionTarget and returns state `unavailable` for definition_not_published (731-742) or target_not_registered (745-753); it raises Corruption when work exists without a definition (732-735), the work_key resolves to another definition or target (754-762), work is at a non-current version and not retained (772-775), or the generations are invalid (776-779). Retained work is `stale` with reason version_review_required (815-820), a missing current hash is `unavailable` (821-826), and otherwise it collects every failed certification and receipt check (828-857), returning `stale` with them joined by commas, or `fresh` with certified_current (859-869)."
+      "text": "src/menhir/infrastructure/projection_queue_reads.py: `assess_freshness` (188-366) requires definition_id and a ProjectionTarget and returns state `unavailable` for definition_not_published (242-253) or target_not_registered (256-264); it raises Corruption when work exists without a definition (243-246), the work_key resolves to another definition or target (272-280), work is at a non-current version and not retained (290-293), or the generations are invalid (294-297). Retained work is `stale` with reason version_review_required (333-338), a missing current hash is `unavailable` (339-344), and otherwise it collects every failed certification and receipt check (346-355), returning `stale` with them joined by commas, or `fresh` with certified_current (356-366)."
     },
     {
       "id": "I26",
@@ -190,7 +190,7 @@
     },
     {
       "id": "I35",
-      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py: `ProjectionDefinitionMixin.publish_definition` (87-170) mirrors the Neo4j version rules (stale 110-114, hash mismatch 115-119, idempotent 120-126, bump with retain and requeue 127-170) but takes `fence_locks.hold(_lock_key)` instead of a transaction (94) and uses falkor_now() timestamps. `_require_current_definition` (25-46) bumps coordination_epoch only when `coordinate` is true. `_dirty_targets_locked` (49-85) returns tokens sorted by sort_key and raises StaleProjectionWorkError for retained rows (80-83), but it does not recheck the returned target set the way the Neo4j `_dirty_targets_tx` does (projection_lifecycle_repository_writes.py:302-307). `dirty_targets` (171-193) and `retire_targets` (195-217) hold the same lock key and differ only in target_present."
+      "text": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py: `ProjectionDefinitionMixin.publish_definition` (87-170) mirrors the Neo4j version rules (stale 110-114, hash mismatch 115-119, idempotent 120-126, bump with retain and requeue 127-170) but takes `fence_locks.hold(_lock_key)` instead of a transaction (94) and uses falkor_now() timestamps. `_require_current_definition` (25-47) bumps coordination_epoch only when `coordinate` is true. `_dirty_targets_locked` (49-85) returns tokens sorted by sort_key and raises StaleProjectionWorkError for retained rows (80-83), but it does not recheck the returned target set the way the Neo4j `_dirty_targets_tx` does (projection_lifecycle_repository_writes.py:302-307). `dirty_targets` (171-193) and `retire_targets` (195-217) hold the same lock key and differ only in target_present."
     },
     {
       "id": "I36",

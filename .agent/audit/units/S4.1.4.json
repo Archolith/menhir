@@ -31,7 +31,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "The gate applies only when requested_source.strip().lower() is 'user' or 'manual'; any other source returns granted=True with the source unchanged and reason 'passthrough (not user/manual)' (admission_gate.py:91-100). Every denial returns granted=False and effective_source='agent_inference' (the 0.5 tier). Denial order: no turn evidence (:103-109); role not exactly 'user' (:115-121); is_agent_quoted(source_kind) (:136-142); session mismatch (:151-157); namespace mismatch (:159-165); claim not grounded (:168-174). A grant returns the requested source as given, with reason 'grounded' (:177-182). turn_evidence_uuid is the evidence turn_id or None."
+      "text": "The gate applies only when requested_source.strip().lower() is 'user' or 'manual'; any other source returns granted=True with the source unchanged and reason 'passthrough (not user/manual)' (admission_gate.py:91-100). Every denial returns granted=False and effective_source='agent_inference' (the 0.5 tier). Denial order: no turn evidence (:103-109); role not exactly 'user' (:117-123); is_agent_quoted(source_kind) (:136-142); session mismatch (:151-157); namespace mismatch (:159-165); claim not grounded (:168-174). A grant returns the requested source as given, with reason 'grounded' (:177-182). turn_evidence_uuid is the evidence turn_id or None."
     },
     {
       "id": "I2",
@@ -51,7 +51,7 @@
     },
     {
       "id": "I6",
-      "text": "Callers fail closed on gate errors, and the fallback evaluation is guarded differently in each. services/ingest_intake.py:257-289 and infrastructure/temporal_repository.py:84-116 wrap the evaluation in try/except Exception, set effective_source='agent_inference' and call evaluate_user_tier_claim again with turn_evidence=None; in ingest_intake that second call (:272) sits inside the outer try that starts at :246, so an exception from it reaches the catch-all at :467 and returns a FAILED IngestResult; in temporal_repository the second call (:110) is outside any try, so an exception from it would propagate. ingest_intake persists effective_source and derives the confidence from it with source_confidence_for(effective_source) (:283-284); the TEMPORAL path stores effective_source (temporal_repository.py:172). The claimed text is the whole episode text in ingest_intake (:257-263) and the scrubbed content in the TEMPORAL path (temporal_repository.py:79, :95-101)."
+      "text": "Callers fail closed on gate errors, and the fallback evaluation is guarded differently in each. services/ingest_intake.py:257-289 and infrastructure/temporal_repository.py:84-116 wrap the evaluation in try/except Exception, set effective_source='agent_inference' and call evaluate_user_tier_claim again with turn_evidence=None; in ingest_intake that second call (:282) sits inside the outer try that starts at :256, so an exception from it reaches the catch-all at :502 and returns a FAILED IngestResult; in temporal_repository the second call (:110) is outside any try, so an exception from it would propagate. ingest_intake persists effective_source and derives the confidence from it with source_confidence_for(effective_source) (:307-308); the TEMPORAL path stores effective_source (temporal_repository.py:172). The claimed text is the whole episode text in ingest_intake (:267-273) and the scrubbed content in the TEMPORAL path (temporal_repository.py:79, :95-101)."
     }
   ],
   "audits": [

@@ -55,7 +55,7 @@
     },
     {
       "id": "I6",
-      "text": "dump_evidence (:519-523) is in __all__ (:52) but has no production caller; only tests/test_beacon_evidence.py uses it (#1290). The provider surface is reached through core/backend_runtime_data_ops_structure.py:295-322; find_projects_by_repository (:391-409) uses normalize_repository (:369-388), so two projects that record the same repository after normalisation are all returned and the tool refuses with invalid_argument until the caller names one."
+      "text": "dump_evidence (:506-510) is in __all__ (:52) but has no production caller; only tests/test_beacon_evidence.py uses it (#1290). The provider surface is reached through core/backend_runtime_data_ops_structure.py:295-322; find_projects_by_repository (:378-396) uses normalize_repository (:374-375), so two projects that record the same repository after normalisation are all returned and the tool refuses with invalid_argument until the caller names one."
     },
     {
       "id": "I7",

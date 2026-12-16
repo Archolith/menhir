@@ -63,7 +63,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/openai_rate_limit.py: only a transient 402 or a non-billing RateLimitError is retried (is_retryable_rate_limit, 203-208); billing states (codes, prefixes and message markers, 60-76) never retry. find_quota_exhaustion (221-242) walks __cause__/__context__ and skips a transient 402; quota_exhausted_error (256-272) returns an existing ProviderQuotaExhaustedError or chains a new one."
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: only a transient 402 or a non-billing RateLimitError is retried (is_retryable_rate_limit, 203-208); billing states (codes, prefixes and message markers, 60-91) never retry. find_quota_exhaustion (221-242) walks __cause__/__context__ and skips a transient 402; quota_exhausted_error (256-272) returns an existing ProviderQuotaExhaustedError or chains a new one."
     },
     {
       "id": "I9",

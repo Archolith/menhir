@@ -54,7 +54,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/falkor.py: NamespaceFenceLocks (88-163) normalizes blank or None keys to 'default', sorts them and acquires locks in sorted order; FalkorLiteRepository._acquire_file_lock (403-420) raises FalkorStoreBusy on OSError, is taken lazily in _get_db (438-453) and released if FalkorDB construction fails."
+      "text": "src/menhir/infrastructure/falkor.py: NamespaceFenceLocks (92-170) normalizes blank or None keys to 'default', sorts them and acquires locks in sorted order; FalkorLiteRepository._acquire_file_lock (403-420) raises FalkorStoreBusy on OSError, is taken lazily in _get_db (438-453) and released if FalkorDB construction fails."
     },
     {
       "id": "I6",
@@ -62,7 +62,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/falkor.py: the shared session class built by _build_shared_falkor_session_class (219-263) holds the namespace lock for a publish fence and cleans up the unlinked reserved twin on any failure that is not a fence veto (237-261); cleanup_unlinked_twin (312-333) and sweep_unlinked_reserved_twins (336-359) implement the cleanup."
+      "text": "src/menhir/infrastructure/falkor.py: the shared session class built by _build_shared_falkor_session_class (226-272) holds the namespace lock for a publish fence and cleans up the unlinked reserved twin on any failure that is not a fence veto (244-270); cleanup_unlinked_twin (312-333) and sweep_unlinked_reserved_twins (336-359) implement the cleanup."
     },
     {
       "id": "I8",

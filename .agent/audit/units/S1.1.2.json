@@ -101,7 +101,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/cli/turn_capture.py: `run_capture` (295-321) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (309-316), triage runs before any connection is opened (317-320), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
+      "text": "src/menhir/cli/turn_capture.py: `run_capture` (295-321) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (309-316), triage runs before any connection is opened (317-320), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-273); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (274-291), and a stuck connection is abandoned with the thread (254-256)."
     },
     {
       "id": "I12",
@@ -117,7 +117,7 @@
     },
     {
       "id": "I15",
-      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (120-140) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (192-205); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (124-138); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (112-118) is a global count of any role='user' evidence used only by the scalar visibility gate."
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (189-218) and `list_dirty_evidence_namespaces` (120-140) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (199-216); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (124-138); `fetch_by_uuid` (142-159) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (112-118) is a global count of any role='user' evidence used only by the scalar visibility gate."
     }
   ],
   "audits": [

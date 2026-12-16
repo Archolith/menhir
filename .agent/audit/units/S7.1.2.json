@@ -59,7 +59,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/cypher.py: build_reset_or_fail_query (569-618) adds EPISODE_NOT_MARKED to the WHERE (591) and gates on $max_attempts exhaustion (611-613); FORCE_RESET_SET is at 624-637."
+      "text": "src/menhir/infrastructure/cypher.py: build_reset_or_fail_query (587-636) adds EPISODE_NOT_MARKED to the WHERE (609) and gates on $max_attempts exhaustion (611-613); FORCE_RESET_SET is at 642-654."
     }
   ],
   "audits": [
