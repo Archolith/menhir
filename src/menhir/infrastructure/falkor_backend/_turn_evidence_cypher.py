@@ -28,7 +28,11 @@ from menhir.infrastructure.base.graph_reads import CROSS_NAMESPACE_QUERY
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor import encode_instant
-from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import VECTOR_RECEIPT_CURRENT_FALKOR
+from menhir.infrastructure.cypher_dialect import FALKOR
+from menhir.infrastructure.episode_lifecycle import (
+    SourceEmbeddingPopulation,
+    vector_receipt_current_cypher,
+)
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 
 
@@ -740,7 +744,7 @@ def read_snapshot_receipts_falkor(
     max_embedding_failures: int,
     embedding_model: str | None = None,
     source_capture_version: int,
-    source_embedding_population_clauses: list[str],
+    source_embedding_population: SourceEmbeddingPopulation,
 ) -> tuple[ReceiptInventory, Coverage | None]:
     """FalkorDBLite equivalent of ``ingest_receipt_inventory.read_snapshot_receipts``."""
     fence_rows = graph.execute(
@@ -788,7 +792,7 @@ def read_snapshot_receipts_falkor(
                 count(CASE WHEN n.content IS NOT NULL AND n.ingest_source_capture_version = $source_version
                            THEN 1 END) AS queue_source_receipts,
                 count(CASE WHEN has_vector THEN 1 END) AS source_memory_vectors,
-                count(CASE WHEN has_vector AND n.content IS NOT NULL AND {VECTOR_RECEIPT_CURRENT_FALKOR}
+                count(CASE WHEN has_vector AND n.content IS NOT NULL AND {vector_receipt_current_cypher(FALKOR)}
                            THEN 1 END) AS source_memory_vector_receipts,
                 count(CASE WHEN graphiti_captures = ['unavailable'] THEN 1 END) AS graphiti_replay_unavailable,
                 count(CASE WHEN graphiti_captures = ['failed'] THEN 1 END) AS graphiti_replay_failed
@@ -808,22 +812,16 @@ def read_snapshot_receipts_falkor(
 
     outcomes: dict[Outcome, int] = {}
     if open_namespaces:
-        pop_clauses = [
-            c for c in source_embedding_population_clauses if "EXISTS {" not in c
-        ]
-        pop_where = " AND ".join(pop_clauses)
         emb_rows = graph.execute(
             f"""
             MATCH (n)
-            WHERE {pop_where}
+            WHERE {source_embedding_population.where}
+            {source_embedding_population.tail}
             WITH n, {fence_key_cypher("n")} AS namespace
             WHERE namespace IN $open_namespaces
-            OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
-            WITH namespace, n, count(em) AS em_cnt
-            WHERE em_cnt = 0
             WITH namespace, coalesce(size(n.content_embedding), 0) > 0 AS has_vector, n
             WITH namespace, CASE
-                WHEN has_vector AND {VECTOR_RECEIPT_CURRENT_FALKOR}
+                WHEN has_vector AND {vector_receipt_current_cypher(FALKOR)}
                     AND coalesce(n.content_embedding_model, '') = $embedding_model
                     THEN 'complete'
                 WHEN has_vector AND coalesce(n.content_embedding_model, '') <> $embedding_model

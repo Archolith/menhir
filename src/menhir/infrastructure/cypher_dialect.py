@@ -16,6 +16,7 @@ construct               Neo4j                           FalkorDB 4.22
 ======================  ==============================  ======================================
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
+instant before now      ``datetime() - duration($p)``   ``$p`` bound to the encoded cutoff instant
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
@@ -49,7 +50,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 
@@ -92,6 +93,30 @@ def _falkor_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+_ISO_DURATION = re.compile(r"P(?:(?P<d>\d+)D)?(?:T(?:(?P<h>\d+)H)?(?:(?P<m>\d+)M)?(?:(?P<s>\d+)S)?)?")
+
+
+def _duration_delta(value: str) -> timedelta:
+    """An ISO 8601 duration of days, hours, minutes and seconds as a ``timedelta``.
+
+    Years, months and weeks have no fixed length, so they are refused, as is an empty duration.
+    """
+    match = _ISO_DURATION.fullmatch(value) if isinstance(value, str) else None
+    if match is None or not any(match.group(k) for k in "dhms") or value.endswith("T"):
+        raise ValueError(f"not a fixed-length ISO 8601 duration: {value!r}")
+    return timedelta(
+        days=int(match["d"] or 0),
+        hours=int(match["h"] or 0),
+        minutes=int(match["m"] or 0),
+        seconds=int(match["s"] or 0),
+    )
+
+
+def _falkor_before_now(delta: timedelta) -> str:
+    """``delta`` before now in FalkorDB's stored spelling (see ``_falkor_now``)."""
+    return (datetime.now(UTC) - delta).isoformat()
+
+
 def _param(name: str) -> str:
     if not _PARAM_NAME.fullmatch(name):
         raise ValueError(f"not a Cypher parameter name: {name!r}")
@@ -126,6 +151,19 @@ class CypherDialect:
     def now_params(self, param: str = "now") -> dict[str, Any]:
         """The parameters ``now(param)`` needs: empty on Neo4j, the encoded instant on FalkorDB."""
         return {_param(param): _falkor_now()} if self.native else {}
+
+    def before_now(self, param: str, duration: str) -> tuple[str, dict[str, Any]]:
+        """The instant ``duration`` before now: the text and the parameters it binds.
+
+        ``duration`` is an ISO 8601 duration of days to seconds (``"P7D"``). Neo4j binds the string
+        under ``param``; FalkorDB has no ``duration()``, so it binds the encoded cutoff instant
+        under the same name. Compare it with ``<`` like any stored instant.
+        """
+        name = _param(param)
+        delta = _duration_delta(duration)
+        if self.native:
+            return f"${name}", {name: _falkor_before_now(delta)}
+        return f"datetime() - duration(${name})", {name: duration}
 
     def is_string_not_null(self, expr: str) -> str:
         """True when ``expr`` is a non-null string. Both forms are false for NULL."""

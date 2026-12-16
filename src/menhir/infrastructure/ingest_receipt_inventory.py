@@ -18,8 +18,11 @@ from menhir.infrastructure.episode_lifecycle import (
     VECTOR_RECEIPT_CURRENT_CYPHER as _VECTOR_RECEIPT_CURRENT,
     source_embedding_population_cypher,
 )
+from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.erasure_fence import fence_key_cypher, marker_absent_cypher
 from menhir.infrastructure.neo4j import Neo4jRepository
+
+_POPULATION = source_embedding_population_cypher(NEO4J)
 
 
 def read_receipt_inventory(
@@ -94,7 +97,8 @@ def read_snapshot_receipts(
         }}
         CALL (open_namespaces) {{
             MATCH (n)
-            WHERE {" AND ".join(source_embedding_population_cypher())}
+            WHERE {_POPULATION.where}
+            {_POPULATION.tail}
             WITH n, {fence_key_cypher("n")} AS namespace
             WHERE namespace IN open_namespaces
             WITH namespace, coalesce(size(n.content_embedding), 0) > 0 AS has_vector, n

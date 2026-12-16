@@ -8,21 +8,11 @@ from typing import Any
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.retention import same_tenant_cypher
-from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-VECTOR_RECEIPT_CURRENT_FALKOR = (
-    "n.ingest_embedding_input_version = $embedding_version"
-    " AND n.ingest_embedding_input_sha256 IS NOT NULL"
-    " AND size(string.matchRegEx(toString(n.ingest_embedding_input_sha256), '^[0-9a-f]{64}$')) > 0"
-    " AND n.ingest_embedding_input_at IS NOT NULL"
-    " AND n.ingest_embedding_input_at = n.content_embedding_at"
-)
-
 
 def _safe_ident(value: str, kind: str) -> str:
     if not _SAFE_IDENT_RE.match(value):
@@ -118,20 +108,6 @@ def capture_node_state_falkor(repo: Any, uuid: str) -> dict[str, Any] | None:
     )
 
 
-def record_source_embedding_failures_falkor(repo: Any, episode_uuids: list[str]) -> int:
-    rows = repo.execute(
-        """
-        MATCH (n:Episodic)
-        WHERE n.uuid IN $uuids
-        SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-            n.source_embedding_last_failed_at = $now
-        RETURN count(n) AS updated
-        """,
-        params={"uuids": episode_uuids, "now": falkor_now()},
-    )
-    return int(rows[0].get("updated", 0)) if rows else 0
-
-
 def erasure_compensation_pending_falkor(repo: Any, episode_uuid: str) -> bool:
     rows = repo.execute(
         """
@@ -205,100 +181,6 @@ def list_unlinked_erased_queue_nodes_falkor(repo: Any, limit: int) -> list[str]:
         params={"cutoff": falkor_cutoff(hours=1), "limit": int(limit)},
     )
     return [str(row["uuid"]) for row in rows if row.get("uuid")]
-
-
-def list_episodes_missing_content_embedding_falkor(
-    repo: Any,
-    *,
-    population_clauses: tuple[str, ...],
-    namespace: str | None,
-    model: str | None,
-    after_uuid: str | None,
-    ready_only: bool,
-    settled_only: bool,
-    max_failures: int | None,
-    failure_cooldown_s: float,
-    limit: int,
-) -> list[dict[str, Any]]:
-    where = [
-        *(c for c in population_clauses if "EXISTS {" not in c),
-        "(n.content_embedding IS NULL OR ($model IS NOT NULL"
-        " AND coalesce(n.content_embedding_model, '') <> $model))",
-        "($after_uuid IS NULL OR n.uuid > $after_uuid)",
-        "($ready_only = false OR n.processing_state = 'READY')",
-        "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
-        "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
-        " OR (n.source_embedding_last_failed_at IS NOT NULL"
-        "     AND n.source_embedding_last_failed_at < $failure_cutoff))",
-        tenant_scope_cypher("n"),
-    ]
-    return list(
-        repo.execute(
-            f"""
-            MATCH (n)
-            WHERE {" AND ".join(where)}
-            OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
-            WITH n, count(em) AS em_cnt
-            WHERE em_cnt = 0
-            RETURN n.uuid AS uuid, n.content AS content
-            ORDER BY n.uuid
-            LIMIT $limit
-            """,
-            params={
-                "limit": limit,
-                "after_uuid": after_uuid,
-                "model": model,
-                "ready_only": bool(ready_only),
-                "settled_only": bool(settled_only),
-                "max_failures": max_failures,
-                "failure_cutoff": falkor_cutoff(seconds=failure_cooldown_s),
-                **tenant_scope_params(namespace),
-            },
-        )
-    )
-
-
-def list_episodes_needing_reembed_falkor(
-    repo: Any,
-    *,
-    population_clauses: tuple[str, ...],
-    namespaces: list[str],
-    model: str,
-    uuids: list[str] | None,
-    after_uuid: str | None,
-    limit: int,
-) -> list[dict[str, object]]:
-    pop_clauses = [c for c in population_clauses if "EXISTS {" not in c]
-    return list(
-        repo.execute(
-            f"""
-            MATCH (n)
-            WHERE {" AND ".join(pop_clauses)}
-              AND {fence_key_cypher("n")} IN $namespaces
-              AND n.processing_state IN ['READY', 'FAILED']
-              AND ($uuids IS NULL OR n.uuid IN $uuids)
-              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
-              AND NOT (coalesce(size(n.content_embedding), 0) > 0
-                       AND coalesce(n.content_embedding_model, '') = $model
-                       AND {VECTOR_RECEIPT_CURRENT_FALKOR})
-            OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
-            WITH n, count(em) AS em_cnt
-            WHERE em_cnt = 0
-            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
-                   toString(n.content_embedding_at) AS content_embedding_at
-            ORDER BY n.uuid
-            LIMIT $limit
-            """,
-            params={
-                "namespaces": list(namespaces),
-                "model": model,
-                "uuids": list(uuids) if uuids is not None else None,
-                "after_uuid": after_uuid,
-                "limit": limit,
-                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
-            },
-        )
-    )
 
 
 def reembed_scope_state_falkor(

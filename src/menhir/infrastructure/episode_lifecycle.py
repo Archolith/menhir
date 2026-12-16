@@ -10,6 +10,7 @@ if _TYPE_CHECKING:
 import logging
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -29,7 +30,7 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.utils import source_confidence_for
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository, decode_instant, encode_instant
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -41,6 +42,7 @@ from menhir.infrastructure.cypher import (
     non_derived_view_cypher,
 )
 from menhir.infrastructure.erasure_fence import (
+    ERASURE_MARKER_LABEL,
     fence_key_cypher,
     fence_lock_cypher,
     warn_if_on_event_loop,
@@ -144,26 +146,50 @@ SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
 QUEUE_SOURCE_CAPTURE_VERSION = 1
 
 
-def source_embedding_population_cypher() -> tuple[str, ...]:
-    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
+@dataclass(frozen=True)
+class SourceEmbeddingPopulation:
+    """The source-embedding population as query text for one engine.
 
-    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
+    Write ``MATCH (n) WHERE {where} AND <own filters> {tail}`` and carry on from the bound ``n``.
+    ``tail`` is empty on Neo4j; on FalkorDB it holds the clauses that cannot sit inside ``WHERE``.
+    """
+
+    where: str
+    tail: str = ""
+
+
+def source_embedding_population_cypher(dialect: CypherDialect) -> SourceEmbeddingPopulation:
+    """The episodes that should carry a source-memory vector, rendered for ``dialect``.
+
+    Shared by the embedding listings and the snapshot coverage read, so coverage counts exactly the
     population the repair would ever embed. Tenancy is left to the caller.
     """
-    return (
+    # A retired episode still needs its embedding, because recall_history and timeline query
+    # anchoring are vector searches over it.
+    visibility = default_recall_visibility_cypher(
+        "n", include_retired=True, native=dialect.native
+    )
+    portable = (
         "(n:Episodic)",
         "trim(coalesce(n.content, '')) <> ''",
         menhir_queue_episode_cypher("n"),
         "n.processing_state IS NOT NULL",
         EPISODE_NOT_ERASED,
-        # Never send erase-sealed text to the embedder (the write would be refused anyway).
-        EPISODE_NOT_MARKED,
         non_structural_memory_cypher("n"),
-        # A retired episode still needs its embedding, because recall_history and timeline
-        # query anchoring are vector searches over it.
-        # Neo4j rendering: the FalkorDB callers (turn_evidence, the *_falkor listings) drop the
-        # clauses carrying ``EXISTS {`` and apply their own visibility terms.
-        default_recall_visibility_cypher("n", include_retired=True, native=False),
+    )
+    if not dialect.native:
+        # Never send erase-sealed text to the embedder (the write would be refused anyway).
+        clauses = (*portable[:5], EPISODE_NOT_MARKED, *portable[5:], visibility)
+        return SourceEmbeddingPopulation(where=" AND ".join(clauses))
+    # FalkorDB cannot compile an existence subquery or a pattern comprehension inside WHERE: project
+    # the visibility predicate first, then filter on it, and count the erasure markers.
+    return SourceEmbeddingPopulation(
+        where=" AND ".join(portable),
+        tail=(
+            f"WITH n, ({visibility}) AS _vis WHERE _vis "
+            f"OPTIONAL MATCH (_pm:{ERASURE_MARKER_LABEL} {{subject_uuid: n.uuid}}) "
+            "WITH n, count(_pm) AS _pm_cnt WHERE _pm_cnt = 0"
+        ),
     )
 
 
@@ -176,6 +202,20 @@ VECTOR_RECEIPT_CURRENT_CYPHER = (
     " AND n.ingest_embedding_input_at IS NOT NULL"
     " AND n.ingest_embedding_input_at = n.content_embedding_at"
 )
+
+_VECTOR_RECEIPT_CURRENT_FALKOR = (
+    "n.ingest_embedding_input_version = $embedding_version"
+    " AND n.ingest_embedding_input_sha256 IS NOT NULL"
+    " AND size(string.matchRegEx(toString(n.ingest_embedding_input_sha256), '^[0-9a-f]{64}$')) > 0"
+    " AND n.ingest_embedding_input_at IS NOT NULL"
+    " AND n.ingest_embedding_input_at = n.content_embedding_at"
+)
+
+
+def vector_receipt_current_cypher(dialect: CypherDialect) -> str:
+    """``VECTOR_RECEIPT_CURRENT_CYPHER`` for ``dialect``: the regex test has no common spelling."""
+    return _VECTOR_RECEIPT_CURRENT_FALKOR if dialect.native else VECTOR_RECEIPT_CURRENT_CYPHER
+
 
 #: Sentinel: the caller did not condition the write on the vector it observed.
 UNCHECKED = object()
@@ -641,28 +681,16 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         """
         if not episode_uuids:
             return {}
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            rows = self._execute(
-                f"""
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = {self._clock_expression}
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = datetime()
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
+        rows = self._execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE n.uuid IN $uuids
+            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                n.source_embedding_last_failed_at = {self._clock_expression}
+            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+            """,
+            params={"uuids": list(episode_uuids)},
+        )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows
@@ -1071,53 +1099,41 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         drops out of this listing.
         """
         safe_limit = max(1, min(limit, 500))
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-                list_episodes_missing_content_embedding_falkor,
-            )
-
-            return list_episodes_missing_content_embedding_falkor(
-                self.neo4j,
-                population_clauses=source_embedding_population_cypher(),
-                namespace=namespace,
-                model=model,
-                after_uuid=after_uuid,
-                ready_only=ready_only,
-                settled_only=settled_only,
-                max_failures=max_failures,
-                failure_cooldown_s=3600.0,
-                limit=safe_limit,
-            )
+        dialect = dialect_for(self.neo4j)
+        population = source_embedding_population_cypher(dialect)
+        cooldown, cooldown_params = dialect.before_now(
+            "failure_cooldown", SOURCE_EMBEDDING_FAILURE_COOLDOWN
+        )
         where = [
-            *source_embedding_population_cypher(),
+            population.where,
             "(n.content_embedding IS NULL OR ($model IS NOT NULL"
             " AND coalesce(n.content_embedding_model, '') <> $model))",
             "($after_uuid IS NULL OR n.uuid > $after_uuid)",
             "($ready_only = false OR n.processing_state = 'READY')",
             "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
             "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
-            " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
+            f" OR n.source_embedding_last_failed_at < {cooldown})",
+            tenant_scope_cypher("n"),
         ]
-        params: dict[str, Any] = {
-            "limit": safe_limit,
-            "after_uuid": after_uuid,
-            "model": model,
-            "ready_only": bool(ready_only),
-            "settled_only": bool(settled_only),
-            "max_failures": max_failures,
-            "failure_cooldown": SOURCE_EMBEDDING_FAILURE_COOLDOWN,
-            **tenant_scope_params(namespace),
-        }
-        where.append(tenant_scope_cypher("n"))
         rows = self._execute(
             f"""
             MATCH (n)
             WHERE {" AND ".join(where)}
+            {population.tail}
             RETURN n.uuid AS uuid, n.content AS content
             ORDER BY n.uuid
             LIMIT $limit
             """,
-            params=params,
+            params={
+                "limit": safe_limit,
+                "after_uuid": after_uuid,
+                "model": model,
+                "ready_only": bool(ready_only),
+                "settled_only": bool(settled_only),
+                "max_failures": max_failures,
+                **cooldown_params,
+                **tenant_scope_params(namespace),
+            },
         )
         return list(rows)
 
@@ -1139,31 +1155,20 @@ class EpisodeLifecycleRepository(_EpisodeGraphTime):
         """
         if not model:
             raise ValueError("a re-embed listing needs a resolved embedder model")
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-                list_episodes_needing_reembed_falkor,
-            )
-
-            return list_episodes_needing_reembed_falkor(
-                self.neo4j,
-                population_clauses=source_embedding_population_cypher(),
-                namespaces=list(namespaces),
-                model=model,
-                uuids=list(uuids) if uuids is not None else None,
-                after_uuid=after_uuid,
-                limit=max(1, min(int(limit), 1000)),
-            )
-        rows = self.neo4j.execute(
+        dialect = dialect_for(self.neo4j)
+        population = source_embedding_population_cypher(dialect)
+        rows = self._execute(
             f"""
             MATCH (n)
-            WHERE {" AND ".join(source_embedding_population_cypher())}
+            WHERE {population.where}
               AND {fence_key_cypher("n")} IN $namespaces
               AND n.processing_state IN ['READY', 'FAILED']
               AND ($uuids IS NULL OR n.uuid IN $uuids)
               AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
               AND NOT (coalesce(size(n.content_embedding), 0) > 0
                        AND coalesce(n.content_embedding_model, '') = $model
-                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+                       AND {vector_receipt_current_cypher(dialect)})
+            {population.tail}
             RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
                    toString(n.content_embedding_at) AS content_embedding_at
             ORDER BY n.uuid

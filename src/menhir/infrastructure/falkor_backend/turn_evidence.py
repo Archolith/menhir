@@ -24,6 +24,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.episode_lifecycle import (
     QUEUE_SOURCE_CAPTURE_VERSION,
     source_embedding_population_cypher,
@@ -759,5 +760,5 @@ def read_snapshot_receipts_falkor(
         max_embedding_failures=max_embedding_failures,
         embedding_model=embedding_model,
         source_capture_version=QUEUE_SOURCE_CAPTURE_VERSION,
-        source_embedding_population_clauses=list(source_embedding_population_cypher()),
+        source_embedding_population=source_embedding_population_cypher(FALKOR),
     )
