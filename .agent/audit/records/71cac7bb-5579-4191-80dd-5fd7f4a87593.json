@@ -1,0 +1,252 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "bd127732ef7ad7089b9070c610074a0996e375be",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "ffc5b09e9f8d96b48707ce882978ae92f800bfa6",
+        "path": "src/menhir/infrastructure/memory_queries_episode_search.py"
+      },
+      {
+        "blob": "f13b34b9698768658e5c87376a5b29e1535541ef",
+        "path": "src/menhir/infrastructure/vector_indexes.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "f98ac71bae4dac35037dc9ff1a0e187e66ed4480",
+        "path": "src/menhir/mcp/feedback.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "e740671c0de96f93566d9f453c4b7c744a626101",
+        "path": "src/menhir/mcp/tools/recall/recall_history.py"
+      },
+      {
+        "blob": "dd372e6cc6866407894df0e676ad86a43557111f",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "0bfa53d82bfd5ef53fa76affcddbced4f175cadd",
+        "path": "tests/test_recall_history.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_recall_history.py [20 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "c5b529453e08ad4ce6d5bed31db0bc67f0de58bfc0e5d05682070067d7e25d32"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F01",
+      "status": "open",
+      "summary": "Namespace-level erasure seal (EvidenceNamespaceFence.erasing_ops) is not honored by recall_history / search_episode_embeddings (recall_pipeline_history.py:182-190, memory_queries_episode_search.py:177-201)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F02",
+      "status": "open",
+      "summary": "Lexicographic timestamp comparison in run_recall_history (sm.reference_time or '') and mixed-dim fallback misorders mixed offsets, fractional seconds, and date-only vs datetime strings (recall_pipeline_history.py:203,208, memory_queries_episode_search.py:342)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F03",
+      "status": "open",
+      "summary": "REST POST /api/recall/history drops retired=bool(m.get('retired')) when constructing SourceMemoryResponse, always returning retired: false for retired episodes (routes_recall.py:157-169)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F04",
+      "status": "open",
+      "summary": "RecallHistoryTool omits log_context on render_recall_json and _log_recall_query reads wrong keys ('items'/'relevant' vs 'memories'), logging empty result_ids/result_scores/namespace/limit (recall_history.py:78,98, feedback.py:80-132)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F05",
+      "status": "open",
+      "summary": "RecallHistoryTool parses/clamps limit outside try/except (None/inf/bad string -> internal error instead of McpToolRefusal; bool/str edge cases on limit_applied) and diverges from REST 422; unstripped namespace='   ' searches literal 3-space silo (recall_history.py:63-95)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F06",
+      "status": "open",
+      "summary": "RuntimeProvider.recall_history does not apply resolve_namespace_filter for in-process pinned sessions; tenant_scope_prefilter_cypher drops dual-NULL legacy rows under namespace='default' (backend_runtime_data_ops_recall.py:93-108, memory_queries_episode_search.py:235-237)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F07",
+      "status": "open",
+      "summary": "namespace_note fires even when embedder failure prevented searching (wasting a round-trip and emitting misleading empty-namespace note); RecallHistoryTool strips cosine/rank and unmarked 4000-char truncation (recall_history.py:78-97, recall_pipeline_history.py:175-212)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F08",
+      "status": "open",
+      "summary": "No service-layer credential scrub in run_recall_history (direct callers get unscrubbed text); ScrubbingBackend raises PayloadScrubFailed as internal/500 instead of fail-closed withholding; render_recall_json runs sync SQLite I/O on event loop (recall_pipeline_history.py:155-213, contracts_tool.py:369-381)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F09",
+      "status": "open",
+      "summary": "Future-dated episodes (reference_time > now / activation_pending) are neither bounded by now nor labeled advisory; doc drift between SERVER_INSTRUCTIONS/AGENTS.menhir.md and docs/agent-usage.md (recall_pipeline_history.py:182-209, instructions.py:13-48)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "71cac7bb-5579-4191-80dd-5fd7f4a87593/F10",
+      "status": "open",
+      "summary": "StubMemoryGraphAdapter.search_episode_embeddings misses real adapter kwargs and ignores include_retired/limit/namespace; zero end-to-end tests for RecallHistoryTool.execute(), retired=True in MCP/REST, namespace_note, or limit_applied."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "71cac7bb-5579-4191-80dd-5fd7f4a87593",
+  "reviewed_at": "2026-12-15T21:59:37Z",
+  "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.5.3 at 7dedf106. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.5.3",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}

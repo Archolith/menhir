@@ -1,0 +1,284 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "968c33394c2cbc7ce6ff8e0edc024f92635835b5",
+        "path": "src/menhir/access_contract.py"
+      },
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "a47fdb4f316907735e1d69454a9aa9f2c1b40c10",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "ed17238f8de1c6255fd6ca488dc609a1d9066024",
+        "path": "src/menhir/infrastructure/telemetry/recall_store.py"
+      },
+      {
+        "blob": "f18b456f7a472842164ec2c99c276a87883022f6",
+        "path": "src/menhir/infrastructure/telemetry/recall_store_query_log.py"
+      },
+      {
+        "blob": "e32043e033cb59875d3738397c335c81efeaf3b9",
+        "path": "src/menhir/infrastructure/telemetry/recall_store_receipts.py"
+      },
+      {
+        "blob": "b2dccf11164088dd9df938d374a92a93ed27846b",
+        "path": "src/menhir/infrastructure/telemetry/schema_migrations.py"
+      },
+      {
+        "blob": "73303658b39f70ce62fec991163f6152f80e7b6a",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "f98ac71bae4dac35037dc9ff1a0e187e66ed4480",
+        "path": "src/menhir/mcp/feedback.py"
+      },
+      {
+        "blob": "b93b50bab53d6a7f2d546b0bd6d5afe1afbf9750",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "55767179c09ee59667f9fb1571f39275a7b79af9",
+        "path": "src/menhir/mcp/telemetry/__init__.py"
+      },
+      {
+        "blob": "0eb0ec58d8ccbe39f8f85172806e51620a9e81d8",
+        "path": "src/menhir/mcp/tools/ops/rate_recall.py"
+      },
+      {
+        "blob": "4ab4e762b2f55a9bbaed983a4c031b050a9ea865",
+        "path": "src/menhir/mcp/tools/recall/build_context.py"
+      },
+      {
+        "blob": "66094717947f47642f2c973ec8fe225a658b5c01",
+        "path": "tests/test_cf165_persistence_boundary.py"
+      },
+      {
+        "blob": "13eefbdba98f249671f73a133d5e08a3c5bbc3f1",
+        "path": "tests/test_recall_feedback.py"
+      },
+      {
+        "blob": "ebcba3d3372f90a6b2c1e5d426f73af546c6c909",
+        "path": "tests/test_recall_query_log.py"
+      },
+      {
+        "blob": "9eedca0ee90ef445edcc2303d1d3718764658343",
+        "path": "tests/test_telemetry_stats.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/telemetry/recall_store.py",
+      "src/menhir/infrastructure/telemetry/store.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/mcp/tools/recall/build_context.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_cf165_persistence_boundary.py tests/test_recall_feedback.py tests/test_recall_query_log.py tests/test_telemetry_stats.py [70 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "47196c8823a899014d0098f56b72597f2776deb76d53e2ce71bdbef79fac944a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F01",
+      "status": "open",
+      "summary": "Default-namespace recalls persist raw user query text in recall_query_log.query with namespace=NULL (no backfill/trigger coercing NULL->'default'), escaping namespace='default' purge_content and stranding unaddressable residue; recall_query_log also omits session_id from erasure_inventory (recall_store_query_log.py:54,85,88, feedback.py:112,118, erasure_inventory.py:214-224)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F02",
+      "status": "open",
+      "summary": "Stdio MCP writes receipts/ratings/query logs to a local client SQLite DB instead of remote menhir serve, and never calls bind_request_session so session_id==client_id=='' causes implicit rate_recall(score=...) to always fail with not_found (feedback.py:62-73, rate_recall.py:93-108, mcp/server.py:89)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F03",
+      "status": "open",
+      "summary": "Synchronous SQLite I/O and TELEMETRY_WRITER.drain() (up to 5s) block the asyncio event loop in mint_recall_receipt, RateRecallTool.endpoint, and Explorer _feature_report (feedback.py:54-77, rate_recall.py:99, store.py:87-95, explorer_app_router.py:89,200)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F04",
+      "status": "open",
+      "summary": "Implicit record_recall_feedback SQL requires session_id='' before falling back to client_id, so non-empty sessions never fall back to client_id (contradicting docstring and I6) (recall_store_receipts.py:51-53,99-107)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F05",
+      "status": "open",
+      "summary": "Explicit-token record_recall_feedback ORs session_id with client_id (shared across all users of an OAuth app or static API key) and runs unscoped WHERE token=? when both are empty, allowing cross-user rating overwrite (recall_store_receipts.py:60-88)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F06",
+      "status": "open",
+      "summary": "_log_recall_query drops build_context entirely, logs [null,...] result_scores for recall_context_memories ('similarity' vs 'score'), logs NULL limit when default 5 applied, logs empty ids/scores for recall_history/recall_timeline, and omits client_id/session_id on REST /api/recall (feedback.py:80-142, routes_recall.py:29-44)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F07",
+      "status": "open",
+      "summary": "rate_recall is omitted from AGENT_ALLOWED_TOOLS (denied to v2 agent clients) and LEAN_TOOLS, while all readonly/lean/denied callers still mint unratable receipts and see rate_recall prompts (access_contract.py:44-63, rate_recall.py:73)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F08",
+      "status": "open",
+      "summary": "Failed mint_recall_receipt logs only at DEBUG (invisible at default INFO) and returns None, causing a subsequent implicit rate_recall to silently misattribute the rating to an earlier unrated receipt; record_recall_receipt lacks its documented try/except (feedback.py:54-77,124-131, recall_store_receipts.py:12-36)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F09",
+      "status": "open",
+      "summary": "fetch_usefulness_stats breaks on negative since_hours (SQLite '--1' -> NULL -> {}), uses naive substr(...,1,19) timestamp comparison (X03 skew on non-UTC offsets), and drops 30-90d receipts in Explorer _feature_report left-join against 30d mcp_events (recall_store_receipts.py:121-162)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "120b482f-bc06-456a-b8e2-c49426d53912/F10",
+      "status": "open",
+      "summary": "rate_recall crashes with AttributeError (internal error) on non-string score, fails to strip whitespace recall_id, and record_recall_feedback relies solely on SQLite trigger to clear reason; _log_recall_query re-parses ~80 env vars via MemorySettings.from_env() on every recall (rate_recall.py:87,102, feedback.py:90); RATABLE_OPERATIONS is test-only and rate_recall docstring omits recall_history/recall_timeline."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "120b482f-bc06-456a-b8e2-c49426d53912",
+  "reviewed_at": "2026-12-15T21:59:37Z",
+  "reviewed_commit": "7dedf10699ababf752d30dad466249605eee1d0f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.5.9 at 7dedf106. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.5.9",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F06, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}
