@@ -1,0 +1,265 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a0c5666a0a94421ca65e884e1254a529c8103402",
+        "path": "src/menhir/domain/rederive_sources.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48",
+        "path": "src/menhir/infrastructure/graphiti_request_log.py"
+      },
+      {
+        "blob": "950a19ae6d308fddcc3a3f1c7dd717693aa07033",
+        "path": "src/menhir/infrastructure/llm.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "98821ae05f12202f7f1a2d663bb70cd8e17e4245",
+        "path": "src/menhir/infrastructure/openai_calls.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "53bffdd3b2e086a4606ab9317b53cba745c1eb64",
+        "path": "src/menhir/infrastructure/providers.py"
+      },
+      {
+        "blob": "d1dbed5053bdd1e175d6b81d10956294b3df1eb9",
+        "path": "tests/infrastructure/test_cf177_client_reuse.py"
+      },
+      {
+        "blob": "42d3de20b04243e72b4c9a8ca24f829462179644",
+        "path": "tests/infrastructure/test_cf189_empty_completion_contract.py"
+      },
+      {
+        "blob": "cccae77977bd56c9aa4dd970bb9c14140d8048e3",
+        "path": "tests/infrastructure/test_cf196_resolve_base_url_signature.py"
+      },
+      {
+        "blob": "f6456a36ca38550b7a9f34577a1f4cc8014bf0cd",
+        "path": "tests/infrastructure/test_llm_outer_retry_429.py"
+      },
+      {
+        "blob": "cd3584678d4505e60d2a497ba5355330772131cf",
+        "path": "tests/infrastructure/test_verdict_budget_203.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/ingest_apply.py",
+      "src/menhir/cli/ingest_plan.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/up.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/runtime_preflight.py",
+      "src/menhir/explorer/extraction_lab.py",
+      "src/menhir/infrastructure/embedding_dimensions.py",
+      "src/menhir/infrastructure/graphiti_client.py",
+      "src/menhir/infrastructure/graphiti_client_breakers.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/sync_llm.py",
+      "src/menhir/infrastructure/view_embedder.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_llm_outer_retry_429.py tests/infrastructure/test_cf189_empty_completion_contract.py tests/infrastructure/test_cf177_client_reuse.py tests/infrastructure/test_cf196_resolve_base_url_signature.py tests/infrastructure/test_verdict_budget_203.py [24 passed, 1 warning in 1.44s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d4961d78481662df89c2ddbd4dd740ce89044a1cad63afe07b347e099749e2ea"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A09",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F01",
+      "status": "open",
+      "summary": "anthropic provider silently degrades judges to None (providers.py:96-102,389-390; llm.py:141-151) (src/menhir/infrastructure/providers.py:96-102, 389-390; src/menhir/infrastructure/llm.py:141-151) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F02",
+      "status": "open",
+      "summary": "reset_client_cache can close a client mid-request (providers.py:186-201,281-290) (src/menhir/infrastructure/providers.py:186-201, 281-290; src/menhir/infrastructure/graphiti_client.py:191-199) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F03",
+      "status": "open",
+      "summary": "comment \"Gate /no_think on provider kind\" contradicts field comment (llm.py:131,150) (src/menhir/infrastructure/llm.py:131, 150) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F04",
+      "status": "open",
+      "summary": "compress_content(\"\") makes a paid call (llm.py:276-287) (src/menhir/infrastructure/llm.py:276-287) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F05",
+      "status": "open",
+      "summary": "\"SUPPORTED <text>\" without separator is dropped (llm.py:475-481) (src/menhir/infrastructure/llm.py:475-481) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "207d5828-8993-4fca-b67e-f52ef7e60732/F06",
+      "status": "open",
+      "summary": "TimeoutError vs openai.APITimeoutError not explained (llm.py:217-223) (src/menhir/infrastructure/llm.py:217-223) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "207d5828-8993-4fca-b67e-f52ef7e60732",
+  "reviewed_at": "2026-12-16T14:54:11Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.9 at c49df407. Lanes (S7.2.9; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.9",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Reachable via `LLMAdapter.from_settings` (llm.py:141-151) from core/bootstrap.py:240 with `UnavailableLLMAdapter` fallback; judges/rederive/repair consumed by correlation, derived_rederive and enrichment services No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1-I8 all verified against current code at the cited lines; no forbidden state found in the retry/empty/provider branches No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #3; otherwise retry terminal states (return None vs re-raise) match I4",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "repair_edge_facts ignores out-of-range indices with a warning (llm.py:534-539); no duplication/loss beyond finding #7's parse edge No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Stored text is HTML-escaped into tagged fields (llm.py:49-69), error logs use content-free `describe_provider_error`, and `_resolve_base_url` takes no prompt (providers.py:254-261) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "ChatBackend empty-completion contract (providers.py:160-164) implemented by OpenAIStyleChatBackend (351-354) and distinguished from NotImplementedError (372-374); pinned by test_cf189 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work bounded: outer retries capped (llm.py:253-255), verdict tokens fixed (37), rederive char caps (424-436), inner 429 backoff bounded in openai_rate_limit.py:411-437 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #4",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #5, #10",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Judges receive both nodes' escaped name/content and fail safe to None on unparseable output (llm.py:344-352, 390-398); rederive renders per-source times (428-434) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Empty completion, timeout, 429, non-recoverable and exhausted-retry paths each log a distinct content-free warning/error (llm.py:200-205, 218-220, 230-235, 245-249, 266-271) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "rederive_from_sources never sends `current_text` (llm.py:411-412, 463) and prompts only from caller-supplied remaining sources; the fence itself lives in the caller, outside this lane No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "LLMAdapter carries no namespace and performs no graph reads/writes; fencing is the caller's responsibility and cannot be judged from these files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-time comparison in this layer; source_times are rendered as advisory prompt data (llm.py:428-434) with no now-bound",
+      "verdict": "not_run"
+    }
+  ]
+}

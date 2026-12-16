@@ -1,0 +1,189 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "4b3f3c44145c76c369cd949514f51b3066ad11ee",
+        "path": "src/menhir/infrastructure/dns_cache.py"
+      },
+      {
+        "blob": "82e2b258f52e40ab05b910598b72689eb0d003a7",
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "4781bda8d7349e441580c30f83880994cb5ca11b",
+        "path": "tests/infrastructure/test_dns_cache.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/observability.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_dns_cache.py [15 passed, 1 warning in 4.80s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "b0acd5da8c869aad9f7e08b3b5f8760024fe8ec4133b7c09457e684dd0e196dd"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "a43320a6-9dfb-4d59-be1e-1909a1069483/F01",
+      "status": "open",
+      "summary": "non-OSError from resolver escapes raw (dns_cache.py:128-136) (src/menhir/infrastructure/dns_cache.py:128-136) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "a43320a6-9dfb-4d59-be1e-1909a1069483/F02",
+      "status": "open",
+      "summary": "RuntimeError guard only inside exact-type check (:212-218) (src/menhir/infrastructure/dns_cache.py:212-218 (docstring 204-210)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a43320a6-9dfb-4d59-be1e-1909a1069483/F03",
+      "status": "open",
+      "summary": "deadline expiry invalidates untried valid cache (:157-177) (src/menhir/infrastructure/dns_cache.py:157-177) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "a43320a6-9dfb-4d59-be1e-1909a1069483",
+  "reviewed_at": "2026-12-16T14:53:13Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.7 at c49df407. Lanes (S7.2.7; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "`shared_resolver_backend`/`CachingDNSTransport` wired in `observability._build_http_client` both branches (observability.py:754-765); shared singleton at dns_cache.py:195-201 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Hung lookup wedges `_inflight` forever (#2); injected-executor path drops caller context (#4)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Timeout abandons waiter but never clears/replaces the stuck inflight lookup (#2)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Cache keyed by `(host, port)` (dns_cache.py:95,113); only non-empty results cached (109-110) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Logs/exceptions carry only host, port, IPs (dns_cache.py:132-136,174); no request text or secrets No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`CachingDNSTransport` installs shared backend on direct pool (dns_cache.py:218); TTL hardcoded `DNS_CACHE_TTL_S=300.0` (30), no setting exists to wire No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. `_cache`/`_inflight` unbounded, expired entries never evicted (#7); one thread per distinct host miss (72)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. No tests for findings #1,#2,#3,#6 paths (empty-result, trio/non-asyncio, hung resolver, pool guard, trip) (#8)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Function-level `trip_network` import per request (dns_cache.py:221) is unnecessary coupling but no concrete cost beyond per-request import lookup No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory evidence read/written in this unit; only hostnames/IPs handled",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "All-addresses-fail logs warning with host/port/addresses (dns_cache.py:174); DNS timeout/failure raise typed errors naming host (132-136) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory text is read, copied, or exported; only outbound hostnames resolved No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace-scoped reads/writes; cache is process-global by `(host, port)` only No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "TTL expiry uses monotonic clock comparison `hit[0] > self._clock()` (dns_cache.py:116); no future-dated values used as current No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -1,0 +1,263 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3c69de18734bb1089b17fdc36ebf59f61aaf6297",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "76b139c4b13dc21f652219687718ccf835e821cb",
+        "path": "src/menhir/infrastructure/embedding_cache.py"
+      },
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "32340350c4db7047efe5834003f042101ce0994b",
+        "path": "src/menhir/infrastructure/graphiti_client_breakers.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "82e2b258f52e40ab05b910598b72689eb0d003a7",
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py"
+      },
+      {
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48",
+        "path": "src/menhir/infrastructure/graphiti_request_log.py"
+      },
+      {
+        "blob": "53bffdd3b2e086a4606ab9317b53cba745c1eb64",
+        "path": "src/menhir/infrastructure/providers.py"
+      },
+      {
+        "blob": "3cf3900225fdb14a78a2d9db536e354886db6bb6",
+        "path": "tests/infrastructure/test_billing_breakers.py"
+      },
+      {
+        "blob": "0672ee7ef4db5edb0e4121d0483215a3b6a50ffa",
+        "path": "tests/infrastructure/test_billing_breakers_review.py"
+      },
+      {
+        "blob": "3ffa293c010b440984553f24bc7f4bc8c62856cb",
+        "path": "tests/infrastructure/test_breaker_gaps_639_642.py"
+      },
+      {
+        "blob": "ee7926d4cf3baed9fb7aa178bd0351207e902b7c",
+        "path": "tests/infrastructure/test_cf182_embedding_cache.py"
+      },
+      {
+        "blob": "3dc28643bc0d309d8d80688e8aafd44ff4124763",
+        "path": "tests/test_embedding_cache.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_client_search.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_embedding_cache.py tests/infrastructure/test_cf182_embedding_cache.py tests/infrastructure/test_breaker_gaps_639_642.py tests/infrastructure/test_billing_breakers.py [66 passed, 1 warning in 5.23s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "6a92f949cef6c0e0e63816f88182fbd848ce7003f46723e0d31ef0ae52202de6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F01",
+      "status": "open",
+      "summary": "cache key is model+text only, no endpoint/dimension (embedding_cache.py:63-64; graphiti_client_breakers.py:121,125) (src/menhir/infrastructure/embedding_cache.py:63-64; src/menhir/infrastructure/graphiti_client_breakers.py:121,125) [P3]; see also S7.2.3 F01 (same dead path (the rebind-close helpers and the embedding-cache eviction on rebind have no production caller))"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F02",
+      "status": "open",
+      "summary": "cache stores and returns caller-owned list objects (embedding_cache.py:66-96) (src/menhir/infrastructure/embedding_cache.py:66-75,77-87,89-96) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F03",
+      "status": "open",
+      "summary": "zip(strict=True) mismatch in migrate path outside the try, unrecorded (graphiti_client_breakers.py:88-101) (src/menhir/infrastructure/graphiti_client_breakers.py:88-101) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F04",
+      "status": "open",
+      "summary": "partial-hit batch counts as breaker probe though inner layer may serve from its own cache (src/menhir/infrastructure/graphiti_client_breakers.py:112-125,160-185) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F05",
+      "status": "open",
+      "summary": "migrate charge settled before the breaker-guarded send (graphiti_client_breakers.py:90-97,136-141; graphiti_replay_serving.py:553-558) (src/menhir/infrastructure/graphiti_client_breakers.py:90-97,136-141; src/menhir/infrastructure/graphiti_replay_serving.py:553-558) [P3]; see also S7.2.2 F06 (same defect (migrate charge is settled before the send, so a failed send keeps its charge))"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F06",
+      "status": "open",
+      "summary": "held/replay vectors recorded as EMBED_SOURCE_NETWORK (:100,134,146,166) (src/menhir/infrastructure/graphiti_client_breakers.py:100,134,146,166) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F07",
+      "status": "open",
+      "summary": "_default_max_size docstring promises a warning for missing/empty but code is silent (embedding_cache.py:20-29) (src/menhir/infrastructure/embedding_cache.py:20-29) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F08",
+      "status": "open",
+      "summary": "cache has no purge on erasure and no namespace in the key; hit served ahead of an open breaker (embedding_cache.py:51-109; graphiti_client_breakers.py:148-151,168-171) (src/menhir/infrastructure/embedding_cache.py:51-109; src/menhir/infrastructure/graphiti_client_breakers.py:148-151,168-171) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "3ed9eb6e-4eea-466e-9d21-2430426806b1/F09",
+      "status": "open",
+      "summary": "listed tests omit migrate/served/record-embeds/sync_client_breakers None paths (tests/infrastructure/test_billing_breakers.py, tests/infrastructure/test_breaker_gaps_639_642.py, tests/infrastructure/test_cf182_embedding_cache.py, tests/test_embedding_cache.py (listed tests)) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3ed9eb6e-4eea-466e-9d21-2430426806b1",
+  "reviewed_at": "2026-12-16T14:51:46Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.4 at c49df407. Lanes (S7.2.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Production wiring at graphiti_client_construction.py:122,266-268 hands Graphiti the guarded wrappers with the singleton cache; binding at graphiti_client.py:130-135. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1-I8 all hold in the owned files as written; no forbidden state transition found beyond findings 3/5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "create/create_batch/rank contracts mirror the inner clients; wrong-length paid batches fail loudly via `strict=True` (finding 3 is about recording, not the contract). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Env var → `_default_max_size()` → singleton at embedding_cache.py:104, asserted structurally by test_cf182_embedding_cache.py:195-230. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Policy is centralised in the two wrappers; the function-local import at graphiti_client_breakers.py:241 is pre-existing cycle avoidance, not duplicated policy. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory-evidence semantics in these files; vectors are provider outputs keyed by text hash.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time values are read or written in these files.",
+      "verdict": "not_run"
+    }
+  ]
+}

@@ -1,0 +1,252 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "48ef902259e6cf458bfd185c4fee45a18e28a8b8",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py"
+      },
+      {
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d",
+        "path": "src/menhir/infrastructure/graphiti_helpers.py"
+      },
+      {
+        "blob": "1ad21e6ce58a12972bdfaf71ab1cc061de6575fb",
+        "path": "src/menhir/infrastructure/graphiti_llm_adapter.py"
+      },
+      {
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48",
+        "path": "src/menhir/infrastructure/graphiti_request_log.py"
+      },
+      {
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc",
+        "path": "src/menhir/infrastructure/model_profiles.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "98821ae05f12202f7f1a2d663bb70cd8e17e4245",
+        "path": "src/menhir/infrastructure/openai_calls.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "88d32c3578d44272c07022c7467dec6b6b69584a",
+        "path": "tests/infrastructure/test_openai_rate_limit.py"
+      },
+      {
+        "blob": "772e53e22338998945d2c642c159e1492d6edbb8",
+        "path": "tests/infrastructure/test_reranker_rate_limit.py"
+      },
+      {
+        "blob": "adb6843f4b6c0388d68d9c04ee1fbb3949928965",
+        "path": "tests/test_cf181_derived_request_ceiling.py"
+      },
+      {
+        "blob": "248cc90837d6ecabb35fe4ccc700d0cd5336f233",
+        "path": "tests/test_graphiti_truncation_retry.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/anchored_time_attach_client.py",
+      "src/menhir/infrastructure/anchored_time_resolver.py",
+      "src/menhir/infrastructure/graphiti_client.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_graphiti_truncation_retry.py tests/test_cf181_derived_request_ceiling.py tests/infrastructure/test_openai_rate_limit.py tests/infrastructure/test_reranker_rate_limit.py [67 passed, 1 warning in 8.20s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "b68564c76ddc247d00fa8e82dc8237b018140e356b879cdc1835733d78de7658"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F01",
+      "status": "open",
+      "summary": "raw model output in INFO logs and docstring claims content-free (:262-273,279-280,311-319) (src/menhir/infrastructure/graphiti_llm_adapter.py:262-273, 311-319, 662-667; src/menhir/infrastructure/graphiti_helpers.py:157) [P2]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F02",
+      "status": "open",
+      "summary": "record_sent_request unguarded (:565) (src/menhir/infrastructure/graphiti_llm_adapter.py:564-566; src/menhir/infrastructure/graphiti_request_log.py:348-367) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F03",
+      "status": "open",
+      "summary": "max_tokens > 16384 is lowered on truncation retry (:618-619,636-637) (src/menhir/infrastructure/graphiti_llm_adapter.py:618-619, 636-637) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F04",
+      "status": "open",
+      "summary": "strict schema misses implicit objects / keeps non-None defaults (:444-465) (src/menhir/infrastructure/graphiti_llm_adapter.py:444-465) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F05",
+      "status": "open",
+      "summary": "_derived_ceilings no single-flight / unbounded (:124,216-224) (src/menhir/infrastructure/graphiti_llm_adapter.py:124, 216-224) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F06",
+      "status": "open",
+      "summary": "userinfo in endpoint URL reaches logs (:181-194,232) (src/menhir/infrastructure/graphiti_llm_adapter.py:181-194) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "90aff15e-970d-41d0-b7f1-d428aeb66b16/F07",
+      "status": "open",
+      "summary": "duplicated client proxy classes (:350-408 vs openai_calls.py:136-188) (src/menhir/infrastructure/graphiti_llm_adapter.py:350-408; src/menhir/infrastructure/openai_calls.py:136-188) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s7-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "90aff15e-970d-41d0-b7f1-d428aeb66b16",
+  "reviewed_at": "2026-12-16T14:52:44Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.6 at c49df407. Lanes (S7.2.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Wired in graphiti_client_construction.py:155-168 with settings ceiling/max_tokens and observable startup logs No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #4, #10",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #1, #2",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #4, #10",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Setting -> build_menhir_request_guard/_ProviderExtrasAsyncClient -> per-request env/profile reads verified in construction file No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #1, #7",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #9",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #3 (content-free claim vs raw preview/error logging)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory-evidence evaluation in this file; extraction quality owned by fork/model",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #3, #4",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "This file performs no memory reads feeding a model/rewrite/export",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace-scoped read/write in this file",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time/current-value logic in this file",
+      "verdict": "not_run"
+    }
+  ]
+}
