@@ -1,0 +1,517 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "e0e7bf4b23cbfa7695923ea4a453e035e7d325fa",
+        "path": "src/menhir/cli/projection_ops.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "d7b4b2f6e831ffb96415688d3b1b5910c12d4d30",
+        "path": "src/menhir/domain/projection.py"
+      },
+      {
+        "blob": "635d27e9fe0b48cdee4a309c42ec75e175a20ece",
+        "path": "src/menhir/domain/projection_lifecycle.py"
+      },
+      {
+        "blob": "df9997c4680cb082b74d8ca95725c3136031ab15",
+        "path": "src/menhir/extensions.py"
+      },
+      {
+        "blob": "1e6b2b886df52f017334ea059c60848a84e2c753",
+        "path": "src/menhir/infrastructure/falkor_backend/factories.py"
+      },
+      {
+        "blob": "09253ed4d292445287003c529e8ac158b0cf2c22",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py"
+      },
+      {
+        "blob": "549b724694a62c957c1c2e245655e4b40f226b74",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_core.py"
+      },
+      {
+        "blob": "9a3ae2735dd5298038b18f21c766e38bc81e9e8f",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py"
+      },
+      {
+        "blob": "f4a48a628d4afcf25c61bf34670d918a83daa481",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py"
+      },
+      {
+        "blob": "e1bd2e42d30fed6edd37d13bf8f99921e822b71d",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py"
+      },
+      {
+        "blob": "3fb5a7b406b4e89def6177b022fb772a9291bbde",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py"
+      },
+      {
+        "blob": "e7cbd99d55f82d961846405dba5f9ed2b180dfed",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py"
+      },
+      {
+        "blob": "ace8b650c620d6b56be494717115ed5b29c12d6c",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "ed08f2c1c39f036b7be96f8dd8b5b2e0ad057c63",
+        "path": "src/menhir/infrastructure/neo4j_backend/projections.py"
+      },
+      {
+        "blob": "ccd58b8abb8d51a3016988867eb3e3a4c4307ea4",
+        "path": "src/menhir/infrastructure/projection_lifecycle_repository.py"
+      },
+      {
+        "blob": "7c3551127518760adab5bd6cff38ead4033adbe1",
+        "path": "src/menhir/infrastructure/projection_lifecycle_repository_encoding.py"
+      },
+      {
+        "blob": "888aafe176a95d355755f1525cb2dfe92f404973",
+        "path": "src/menhir/infrastructure/projection_lifecycle_repository_reads.py"
+      },
+      {
+        "blob": "5de8341145f77d113cf3d4375ba8c9538b635ace",
+        "path": "src/menhir/infrastructure/projection_lifecycle_repository_schema.py"
+      },
+      {
+        "blob": "782a125d5bbc4c434b27b29708642736c7e9a28e",
+        "path": "src/menhir/infrastructure/projection_lifecycle_repository_writes.py"
+      },
+      {
+        "blob": "45077e8e954e9083de7dd09f528dd509b72a780c",
+        "path": "src/menhir/infrastructure/projection_lifecycle_types.py"
+      },
+      {
+        "blob": "9c8739027042d910d4181758fa4ae2b5a16bdf3c",
+        "path": "src/menhir/infrastructure/projection_queue_reads.py"
+      },
+      {
+        "blob": "26a9103364784cc8f67890e470c5ade5bb5a0376",
+        "path": "src/menhir/services/projection_operator.py"
+      },
+      {
+        "blob": "81b0c12d211e41f30448da5336418798896bde58",
+        "path": "src/menhir/services/projection_reconciliation.py"
+      },
+      {
+        "blob": "b2b8a720842c2e59400e2b1b2454aa0b79275cf4",
+        "path": "src/menhir/services/projection_upgrade.py"
+      },
+      {
+        "blob": "159f5e6befe6bfa5acb78ba08d6d5057b22fc9e9",
+        "path": "tests/domain/test_projection_lifecycle.py"
+      },
+      {
+        "blob": "31e5bc03115c4ee4aa5f115a21908548c152d3d8",
+        "path": "tests/domain/test_projection_registry.py"
+      },
+      {
+        "blob": "38d38cd03f4d8e9e3b90ca520bb98a48fd3d7dcd",
+        "path": "tests/infrastructure/test_falkor_atomic_projection_queue.py"
+      },
+      {
+        "blob": "5bccc1896c5b95e333afd3622b1066c733795b44",
+        "path": "tests/infrastructure/test_falkor_atomic_projection_queue_live.py"
+      },
+      {
+        "blob": "699d66b225a71235d2eff8d8df2852c206182958",
+        "path": "tests/infrastructure/test_projection_lifecycle_atomicity.py"
+      },
+      {
+        "blob": "c0b7610a7ec95efff7371d2a772c0ce8170a2411",
+        "path": "tests/infrastructure/test_projection_lifecycle_repository.py"
+      },
+      {
+        "blob": "035bb8292c8aebd04ed1353088cbcbb24e36f129",
+        "path": "tests/test_projection_operator.py"
+      },
+      {
+        "blob": "5ddf834931c6bc6d7e69c6c4d9d496a53c28ff0b",
+        "path": "tests/test_projection_upgrade.py"
+      },
+      {
+        "blob": "71bd36c234472cce3daaa7c3e0390a40619c5605",
+        "path": "tests/test_runtime_extension_registry.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/domain/realization_coverage.py",
+      "src/menhir/extensions.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/projections.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/realization_coverage_repository.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/realization_coverage_service.py",
+      "src/menhir/services/scalar_projection_definition.py",
+      "src/menhir/services/scalar_projection_hash.py",
+      "src/menhir/services/scalar_projection_reconciliation.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_projection_lifecycle.py tests/domain/test_projection_registry.py tests/infrastructure/test_falkor_atomic_projection_queue.py tests/infrastructure/test_falkor_atomic_projection_queue_live.py tests/infrastructure/test_projection_lifecycle_atomicity.py tests/infrastructure/test_projection_lifecycle_repository.py tests/test_projection_operator.py tests/test_projection_upgrade.py tests/test_runtime_extension_registry.py [157 passed, 45 skipped, 1 warning in 5.97s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "84cb03f67aaf6f9a1c28559dfc456949353ec1123ac0c5076762feb0ad29a0c9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A08",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F01",
+      "status": "open",
+      "summary": "Falkor retained computation lacks the quarantine exclusion Neo4j has (falkor_backend/projection_lifecycle_core.py:57-59 vs projection_lifecycle_reposi (src/menhir/infrastructure/falkor_backend/projection_lifecycle_core.py:57-59 (used by projection_lifecycle_defi) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F02",
+      "status": "open",
+      "summary": "publish_definition takes rows[0] without a uniqueness check (falkor_backend/projection_lifecycle_definition.py:95-109) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py:95-109) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F03",
+      "status": "open",
+      "summary": "rollback vs corruption classified by substring match on exception text (projection_lifecycle_pending.py:241-252) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py:241-252) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F04",
+      "status": "open",
+      "summary": "int() on corrupt stored current_version raises bare ValueError (definition.py:42,108) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_definition.py:42,108) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F05",
+      "status": "open",
+      "summary": "CLI docstring says Neo4j settings only (projection_ops.py:3-4) (src/menhir/cli/projection_ops.py:3-4) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F06",
+      "status": "open",
+      "summary": "__all__ leaks stdlib names in the facade (projection_lifecycle.py:54-102) (src/menhir/infrastructure/falkor_backend/projection_lifecycle.py:54-102) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F07",
+      "status": "open",
+      "summary": "dirty_target_in_transaction annotated as ProjectionWorkToken but returns _DeferredWorkToken (freshness.py:35-42,88) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py:35-42,88) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F08",
+      "status": "open",
+      "summary": "ProjectionFreshnessAssessment does not validate hash/derivation fields (domain/projection_lifecycle.py:156-182) (src/menhir/domain/projection_lifecycle.py:156-182) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F09",
+      "status": "open",
+      "summary": "Falkor reconcile_all_targets mutates non-retained rows then raises StaleProjectionWorkError, contradicting its \"single atomic statement\" comment (falk (src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py:247-303) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F10",
+      "status": "open",
+      "summary": "_resolve_retained_work mutates before validating the returned row (reconcile.py:118-169) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py:118-169) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F11",
+      "status": "open",
+      "summary": "definition_current_version returns 0 for NULL version and raw ValueError for non-numeric (retained.py:201-212; reads.py:229-240) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py:201-212) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F12",
+      "status": "open",
+      "summary": "Falkor quarantine has no epoch bump or logging (reconcile.py:22-48) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py:22-48) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F13",
+      "status": "open",
+      "summary": "_work_token_from_row int() truncates 1.9/True (encoding.py:46-73) (src/menhir/infrastructure/projection_lifecycle_repository_encoding.py:46-73, 98-113) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F14",
+      "status": "open",
+      "summary": "retained_work budget raise skipped on a short page (retained.py:92-98; reads.py:120-126) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py:92-98) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F15",
+      "status": "open",
+      "summary": "Falkor definition_summaries has no duplicate check (retained.py:214-251) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py:214-251) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F16",
+      "status": "open",
+      "summary": "quarantined_work/retained_work have no namespace fence and return target_json prefixes (retained.py:117-151) (src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py:117-151) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F17",
+      "status": "open",
+      "summary": "Neo4j quarantine logs the untruncated reason (reads.py:296,328-338) (src/menhir/infrastructure/projection_lifecycle_repository_reads.py:296, 328-338) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F18",
+      "status": "open",
+      "summary": "commit_tokens commits sequentially, a later stale token discards the earlier result list (services/projection_reconciliation.py:95-118) (src/menhir/services/projection_reconciliation.py:95-118) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F19",
+      "status": "open",
+      "summary": "freshness reads use bare int() on corrupt stored fields (projection_queue_reads.py:254,282-308,406,412) (src/menhir/infrastructure/projection_queue_reads.py:254, 282-284, 299-308, 406, 412) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F20",
+      "status": "open",
+      "summary": "duplicate ProjectionWorkState rows yield duplicate tokens (queue_reads.py:88-186) (src/menhir/infrastructure/projection_queue_reads.py:88-110, 112-186) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F21",
+      "status": "open",
+      "summary": "projection_operator never-raise contract broken for bad-typed input or backend errors (services/projection_operator.py:6-7,76,133,164) (src/menhir/services/projection_operator.py:6-7, 61-86, 89-102, 105-129, 132-138, 164) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F22",
+      "status": "open",
+      "summary": "list_definitions docstring claims 30-day dropout but the cleanup is write-triggered (operator:61-68; writes.py:69-71) (src/menhir/services/projection_operator.py:61-68) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F23",
+      "status": "open",
+      "summary": "publish leaves a previous-version row with generation < applied_generation untouched (writes.py:151-171) (src/menhir/infrastructure/projection_lifecycle_repository_writes.py:151-171) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F24",
+      "status": "open",
+      "summary": "ProjectionLifecycle Protocol omits five implemented operations (projection_lifecycle_types.py:16-77) (src/menhir/infrastructure/projection_lifecycle_types.py:16-77) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F25",
+      "status": "open",
+      "summary": "record_preparation_report stores unvalidated field types (writes.py:47-79), later crashes list_definitions (src/menhir/infrastructure/projection_lifecycle_repository_writes.py:47-79) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F26",
+      "status": "open",
+      "summary": "unscoped pending() lacks the quarantine filter the scoped read has (queue_reads.py:88-110) (src/menhir/infrastructure/projection_queue_reads.py:88-110) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F27",
+      "status": "open",
+      "summary": "assess_freshness ignores quarantine_generation (queue_reads.py:188-366) (src/menhir/infrastructure/projection_queue_reads.py:188-366) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F28",
+      "status": "open",
+      "summary": "_resolve_token catches only Stale* errors; a ProjectionLifecycleCorruptionError from migrate/retire propagates before self._after advances, so a poiso (src/menhir/services/projection_upgrade.py:244-245, 329-341) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F29",
+      "status": "open",
+      "summary": "no-policy branch ignores should_stop/budget (projection_upgrade.py:212-220) (src/menhir/services/projection_upgrade.py:212-220) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F30",
+      "status": "open",
+      "summary": "constructor trusts the published report (projection_upgrade.py:170-188) (src/menhir/services/projection_upgrade.py:170-188) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F31",
+      "status": "open",
+      "summary": "corruption retry loop does not check stop/deadline (:221-239) (src/menhir/services/projection_upgrade.py:221-239) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F32",
+      "status": "open",
+      "summary": "semantic_hash=None registrations are skipped silently (:111-115) (src/menhir/services/projection_upgrade.py:111-115) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F33",
+      "status": "open",
+      "summary": "budget_s=NaN never pauses (:213,255-256) (src/menhir/services/projection_upgrade.py:213, 255-256) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89/F34",
+      "status": "open",
+      "summary": "_after not checked for monotonic pages (:241-245) (src/menhir/services/projection_upgrade.py:241-245) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "1ee13d78-3cf6-4ed2-96bb-e0d6f95a1c89",
+  "reviewed_at": "2026-12-16T06:37:46Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.9 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.9",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Falkor lifecycle statements (projection_lifecycle_*) read only; FalkorDBLite not exercised.",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "CLI mounted via Typer app (projection_ops.py:19-23); `evaluate_projection` confirmed test-only per I1, not treated as production path. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F04, F07, F08, F11, F13, F21, F28, F29, F33.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F15, F23, F30.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02, F09, F10, F18, F29, F31.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F18, F28.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F04, F10, F11, F13, F19, F20, F23, F25, F27, F30, F34.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F16, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01, F09, F12, F15, F20, F24, F26.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`_queue` builds backend lifecycle from settings (projection_ops.py:34-45); commit timeout wired repo-default vs override (pending.py:70-71). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F14, F31, F33.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.9-L1/L3, S2.2.9-L2/L7, S2.2.9-L4/L5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06, F24.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05, F09, F14, F21, F22, F29, F31.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "`evaluate_projection`/`_validate_outcome` restrict lineage to the target's own input ids (projection.py:242-250). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F12, F17, F32.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text reads in lane files; `dirty_target_in_transaction` docstring requires queue-before-edit so erasure edits cannot commit without their fold (freshness.py:43-52). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value reads in lane files; `as_of` is passed through to the fold unchecked (projection.py:301), which is the extension's contract. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

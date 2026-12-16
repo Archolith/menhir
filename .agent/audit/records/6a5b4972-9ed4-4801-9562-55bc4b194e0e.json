@@ -1,0 +1,268 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "fca6f543c496f2c2fd3db148069dddf3940665c0",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "fa532cf59f4c8e3cd68ef64fd141f350eb7ef48a",
+        "path": "src/menhir/infrastructure/scalar_projection_materializer.py"
+      },
+      {
+        "blob": "f7bc72c1e0cc9db1e82909d1a651f08a0072ac9c",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "7a27f8c84ff1fce27fadbf51667a2bc8d75d07bf",
+        "path": "src/menhir/infrastructure/view_models_scalar.py"
+      },
+      {
+        "blob": "f3a077c30d76595e53fef3493520afc67dbcaecb",
+        "path": "src/menhir/infrastructure/view_query_repository.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "969ded9055881604842f64ea5bb1c5f8094518df",
+        "path": "src/menhir/services/scalar_state_service_rebuild.py"
+      },
+      {
+        "blob": "ee5d8a908e33174aaff2b0fce0c93705fa670fea",
+        "path": "src/menhir/services/scalar_state_service_repair.py"
+      },
+      {
+        "blob": "d80b5a89db8067e2a1cd93f109b763fe0e3b7180",
+        "path": "src/menhir/services/scalar_view_items.py"
+      },
+      {
+        "blob": "5b5d16032a573a919748a9a2afaa021d8e96d3b9",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "1700a7782b887fdfe26a456c9b8b735d3ee2bb92",
+        "path": "tests/test_legacy_timeline_view_repository.py"
+      },
+      {
+        "blob": "d2d7f9685f2c79cb73cf60490ff3ada8a7f480c4",
+        "path": "tests/test_scalar_view_keyword_index_live.py"
+      },
+      {
+        "blob": "a1147ef685661cb90ca84f13c4592e6ec7c8475d",
+        "path": "tests/test_scalar_view_supersession_live.py"
+      },
+      {
+        "blob": "bf1b658d61ecc179336d6bde3cb93f23dabce7d5",
+        "path": "tests/test_view_audience_visibility.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/view_models.py",
+      "src/menhir/infrastructure/view_repository.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_legacy_timeline_view_repository.py tests/test_scalar_view_keyword_index_live.py tests/test_scalar_view_supersession_live.py tests/test_view_audience_visibility.py [11 passed, 5 skipped, 1 warning in 1.81s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "c76e4276117fd19e3d1a3437809c9eef4a05dfb021b2bbddab36c8b85f22816e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F01",
+      "status": "open",
+      "summary": "list_scalar_history_entries joins TurnEvidence by turn_id with no namespace fence or LIMIT 1 (scalar_view_repository.py:727-732) (src/menhir/infrastructure/scalar_view_repository.py:727-732) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F02",
+      "status": "open",
+      "summary": "fetch_current_scalar_view_for_slot binds raw attribute/scope/unit while stored slots are strip+lower (scalar_view_repository.py:276-295) (src/menhir/infrastructure/scalar_view_repository.py:276-295) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F03",
+      "status": "open",
+      "summary": "draw_scalar_history_entries / draw_scalar_state_provenance_edges skip missing assertion ids silently (src/menhir/infrastructure/scalar_view_repository.py:679-694 (and 221-257)) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F04",
+      "status": "open",
+      "summary": "list_counters/list_metrics/list_views and retire_counters_superseded_by_scalar match group_id/namespace exactly, not both default spellings (view_quer (src/menhir/infrastructure/view_query_repository.py:74-94, 221-242, 246-286) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F05",
+      "status": "open",
+      "summary": "_fetch_current LIMIT 1 without ORDER BY hides duplicate currents (:98-109) (src/menhir/infrastructure/scalar_view_repository.py:98-109) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F06",
+      "status": "open",
+      "summary": "recallable=bool(recallable) coerces truthy non-bools to RECALL audience (:545) (src/menhir/infrastructure/scalar_view_repository.py:545) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F07",
+      "status": "open",
+      "summary": "list_* limits not clamped (view_query_repository.py:80,240,285) (src/menhir/infrastructure/view_query_repository.py:80, 240, 285) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "6a5b4972-9ed4-4801-9562-55bc4b194e0e/F08",
+      "status": "open",
+      "summary": "ScalarHistoryKind duplicates ScalarStateKind _slot (src/menhir/infrastructure/view_models_scalar.py:136-162 and 262-285) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "6a5b4972-9ed4-4801-9562-55bc4b194e0e",
+  "reviewed_at": "2026-12-16T06:37:43Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.7 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.7",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points exist on the mixins and are exercised by the listed live tests. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Provenance/history redraws are single statements (lines 221-249, 679-692); authoritative writes bypass LWW as claimed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Retire-in-place and redraw-on-rebuild are crash-repairable; partial-draw silence is finding #3 (integrity). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Native/FalkorDB visibility branching is present in `_fetch_current` and `list_views`; no dialect disagreement found in-lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "KINDS registration and `record()` live outside this lane's owned files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.7/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "User-foundation and newer-assertion reads (372-443) match I14 as written. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Bounded reads return total/next_offset; no sensitive logging added in-lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No erasing_ops check is visible in these files; contributor `turn_text` is an operator inspection surface (299-370), erasure enforcement not verifiable in-lane.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.7/L10. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

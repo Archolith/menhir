@@ -1,0 +1,235 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d5c3ce3271b90a920a0a7a38cc06b0825561a95a",
+        "path": "src/menhir/cli/ingest_apply.py"
+      },
+      {
+        "blob": "1ccbef9dd471d34fbb32c1fa781fcf27e6007726",
+        "path": "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"
+      },
+      {
+        "blob": "16a69caf3873ba80df3bddb346448367a520a7d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter.py"
+      },
+      {
+        "blob": "2717666cdc01eef7e996e0391a05fe5170f39d30",
+        "path": "src/menhir/infrastructure/view_projection_repair.py"
+      },
+      {
+        "blob": "84b9f36beb84bd8ff988c97611b5e154a6651827",
+        "path": "src/menhir/services/ingest_apply_projections.py"
+      },
+      {
+        "blob": "6f7f23d6b2ae224d277c3014eb8234cbd1c350cc",
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py"
+      },
+      {
+        "blob": "215fdf91752cd4e3ea6fbd4822f6a457fa5313ab",
+        "path": "src/menhir/services/view_projection_repair.py"
+      },
+      {
+        "blob": "91fffaea03d3616498a32c46a321f9e07cb0a242",
+        "path": "tests/test_ingest_apply_projections.py"
+      },
+      {
+        "blob": "6c213c5e7f1dc389bd276a850aebb343bb8998fc",
+        "path": "tests/test_ingest_apply_projections_live.py"
+      },
+      {
+        "blob": "b59d73ae044f003a288c148fa80dd883ee495e6a",
+        "path": "tests/test_view_projection_repair.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/ingest_apply.py",
+      "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_ingest_apply_projections.py tests/test_ingest_apply_projections_live.py tests/test_view_projection_repair.py [50 passed, 7 skipped, 1 warning in 2.39s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "5941716ebc26860bcd8fdce6c485082e6365f7d57e52273a3072e5b23274d9d6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F01",
+      "status": "open",
+      "summary": "claim query stamps claimed_namespace and returned namespace from r.namespace only, while namespace_key falls back to source (view_projection_repair.py (src/menhir/infrastructure/view_projection_repair.py:159-187,196-202) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F02",
+      "status": "open",
+      "summary": "_dispatch rebuilds Views before the fence check, consolidation does not check erasing state (services/view_projection_repair.py:150-168) (src/menhir/services/view_projection_repair.py:150-168,202-212); related #927 [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F03",
+      "status": "open",
+      "summary": "Falkor receipt producer leaves r._created, no batching, no timeout (falkor_backend/repairs_and_bindings.py:84-164) (src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py:84-164) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F04",
+      "status": "open",
+      "summary": "release failure logged without exc_info (service:135-142) (src/menhir/services/view_projection_repair.py:135-142) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F05",
+      "status": "open",
+      "summary": "non-GONI exception from _transition strands remaining claims until lease expiry (service:109-127) (src/menhir/services/view_projection_repair.py:109-127) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "1b548c13-b148-49f0-b94d-4aae07ac8cee/F06",
+      "status": "open",
+      "summary": "module header says the repair repository is not wired into the always-on runtime and the GONI comment says the claim stays leased, while scheduler_tas (src/menhir/infrastructure/view_projection_repair.py:3-6); duplicate of #1276"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "1b548c13-b148-49f0-b94d-4aae07ac8cee",
+  "reviewed_at": "2026-12-16T06:37:44Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.8 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.8",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Wired via consolidation pass (scheduler_tasks_consolidate.py:221-235), memory adapter (memory_graph_adapter.py:314-325) and ingest-apply CLI (cli/ingest_apply.py:247-303); both backends expose view_projection_repairs(). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "CAS claim, token/lease/fence/identity-gated completion and terminal exclusion all present as stated in I1/I2/I6-I9. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Dummy lock write + eligibility re-read (infra:150-155), random token per claim (174), conditional transitions; no competing-writer defect found beyond finding 3. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Settings flow CLI -> fold_settings -> manifest/identity -> rebuilder as_of (cli:254-282, projections:61-66,260-267). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.8/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Single dispatch/transition policy in service; backend duplication is the known Neo4j/Falkor mirror pattern. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.8/L7. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.8/L7. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

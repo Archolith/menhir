@@ -1,0 +1,421 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "60b47eaae104113f80a8078ab55de4500045afff",
+        "path": "src/menhir/domain/count_decide.py"
+      },
+      {
+        "blob": "f27b3dfc5efaf564763e1e1409409fa5952c4010",
+        "path": "src/menhir/domain/count_match.py"
+      },
+      {
+        "blob": "343579e17586d776f0a84533eb20733dbe1089c0",
+        "path": "src/menhir/infrastructure/count_decision_repository.py"
+      },
+      {
+        "blob": "b3675d78dadbf5ca7f05a47e719eee8ded6c7772",
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py"
+      },
+      {
+        "blob": "fa32b69ed9591ee8d440d6c3e37975ea119218ff",
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py"
+      },
+      {
+        "blob": "d1c2fc662080a46d0c8a2cd1f1a443aca8d49276",
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py"
+      },
+      {
+        "blob": "26eda09023ca73a40ca6c66d00ea1bbe0b215e7b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_counting.py"
+      },
+      {
+        "blob": "c3f3bc939c619810afcc346b1b56e80b27d8ab9d",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_claims.py"
+      },
+      {
+        "blob": "15c4be6b5a67f382ad272ccebcaf6f9d43019e32",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py"
+      },
+      {
+        "blob": "45637115e6196c42e2a124ab2fcaf55e3a94e48c",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_occurrences.py"
+      },
+      {
+        "blob": "a5c82034d936e19e27c5cb9c7444601f78774a48",
+        "path": "src/menhir/services/counting_consolidation.py"
+      },
+      {
+        "blob": "48090f58d1a4d41e92a5cece8f49929d6d89d0fd",
+        "path": "src/menhir/services/counting_consolidation_core.py"
+      },
+      {
+        "blob": "3707384e32c4439d4ddb651afa3eab38c275bf21",
+        "path": "src/menhir/services/counting_consolidation_decide.py"
+      },
+      {
+        "blob": "9a7a802f5b2995fc30928c449b6e84b88ccbc3b3",
+        "path": "src/menhir/services/counting_consolidation_rebuild.py"
+      },
+      {
+        "blob": "1060adea429a264b3bc4cf7c4e567b6e6c6c5fb4",
+        "path": "src/menhir/services/counting_consolidation_run.py"
+      },
+      {
+        "blob": "176c870803eeabdd807c06dd322598772992fcd8",
+        "path": "tests/test_count_decide_live.py"
+      },
+      {
+        "blob": "bad754519ea46e53eb4c3e5bc5ce7f1b0c347e7a",
+        "path": "tests/test_count_decision_live.py"
+      },
+      {
+        "blob": "68519510e01281985263cbc643072bf338fd05f3",
+        "path": "tests/test_count_match_bridges.py"
+      },
+      {
+        "blob": "74e40274ed7b049ccca4b0038e1c421d48a6d03f",
+        "path": "tests/test_count_match_decide.py"
+      },
+      {
+        "blob": "731ba2b4de2e89c9a252ec1271ec31831b886059",
+        "path": "tests/test_count_match_fold.py"
+      },
+      {
+        "blob": "2d7d862d58e97c3cebcd77939415834e3a2a5abf",
+        "path": "tests/test_count_match_history.py"
+      },
+      {
+        "blob": "f6c8fdd2a15b4cbacbf373445da0d66c6bcf5700",
+        "path": "tests/test_count_match_pending_sweep.py"
+      },
+      {
+        "blob": "4058f5b8a16f5ea11aa763eea5232118300b2c72",
+        "path": "tests/test_count_match_related.py"
+      },
+      {
+        "blob": "d9143eb6d73180278477aa53a4e4279d74002ac9",
+        "path": "tests/test_count_match_runner.py"
+      },
+      {
+        "blob": "93d0dc04cc279218179ee91d920a2f0bab6621bd",
+        "path": "tests/test_count_match_span_and_gate.py"
+      },
+      {
+        "blob": "6d42ef917c991ccaa0e2b0792499eb9c8dca1848",
+        "path": "tests/test_count_match_surface.py"
+      },
+      {
+        "blob": "6e8da4771976e5adda22e7a2ecf4f01e117fad5c",
+        "path": "tests/test_count_match_surface_live.py"
+      },
+      {
+        "blob": "55c6c69024c06ba16fe1a0fde20f71251801c884",
+        "path": "tests/test_count_pending_namespaces_live.py"
+      },
+      {
+        "blob": "a05b0ec9b9637c9439ac84f84dcd14047bf92512",
+        "path": "tests/test_counting_consolidation.py"
+      },
+      {
+        "blob": "b8ede9ab443e43777dc940dd409137efda7edb34",
+        "path": "tests/test_counting_correctness_3a.py"
+      },
+      {
+        "blob": "24f3c4c05715df2ae5a7bb849859654ffe43a745",
+        "path": "tests/test_counting_cursor_live.py"
+      },
+      {
+        "blob": "792b782cdacfe8ce2784261aa99179eb20c290e7",
+        "path": "tests/test_counting_extract_v2.py"
+      },
+      {
+        "blob": "46a96c358e11a900134d6a4ec0a61442e13741a2",
+        "path": "tests/test_counting_extraction.py"
+      },
+      {
+        "blob": "ff2c6055152f256672d01102b36e33d58c6eb795",
+        "path": "tests/test_counting_fence_live.py"
+      },
+      {
+        "blob": "1d47c8b26bc08a1aae92e19b217da7d2b1f24828",
+        "path": "tests/test_counting_occurrence_fields.py"
+      },
+      {
+        "blob": "78677ba57f76d566541da5197eadc6e9b75bec62",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "ac5f57396f428f63575c470f06a142f66cfbf61b",
+        "path": "tests/test_counting_reversion_live.py"
+      },
+      {
+        "blob": "3f9d4c389b71563d758ce506691ddb9dfce40214",
+        "path": "tests/test_counting_reversion_safety.py"
+      },
+      {
+        "blob": "0e5c827dfdcd6e7e79d85b683f7a0642db380f49",
+        "path": "tests/test_counting_review_fixes_3a.py"
+      },
+      {
+        "blob": "e513bbab8e8c233a6dc68e84b1a8c6db46f82a40",
+        "path": "tests/test_counting_review_fixes_live.py"
+      },
+      {
+        "blob": "ecf24a6aa0541d14eda9b26dbdd767d27bb39e78",
+        "path": "tests/test_counting_subject_echo.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/domain/scalar_history.py",
+      "src/menhir/domain/scalar_state_fold.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/typed_scalar_persistence.py",
+      "src/menhir/services/typed_scalar_rules_binding.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_count_decide_live.py tests/test_count_decision_live.py tests/test_count_match_bridges.py tests/test_count_match_decide.py tests/test_count_match_fold.py tests/test_count_match_history.py tests/test_count_match_pending_sweep.py tests/test_count_match_related.py tests/test_count_match_runner.py tests/test_count_match_span_and_gate.py tests/test_count_match_surface.py tests/test_count_match_surface_live.py tests/test_count_pending_namespaces_live.py tests/test_counting_consolidation.py tests/test_counting_correctness_3a.py tests/test_counting_cursor_live.py tests/test_counting_extract_v2.py tests/test_counting_extraction.py tests/test_counting_fence_live.py tests/test_counting_occurrence_fields.py tests/test_counting_recall_authority_only.py tests/test_counting_reversion_live.py tests/test_counting_reversion_safety.py tests/test_counting_review_fixes_3a.py tests/test_counting_review_fixes_live.py tests/test_counting_subject_echo.py [377 passed, 50 skipped, 2 warnings in 18.72s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "190a1e1f7c7e5799897e6137dfe2458ba1100e1be7bfce32463b0bb64a3bc9d5"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F01",
+      "status": "open",
+      "summary": "`_counted` vs status_of diverge for perceiver_version='' with NULL count_status (count_decision_repository.py:47-51) (src/menhir/infrastructure/count_decision_repository.py:47-51) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F02",
+      "status": "open",
+      "summary": "Neo4j cosine probe uses (1+raw)/2 against COSINE_MIN=0.85 while runner page pairs use raw cosine (counting_consolidation_decide.py:20-24) (src/menhir/infrastructure/count_decision_repository.py:212-213) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F03",
+      "status": "open",
+      "summary": "cosine_related_counted requires count_status='counted', excluding NULL-status pre-match rows that `_counted` includes (:208) (src/menhir/infrastructure/count_decision_repository.py:208) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F04",
+      "status": "open",
+      "summary": "pending_decision_namespaces reads only a.namespace (:269-276) (src/menhir/infrastructure/count_decision_repository.py:269-276) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F05",
+      "status": "open",
+      "summary": "counted_occurrences_for_subjects has no production caller, global LIMIT starves subjects (src/menhir/infrastructure/count_decision_repository.py:148-154) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F06",
+      "status": "open",
+      "summary": "header/I11 doc says repeat-only swaps but same_event also swaps (count_decide.py:270-275) (src/menhir/domain/count_decide.py:10-11, 270-275) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F07",
+      "status": "open",
+      "summary": "cosine_related_counted matches value_kind exactly vs lowercased in token probe (:208) (src/menhir/infrastructure/count_decision_repository.py:208) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F08",
+      "status": "open",
+      "summary": "CountingConsolidationGraph protocol omits match/count_match kwargs callers pass (counting_consolidation_core.py:157-175) (src/menhir/services/counting_consolidation_core.py:157-163, 173-175) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F09",
+      "status": "open",
+      "summary": "_rebuild_page has no per-subject try/except (counting_consolidation_rebuild.py:82-101), unlike _rebuild_subjects (src/menhir/services/counting_consolidation_rebuild.py:82-101); related #928 [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F10",
+      "status": "open",
+      "summary": "_rebuild_incomplete treats non-dict result as success while _rebuild_succeeded treats it as failure (rebuild.py:12-18) (src/menhir/services/counting_consolidation_rebuild.py:12-18, 75, 96, 144-147) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F11",
+      "status": "open",
+      "summary": "decide path rebuilds every candidate subject, not only those with decisions (decide.py:81,175) (src/menhir/services/counting_consolidation_decide.py:81, 175-186) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F12",
+      "status": "open",
+      "summary": "claim fields read before the release-guarding try (run.py:157-186) (src/menhir/services/counting_consolidation_run.py:157-186) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F13",
+      "status": "open",
+      "summary": "sweep create-only marker scans all current occurrences, unbounded (occurrences.py:164-177) (src/menhir/infrastructure/turn_evidence_repository_occurrences.py:164-177) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F14",
+      "status": "open",
+      "summary": "private _rebuild_succeeded imported cross-module inside functions (src/menhir/services/counting_consolidation_rebuild.py:16, 70, 88) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd/F15",
+      "status": "open",
+      "summary": "nonce while-loop has no bound (run.py:56-61) (src/menhir/services/counting_consolidation_run.py:56-61) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s2-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "71d3cc44-409d-4f4b-a06e-f48b0857b5cd",
+  "reviewed_at": "2026-12-16T06:37:40Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.5 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Fence re-checks before writes (decide.py:155-161, occurrences.py:125-128) and skip-unless-redecide (decide.py:77) prevent the forbidden transitions; lane claims dropped on verification: S2.2.5-L1/L1. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Renew-as-check `_fence` (run.py:172-179) plus in-statement fence checks guard stale writes; claim release is in `finally` (run.py:351-358); lane claims dropped on verification: S2.2.5-L1/L5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F09, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F04, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "All lane reads/writes are tenant-scoped except the deliberately unscoped namespace listing (finding #6 is misattribution, not disclosure); no raw text in lane logs. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F03, F07, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`memory_graph_adapter_counting.py` passes run/incarnation/epoch through unchanged on every fenced delegate. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F05, F11, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Decide rules require same-subject, in-set, counted-root targets before any repeat/same_event is stored. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Fence loss is distinguishable (`fence_ok`, `CountingFenceLost`); no sensitive payloads logged in lane files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No erasure-marker check exists in the lane files; the decide prompt's quote text is built in `count_decide.py:82` from stored spans, but erasure honouring lives outside this lane.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No `valid_at <= now` bound is applied in the lane files; fold-side bounding is outside this lane.",
+      "verdict": "not_run"
+    }
+  ]
+}
