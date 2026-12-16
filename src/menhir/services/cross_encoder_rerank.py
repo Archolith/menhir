@@ -11,11 +11,14 @@ Evidence and plan:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import math
 import os
 import threading
+import time
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -206,6 +209,7 @@ def resolve_threads(setting: int, *, limit: float | None, cpus: int) -> int | No
 
 _thread_setting = 0
 _auto_threads: list[int | None] = []  # memo for setting 0: the cgroup is read once per process
+_STATE_LOCK = threading.Lock()  # guards _auto_threads and _warned
 
 
 def configure_threads(setting: int) -> None:
@@ -217,9 +221,10 @@ def configure_threads(setting: int) -> None:
 def current_threads() -> int | None:
     if _thread_setting > 0:
         return _thread_setting
-    if not _auto_threads:
-        _auto_threads.append(resolve_threads(0, limit=cgroup_cpu_limit(), cpus=visible_cpus()))
-    return _auto_threads[0]
+    with _STATE_LOCK:
+        if not _auto_threads:
+            _auto_threads.append(resolve_threads(0, limit=cgroup_cpu_limit(), cpus=visible_cpus()))
+        return _auto_threads[0]
 
 
 _CACHE: dict[tuple[str, str, int | None], PairScorer] = {}
@@ -229,6 +234,7 @@ _SCORE_SLOT = threading.BoundedSemaphore(1)
 
 def load_reranker(model_dir: str, device: str = "auto") -> PairScorer:
     """Load (once per model_dir, device and thread count) a pinned reranker, or raise RerankUnavailable."""
+    model_dir = (model_dir or "").strip()  # blank or whitespace means "not set"
     threads = current_threads()
     key = (str(Path(model_dir).resolve()) if model_dir else "", device, threads)
     with _LOCK:
@@ -277,12 +283,24 @@ def load_reranker(model_dir: str, device: str = "auto") -> PairScorer:
         if getattr(session, "_model_bytes", None) is not None:
             session._model_bytes = None
         tokenizer = tokenizer_cls.from_str(tok_bytes.decode("utf-8"))
-        tokenizer.enable_truncation(MAX_LENGTH, strategy="only_second")
+        # longest_first, not only_second: only_second raises TruncationError when the query alone
+        # exceeds MAX_LENGTH, which degraded the whole recall. With a short query the result is the
+        # same (the passage is the longer side and is the one trimmed).
+        tokenizer.enable_truncation(MAX_LENGTH, strategy="longest_first")
         tokenizer.no_padding()
+        # The providers ORT actually activated, not the ones requested: it can build a session
+        # on CPU alone (missing CUDA libraries) without raising.
+        get_providers = getattr(session, "get_providers", None)
+        active = list(get_providers()) if callable(get_providers) else list(providers)
+        device_in_use = "cuda" if active and active[0] == "CUDAExecutionProvider" else "cpu"
+        if providers[0] == "CUDAExecutionProvider" and device_in_use != "cuda":
+            logging.getLogger(__name__).warning(
+                "recall rerank: CUDA was requested (%s) but the session runs on %s; scoring on cpu",
+                device, active)
         scorer = OnnxCrossEncoder(
             session=session, tokenizer=tokenizer,
             input_names=frozenset(i.name for i in session.get_inputs()),
-            label=label, device="cuda" if providers[0] == "CUDAExecutionProvider" else "cpu",
+            label=label, device=device_in_use,
         )
         _CACHE[key] = scorer
         logging.getLogger(__name__).info(
@@ -296,9 +314,11 @@ def threads_label(threads: int | None) -> str:
 
 def candidate_text(name: str | None, summary: str | None, content: str | None) -> str:
     """The text the reranker reads: ``name: summary`` as in the R1 evaluation."""
-    body = (summary or content or "").strip()
-    head = (name or "").strip()
+    body = str(summary or content or "").strip()  # str(): metadata is not always a string
+    head = str(name or "").strip()
     if head and body:
+        if head == body:  # OBSERVATION / SCALAR_AUTHORITY: name and content are the same text
+            return head
         return f"{head}: {body}"
     return head or body
 
@@ -311,6 +331,26 @@ def sigmoid(value: float) -> float:
 
 
 _warned: set[str] = set()
+_loop_slots: weakref.WeakKeyDictionary[Any, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def warn_once(message: str) -> None:
+    """Log ``message`` as a warning the first time this process sees it."""
+    with _STATE_LOCK:
+        if message in _warned:
+            return
+        _warned.add(message)
+    logging.getLogger(__name__).warning("%s", message)
+
+
+def _scoring_slot() -> asyncio.Lock:
+    """The scoring slot for the running event loop (an asyncio lock must not cross loops)."""
+    loop = asyncio.get_running_loop()
+    with _STATE_LOCK:
+        lock = _loop_slots.get(loop)
+        if lock is None:
+            lock = _loop_slots[loop] = asyncio.Lock()
+        return lock
 
 
 async def rerank_scores(
@@ -322,39 +362,50 @@ async def rerank_scores(
     model_dir: str,
     device: str,
     loader: Any = None,
+    timeout_s: float | None = None,
 ) -> tuple[dict[str, float] | None, str | None]:
     """Cross-encoder logits for the first ``top_n`` candidates and no note, or ``(None, note)`` on failure.
 
     A failure never breaks recall: the caller keeps the RRF floor for that call.
     """
-    import asyncio
-
     head = list(candidates)[:max(0, top_n)]
     if not head:
         return {}, None
-    texts = [
-        candidate_text(
-            getattr(c, "name", None),
-            (metadata_by_uuid.get(getattr(c, "uuid", "")) or {}).get("summary"),
-            getattr(c, "content", None),
-        )
-        for c in head
-    ]
     load = loader or load_reranker
 
-    def _run() -> list[float]:
+    def _run(texts: list[str]) -> list[float]:
         # Load in the worker too: a cold load hashes ~90 MB and builds a session.
         return load(model_dir, device).score(query, texts)
 
+    async def _scored(texts: list[str]) -> list[float]:
+        # The slot is taken on the event loop, before a worker thread is spent: recalls waiting
+        # for the scorer queue here instead of each holding a default-executor thread.
+        async with _scoring_slot():
+            return await asyncio.to_thread(_run, texts)
+
     try:
-        logits = await asyncio.to_thread(_run)
+        # Everything that touches candidate data or the scores stays inside the degradation
+        # boundary: odd metadata or a short score list must degrade to the floor, not fail recall.
+        texts = [
+            candidate_text(
+                getattr(c, "name", None),
+                (metadata_by_uuid.get(getattr(c, "uuid", "")) or {}).get("summary"),
+                getattr(c, "content", None),
+            )
+            for c in head
+        ]
+        if timeout_s:
+            logits = await asyncio.wait_for(_scored(texts), timeout_s)
+        else:
+            logits = await _scored(texts)
+        if len(logits) != len(head):
+            raise ValueError(f"{len(logits)} scores for {len(head)} candidates")
+        return {c.uuid: float(s) for c, s in zip(head, logits)}, None
     except Exception as exc:  # noqa: BLE001 - rerank must degrade to the floor, never fail recall
-        message = f"{type(exc).__name__}: {exc}"
-        if message not in _warned:
-            _warned.add(message)
-            logging.getLogger(__name__).warning("recall rerank unavailable, floor applied: %s", message)
+        warn_once(f"recall rerank unavailable, floor applied: {type(exc).__name__}: {exc}")
+        if isinstance(exc, TimeoutError) and timeout_s:
+            return None, f"rerank timed out after {timeout_s:g}s; RRF floor applied"
         return None, f"rerank unavailable ({type(exc).__name__}); RRF floor applied"
-    return {c.uuid: float(s) for c, s in zip(head, logits)}, None
 
 
 def order_by_rerank(scored: Sequence[Any], scores: dict[str, float]) -> list[Any]:
@@ -365,6 +416,8 @@ def order_by_rerank(scored: Sequence[Any], scores: dict[str, float]) -> list[Any
     """
     from dataclasses import replace
 
+    # A NaN or infinite score has no place in the order (NaN breaks sorting): treat it as unscored.
+    scores = {uuid: s for uuid, s in scores.items() if math.isfinite(s)}
     ranked = sorted(
         (item for item in scored if item.uuid in scores),
         key=lambda item: -scores[item.uuid],
@@ -394,7 +447,7 @@ def preload_for_settings(settings: Any) -> PairScorer | None:
                 "is off; recall keeps the RRF floor"
             )
         return None
-    return load_reranker(settings.recall_rerank_model_dir, settings.recall_rerank_device)
+    return load_reranker(str(settings.recall_rerank_model_dir).strip(), settings.recall_rerank_device)
 
 
 def fetch_pinned_model(
@@ -503,7 +556,36 @@ _fetch_thread: threading.Thread | None = None
 _fetch_targets: list[Any] = []
 
 
-def start_model_fetch(settings: Any, target: Any) -> threading.Thread | None:
+MAX_FETCH_ATTEMPTS = 3  # boot fetch plus two later retries
+FETCH_RETRY_BACKOFF_S = 60.0  # times the attempt number
+_now = time.monotonic
+# id(target) -> (reference to target, settings, attempts made, earliest next attempt)
+_fetch_retries: dict[int, tuple[Any, Any, int, float]] = {}
+
+
+def _ref(target: Any) -> Any:
+    try:
+        return weakref.ref(target)
+    except TypeError:
+        return lambda: target
+
+
+def retry_model_fetch_if_due(target: Any) -> bool:
+    """Start another background fetch for ``target`` when an earlier one failed for a transient
+    reason, the backoff has passed and none is running. Called from recall, so a boot-time
+    download failure no longer disables rerank until restart. Bounded by MAX_FETCH_ATTEMPTS."""
+    with _FETCH_LOCK:
+        entry = _fetch_retries.get(id(target))
+        if entry is None or entry[0]() is not target:
+            return False
+        if _fetch_thread is not None or _now() < entry[3]:
+            return False
+        del _fetch_retries[id(target)]
+        _, settings, attempts, _ = entry
+    return start_model_fetch(settings, target, _attempt=attempts + 1) is not None
+
+
+def start_model_fetch(settings: Any, target: Any, *, _attempt: int = 1) -> threading.Thread | None:
     """Long-running servers: fetch and load the pinned model in the background, then set
     ``target.rerank_model_dir`` so recall starts reranking. Boot never waits on the network;
     until then, and on any failure, recall keeps the RRF floor. Returns the thread, or None
@@ -524,15 +606,20 @@ def start_model_fetch(settings: Any, target: Any) -> threading.Thread | None:
     cache_dir = cache_dir_for_settings(settings)
     log = logging.getLogger(__name__)
 
+    resolved_device = device  # replaced by the scorer's device once it has loaded
+
     def fetch_and_load(force: bool) -> str:
+        nonlocal resolved_device
         model_dir = fetch_pinned_model(
             local_files_only=False, force_download=force, cache_dir=cache_dir)
-        load_reranker(model_dir, device)
+        scorer = load_reranker(model_dir, device)
+        resolved_device = str(getattr(scorer, "device", device))
         return model_dir
 
     def run() -> None:
         global _fetch_thread
         model_dir = ""
+        retryable = False
         try:
             try:
                 model_dir = fetch_and_load(False)
@@ -543,18 +630,25 @@ def start_model_fetch(settings: Any, target: Any) -> threading.Thread | None:
                 model_dir = fetch_and_load(True)
         except RerankUnavailable as exc:
             log.warning("recall rerank model unavailable, recall keeps the RRF floor: %s", exc)
+            retryable = not isinstance(exc, RerankDigestMismatch)  # a pin failure is final
         except Exception as exc:  # never let a background fetch take the server down
             log.warning("recall rerank model fetch failed (%s); recall keeps the RRF floor",
                         type(exc).__name__)
+            retryable = True
         with _FETCH_LOCK:
             # Set only after a verified load, so recall never sees a dir that cannot load.
             for waiting in _fetch_targets:
                 if model_dir:
                     waiting.rerank_model_dir = model_dir
+                elif retryable and _attempt < MAX_FETCH_ATTEMPTS:
+                    # A transient failure must not disable rerank for the process: recall asks
+                    # again through retry_model_fetch_if_due once the backoff has passed.
+                    _fetch_retries[id(waiting)] = (
+                        _ref(waiting), settings, _attempt, _now() + FETCH_RETRY_BACKOFF_S * _attempt)
             _fetch_targets.clear()
             _fetch_thread = None
         if model_dir:
-            log.info("recall rerank ready: %s on %s, %s", PINNED_REPO, device,
+            log.info("recall rerank ready: %s on %s, %s", PINNED_REPO, resolved_device,
                      threads_label(current_threads()))
             mount = tmpfs_mount_for(model_dir)
             if mount is not None:

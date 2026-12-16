@@ -1,3 +1,16 @@
+## 2026-12-16 - Fix: cross-encoder rerank degrades instead of failing recall (S3 audit C6)
+
+- When rerank scores no candidate with a finite logit (or `rerank_top_n <= 0`), recall falls back to the oracle-only ranking instead of capping results with a false "reranked" note. NaN or infinite scores are treated as unscored in both rerank orderings.
+- Text building and score casting now sit inside rerank's degradation boundary, so odd metadata or a short score list degrades to the RRF floor. Queries longer than 512 tokens are truncated (`longest_first`) instead of failing the rerank.
+- The scoring slot is taken on the event loop before a worker thread is used, and server startup preloads the model in a worker thread, not on the loop.
+- The reported rerank device is the provider ONNX Runtime actually activated; a CUDA request that ends up on CPU logs a warning.
+- A blank `MENHIR_RECALL_RERANK_MODEL_DIR` is treated as unset everywhere. Invalid `recall_rerank_device` or `recall_rerank_threads` values fail at settings load, before any download.
+- A transient boot-time model download failure is retried from recall (60 s backoff per attempt, 3 attempts in all); a digest mismatch is not retried. The ready log names the resolved device.
+- In the `oracle_combined` ordering, `final_score` no longer rises down the list, so context dedup keeps the higher-ranked duplicate.
+- The CLI hook gives rerank a 4 s budget, so a cold CPU rerank keeps unreranked context instead of losing all of it. The worker thread still runs to completion before the hook exits.
+- `candidate_text` no longer repeats the text when name and content are the same.
+- Not changed: the recall_rerank_* and `recall_ranking_strategy` knobs are not in `feature_flags.py`, because the registry test admits only settings read outside the settings model.
+
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 
 - A flagged ingest now flags the Graphiti twin too, and `flag_memory`/`unflag_memory` act on both twins of an episode.

@@ -6,6 +6,7 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import replace
 from typing import Any
 from menhir.domain.recall import WardenExecutionStatus, ScoredMemory
@@ -174,7 +175,8 @@ class RecallFrontierMixin:
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 incoming = {s.uuid: i for i, s in enumerate(scored)}
                 scored_ids = {
-                    cid for cid, r in rerank_results.items() if getattr(r, "log_odds", None) is not None
+                    cid for cid, r in rerank_results.items()
+                    if getattr(r, "log_odds", None) is not None and math.isfinite(r.log_odds)
                 }
                 result = sorted(
                     scored,
@@ -184,6 +186,16 @@ class RecallFrontierMixin:
                         incoming[s.uuid],
                     ),
                 )
+                # F06: rewrite final_score with a running minimum so final_score is non-increasing
+                # in rank order. Smaller than changing ContextBuilderService._deduplicate.
+                running_min = None
+                result = [
+                    replace(
+                        s,
+                        final_score=(running_min := s.final_score if running_min is None else min(running_min, s.final_score)),
+                    )
+                    for s in result
+                ]
             elif tuning.enable_oracle_ranking:
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 result = _blend_oracle_order(
