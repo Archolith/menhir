@@ -1,0 +1,500 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "ae6f2d33d0dc00ef1ce52eb7723f9ebcb0626e50",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "a0b119a6d60a3faa9468f1bf2c63e2f1e0a0447d",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "53e45c4e1e436906841f380ce75e2149191be8fe",
+        "path": "src/menhir/config/settings_helpers.py"
+      },
+      {
+        "blob": "88b39b922fd36ef78158e152ebbe864b7da8e811",
+        "path": "src/menhir/core/backend_runtime_admin_ops.py"
+      },
+      {
+        "blob": "9145861fec26b1dc837f9d5011177fe8f07fe9b9",
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py"
+      },
+      {
+        "blob": "cf41d6df4954785df23e8646eb5437690c9391ec",
+        "path": "src/menhir/core/backend_runtime_data_ops_records.py"
+      },
+      {
+        "blob": "3c36917dc7273b53141862105be8dd3267a0b50a",
+        "path": "src/menhir/core/tenancy.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "fcf8c159329a91ba2bb4b5ff120bcd9503668fe7",
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py"
+      },
+      {
+        "blob": "819bd2b4f37037814e5acbe913e2dd3a315527bc",
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py"
+      },
+      {
+        "blob": "a903ddbb69c66f17d4c68bc39af8360a00b3b8f5",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "d207a5087deea8d4951657cedb95c2ecfba76281",
+        "path": "src/menhir/mcp/contracts_resource.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "8972c85f4ed9294caf30552e7715f67534d3162e",
+        "path": "src/menhir/mcp/ownership.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "a72cd17871784583e1161eb4a4f16bb94c471396",
+        "path": "src/menhir/mcp/tools/ops/delete_namespace.py"
+      },
+      {
+        "blob": "3a3055f7c07a91a88bc580efa74545f8ae58a754",
+        "path": "src/menhir/mcp/tools/ops/get_provenance.py"
+      },
+      {
+        "blob": "c31d90d1f4e5995bc68e269c46cfa5b6d31b7338",
+        "path": "tests/mcp/test_namespace_contract.py"
+      },
+      {
+        "blob": "e1c610865edb21122c0a2b849d335436780d59f3",
+        "path": "tests/test_cf127_tenancy_scope_predicate.py"
+      },
+      {
+        "blob": "18735ecfe28ceaace46beb3b4d32828dbe1725c2",
+        "path": "tests/test_cf150_normalize_namespace_single_source.py"
+      },
+      {
+        "blob": "2f293960bc50df0a1e6bb73e28427fd40469b131",
+        "path": "tests/test_cf76_default_namespace_single_source.py"
+      },
+      {
+        "blob": "a5044293453bbc20f3f954d1ce379b75b894cdb1",
+        "path": "tests/test_client_namespace_pin.py"
+      },
+      {
+        "blob": "f800ec402851e3e104cdf6e9eac3d96e3919cb85",
+        "path": "tests/test_high_wave2_tenancy.py"
+      },
+      {
+        "blob": "bb10408c547dc985c8971168cb5fdc51175e9478",
+        "path": "tests/test_high_wave4_pin_scope.py"
+      },
+      {
+        "blob": "7abb0e6d19d58bc897a3fdfe19a28262b3409cab",
+        "path": "tests/test_hook_namespace_pin.py"
+      },
+      {
+        "blob": "8a1a034464d3e488e74f1837b1c1e91beafaea3c",
+        "path": "tests/test_issue674_pin_priority.py"
+      },
+      {
+        "blob": "d3af892a703a3a035b7a3f0f8d832e081fd2b134",
+        "path": "tests/test_namespace_argument_discipline.py"
+      },
+      {
+        "blob": "f574808d89da00998a47283c4b58beabb9700047",
+        "path": "tests/test_namespace_isolation.py"
+      },
+      {
+        "blob": "e4ab5f6d131dd8424a1d8ab8523dd9cb31432161",
+        "path": "tests/test_object_ownership_at_load.py"
+      },
+      {
+        "blob": "901f4b5a6d27e3f3ad25d64e964232ee072a363f",
+        "path": "tests/test_resource_namespace_pin.py"
+      },
+      {
+        "blob": "7749590ad065a2dfb001c2ee6a4507e5d8211ee3",
+        "path": "tests/test_two_tenant_e2e.py"
+      },
+      {
+        "blob": "54977531d8b9159947cfe78d10b93854667eab2a",
+        "path": "tests/test_view_namespace_fence.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/core/backend_runtime_data_ops_records.py",
+      "src/menhir/domain/merge_eligibility.py",
+      "src/menhir/domain/self_identity.py",
+      "src/menhir/domain/todo_location.py",
+      "src/menhir/domain/turn_role.py",
+      "src/menhir/domain/work_artifact.py",
+      "src/menhir/infrastructure/anchored_time_persist.py",
+      "src/menhir/infrastructure/base/work_artifact_base.py",
+      "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+      "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+      "src/menhir/infrastructure/base/work_artifact_base_reads.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/build_report_queries.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
+      "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/count_decision_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_lifecycle_twins.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/evidence_publication_intents.py",
+      "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/misc.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graph_structure_reads.py",
+      "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_erasure.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/memory_queries_timeline.py",
+      "src/menhir/infrastructure/namespace_rebuild_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/personal_memory_queries.py",
+      "src/menhir/infrastructure/projection_coverage_repository.py",
+      "src/menhir/infrastructure/realization_coverage_repository.py",
+      "src/menhir/infrastructure/reversion_repository.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/secret_scan_queries.py",
+      "src/menhir/infrastructure/self_binding.py",
+      "src/menhir/infrastructure/telemetry/recorders.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/todo_repository_read.py",
+      "src/menhir/infrastructure/todo_repository_search.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_core.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/infrastructure/verifier_repository.py",
+      "src/menhir/infrastructure/view_projection_repair.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/infrastructure/view_write_repository.py",
+      "src/menhir/infrastructure/view_write_repository_anchors.py",
+      "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+      "src/menhir/infrastructure/view_write_repository_provenance.py",
+      "src/menhir/infrastructure/view_write_repository_write.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/namespace_note.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/telemetry/tracker.py",
+      "src/menhir/mcp/tools/ingest/review_candidate.py",
+      "src/menhir/mcp/tools/ops/close_todo.py",
+      "src/menhir/mcp/tools/ops/force_reenrich.py",
+      "src/menhir/mcp/tools/ops/force_release_lease.py",
+      "src/menhir/mcp/tools/ops/get_artifact_relationships.py",
+      "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/mcp/tools/ops/get_provenance.py",
+      "src/menhir/mcp/tools/ops/link_artifacts.py",
+      "src/menhir/mcp/tools/ops/link_memory_to_todo.py",
+      "src/menhir/mcp/tools/ops/list_namespace_memories.py",
+      "src/menhir/mcp/tools/ops/relocate_artifact_source.py",
+      "src/menhir/mcp/tools/ops/reopen_todo.py",
+      "src/menhir/mcp/tools/ops/resolve_todo.py",
+      "src/menhir/mcp/tools/ops/supersede_artifact.py",
+      "src/menhir/mcp/tools/ops/supersede_todo.py",
+      "src/menhir/mcp/tools/ops/watch_enrichment.py",
+      "src/menhir/services/correlation_service_checks.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/graphiti_reextract.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/scalar_projection_definition.py",
+      "src/menhir/services/scalar_view_items.py",
+      "src/menhir/services/secret_scan.py",
+      "src/menhir/services/timeline_service.py",
+      "src/menhir/services/verifier_sync.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_namespace_isolation.py tests/test_client_namespace_pin.py tests/test_high_wave2_tenancy.py tests/test_high_wave4_pin_scope.py tests/test_issue674_pin_priority.py tests/test_two_tenant_e2e.py tests/test_object_ownership_at_load.py tests/test_namespace_argument_discipline.py tests/test_resource_namespace_pin.py tests/test_hook_namespace_pin.py tests/test_cf150_normalize_namespace_single_source.py tests/test_cf76_default_namespace_single_source.py tests/test_cf127_tenancy_scope_predicate.py tests/mcp/test_namespace_contract.py tests/test_view_namespace_fence.py [238 passed, 8 skipped, 2 warnings in 14.92s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "946fea3999c994fa4cb0bd9779e3e44edf9fba753a6d7e48c1e84c734733d535"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F01",
+      "status": "open",
+      "summary": "MCP delete_namespace by a pinned client is silently rewritten to the pin, so the backend refusal never fires and the caller's OWN silo is deleted (src/menhir/mcp/contracts_tool.py:123-143, src/menhir/api/routes_handlers.py:325-371, src/menhir/mcp/tools/ops/delete_namespace.py:44-69, src/menhir/core/backend_runtime_data_ops_delete.py:51-56) [P1]; related #753; see also F02 (companion (the pin-refusal test patches the backend pin and bypasses _apply_pinned_namespace))"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F02",
+      "status": "open",
+      "summary": "test gap: pin-refusal test patches the backend pin and bypasses _apply_pinned_namespace, so L1 passes the suite (test_backend_roundtrip.py:503-511) (tests/test_backend_roundtrip.py:503-511, tests/test_object_ownership_at_load.py:155-181) [P2]; see also F01 (companion (the pin-refusal test patches the backend pin and bypasses _apply_pinned_namespace))"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F03",
+      "status": "open",
+      "summary": "phase3 reset purges turn evidence for the caller-supplied namespace after a rewritten delete; backend fetch_node_receipts has no pin check (routes_handlers.py:249-276, (src/menhir/api/routes_handlers.py:249-276, src/menhir/core/backend_runtime_data_ops_records.py:61-66) [P3]; related #753"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F04",
+      "status": "open",
+      "summary": "PermissionError uncaught on REST/MCP delete (routes_mutations.py:47-55, routes_handlers.py:267-271, delete_namespace.py:66-71) (src/menhir/api/routes_mutations.py:47-55, src/menhir/api/routes_handlers.py:267-271, src/menhir/mcp/tools/ops/delete_namespace.py:66-71) [P3]; related #753"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F05",
+      "status": "open",
+      "summary": "backend fetch_* reads pass namespace verbatim, no pin below transports (records.py:68-151) (src/menhir/core/backend_runtime_data_ops_records.py:68-151) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F06",
+      "status": "open",
+      "summary": "pinned_namespace_for lower-cases only the query key (src/menhir/core/tenancy.py:46-55, src/menhir/core/tenancy.py:69-75, src/menhir/config/settings_helpers.py:84-100) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F07",
+      "status": "open",
+      "summary": "namespace helpers disagree on whitespace/empty (src/menhir/domain/namespace.py:50-99, src/menhir/domain/namespace.py:237-297) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F08",
+      "status": "open",
+      "summary": "two-lookup foreign_object_refusal race (src/menhir/core/tenancy.py:78-104, src/menhir/mcp/ownership.py:18-24) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "71577305-8c03-4396-8026-669f1e744517/F09",
+      "status": "open",
+      "summary": "TenancyScheme docstring says two schemes, enum has four (namespace.py:119-134) (src/menhir/domain/namespace.py:119-134, src/menhir/domain/namespace.py:288-297) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "71577305-8c03-4396-8026-669f1e744517",
+  "reviewed_at": "2026-12-16T14:20:17Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.2.5 at c49df407. Lanes (S6.2.5; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.2.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 8 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #1: destructive namespace-target tools/dispatch reachable but pin rewritten",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable-step/interruption logic in owned files; erasure saga is outside lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A06",
+      "notes": "foreign_object_refusal two-lookup shape at tenancy.py:99-104 correctly distinguishes foreign from absent No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Two-lookup cost documented at ownership.py:20-24; no unbounded work in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F07, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No evidence-quality logic in owned files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Owned files copy no memory text; refusal messages contain only caller-supplied uuid/namespace",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time logic in owned files",
+      "verdict": "not_run"
+    }
+  ]
+}

@@ -1,0 +1,398 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "241949c3a76c4dce15a1b51c68dd5de9cabda271",
+        "path": "src/menhir/api/auth_code_store.py"
+      },
+      {
+        "blob": "c430f977b750e0995216f72da51094f1dec56618",
+        "path": "src/menhir/api/auth_core.py"
+      },
+      {
+        "blob": "dafc6ba4cd2cc84dc2788a55a8ed20ab69d380f0",
+        "path": "src/menhir/api/jose_provider.py"
+      },
+      {
+        "blob": "941cb5e5970d54c28715923baf5dbaa4e468da53",
+        "path": "src/menhir/api/oauth.py"
+      },
+      {
+        "blob": "bd999f5d61532419a5f170a5b1fa10f715913156",
+        "path": "src/menhir/api/oauth_authorize.py"
+      },
+      {
+        "blob": "85469f6cc0be65f2ae50098744f6b26c6324365f",
+        "path": "src/menhir/api/oauth_client_store.py"
+      },
+      {
+        "blob": "890b5323397c302f94daeecfd1d373faf1c0adc9",
+        "path": "src/menhir/api/oauth_keys.py"
+      },
+      {
+        "blob": "861920eaff39e2853862ab44f34724e284843c24",
+        "path": "src/menhir/api/oauth_preflight.py"
+      },
+      {
+        "blob": "f7ae75da375d9cce10a03d385f1c017af0b164df",
+        "path": "src/menhir/api/oauth_refresh_store.py"
+      },
+      {
+        "blob": "02f13371e14b5efdb5051a485f35aa92232efa2c",
+        "path": "src/menhir/api/oauth_token.py"
+      },
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "0eb992e272d561d6c17336fe99d4c9effe018305",
+        "path": "src/menhir/config/oauth.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "1698ea6327090353660e6043be6c058df417839f",
+        "path": "src/menhir/config/settings_model_env.py"
+      },
+      {
+        "blob": "8900cf7be264d4746550b2aa29576fa27bb97f63",
+        "path": "src/menhir/config/settings_model_validation.py"
+      },
+      {
+        "blob": "fb44b95de91fccd6a00a0faf9e30a013aa8cb597",
+        "path": "src/menhir/infrastructure/paths.py"
+      },
+      {
+        "blob": "c95e8ef4e2971c0042dfbf5f0089de7122f97496",
+        "path": "src/menhir/operator_diagnostics.py"
+      },
+      {
+        "blob": "a1c91814ebeea9b8739061e6f616c8a627d283f8",
+        "path": "tests/test_auth_code_store.py"
+      },
+      {
+        "blob": "e9f1ca5da05a4d5eba9db494902cb5c2b9a82842",
+        "path": "tests/test_cf97_diagnostic_url_reduction.py"
+      },
+      {
+        "blob": "4e964be067815b6aa44d55fb2e642fe1f488b9ca",
+        "path": "tests/test_issue_950_jwks_bad_key.py"
+      },
+      {
+        "blob": "26bb6ab927464d68e5bd58876e62e42abb2f29b0",
+        "path": "tests/test_jose_provider.py"
+      },
+      {
+        "blob": "0ea8f4c7fadda3df2e41d4d0f001cd990ef93436",
+        "path": "tests/test_oauth_client_store.py"
+      },
+      {
+        "blob": "efb3cf0774fe9ca151d8cb3d4010b7c1f82719fe",
+        "path": "tests/test_oauth_jwks_diagnostics.py"
+      },
+      {
+        "blob": "705db573a932d947b01b6d76da1325a9cddea53e",
+        "path": "tests/test_oauth_jwt_verifier.py"
+      },
+      {
+        "blob": "0a7f2e8c69e5e668909afa4be4ab8dc44dde3c71",
+        "path": "tests/test_oauth_keys.py"
+      },
+      {
+        "blob": "20ffaf3400819ad99778d9a50a11a6a6c78d36dc",
+        "path": "tests/test_oauth_operator_preflight.py"
+      },
+      {
+        "blob": "4557b9231c8424fd53baa1867f57888c34d4e019",
+        "path": "tests/test_oauth_refresh_store.py"
+      },
+      {
+        "blob": "56648b98cafd5a53f25a7ae37aca4989658991f3",
+        "path": "tests/test_oauth_settings_snapshot.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/auth.py",
+      "src/menhir/api/auth_core.py",
+      "src/menhir/api/auth_oauth.py",
+      "src/menhir/api/oauth_as_metadata.py",
+      "src/menhir/api/oauth_as_register.py",
+      "src/menhir/api/oauth_authorize.py",
+      "src/menhir/api/oauth_authorize_clients.py",
+      "src/menhir/api/oauth_authorize_issuance.py",
+      "src/menhir/api/oauth_authorize_pages.py",
+      "src/menhir/api/oauth_authorize_session.py",
+      "src/menhir/api/oauth_authorize_settings.py",
+      "src/menhir/api/oauth_authorize_tokens.py",
+      "src/menhir/api/oauth_metadata.py",
+      "src/menhir/api/oauth_rate_limit.py",
+      "src/menhir/api/oauth_token.py",
+      "src/menhir/api/production_routes.py",
+      "src/menhir/api/server.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/config/__init__.py",
+      "src/menhir/config/auth_mode.py",
+      "src/menhir/config/settings_model_validation.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/operator_diagnostics.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_oauth_jwt_verifier.py tests/test_oauth_jwks_diagnostics.py tests/test_issue_950_jwks_bad_key.py tests/test_jose_provider.py tests/test_oauth_keys.py tests/test_oauth_client_store.py tests/test_oauth_refresh_store.py tests/test_auth_code_store.py tests/test_oauth_operator_preflight.py tests/test_oauth_settings_snapshot.py tests/test_cf97_diagnostic_url_reduction.py [190 passed, 1 skipped, 2 warnings in 7.96s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "44d093426bcc15441340263914d4dbb4c332e47624df642def8babc2edad631a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F01",
+      "status": "open",
+      "summary": "credentials/CRLF in public_base_url emitted verbatim in WWW-Authenticate challenge (config/oauth.py:101-126,170-172) (src/menhir/config/oauth.py:11-12, 101-126, 170-172) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F02",
+      "status": "open",
+      "summary": "kid-less malformed token triggers forced JWKS refetch (oauth.py:274-306) (src/menhir/api/oauth.py:274-306) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F03",
+      "status": "open",
+      "summary": "lazy get_refresh_store ignores env grace/keyring (oauth_refresh_store.py:108-138) (src/menhir/api/oauth_refresh_store.py:108-138) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F04",
+      "status": "open",
+      "summary": "lazy get_signing_key ignores MENHIR_OAUTH_SIGNING_KEY_PATH (oauth_keys.py:69-89) (src/menhir/api/oauth_keys.py:69-89) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F05",
+      "status": "open",
+      "summary": "preflight treats non-http(s) schemes as OK (oauth_preflight.py:42-55) (src/menhir/api/oauth_preflight.py:42-55) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F06",
+      "status": "open",
+      "summary": "preflight redaction leaves '/'-in-password credentials (src/menhir/api/oauth_preflight.py:75-92 (vs src/menhir/api/oauth.py:77-83)) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F07",
+      "status": "open",
+      "summary": "unbounded token/JWKS size (oauth.py:234,329-332) (src/menhir/api/oauth.py:234,329-332; src/menhir/api/jose_provider.py:41-67) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F08",
+      "status": "open",
+      "summary": "no busy_timeout; cimd_fetched_at swallows errors (oauth_client_store.py:82-159) (src/menhir/api/oauth_client_store.py:82-89,94-110,127-159) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F09",
+      "status": "open",
+      "summary": "keyring current_key_id not validated (oauth_refresh_store.py:80) (src/menhir/api/oauth_refresh_store.py:80) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F10",
+      "status": "open",
+      "summary": "dead jose_provider signing helpers, stale docstring (jose_provider.py:107-134) (src/menhir/api/jose_provider.py:107-134; src/menhir/api/oauth.py:24-30,404) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F11",
+      "status": "open",
+      "summary": "_as_bool accepts \"on\" (config/oauth.py:63-66) (src/menhir/config/oauth.py:63-66) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F12",
+      "status": "open",
+      "summary": "empty MENHIR_OAUTH_ADMIN_SCOPES on legacy path leaves admin (src/menhir/config/oauth.py:35-39, 42-60) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F13",
+      "status": "open",
+      "summary": "bare int/float coercion without bounds on legacy path (src/menhir/config/oauth.py:270-293) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F14",
+      "status": "open",
+      "summary": "allowed_algorithms=(\"none\",) not rejected in OAuthConfig (src/menhir/config/oauth.py:91, 294-302) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F15",
+      "status": "open",
+      "summary": "tier scope overlap/duplicates not rejected (src/menhir/config/oauth.py:129-164) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F16",
+      "status": "open",
+      "summary": "empty audiences/authorization servers silently replaced (oauth.py:185-195,218-224) (src/menhir/config/oauth.py:185-195, 218-224) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F17",
+      "status": "open",
+      "summary": "enabled config without public_base_url gives empty issuer/jwks_uri (src/menhir/config/oauth.py:215-227) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e/F18",
+      "status": "open",
+      "summary": "tests only cover snapshot path (tests/test_oauth_settings_snapshot.py:119-195 (coverage boundary for src/menhir/config/oauth.py)) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2a9dffcf-c6cb-49f0-813b-56db7a9d456e",
+  "reviewed_at": "2026-12-16T14:19:47Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.2.4 at c49df407. Lanes (S6.2.4-L1, S6.2.4-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.2.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution.",
+    "Findings marked unresolved need a live backend test to settle."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.2.4-L1] Entry points wired: verifier used via auth middleware callers; stores via `get_*` in oauth_token/oauth_authorize_*; preflight via operator_diagnostics. [S6.2.4-L2] `build_oauth_config`/`OAuthConfig` are the supported construction path, imported by `config/__init__.py`, `auth_mode.py`, `server_support.py`, `operator_diagnostics.py` and the `api/oauth_*` modules; `challenge()` has live consumers in `auth_oauth.py:118` and `mcp/service_access.py:103` No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F05, F09, F11, F12, F13, F14, F15, F16, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F12, F14, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.2.4-L1] Finding #6 (no stale JWKS fallback) [S6.2.4-L2] No durable steps, I/O or retry state in this file; construction either returns a config or raises",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F11, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F10, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F10, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.2.4-L1] No memory evidence in these files [S6.2.4-L2] This file handles OAuth configuration scalars only; no memory evidence, subject, time or confidence values",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F13, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.2.4-L2] No memory reads, rewrites, exports or recalls in this file; only configuration values are handled No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.2.4-L2] No namespace-scoped reads or writes in this file No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.2.4-L2] No timestamps or current-value assertions in this file; TTL/skew are plain configured durations No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
