@@ -245,7 +245,7 @@
       "audit": "A02",
       "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F02",
       "status": "open",
-      "summary": "client-token identity presented via ?api_key= is labelled self_declared (mode \"query\"), so server-verified identity is downgraded on the MCP query-key path (src/menhir/api/auth_client_token.py:153; src/menhir/core/request_context.py:65,74-76 | src/menhir/core/request_context.py:62-76; src/menhir/api/auth_client_token.py:153) [P2]"
+      "summary": "client-token identity presented via the api_key query parameter is labelled self_declared (mode \"query\"), so server-verified identity is downgraded on the MCP query-key path (src/menhir/api/auth_client_token.py:153; src/menhir/core/request_context.py:65,74-76 | src/menhir/core/request_context.py:62-76; src/menhir/api/auth_client_token.py:153) [P2]"
     },
     {
       "audit": "A02",
