@@ -96,6 +96,7 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "episodic_type_idx",
     "episodic_scope_idx",
     "episodic_processing_state_idx",
+    "episodic_resolved_episode_uuid_idx",
     "entity_bootstrap_scope_idx",
     "episodic_bootstrap_scope_idx",
     "episode_uuid",
