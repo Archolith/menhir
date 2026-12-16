@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S3.2.2",
+  "title": "Pinned cross-encoder rerank",
+  "responsibility": "Load the digest-pinned local ONNX cross-encoder (explicit model dir or background pinned download), score the head of a recall's candidates in one serialized batch, order scored results by logit, and expose the model as a batch RELEVANCE oracle, degrading to the unreranked floor on any failure.",
+  "parent": "S3.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/cross_encoder_rerank.py",
+    "src/menhir/services/rerank_oracle.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/recall_pipeline_core.py",
+    "src/menhir/services/oracle_executor.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/cli/bootstrap.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/domain/oracles.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/cross_encoder_rerank.py#rerank_scores",
+    "src/menhir/services/cross_encoder_rerank.py#load_reranker",
+    "src/menhir/services/cross_encoder_rerank.py#order_by_rerank",
+    "src/menhir/services/cross_encoder_rerank.py#start_model_fetch",
+    "src/menhir/services/rerank_oracle.py#CrossEncoderRerankOracle.score_batch"
+  ],
+  "tests": [
+    "tests/test_oracle_live_inputs_579_566.py",
+    "tests/test_recall_cross_encoder_rerank.py",
+    "tests/test_recall_ranking_strategies.py",
+    "tests/test_rerank_model_cache.py",
+    "tests/test_rerank_threads_567.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only pinned bytes are used. load_reranker reads model.onnx once and refuses it with RerankDigestMismatch unless its sha256 is a key of PINNED_MODELS; it reads tokenizer.json once and refuses it unless its sha256 equals PINNED_TOKENIZERS for that model digest. The ONNX session is built from those model bytes and the tokenizer from those tokenizer bytes, never from the path again. fetch_pinned_model downloads only the PINNED_FILES at PINNED_REVISION, checks the tokenizer digest (the model digest is left to load_reranker), and raises if the files resolve to different snapshot dirs."
+    },
+    {
+      "id": "I2",
+      "text": "A cuda device setting never falls back to CPU: select_providers raises RerankUnavailable when CUDAExecutionProvider is not available, and an unknown device raises too; auto uses CUDA when present, else CPU. After building the session load_reranker calls session.disable_fallback() when the session has it, so ONNX Runtime does not rebuild on CPU after a CUDA failure."
+    },
+    {
+      "id": "I3",
+      "text": "A rerank failure never fails recall. rerank_scores scores only the first top_n candidates (an empty head returns ({}, None)) and converts any load or scoring exception into (None, 'rerank unavailable (<ExceptionName>); RRF floor applied'), logging each distinct message once. In recall_pipeline_run (watched) a None result makes the effective strategy oracle_only with the RRF floor applied; when it succeeds, the scored head skips the rank floor and takes cross-encoder order while candidates past rerank_top_n keep the floor."
+    },
+    {
+      "id": "I4",
+      "text": "Scoring is serialized and loading is cached per process: OnnxCrossEncoder.score runs under the process-wide _SCORE_SLOT (BoundedSemaphore(1)) so concurrent recalls queue, and an empty passage list returns [] without taking it. load_reranker caches one scorer per (resolved model_dir, device, intra-op thread count) and holds _LOCK for the whole load. A positive MENHIR_RECALL_RERANK_THREADS value is used as given; 0 caps the pool at the cgroup CPU quota only when that quota is below the visible CPUs (#567)."
+    },
+    {
+      "id": "I5",
+      "text": "start_model_fetch returns None (no thread) when the target is None, rerank is disabled, an explicit model dir is set, or auto download is off. Otherwise there is one fetch thread per process: a later call appends its target to _fetch_targets and joins the running thread. A target's rerank_model_dir is assigned only after fetch_pinned_model and load_reranker both succeeded, so recall never sees a dir that cannot load; a RerankDigestMismatch gets exactly one forced re-download, and every failure is logged and never raised, leaving recall on the RRF floor."
+    },
+    {
+      "id": "I6",
+      "text": "order_by_rerank orders the scored items that have a score by logit descending and sets their final_score to sigmoid(logit); the relevance breakdown is left as computed. Items without a score follow in their prior order with final_score = min(own final_score, the final_score of the last scored item), so a tail item never outranks the head in displayed score. With no scored item the tail keeps its own scores."
+    },
+    {
+      "id": "I7",
+      "text": "CrossEncoderRerankOracle.score_batch returns (results, None) or (None, note). A scored candidate gets a RELEVANCE SUPPORT result with probability sigmoid(logit), log_odds=logit and source_family 'rerank'; a candidate past top_n or with a non-finite logit gets OracleResult.neutral (MISSING polarity). evaluate_batch, which services/oracle_executor.py:108 calls, raises RerankFailed(note) when the model failed. PrecomputedBatchOracle replays the results already produced so oracle_combined does not run the model twice."
+    },
+    {
+      "id": "I8",
+      "text": "A disabled rerank has no model dir anywhere: cached_model_dir_for_settings returns '' when recall_rerank_enabled is false even if a model dir is set explicitly, and never downloads (it reads the Hugging Face cache only); preload_for_settings returns None when disabled or when no dir is set, and raises RerankUnavailable only when a configured dir cannot load."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

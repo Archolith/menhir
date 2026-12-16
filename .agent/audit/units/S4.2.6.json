@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "id": "S4.2.6",
+  "title": "Operator warning acknowledgement",
+  "responsibility": "Acknowledge a durable operator warning (provider_auth, provider_billing, failed_episodes or conflicts) for its current incident only, through the backend ack that pins the incident and, for the counted kinds, an ack watermark, backed by the SQLite operator_warnings store whose reopen resets ack fields and whose sink records and resolves provider failures without breaking the LLM call path.",
+  "parent": "S4.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/tools/ops/acknowledge_warning.py",
+    "src/menhir/infrastructure/telemetry/operator_warnings_store.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/formatters_warnings.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/backend_client_ops_todos.py",
+    "src/menhir/core/backend_protocol_telemetry.py",
+    "src/menhir/infrastructure/telemetry/store.py",
+    "src/menhir/infrastructure/telemetry/helpers.py",
+    "src/menhir/infrastructure/memory_queries_overview.py",
+    "src/menhir/infrastructure/observability.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/ops/acknowledge_warning.py#AcknowledgeWarningTool",
+    "src/menhir/mcp/tools/ops/acknowledge_warning.py#acknowledge_warning",
+    "src/menhir/infrastructure/telemetry/operator_warnings_store.py#TelemetryOperatorWarningsMixin",
+    "src/menhir/infrastructure/telemetry/operator_warnings_store.py#OperatorWarningSink",
+    "src/menhir/infrastructure/telemetry/operator_warnings_store.py#build_operator_warnings",
+    "src/menhir/infrastructure/telemetry/operator_warnings_store.py#redact_operator_warnings_for_caller"
+  ],
+  "tests": [
+    "tests/test_operator_warnings.py",
+    "tests/test_operator_warnings_followups.py",
+    "tests/test_conflict_operator_warning.py",
+    "tests/test_sidecar_inventory_coverage.py",
+    "tests/mcp/test_error_contract_ops.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Four kinds only: _KINDS in the tool (src/menhir/mcp/tools/ops/acknowledge_warning.py:10) matches WARNING_KINDS in the store (src/menhir/infrastructure/telemetry/operator_warnings_store.py:21-25). AcknowledgeWarningTool is GLOBAL scope, operator tier, oauth menhir:admin, read_only_hint=False and destructive_hint=False (:32-41). endpoint strips kind and subject (:44-45) and refuses an unknown kind before any backend call (:46-49); that refusal passes no code, so it takes McpToolRefusal's default code='invalid_argument' (src/menhir/mcp/telemetry/tracker.py:38)."
+    },
+    {
+      "id": "I2",
+      "text": "'Nothing to acknowledge' is plain text, not a refusal: when the backend result's active count is falsy the tool returns 'nothing to acknowledge: no active <kind> warning' (plus the subject when given) (src/menhir/mcp/tools/ops/acknowledge_warning.py:59-62). The conflict refusal is separate: active but neither acknowledged nor already_acknowledged raises McpToolRefusal code='conflict', 'nothing acknowledged: <kind> changed while acknowledging; retry' (:68-72). Otherwise it reports 'acknowledged <kind>: ...' and/or 'already acknowledged <kind>: ...' (:63-67). The backend returns active as an int count (src/menhir/core/backend_runtime_admin_ops.py:533-538), so the truthiness check at :61 covers both 0 and a count."
+    },
+    {
+      "id": "I3",
+      "text": "Actor and incident pinning live in the backend, not the tool. The tool derives actor from the request session as client_name or user_id or '' (src/menhir/mcp/tools/ops/acknowledge_warning.py:50-53) and passes kind/subject/actor through (:54-56). The backend strips actor or substitutes 'unknown' (src/menhir/core/backend_runtime_admin_ops.py:502), reads the unredacted warnings fresh (:504), selects candidates by kind and, when subject is non-empty, by subject (:505-507), so an empty subject acknowledges every active subject of the kind. Already-acked candidates are reported, not re-acked (:511-513); a non-durable (singleton-only) warning first records an occurrence to create its row (:514-517); the watermark is latest_failed_at or now for failed_episodes and latest_conflict_attention_at or now for conflicts, and None for provider kinds (:518-522); the store ack is pinned with first_seen_at when the warning is durable (:523-530)."
+    },
+    {
+      "id": "I4",
+      "text": "An ack belongs to a single incident. record_operator_warning_occurrence upserts on (kind, subject): an active row keeps first_seen_at, increments occurrences and keeps its ack fields, while a resolved row is reset to a new incident with occurrences=1 and acked_at/acked_by/ack_watermark set to NULL (src/menhir/infrastructure/telemetry/operator_warnings_store.py:82-91; docstring :3-4, :71-72). ack_operator_warning updates only state='active' rows, optionally ANDed with the caller's first_seen_at pin, and returns rowcount > 0 (:126-137); a resolved or absent row is left alone (:119-123)."
+    },
+    {
+      "id": "I5",
+      "text": "failed_episodes and conflicts are acked only until something newer than the ack watermark appears. _acked_since requires an acked_at and a parseable watermark, and holds only when the newest relevant timestamp is None or <= watermark (src/menhir/infrastructure/telemetry/operator_warnings_store.py:264-269), applied with latest_failed_at (:310-322) and latest_conflict_attention_at (:324-342). parse_iso_utc truncates fractions beyond 6 digits (:30, :38), treats naive values as UTC (:43-45) and returns None when unparseable (:40-42). Provider kinds do not use a watermark: their acked flag is bool(acked_at) (:271-277, :308), so a provider ack holds for the whole incident, including further occurrences while the row stays active (I4)."
+    },
+    {
+      "id": "I6",
+      "text": "Caller redaction: a namespace-pinned caller has failed_episodes and conflicts dropped entirely (_DEPLOYMENT_WIDE_KINDS, src/menhir/infrastructure/telemetry/operator_warnings_store.py:27, :235-236), and a caller with a bound tier below operator gets acked_by and acked_at nulled while the acked boolean stays (:237-239); an empty tier (unbound in-process call) sees the identity (:230, :237). The backend applies this in get_operator_warnings with pinned=bool(pinned_namespace()) and tier=get_request_tier() (src/menhir/core/backend_runtime_admin_ops.py:446-458), and the MCP formatters mirror it on the legacy fallback path (src/menhir/mcp/formatters_warnings.py:93-102)."
+    },
+    {
+      "id": "I7",
+      "text": "The sink never breaks the LLM call path and mostly avoids SQLite on success. OperatorWarningSink.RELOAD_S is 60.0 (src/menhir/infrastructure/telemetry/operator_warnings_store.py:168); record persists through the store and adds the key to the in-memory active set when one is loaded, swallowing Exception with a warning log (:183-190). resolve reloads the active set only when it is None or at least RELOAD_S old (:194-198), returns without any SQLite write when no known key matches kind/subject (:199-205), and after a resolve actually ran (or failed) discards the cached set in a finally block so the next resolve reloads (:206-214); the outer handler also clears the cache and logs instead of raising (:215-218). The store is lazily the shared telemetry_store when none was injected (:176-181)."
+    },
+    {
+      "id": "I8",
+      "text": "build_operator_warnings merges durable rows with in-memory singletons and live counts: active rows are indexed by (kind, subject) (:261), provider subjects are the union of durable subjects and the singleton's kind (:288-294), and the singleton's own summary wins when its kind matches the subject, otherwise a synthesized 'last seen' summary is used (:296-307). The failed_episodes entry is emitted only when failed_count > 0 (:310) and the conflicts entry only when confirmed or stale counts are positive (:324-325), so an acked warning disappears entirely when its underlying count reaches zero. The table is keyed by PRIMARY KEY (kind, subject) (:51-63), and TelemetryOperatorWarningsMixin is composed into McpTelemetryStore (src/menhir/infrastructure/telemetry/store.py:42-44, :59)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "id": "S3.5.8",
+  "title": "Beacon generation and CLI",
+  "responsibility": "Orchestrate 'menhir beacon generate': check the refresh and expected-digest arguments agree, probe the Beacon interpreter, capture guarded evidence, write the scratch evidence file, build the manifest through Beacon, publish it through the guarded compare-and-swap path with the evidence guard re-run before publication, and report created or refreshed with digest, scan fingerprint and git HEAD. The Typer command opens the graph store, maps expected refusals to one stderr line and exit code 2, and closes the store.",
+  "parent": "S3.5",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/services/beacon_generation.py",
+    "src/menhir/cli/beacon.py"
+  ],
+  "watches": [
+    "src/menhir/services/beacon_evidence.py",
+    "src/menhir/services/beacon_compat.py",
+    "src/menhir/services/beacon_publication.py",
+    "src/menhir/infrastructure/project_scanner_core.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/cli/__init__.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/beacon_generation.py#generate_beacon",
+    "src/menhir/cli/beacon.py#generate"
+  ],
+  "tests": [
+    "tests/test_beacon_generation.py",
+    "tests/test_beacon_cli.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "generate_beacon requires bool(expected_sha256) == refresh, otherwise BeaconGenerationError (beacon_generation.py:85-88). An empty-string digest therefore counts as 'none given'. The CLI passes expected_sha256 or None (cli/beacon.py:86), so --refresh without a digest, or a digest without --refresh, is refused before any subprocess runs."
+    },
+    {
+      "id": "I2",
+      "text": "Step order (beacon_generation.py:89-123): beacon_python_is_usable (its BeaconCompatError is not wrapped); capture_evidence (BeaconEvidenceError wrapped as BeaconGenerationError); write_evidence_document into repo_root; build_manifest_via_beacon; then publish_manifest with validate_manifest_file on the staged file and before_publish=require_evidence_guard, wrapping PublicationError and BeaconEvidenceError. The index and filesystem are therefore re-checked after the slow Beacon build and validation, not only at capture time."
+    },
+    {
+      "id": "I3",
+      "text": "The scratch evidence file is unlinked in a finally block around the build, and an OSError from the unlink is swallowed (:96-107). It is written into repo_root, so it exists inside the project tree while Beacon runs; the scanner ignores the '.beacon-evidence-' prefix (watched project_scanner_core.py:281-290)."
+    },
+    {
+      "id": "I4",
+      "text": "GenerationOutcome.created is expected_sha256 is None (:125-126), not 'not refresh'. A direct caller that passes expected_sha256='' with refresh=False creates the manifest but is reported as refreshed (created=False). A refresh whose new bytes equal the existing file returns without replacing (enforced in watched beacon_publication.py:175-176) and is still reported 'refreshed'. scan_fingerprint comes from the evidence project block and git_head is guard.git.head or None."
+    },
+    {
+      "id": "I5",
+      "text": "The CLI catches (BeaconGenerationError, BeaconCompatError, OSError), collapses whitespace, truncates to _MAX_MESSAGE_CHARS = 4096 with ' [truncated]', writes 'beacon generate refused: <message>' to stderr and exits with EXIT_REFUSED = 2 (cli/beacon.py:25-29, :88-93). Other exceptions, including a PublicationError raised outside the wrapper, propagate as tracebacks. The store is closed in a finally block (:94-95)."
+    },
+    {
+      "id": "I6",
+      "text": "_reader() (cli/beacon.py:32-45) loads the Menhir env, builds MemorySettings.from_env(), opens the graph store and returns (build_graph_backend(store).structure(), store), closing the store if construction fails. The command prints created or refreshed with the output path, then sha256, scan_fingerprint and git_head lines. The Typer sub-app is registered by cli/__init__.py (:10, :58)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "id": "S6.4.7",
+  "title": "Saga reconcile dispatcher, routing, outcomes",
+  "responsibility": "Central PREPARED-backlog dispatcher: observe classifies without mutating, replay requires a held gate and verifies it before every row and again before the verdict, ownership veto before routing, claim-before-mutate, unknown-kind and non-replayable dispositions, readiness verdicts, and the outcome vocabulary/summaries. Owns src/menhir/services/saga_reconcile_dispatcher.py, src/menhir/services/saga_reconcile_dispatcher_routing.py, src/menhir/services/saga_reconcile_dispatcher_run.py and src/menhir/services/saga_reconcile_outcomes.py.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/saga_reconcile_dispatcher.py",
+    "src/menhir/services/saga_reconcile_dispatcher_routing.py",
+    "src/menhir/services/saga_reconcile_dispatcher_run.py",
+    "src/menhir/services/saga_reconcile_outcomes.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_model.py",
+    "src/menhir/infrastructure/graph_operations_prepare.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/graph_operations_ownership.py",
+    "src/menhir/infrastructure/graph_operations_reads.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/legacy_unmerge_coordinator.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/unmerge_coordinator.py",
+    "src/menhir/services/metric_write_coordinator.py",
+    "src/menhir/services/metric_write_coordinator_common.py",
+    "src/menhir/services/metric_write_coordinator_reconcile.py",
+    "src/menhir/services/metric_write_coordinator_saga.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/saga_reconcile_dispatcher.py#SagaReconcileDispatcher.observe",
+    "src/menhir/services/saga_reconcile_dispatcher.py#SagaReconcileDispatcher.replay",
+    "src/menhir/services/saga_reconcile_dispatcher_routing.py#build_handlers"
+  ],
+  "tests": [
+    "tests/test_saga_reconcile_dispatcher.py",
+    "tests/test_saga_dispatcher_live.py",
+    "tests/test_saga_reconcile_dry_run.py",
+    "tests/test_saga_reconcile_live_path.py",
+    "tests/test_saga_recovery_matrix_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: run (146-154) raises NotImplementedError for dry_run=False without a gate, and with a gate delegates to replay; replay (205-211) verifies the gate again before the readiness verdict."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: _replay_rows (244-260) checks heartbeat.lost and gate.verify_still_held() before every row and aborts on loss; the final verify_still_held in replay (205-211) covers the last row after the loop."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: _replay_one (284-308) applies the ownership veto before routing, returns UNKNOWN_KIND when no handler exists, then claims with a fresh token; a lost claim returns LIVE_OWNER."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: a NonReplayableKind handler is quarantined through journal.mark_needs_review and returns DRIFTED (314-320); StaleTransitionError maps to STALE (322-326) and any other handler exception maps to FAILED (327-333)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: _replay_rows (265-276) aborts when quarantined DRIFTED rows exceed max_needs_review (default 25), treating the storm as systemic."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: _assess_live_readiness (357-396) blocks on aborted, UNKNOWN_KIND, OWNER_UNKNOWN, FAILED, STALE and LIVE_OWNER rows claimed by this process, but DRIFTED alone does not block."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/saga_reconcile_dispatcher.py: observe (82-130) mutates nothing, and _classify (419-428) converts a handler exception into WOULD_NEEDS_REVIEW instead of aborting the pass."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/saga_reconcile_dispatcher_routing.py: build_handlers (72-110) maps ENTITY_DELETE, SESSION_TTL_DELETE and DECAY_DELETE to the delete coordinator, registers LEGACY_ENTITY_UNMERGE unconditionally to LEGACY_UNMERGE_DISPOSITION (a NonReplayableKind), and leaves METRIC_MIGRATE and METRIC_REVERSE unmapped; NonReplayableKind.classify_prepared_row (55-57) always returns WOULD_NEEDS_REVIEW."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/saga_reconcile_dispatcher_run.py: ReconcileRun (13-55) reports dry_run as a field (33) rather than hardcoding it, and an aborted run is flagged by aborted (37); ReconcileRun itself does not tie aborted to write_ready (independent fields), the dispatcher turns aborted into a blocking reason (services/saga_reconcile_dispatcher.py:366-367) so write_ready is computed false (:396); as_dict (40-55) serializes the whole pass."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/saga_reconcile_outcomes.py: the outcome vocabulary (21-81) keeps forecast WOULD_* and live REPLAYED/DRIFTED/FAILED/SKIPPED/STALE disjoint, and summarize_outcomes/summarize_live_outcomes (124-155) emit every reachable outcome with an explicit zero."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

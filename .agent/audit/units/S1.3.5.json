@@ -6,6 +6,9 @@
   "parent": "S1.3",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/rederive_sources.py",
+    "src/menhir/infrastructure/memory_queries_derived.py",
+    "src/menhir/infrastructure/memory_queries_rederive.py",
     "src/menhir/services/derived_rederive.py"
   ],
   "watches": [
@@ -18,9 +21,7 @@
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
     "src/menhir/infrastructure/memory_queries.py",
     "src/menhir/infrastructure/memory_queries_core.py",
-    "src/menhir/infrastructure/memory_queries_derived.py",
     "src/menhir/infrastructure/memory_queries_namespace_erase.py",
-    "src/menhir/infrastructure/memory_queries_rederive.py",
     "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
     "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
     "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
@@ -44,8 +45,7 @@
     "tests/test_derived_rederive_unit.py",
     "tests/test_erasure_derived_cleanup.py",
     "tests/test_erasure_inflight_race.py",
-    "tests/test_erasure_rederive_online.py",
-    "tests/test_erasure_veto.py"
+    "tests/test_erasure_rederive_online.py"
   ],
   "invariants": [
     {
@@ -75,6 +75,38 @@
     {
       "id": "I7",
       "text": "Rederive reads and writes are fenced to the item's namespace, and a namespace erase leaves no rederive repair state naming that namespace unless the retention is documented."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_edge_body` (142-209) strips the erased episode uuids from every RELATES_TO edge with a non-null fact that lists them, deletes edges left with no episodes (dead_edges, 151-153, 194), and for surviving edges blanks `fact` and `fact_embedding`, removes the anchored-time keys, sets rederive_pending and writes a DerivedRederiveRepair node (162-188); it then DETACH DELETEs any EdgeInvalidationConflict tied to a deleted or flagged edge or to an erased cause episode (198-206, CF-331). The scoped variants add a namespace filter on the edge and conflict (210-228); the target-absent statements append the holder scrub and a receipt clause to the same statement (241-274)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: `_derived_entity_write` (351-412) blanks `summary`, nulls `content` and keeps only structural keys, the summary and `rederive_*` keys on shared entities (CF-330, 356-367), writes a DerivedRederiveRepair per shared entity (368-375), DETACH DELETEs doomed entities and any raw-capture entity pointing at an erased uuid even with no MENTIONS link (381-393, CF-327), and runs the CF-332 holder scrub that cuts absorbed blocks and blanks the holder's summary (`_holder_scrub_fragment`, 88-136). An entity is doomed only when no non-erased episode mentions it, no live fact edge touches it, and it is in `$deletable_entity_uuids` when that is given (302-313); entities with a fact edge that has no episodes are counted as unknown provenance and are neither deleted nor flagged (295-299, 314-317). FalkorDB uses a per-candidate row match instead (321-341, selected at 407)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/memory_queries_derived.py: the module-level constants `DERIVED_ENTITY_MATCH_SCOPED`, `DERIVED_EDGE_NS_FILTER` and `DERIVED_CONFLICT_NS_FILTER` (457-461) expose the erase classification so the #469 rebuild erase (`namespace_rebuild_erase`) classifies edges and entities exactly as erasure does. `_ENTITY_SCRUB_KEEP_KEYS` (39-49) is the FalkorDB keep set and `_ENTITY_KEEP_KEYS` (53) plus the `rederive_` prefix is the Neo4j one."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/memory_queries_rederive.py: `apply_derived_rederive` (227-350) is a compare-and-set write that returns True only when the count of matched items is above zero (326-328). It runs under `execute_copy_fenced` with the loaded fence key and epoch and the cited episodes as sources, so CopyFenced can be raised with nothing written (341-350); a fact passed without a fence_key reads the edge's own key first (330-339). Facts need `rederive_pending`, an equal `rederive_flagged_at` (NULL-safe) and an equal raw `episodes` list (276-280); entities need the same flag and timestamp and an episode set equal in both directions (312-319). Delete removes the fact edge and marks the repair 'deleted' (292-299); a rewrite clears the flag, sets 'done', or 'embed_pending' when `embedding_missing` (300-310); `reembed` writes `fact_embedding` and sets the repair to 'done' with finished_at for an 'embed_pending' repair whose edge is unflagged and whose fact still equals `new_text` (281-291) and returns False without a vector (282-283)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/memory_queries_rederive.py: the queue-state writers only match specific statuses. `mark_derived_rederive_status` and `defer_derived_rederive` touch only 'pending' or 'embed_pending' repairs (352-386), `record_derived_rederive_failure` only 'pending' (485-497, status 'failed' at the cap) and `record_derived_rederive_embed_failure` only 'embed_pending' (459-471, 'embed_failed' at the cap, class name truncated to 80 chars). `requeue_failed_derived_rederive` (406-444) moves only 'failed' repairs older than the cooldown and under max_requeues back to 'pending' with attempts reset, keeping the repair key. `load_derived_rederive_item` reads the fence epoch before the content (121-133) and returns at most MAX_REDERIVE_SOURCES (200) same-tenant source episodes with non-empty content, ordered by uuid, with sources_truncated set when more exist (137-209); an erase in flight or any blocked cited episode returns fenced=True with no sources (133-137, 178-198)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/derived_rederive.py: `run_derived_rederive` (302-536) returns `{\"skipped\": \"no_llm\"}` when the LLM has no callable `rederive_from_sources` (328-329). A fenced item, or a CopyFenced refusal at apply, is deferred without an attempt (370-376, 501-506). A provider fault (`_is_provider_fault`, 55-72) defers the item and stops the batch without spending an attempt (435-444); `LlmUsageControlSignal` and `GraphOperationNotImplemented` stop the batch without a deferral or attempt (424-434, 498-512); any other error or a None verdict spends an attempt through `_record_attempt_failure`, with status 'failed' at MAX_ATTEMPTS=5 plus a failure event (75-98, 445-452, 513-525). With no sources, or on an 'unsupported' verdict, an evidence gap counts the item as partial and spends an attempt instead of deleting (397-399, 454-456); without a gap a fact edge is deleted and an entity gets an empty summary (401-413, 457-468). The apply is CAS-guarded and a failed CAS only counts cas_failed (491-497)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/derived_rederive.py: the embedding path (#1005) keeps a rewritten fact when its embedding fails and queues it as 'embed_pending' when an embedder is configured (472-485). `_reembed_pending` (273-299) probes the embedder once after a failure: if down it defers and stops (294-297), if up it spends one of MAX_EMBED_ATTEMPTS=3. `_requeue_failed` (180-208) is best-effort (REQUEUE_COOLDOWN_DAYS=7, limit 5, MAX_REQUEUES=3). The result carries JOB_FAILED_KEY only for provider_unavailable or missing_operation stops, an embedder stop, or any error; a budget refusal does not (529-534). No item text is logged; failures record only the exception class name, except a missing-graph-operation stop, which logs the exception object itself (265, 433, 511), and a fenced write, which logs the fence reason (260, 506)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/domain/rederive_sources.py: `evidence_gap(cited, sources, truncated)` returns None when nothing is cited, `'sources_unavailable'` when there are fewer sources than distinct cited ids, then `'partial_sources'` when `truncated` is true, any source is longer than REDERIVE_SOURCE_CHARS (2000) or the sources total more than REDERIVE_TOTAL_CHARS (40,000), and otherwise None (21-26, 29-53). It compares counts only and does not match source text to cited ids. The module imports only `__future__` and `collections.abc.Sequence`. `evidence_gap` is called from `src/menhir/services/derived_rederive.py` (379), and the two constants are imported by `src/menhir/infrastructure/llm.py`, which applies them to the prompt sources (425-427)."
     }
   ],
   "audits": [

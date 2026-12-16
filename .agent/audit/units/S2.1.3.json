@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S2.1.3",
+  "title": "K-sample gate",
+  "responsibility": "Decide, per source claim across k perception samples, whether one interpretation concentrates enough to commit — grouping claims, counting absent/conflicted votes against k, applying scatter/tie/ungrounded vetoes, and reconciling identity fields — without persisting or binding.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/typed_scalar_rules_commit.py",
+    "src/menhir/services/typed_scalar_rules_gate.py"
+  ],
+  "watches": [
+    "src/menhir/services/typed_scalar_rules_parse.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_rules_commit.py#gate_typed_scalars",
+    "src/menhir/services/typed_scalar_rules_gate.py#_claim_groups",
+    "src/menhir/services/typed_scalar_rules_gate.py#_interpretation_label"
+  ],
+  "tests": [
+    "tests/test_gate_aligned_attribute_canon.py",
+    "tests/test_gate_kind_split_564.py",
+    "tests/test_gate_relaxations.py",
+    "tests/test_scalar_threshold_setting.py",
+    "tests/test_typed_scalar_gate.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "gate_typed_scalars validates threshold first (_validate_threshold): bool, non-(int, float), non-finite, or outside (0, 1] raises ValueError; only after validation does k == 0 (len(samples) == 0) return []."
+    },
+    {
+      "id": "I2",
+      "text": "The denominator is always k = len(samples): per claim group each sample casts absent (perceived none), conflicted (>=2 distinct interpretations), or its single interpretation label, agreement is modal real votes / k, and the absent/conflicted sentinels remain in k and in distribution but are excluded from winning."
+    },
+    {
+      "id": "I3",
+      "text": "Scatter and tie abstain with proposal=None: no real interpretation or agreement < threshold vetoes as self_consistency, and only once threshold is met does a second real interpretation sharing the modal count veto as tie, so a tie never commits by sort order."
+    },
+    {
+      "id": "I4",
+      "text": "When subject, attribute, or scope reconciliation is enabled, the dropped identity fields are reconciled jointly over the winning candidates by voting on their combination (never synthesizing an unattested pair): the modal combination wins, ties break to the longest total length then lexicographically smallest, independent of sample order, and the committed proposal is a candidate carrying that combination."
+    },
+    {
+      "id": "I5",
+      "text": "The grounding veto is narrowly negative-span only: a winner with span_start < 0 or span_end < 0 abstains as ungrounded with proposal=None, while a committed decision is labelled veto=commit, reason unanimous at agreement >= 1.0 otherwise concentrated, and carries the representative proposal."
+    },
+    {
+      "id": "I6",
+      "text": "Every TypedScalarDecision returned by gate_typed_scalars carries evidence_tier='agent' (PERCEPTION_EVIDENCE_TIER, the dataclass default never overridden by the gate), committed and abstained alike."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_rules_commit.py: `gate_typed_scalars` returns [] for zero samples after validating the threshold (99-102), and builds claim groups with align_spans, split_by_attribute=counting_v2 and resolve_bridges (108-109). Per group each sample contributes absent, conflicted or one label (131-140) and agreement is top_n over k (146). The scattered abstention (148-154) is checked before the tie abstention (159-165), and both return a decision with proposal None."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_rules_commit.py: on commit the representative proposal is the first candidate, or the one carrying the winning reconciled identity tuple (170-177); under align_spans it is re-grounded to the common span and its attribute re-canonicalised against the aligned quote (178-183), and the decision source_key is recomputed from the final proposal (197). For a counting occurrence the committed importance is the most frequent level with ties broken tracked, notable, routine, and count_object, count_item and count_action are the first-seen modal non-empty values (184-194). The reason is 'unanimous' at agreement 1.0, otherwise 'concentrated <agreement>' (209)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_rules_gate.py: `TypedScalarDecision` is a frozen record with evidence_tier defaulting to PERCEPTION_EVIDENCE_TIER 'agent' (33, 58-74) and the veto labels commit, self_consistency, tie and ungrounded (36-39). `_validate_threshold` rejects bool, non-numeric, non-finite and values outside (0, 1] with ValueError (42-49). The vote sentinels _VOTE_ABSENT and _VOTE_CONFLICTED are control-prefixed so no real label collides with them (54-55). `_readable_vote` only renders labels for the audit trail and returns unknown shapes with the \\x1f separator replaced by `|` (383-395)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/typed_scalar_rules_gate.py: `_interpretation_label` joins subject, attribute, scope, value_kind, unit, operation, normalized_value and when with the \\x1f separator, always keeping value_kind, unit, operation, value and when in the vote and dropping subject, attribute or scope only on request, and folds a first-person subject to SELF_SUBJECT_DISPLAY only under canonical_self (77-129). `_reconciled_identity` votes on the field tuple, modal first, ties broken by longest combined length then lexicographic order, independent of sample order (138-161); `_reconciled_attribute` is the single-field wrapper (164-167). `_clean_count_text` keeps only a string, whitespace-collapsed and capped at 120 characters (132-136)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/typed_scalar_rules_gate.py: `_claim_groups` without align_spans groups by exact source_key in first-seen order (264-272). With align_spans it groups per episode by overlap components across different samples only (170-202, 274-281), splits an ambiguous component by attribute under split_by_attribute or by (value_kind, unit) otherwise (285-306), optionally sets aside bridge proposals widest first (205-239, 307-308), and skips a part with no common span, a repeated sample, or a common text with no word character (312-327); every ungrouped proposal becomes its own singleton (330-332). `_canonical_aligned_proposal` regrounds the winner to the order-independent common span or to the shortest candidate's span when the common span is empty or the offsets do not match the quote length (336-380)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

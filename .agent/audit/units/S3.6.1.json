@@ -6,31 +6,40 @@
   "parent": "S3.6",
   "risk": "high",
   "owns": [
-    "src/menhir/domain/scalar_view_authority.py"
+    "src/menhir/domain/scalar_view_authority.py",
+    "src/menhir/domain/scalar_view_suppression.py",
+    "src/menhir/domain/temporal_intent.py",
+    "src/menhir/domain/temporal_lexicon.py"
   ],
   "watches": [
     "src/menhir/cli/bootstrap.py",
-    "src/menhir/config/authority_gates.py",
     "src/menhir/config/feature_flags.py",
     "src/menhir/config/settings_model.py",
     "src/menhir/core/bootstrap.py",
+    "src/menhir/domain/facet_derivation.py",
     "src/menhir/domain/scalar_state_fold.py",
-    "src/menhir/domain/scalar_view_suppression.py",
-    "src/menhir/domain/temporal_intent.py",
-    "src/menhir/domain/temporal_lexicon.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/infrastructure/typed_assertion_models.py",
     "src/menhir/infrastructure/typed_assertion_write_repository.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_service.py",
+    "src/menhir/services/recall_support_adjacency.py",
     "src/menhir/services/recall_support_frontier.py",
     "src/menhir/services/scalar_state_service.py"
   ],
   "entry_points": [
-    "src/menhir/domain/scalar_view_authority.py#decide_view_authority"
+    "src/menhir/domain/scalar_view_authority.py#decide_view_authority",
+    "src/menhir/domain/scalar_view_suppression.py#plan_view_suppression",
+    "src/menhir/domain/scalar_view_suppression.py#authority_query_intent",
+    "src/menhir/domain/temporal_intent.py#classify_temporal_intent",
+    "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._plan_view_authority_suppression",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance"
   ],
   "tests": [
+    "tests/domain/test_cf58_shared_temporal_lexicon.py",
+    "tests/domain/test_temporal_intent.py",
+    "tests/infrastructure/test_falkor_operation_matrix_parity.py",
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
     "tests/test_history_intent_current_advisory.py",
@@ -67,6 +76,22 @@
     {
       "id": "I7",
       "text": "Suppression reads are namespace-fenced and compare the query's resolved subject with the row's subject."
+    },
+    {
+      "id": "I8",
+      "text": "A query with no explicit current cue is ambiguous; only an explicit current cue yields current-state intent."
+    },
+    {
+      "id": "I9",
+      "text": "Suppression is provenance-linked only: a candidate is dropped solely when it is the source episode of a superseded predecessor whose slot has a current View; rows for absent candidates are ignored."
+    },
+    {
+      "id": "I10",
+      "text": "The shared temporal lexicon core feeds both classifiers; a change to one classifier's extras must not alter the other's."
+    },
+    {
+      "id": "I11",
+      "text": "A suppression-planning failure never breaks recall: candidates are left unchanged."
     }
   ],
   "audits": [

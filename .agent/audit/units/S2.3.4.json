@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S2.3.4",
+  "title": "Contract persistence and world-end stamp",
+  "responsibility": "Write the time contract and world-end stamp onto this call's new RELATES_TO edges, once, bound to the call that produced them.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/anchored_time_persist.py"
+  ],
+  "watches": [
+    "src/menhir/config/settings_model.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/memory_queries_derived.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/erasure_fence_registry.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_policies.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_anchored_time_in_tx",
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_anchored_time",
+    "src/menhir/infrastructure/anchored_time_persist.py#persist_statement",
+    "src/menhir/infrastructure/anchored_time_persist.py#contract_rows"
+  ],
+  "tests": [
+    "tests/test_anchored_time_expiry.py",
+    "tests/test_anchored_time_expiry_live.py",
+    "tests/test_anchored_time_persist.py",
+    "tests/test_anchored_time_persist_live.py",
+    "tests/test_anchored_time_persist_lock_live.py",
+    "tests/test_anchored_time_persist_owner.py",
+    "tests/test_anchored_time_report_slot.py",
+    "tests/test_anchored_time_restatement.py",
+    "tests/test_anchored_time_restatement_live.py",
+    "tests/test_edge_source_preserved_live.py",
+    "tests/test_graph_text_inventory.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Write-once: a row is written only when the edge is among this call's returned edges, lists this call's episode, matches tenant and group, and has no contract yet; this is re-checked under the edge write lock."
+    },
+    {
+      "id": "I2",
+      "text": "Inside the publish transaction a persist error propagates and rolls back the publish; outside it the error is logged and swallowed."
+    },
+    {
+      "id": "I3",
+      "text": "The world-end stamp applies only to an unexpired edge whose invalid_at equals the recorded end; expired_at is never touched."
+    },
+    {
+      "id": "I4",
+      "text": "Only a report owned by this call is persisted."
+    },
+    {
+      "id": "I5",
+      "text": "The contract survives restatement through the preserved edge attributes."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: `contract_rows` is pure and emits a row only for a result whose edge uuid is among this call's `edge_uuids` (116-127). The contract string is `at1|prompt_version|model`, or `at2|...` with the attach prompt version and model appended only when the report has a non-empty attach_model (119-123). Expressions are cut to 120 characters, the anchor offset is serialized with sorted keys, and a missing planned window gives None bounds (128-131). The time_world_end, time_world_end_s and time_world_end_ns keys are added only when the result has a world_end and the report has expiry on, so a flag-off row equals the P2 row (149-153). `_epoch_s_ns` returns floor epoch seconds and the nanosecond of the second, treating a naive datetime as UTC (160-164)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: both Cypher statements MATCH the edge by uuid, check eligibility (tenant scope, group_id, `time_contract IS NULL`, and this call's episode uuid in r.episodes), take the edge write lock with a dummy SET/REMOVE of `_menhir_time_lock`, and re-check eligibility under the lock before writing, so a concurrent writer cannot both pass (65-87, 92-109). EXPIRY_PERSIST_CYPHER additionally stamps `time_expiry = 'world_end'` only when the edge has no expired_at and its invalid_at matches the recorded end by epoch seconds and nanosecond, and never touches expired_at (92-109). `PRESERVED_EDGE_ATTRIBUTES` is the contract properties plus time_expiry and time_world_end (63)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/anchored_time_persist.py: `persist_statement` sets report.persist to no_episode when episode_uuid is empty and no_rows when no row survives, returning None in both cases, and otherwise returns the expiry statement only when some row carries time_world_end_s (181-195). `persist_anchored_time` runs the statement on the driver with a 5-second timeout, records `persisted` from the first record's written count (0 with no record) and `stamped` only for the expiry statement, and sets persist to ok (250-261). Any exception other than cancellation sets persist to error and logs only the class name, so ingest never fails here (262-269). `persist_anchored_time_in_tx` runs the same statement through the supplied transaction callback without a timeout or exception handler, so a Cypher error propagates and the publish rolls back and retries (198-227)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

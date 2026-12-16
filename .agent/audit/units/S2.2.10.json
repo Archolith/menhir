@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "id": "S2.2.10",
+  "title": "Projection and realization coverage, scalar projection adapter",
+  "responsibility": "Read-only projection-coverage and realization-coverage audits for scalar and generic projections, plus the scalar projection definition, canonical hash, reconciler and slot-scoped materializer adapter.",
+  "parent": "S2.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/projection_coverage.py",
+    "src/menhir/domain/projection_coverage_parity.py",
+    "src/menhir/domain/projection_coverage_report.py",
+    "src/menhir/domain/projection_coverage_types.py",
+    "src/menhir/domain/realization_coverage.py",
+    "src/menhir/infrastructure/projection_coverage_repository.py",
+    "src/menhir/infrastructure/realization_coverage_repository.py",
+    "src/menhir/infrastructure/scalar_projection_materializer.py",
+    "src/menhir/services/projection_coverage_service.py",
+    "src/menhir/services/realization_coverage_service.py",
+    "src/menhir/services/scalar_projection_definition.py",
+    "src/menhir/services/scalar_projection_hash.py",
+    "src/menhir/services/scalar_projection_reconciliation.py"
+  ],
+  "watches": [
+    "src/menhir/extensions.py",
+    "src/menhir/infrastructure/__init__.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/services/ingest_stage_contracts.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/projection_coverage_report.py#build_projection_coverage_report",
+    "src/menhir/services/projection_coverage_service.py#ProjectionCoverageService.audit_entity",
+    "src/menhir/domain/realization_coverage.py#build_realization_coverage_report",
+    "src/menhir/services/scalar_projection_definition.py#scalar_projection_target",
+    "src/menhir/infrastructure/scalar_projection_materializer.py#ScalarStateProjectionMaterializer.__call__"
+  ],
+  "tests": [
+    "tests/domain/test_realization_coverage.py",
+    "tests/infrastructure/test_projection_coverage_repository.py",
+    "tests/infrastructure/test_realization_coverage_repository.py",
+    "tests/infrastructure/test_scalar_projection_materializer.py",
+    "tests/test_projection_coverage_counted_live.py",
+    "tests/test_projection_coverage_domain.py",
+    "tests/test_projection_coverage_repository_live.py",
+    "tests/test_projection_coverage_service.py",
+    "tests/test_projection_coverage_status.py",
+    "tests/test_realization_coverage_service.py",
+    "tests/test_scalar_projection_definition.py",
+    "tests/test_scalar_projection_reconciliation.py",
+    "tests/test_scalar_projection_reconciliation_live_assertion.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Projection coverage is read-only and Views never influence fold membership: only CURRENT, BOUND and MATERIALIZABLE assertions are folded (known operations the fold never reads are HISTORY_ONLY, and counting occurrences are OPERATOR_VETOED when counting is off), using the writer's counting/count_match settings and a single as_of, before comparison to persisted current scalar_state Views."
+    },
+    {
+      "id": "I2",
+      "text": "Parity is strict and namespace-exact: a missing current View, more than one current View for a slot, value/valid_at/contributor-set/effective-tier/provenance mismatch, an orphaned View, a View for an abstention or expiry slot, or a namespace mismatch is reported, with duplicate current Views and binding/namespace mismatches as non-repairable coverage violations and deterministic sorted output."
+    },
+    {
+      "id": "I3",
+      "text": "Realization coverage accounts for every desired outcome (materialization, abstention, retirement) and for lifecycle targets absent from the desired set as removals, without creating a second receipt or hash authority: a missing freshness assessment is UNAVAILABLE, definition/version/target-presence mismatches are INVALID_PROOF, stale remains STALE, and duplicate desired or freshness targets fail closed."
+    },
+    {
+      "id": "I4",
+      "text": "The scalar adapter is slot-scoped and hash-certified: SCALAR_STATE_PROJECTION (typed_scalar.current_state v1, absolute/delta/expire inputs) targets subject plus normalized namespace and lowercased attribute/scope/value_kind/unit and folds to at most one materialization, abstention or retirement. The reconciler dirties exact generations before committing (drain_pending does not re-dirty), and the materializer rejects a wrong definition/version or duplicate current Views, retires abstention/retirement/absent slots, treats a stale-skipped write as corruption, and returns only when the installed present/absent canonical hash (normalized value, canonical UTC valid_at, sorted contributors/episodes) matches the folded outcome."
+    },
+    {
+      "id": "I5",
+      "text": "Only services/scalar_projection_definition.py (SCALAR_STATE_PROJECTION) has a direct runtime importer outside this unit (extensions.py, plus its version read in services/ingest_stage_contracts.py); the coverage and realization services/repositories appear only in the lazy-export tables of services/__init__.py and infrastructure/__init__.py, and the remaining owned modules have no non-test importer outside this unit at all (#1278), so they must not be treated as running in production."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/projection_coverage.py: facade only. It re-exports `_normalized_time`, `_slot_of_view` and `compare_projection_parity` from projection_coverage_parity (15-19), `_slot_of_assertion`, `build_projection_coverage_report`, `classify_binding`, `classify_lifecycle` and `enrich_fold` from projection_coverage_report (21-27), and the enums, dataclasses, `SlotKey` and eligibility source from projection_coverage_types (29-47). It defines nothing itself."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/projection_coverage_types.py: pure value types. `SlotKey` is a 5-tuple (subject_uuid, attribute, scope, value_kind, unit) (18). Enums AssertionLifecycle (21), BindingStatus (26), EligibilityRole (32-38), FoldRole (41), ProjectionStatus (47), AuditFailureClassification (54-59), ParityViolationKind (62-69) and RecommendedRepair (72-76). `DefaultAssertionEligibilitySource` (89-93) marks every assertion MATERIALIZABLE. `AuditEnrichedFoldResult.role_for` (135-139) is a linear scan of `roles`. `ProjectionCoverageReport.clean` (151-153) is true only with no coverage and no parity violations. `ProjectionParityViolation` defaults to repairable=True / REBUILD_VIEW (126-127); `ProjectionCoverageViolation` to repairable=False / OPERATOR_ONLY (116-117)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/projection_coverage_types.py: `AuditFailureClassification.MULTIPLY_ACCOUNTED` (56) and `EligibilityRole.RETRACTED` (35) are never produced: a grep over src/menhir finds no use of either outside this file. `OPERATOR_VETOED` and `HISTORY_ONLY` are produced only by services/projection_coverage_service.py:66,78."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/projection_coverage_parity.py: `compare_projection_parity` (42-189) returns (coverage violations, parity violations), each sorted deterministically (180-188). A View whose namespace differs from a given namespace is reported as NAMESPACE_MISMATCH and excluded from slot matching (56-68), so a foreign View can never satisfy a namespace-scoped audit. For each folded state: no View is a MISSING_VIEW (78-87); more than one is CORRUPT_OR_BYPASSED_WRITE_PATH and skips the value checks (88-98); one View is compared on value via `normalize_scalar` (103), valid_at as a UTC instant (112), contributor set (121-124), effective tier (133) and episode set (142-145), each with its own ParityViolationKind."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/projection_coverage_parity.py: a View in a slot with no folded state is an ORPHANED_VIEW with RETIRE_ORPHAN repair (155-168); when that slot is also an abstention or expiry slot it additionally raises INVALID_COMBINATION, repairable (169-178). `_slot_of_view` (25-32) accepts both plain and view_/ss_-prefixed keys and lower-cases attribute, scope, kind and unit. `_normalized_time` (35-39) tags a parsed value ('parsed', UTC isoformat) or the stripped raw string ('raw', ...), so an unparseable time only equals an identical raw string."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/projection_coverage_report.py: `classify_lifecycle` (41-46) is SUPERSEDED when `superseded` is truthy, else CURRENT. `classify_binding` (49-71) returns BINDING_PENDING when `binding_pending` is set (50-51), BINDING_MISMATCH when the head owner differs from the assertion's subject (62-63) or a CURRENT assertion's id differs from the head's current assertion id (64-70), else BOUND. `enrich_fold` (74-109) gives each fold-state member id CONTRIBUTOR or NON_CONTRIBUTING_MEMBER (87-95), abstention slots SLOT_ABSTENTION_MEMBER (99-101) and expiry slots NON_CONTRIBUTING_MEMBER (102-104), using only the input set and the fold result."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/projection_coverage_report.py: `build_projection_coverage_report` (112-263) decides each assertion's lifecycle, binding and eligibility (125-143): only CURRENT and BOUND rows ask the eligibility source, a CURRENT unbound row is BINDING_ADVISORY (132-136), and only CURRENT, BOUND, MATERIALIZABLE rows are fold inputs (138-143). Per assertion it adds CORRUPT_OR_BYPASSED_WRITE_PATH for a CURRENT BINDING_MISMATCH (171-184), UNACCOUNTED for a materializable assertion with no fold role (186-201) and NAMESPACE_MISMATCH for a foreign-namespace assertion (219-230). projection_status is NOT_REQUIRED unless materializable and not in an abstention/expiry slot (204-211), then PROJECTION_PENDING if the row's projection_pending is set (212-213), PROJECTION_ERROR when the slot has no View or has a parity or write-path violation (214-215), else PROJECTED. Output lists are sorted (247-255)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/domain/realization_coverage.py: pure accounting that consumes T4 outcomes and T5 freshness assessments and creates no second receipt or freshness authority (1-9). `build_realization_coverage_report` (188-246) requires a ProjectionDefinition (207-208), raises ValueError on a duplicate desired target (213-214) or a duplicate freshness target (221-222), and TypeError on a non-assessment (219-220). Every desired target is classified by `_classify_desired` (82-137) and every assessed target absent from the outcomes by `_classify_removed` (140-185) as a REMOVAL; records are sorted by target sort_key (240) and `RealizationCoverageReport.clean` is true only when all are REALIZED (67-69)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/domain/realization_coverage.py: `_classify_desired` (82-137) returns UNAVAILABLE freshness_assessment_missing without an assessment (90-99), INVALID_PROOF for another definition id (100-102) or for any assessment naming a different definition version (106-111, 115-119), UNAVAILABLE for an unavailable assessment that names no or the same version (112-114), INVALID_PROOF desired_target_not_present when target_present is not True (120-122), STALE for a stale assessment (123-125), else REALIZED. `_classify_removed` (140-185) reports STALE undesired_target_still_present when the lifecycle still has the target present (163-167), INVALID_PROOF when presence is neither True nor False (168-170), and REALIZED only for an absent, non-stale assessment (174-176)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/projection_coverage_repository.py: `ProjectionCoverageRepository` (16-161) is a read-only Neo4j reader; the module has no write queries (1-6). `assertions_for_projection_audit` (34-119) refuses a blank subject_uuid (46-48), reads every TypedAssertion version of the subject under tenant scope with its head, current count and head owner in one query (50-115, special values `__multiple_current__`, `__missing_current__`, `__head_owner_mismatch__`, `__missing_head__` at 93-109), rehydrates `value` from `value_json` when it parses and otherwise keeps the stored scalar (23-32, 116) and normalizes the namespace (117-118). `list_scalar_state_views_for_audit` (121-161) returns current scalar_state View rows with the same tenant scope and normalized namespace (136-160)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/realization_coverage_repository.py: `RealizationLifecycleRepository` (54-136) is a read-only lifecycle source. `targets_for_definition` (61-123) refuses a blank definition_id (62-64) and reads every ProjectionWorkState of the definition (65-83). It raises ProjectionLifecycleCorruptionError for work with no shared-current definition (87-90), a work_key that differs from `projection_lifecycle().work_key` (93-96), an invalid token (97-110), a different definition (111-114), and a version differing from current unless retained and older (115-121); it returns tokens sorted by target sort_key (123). `assess_freshness` (125-136) delegates unchanged to the backend lifecycle. `_target_from_json` (28-51) is a second, stricter copy of the encoding helper that also requires a non-blank subject_id (42-43)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/realization_coverage_repository.py: `ScalarStateProjectionHashSource.current_projection_hash` (152-205) supports only DEFINITION_ID typed_scalar.current_state (147, 159-162) and requires a 4-part target key (163-164). It reads the current scalar_state View for that exact slot under tenant scope (166-188) and raises ProjectionLifecycleCorruptionError when more than one exists (189-192), returns `scalar_projection_absent_hash` when none exists (193-194) and otherwise `scalar_projection_present_hash` over value, valid_at, contributors, tier and episodes (196-205). `target_present` is accepted but ignored: the hash reflects what is physically installed (143-145)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/projection_coverage_service.py: `ProjectionCoverageService.audit_entity` (121-193) is read-only. It refuses a blank subject_uuid (129-131) and, when no namespace is given, refuses inputs that span more than one namespace (146-156). Eligibility is layered: the supplied or default source (158-159) wrapped by `_HistoryOnlyEligibility`, which makes a known operation that the fold never reads HISTORY_ONLY (56-67), and by `_CountingOffEligibility` when counting is off, which makes occurrences OPERATOR_VETOED (70-79, 160-161), then cached per assertion (41-53, 162). Only CURRENT, BOUND, MATERIALIZABLE rows enter `fold_assertions` (164-175), which runs with as_of defaulting to now in UTC, include_occurrences equal to counting_enabled and count_match only when counting is enabled (118, 180-185)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/services/projection_coverage_service.py: `audit_entities` (195-224) rejects a work list over MAX_BATCH = 200 (103, 200-203) and isolates per-entity exceptions into `ProjectionCoverageBatchFailure` records instead of raising (207-220); `ProjectionCoverageBatchReport.clean` (95-97) is true only with no failures and all reports clean. `ProjectionCoverageSource` (25-38) is the two-method read Protocol that `ProjectionCoverageRepository` satisfies. Production callers: none. Outside the lazy export map in src/menhir/services/__init__.py:19, a grep over src/menhir finds no use of `ProjectionCoverageService` or `ProjectionCoverageRepository` (the latter only in src/menhir/infrastructure/__init__.py:26)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/services/realization_coverage_service.py: `RealizationCoverageService.audit_definition` (60-128) requires a ProjectionDefinition (73-74) and raises ValueError on duplicate desired targets before any adapter I/O (76-80). It requires the lifecycle snapshot to contain only ProjectionWorkToken values of the same definition id and the same version with no duplicate targets, else TypeError or ProjectionLifecycleCorruptionError (86-101). For the union of desired and lifecycle targets (103) it asks the state-hash source for the installed hash, passing target_present True for a target with no lifecycle token and the stored bit otherwise (106-115), then calls `assess_freshness` (116-122) and builds the report with `build_realization_coverage_report` (124-128). Production callers: none outside the lazy export in src/menhir/services/__init__.py:20."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/services/scalar_projection_hash.py: pure canonical hashing for the typed-scalar projection. `_stable_hash` (21-28) is sha256 over sort_keys, compact, ensure_ascii=False UTF-8 JSON. `scalar_projection_absent_hash` (49-54) hashes definition id, target and state `absent`. `scalar_projection_present_hash` (57-82) hashes state `present` with the value through `normalize_scalar` (74), valid_at as a UTC instant, or the stripped raw string when unparseable (42-46, 77), and sorted string contributors, tier and episode uuids (78-80), so the writer-side and the read-side hash agree regardless of Neo4j timestamp spelling or list order."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/scalar_projection_materializer.py: `ScalarStateProjectionMaterializer.__call__` (100-165) is the slot-scoped materializer run inside a lifecycle commit. `_require_scalar_target` (45-51) rejects another definition id, another version or a target key without four parts. It first hashes the current surface, which raises on duplicate current Views (106-110). A not-present token retires the slot and expects the absent hash (113-117). A present token re-reads materializable assertions for the subject and keeps those whose `scalar_projection_target(row)` equals the token target (119-125), folds at `as_of` or now in UTC (126-129), and writes with `record_scalar_state` for a Materialization (130-136, 175-222) or retires the slot for an Abstention or Retirement (146-150)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/scalar_projection_materializer.py: after writing, the materializer verifies exactly one current View exists (133-136), re-hashes the installed state, and raises ProjectionLifecycleCorruptionError when the hash is blank or differs from the hash expected from the fold (154-164); the returned hash is what the lifecycle certifies. `_current_view_keys` (54-82) raises on more than one current View or a View with no view_key. `_retire_slot` (167-173) raises when retirement fails or leaves a current View. A stale-skipped write raises (204-207); a failed provenance-edge draw is logged and swallowed (210-221). Production callers: none. A grep over src/menhir finds no import of `scalar_projection_materializer` or `ScalarStateProjectionMaterializer`."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/services/scalar_projection_reconciliation.py: `ScalarProjectionReconciler` (86-164) wraps a `ProjectionReconciler` bound to SCALAR_STATE_PROJECTION with derivation prefix `scalar-reconcile-v1` (101-106). `dirty_assertions` (108-125) requires a non-blank reason (116-117), derives unique slot targets with `scalar_projection_target` through `_target_row`/`_unique_targets` (62-78, which return a mapping as is and, for other objects exposing the typed-scalar fields, raise TypeError without a subject_uuid, 65-70) and returns () for no targets (119-120). `reconcile_assertions` (138-153) dirties first and then commits, so a crash leaves the new generation pending; `drain_pending` (155-164) commits existing generations without dirtying; neither clears assertion-level projection_pending markers (11-14). Production callers: none. A grep over src/menhir finds no import of `scalar_projection_reconciliation` or `ScalarProjectionReconciler`."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "S3.1.1",
+  "title": "Entity hybrid search (BM25 + cosine)",
+  "responsibility": "Fuse BM25 and cosine-similarity entity search (RRF reranking) with BM25-only and isolated-lane degradation on failure, expose per-method ranked lanes and a cosine-similarity count, and let recall surface total search failure as search_error.",
+  "parent": "S3.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_client_search.py"
+  ],
+  "watches": [
+    "src/menhir/domain/namespace.py",
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/infrastructure/graphiti_client_breakers.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_vector_search.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/services/recall_pipeline_run.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_client_search.py#SearchMixin.count_similar_by_cosine",
+    "src/menhir/infrastructure/graphiti_client_search.py#SearchMixin.search_ranked_by_method",
+    "src/menhir/infrastructure/graphiti_client_search.py#SearchMixin.search_scored"
+  ],
+  "tests": [
+    "tests/infrastructure/test_breaker_gaps_639_642.py",
+    "tests/test_graphiti_client.py",
+    "tests/test_recall_breaker_note.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "search_scored and search_ranked_by_method return entity nodes only: any node labelled Episodic is skipped, and a node with a blank uuid or otherwise malformed name/score is logged and skipped without failing the whole result set, including on search_scored's isolated-lane fallback path (which inherits the filtering from search_ranked_by_method)."
+    },
+    {
+      "id": "I2",
+      "text": "In search_scored, an embed-breaker refusal or an embed-provider error attributed to the embed breaker (_embed_unavailable) or a vector-dimension-mismatch error degrades the fused BM25+cosine search to a BM25-only retry with the same group_ids and limit and no second embedding attempt; if that retry fails the exception propagates. count_similar_by_cosine does not degrade this way: any failure there returns -1 with no BM25 fallback."
+    },
+    {
+      "id": "I3",
+      "text": "Any other fused search_scored failure is logged with the query and retried as isolated bm25 and cosine_similarity lanes via search_ranked_by_method, RRF-fused over the surviving lanes and truncated to num_results; a failed lane (including a cosine lane stopped by embed unavailability or dimension mismatch) contributes an empty lane while the other continues, search_ranked_by_method raises RuntimeError only when every requested method failed, and unsupported methods raise ValueError before any lane runs."
+    },
+    {
+      "id": "I4",
+      "text": "In recall_pipeline_run, a search_scored exception sets search_error to 'graphiti_search_unavailable:<exception class name>', clears search_results and the source/score-kind maps, and recall continues degraded instead of raising; the returned RecallResult carries search_error (and a search-backend-failed note), with results=[] when no other candidate produces candidates, although pending-fallback results may still be returned alongside search_error. A failure of the trace-only search_ranked_by_method shadow sets rank_shadow_warning instead of search_error."
+    },
+    {
+      "id": "I5",
+      "text": "KNOWN GAP (#1281): search_ranked_by_method converts group_ids=[''] (the default silo produced by namespace_to_group_ids('default')) and group_ids=[] to effective_group_ids=None, so its BM25 and cosine lanes run with no group filter across all groups; search_scored's isolated-lane fallback (and direct search_ranked_by_method callers, including recall's trace shadow) can therefore return non-default-silo entities for a default-silo query, unlike the fused and BM25-only paths which pass [''] through unchanged."
+    },
+    {
+      "id": "I6",
+      "text": "count_similar_by_cosine runs cosine-only search with sim_min_score=min_cosine requesting limit+1 rows, counts distinct node uuids excluding exclude_uuid and Episodic-labelled nodes, and returns -1 on any search exception (including vector-dimension mismatch) rather than raising or falling back to BM25."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

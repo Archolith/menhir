@@ -182,6 +182,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Code:** `src/menhir/core/runtime*.py`, `src/menhir/core/backend_*.py`, `src/menhir/mcp/server.py`, `src/menhir/mcp/contracts*.py`, `src/menhir/mcp/tool_profiles.py`, `src/menhir/mcp/resources.py`, `src/menhir/api/routes*.py`, `src/menhir/api/mcp_remote.py`, `integrations/hermes/menhir/`
 - **Tests:** `tests/test_mcp_server.py`, `tests/test_tool_profiles.py`, `tests/test_hermes_memory_provider.py`
 - **Docs / Plans:** `endpoints.md`, `tasks-mcp.md`, `workflows/backend-first-mcp.md`, `adr/0004-single-runtime-owner-and-backend-first-access.md`
+- **Ownership rule (P5, 2026-12-14):** an MCP tool module is owned by the unit of the operation it exposes; S6.1 owns registration, profiles, contracts, resources and transports, and watches tool modules.
 
 ### S6.2 OAuth 2.1, Credential Tiers & Namespace Silos (`authAndIsolation`)
 - **Scope:** Embedded OAuth 2.1 AS (PKCE S256, CIMD/DCR, rotating refresh tokens), client-policy & bearer tiers, fail-closed allowlists, core-enforced namespace isolation & teardown.
@@ -199,6 +200,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Scope:** Everything that runs with no operator present: runtime scheduler start, the SQLite-leased maintenance scheduler run loop and job factories, scheduler leases, background job tasks, and the recoverable cross-store saga journal and reconciliation. Background-job units watch this subsection's dispatch sites.
 - **Code:** `src/menhir/core/runtime_scheduler.py`, `src/menhir/services/maintenance_scheduler*.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks*.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
 - **Docs / Plans:** `adr/0006-recoverable-sagas-for-cross-store-mutations.md`, `plans/menhir-427-saga-journal-truth-plan-2026-11-12.md`
+- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them.
 
 ---
 

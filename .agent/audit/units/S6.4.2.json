@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "S6.4.2",
+  "title": "Job loop, lease-bounded execution and job factories",
+  "responsibility": "Owns the maintenance scheduler job loop, lease-bounded job execution and job factories. `_run_loop` only runs due jobs when the lease renewal succeeds; `_run_due_jobs` gates on stop, provable lease and deferred-takeover windows; `_await_job_under_lease` cancels in-flight work on lease loss; `_run_job` records outcomes and `JOB_FAILED_KEY` opt-in failures. Job factories build the concrete scheduler job awaitables.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py"
+  ],
+  "watches": [
+    "src/menhir/services/scheduler_tasks.py",
+    "src/menhir/services/scheduler_tasks_core.py",
+    "src/menhir/services/scheduler_tasks_counters.py",
+    "src/menhir/services/scheduler_tasks_structure.py",
+    "src/menhir/services/scheduler_tasks_telemetry.py",
+    "src/menhir/services/scheduler_protocols.py",
+    "src/menhir/services/scheduler_tasks_queue.py",
+    "src/menhir/services/scheduler_tasks_conflicts.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py",
+    "src/menhir/services/source_embedding_repair.py",
+    "src/menhir/services/erasure_compensation.py",
+    "src/menhir/services/derived_rederive.py",
+    "src/menhir/infrastructure/graph_backend.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._run_due_jobs",
+    "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._run_job",
+    "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._await_job_under_lease",
+    "src/menhir/services/maintenance_scheduler_jobs.py#MaintenanceJobsMixin._make_consolidate_personal_memory"
+  ],
+  "tests": [
+    "tests/test_cf240_scheduler_stop_start_race.py",
+    "tests/test_consolidate_personal_memory.py",
+    "tests/test_high_wave11_telemetry_retention.py",
+    "tests/test_derived_rederive_1005.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_run_loop` (37-65) runs `_run_due_jobs` only when the renewal returned True; a renewal exception leaves `renewed = None` so no jobs run this tick, and a `False` return marks the lease lost and breaks the loop."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_run_due_jobs` (76-102) returns before the next job if stop is set, supervision is active and the lease is not provable, or jobs are deferred after a takeover; retired jobs and jobs not yet due are skipped (97-102)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: dispatch is an if/elif chain on job name, and lifecycle/conflict jobs are skipped when `lifecycle_service is None` (109-135)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_await_job_under_lease` (270-311) races the job against `_wait_for_lease_loss`; on loss it cancels the job and raises `_LeaseLostDuringJob` (288-311). The bound is one in-flight thread call; it does not evict the running thread (docstring 279-286)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_lease_supervision_active` is `_lease_lost or _lease_valid_until > 0.0` (246); a scheduler that never acquired a lease runs unsupervised."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_run_job` (313-403) records `_LeaseLostDuringJob` as retryable `lease_lost` with no traceback (337-367), a provider-unavailable exception as retryable with no traceback (371-377), and any other exception with a traceback (378-390); `last_*` and `runs` are updated in all cases (399-403)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: `_run_job` records a returned result as a failure only when it is a dict with `{JOB_FAILED_KEY: True}` (opt-in, #1005; 327; `JOB_FAILED_KEY` is defined in watched src/menhir/services/scheduler_protocols.py:13); a job that returns normally without that key is recorded as success, and a raised exception is recorded separately (378-398)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/maintenance_scheduler_runloop.py: retained-work and projection jobs check `_lease_is_provable` inside the worker thread and wrap the work in `revocation_scope` (`_resolve_retained` 178-193, `_reconcile_projection` 195-227); `SagaOwnershipRevoked` is converted to `_LeaseLostDuringJob`."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/maintenance_scheduler_jobs.py: `MaintenanceJobsMixin._make_consolidate_personal_memory` (80-102) builds the consolidate job from the graph adapter, LLM, embed, k and budget; the other `_make_*` factories in the same file return the corresponding job awaitables, except `_make_consolidate_lifecycle` (104) and `_make_decay_lifecycle` (117), which are async functions that await the lifecycle service and return a dict."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

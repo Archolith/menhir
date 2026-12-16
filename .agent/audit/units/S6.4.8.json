@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "id": "S6.4.8",
+  "title": "Reconciliation gate, preflight, startup recovery, operator tooling",
+  "responsibility": "Reconciliation gate lease and heartbeat, live-saga preflight blockers and warnings, startup backlog recovery and admission gating, and operator resolve/list/show/clear_review for stranded PREPARED and NEEDS_REVIEW rows. Owns src/menhir/services/saga_reconcile_gate.py, src/menhir/services/saga_preflight.py, src/menhir/services/saga_operator.py and src/menhir/core/runtime_saga.py; watches src/menhir/cli/saga_ops.py but never owns it.",
+  "parent": "S6.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/saga_reconcile_gate.py",
+    "src/menhir/services/saga_preflight.py",
+    "src/menhir/services/saga_operator.py",
+    "src/menhir/core/runtime_saga.py"
+  ],
+  "watches": [
+    "src/menhir/services/saga_reconcile_dispatcher.py",
+    "src/menhir/services/delete_coordinator.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/legacy_unmerge_coordinator.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/unmerge_coordinator.py",
+    "src/menhir/services/metric_write_coordinator.py",
+    "src/menhir/services/metric_write_coordinator_common.py",
+    "src/menhir/services/metric_write_coordinator_reconcile.py",
+    "src/menhir/services/metric_write_coordinator_saga.py",
+    "src/menhir/cli/saga_ops.py",
+    "src/menhir/core/runtime_core.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/runtime_saga.py#_recover_saga_backlog",
+    "src/menhir/core/runtime_saga.py#_run_startup_saga_observe",
+    "src/menhir/services/saga_preflight.py#run_preflight",
+    "src/menhir/services/saga_reconcile_gate.py#ReconciliationGate.verify_still_held",
+    "src/menhir/services/saga_operator.py#resolve"
+  ],
+  "tests": [
+    "tests/test_saga_startup_recovery.py",
+    "tests/test_startup_saga_observe.py",
+    "tests/test_reconciliation_gate.py",
+    "tests/test_saga_review_fixes.py",
+    "tests/test_saga_operator.py",
+    "tests/test_saga_recovery_matrix_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/services/saga_reconcile_gate.py: ReconciliationGate.renew (89-111) calls lease_store.renew only and never re-acquires (docstring 92-94); a False return sets _held False (105-106). The docstring (96-98) states the store's UPDATE also requires an unexpired lease."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/saga_reconcile_gate.py: verify_still_held (113-137) reads the durable lease row (not _held) and raises ReconciliationLeaseLost when the row is missing, owned by another owner (120-126), or expired (132-137), setting _held False."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/saga_reconcile_gate.py: GateHeartbeat (154-212) renews every max(1.0, lease_duration_s/3) seconds unless interval_s is given (174), counts a renewal exception as lost (201-203), and latches lost (205); reconciliation_gate (215-238) yields None when the gate is not acquired (232-234) and releases it in finally (237-238)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/saga_preflight.py: preflight_from_run (136-208) turns a not-write-ready observation's blocking reasons into blockers (164-166), an unset MENHIR_SAGA_ALL_WRITERS_GATE_AWARE into a blocker (185-193), an unasserted PID namespace into only a warning (172-180), and a measured-but-absent client read timeout into only a warning (200-206); run_preflight (227-241) is read-only (observe plus probe)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/core/runtime_saga.py: _recover_saga_backlog (53-107) polls gate.acquire until SAGA_GATE_WAIT_SECONDS and raises SagaRecoveryNotWriteReady instead of proceeding while another instance holds it (82-97), raises on a non-clean preflight (100-104), runs dispatcher.run(dry_run=False, gate=gate) (105), and releases the gate in finally (106-107)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/core/runtime_saga.py: _run_startup_saga_observe (110-174) returns for mode off (138-139) or a missing graph adapter (141-143), awaits fatal recovery for live (145-147), and otherwise observes, swallowing observation exceptions (149-155); _run_startup_saga_recovery (177-198) latches every SagaRecoveryNotWriteReady via _refuse_saga_write_admission and re-raises; _refuse_saga_write_admission (37-45) keeps the first reason; _saga_recovery_is_armed (235-246) returns True when the settings read raises; _run_startup_saga_recovery_inner (201-224) raises when the run is None or not write-ready."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/saga_operator.py: list_operations (50-65) is read-only and lists PREPARED and NEEDS_REVIEW rows with the ownership classification from oo.classify_ownership; show_operation (68-83) refuses a missing row and returns row, claim history, ownership and, for PREPARED rows whose handler has classify_prepared_row, its verdict; attest (86-101) requires --by and --owner-token and refuses when journal.attest_owner_death records nothing; clear_review (218-225) requires --by, calls journal.clear_needs_review(op_id, to_state=..., operator=by) and returns a refusal on GraphOperationError or StaleTransitionError."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/saga_operator.py: resolve (119-202) refuses a missing --by, a missing row, a non-PREPARED row, an ownerless row (135-137), the erasure kind (139-144), a kind without classify_prepared_row (145-147) and any ownership other than ABANDONED (149-156); with apply it acquires the gate (171-172), claims the row (175), closes it COMMITTED, FAILED or NEEDS_REVIEW via _planned_close (205-215), quarantines the row to NEEDS_REVIEW if closing raises (189-198), and releases the gate in finally (201-202)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

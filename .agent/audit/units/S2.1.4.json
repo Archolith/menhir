@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "S2.1.4",
+  "title": "Perception coordinator and public facades",
+  "responsibility": "Coordinate typed-scalar perception end to end (validate k/threshold, enforce scalar-state activation, extract and gate k samples, bind/persist and rebuild under one as_of, repair pending bindings) and provide the public typed-scalar re-export facades and the shared Episode type.",
+  "parent": "S2.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/perception.py",
+    "src/menhir/services/typed_scalar_perception.py",
+    "src/menhir/services/typed_scalar_rules.py",
+    "src/menhir/services/typed_scalar_service.py"
+  ],
+  "watches": [
+    "src/menhir/services/counting_consolidation_run.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/scalar_consolidation.py",
+    "src/menhir/services/scheduler_tasks_consolidate.py",
+    "src/menhir/services/seam_types.py",
+    "src/menhir/services/typed_scalar_persistence.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/typed_scalar_service.py#TypedScalarPerceptionService.perceive_and_persist",
+    "src/menhir/services/typed_scalar_service.py#TypedScalarPerceptionService.repair_pending_bindings",
+    "src/menhir/services/typed_scalar_service.py#ensure_scalar_state_activated"
+  ],
+  "tests": [
+    "tests/services/test_cf77_seam_types_single_source.py",
+    "tests/test_counting_extract_v2.py",
+    "tests/test_counting_extraction.py",
+    "tests/test_counting_occurrence_fields.py",
+    "tests/test_large_module_boundaries.py",
+    "tests/test_phase3_run_lane_failure.py",
+    "tests/test_scalar_evaluation_receipt.py",
+    "tests/test_typed_scalar_bind_persist.py",
+    "tests/test_typed_scalar_perception.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "perceive_and_persist validates k (non-bool int >= 1) and threshold (via _validate_threshold) before activation, extraction or any write, and repair_pending_bindings validates limit (non-bool int >= 0) likewise; both then call ensure_activated() once per service instance, which always calls adapter.activate_scalar_state() (never a schema_ready precheck) and raises ScalarStateNotActivatedError if scalar_state_schema_ready() is false afterwards, so no assertion is recorded into an unactivated or legacy store."
+    },
+    {
+      "id": "I2",
+      "text": "Each perceive_and_persist run captures exactly one as_of (datetime.now(timezone.utc)) after activation and threads that same value into every rebuild_scalar_state/rebuild_scalar_projections call; each repair_pending_bindings pass likewise captures one as_of for all its rebuilds. With defer_rebuild=True the rebuild is deferred (projection_pending retained) and no as_of is consumed by a rebuild in that run."
+    },
+    {
+      "id": "I3",
+      "text": "When write_guard is supplied to perceive_and_persist, record_assertion is wrapped so write_guard() runs before every record_typed_assertion call forwarded to bind_and_persist_typed_scalars (the counting lane); a guard failure therefore aborts that write. repair_pending_bindings does not wrap record_assertion."
+    },
+    {
+      "id": "I4",
+      "text": "repair_pending_bindings treats namespaces as a deduped allowlist (set) forwarded as allowed_namespaces and as the single namespaces argument to one pending_advisory_assertions query under one global limit (default 200, never multiplied per namespace); rows are rebuilt in their own namespace. Enforcement that a row outside the allowlist is skipped lives in the watched typed_scalar_persistence.repair_pending_bindings."
+    },
+    {
+      "id": "I5",
+      "text": "typed_scalar_rules.py and typed_scalar_perception.py are re-export-only facades (imports plus __all__; rules also aliases _utc_now_iso from menhir.clock) with no logic of their own, while perception.py is not a facade: it defines only the frozen Episode dataclass and holds no perception logic."
+    },
+    {
+      "id": "I6",
+      "text": "_make_self_seam builds a fresh per-call seam whose cache is keyed by raw namespace spelling: ensure_self_entity is called at most once per namespace per run (failures are cached as empty for that run), a falsy namespace or any ensure_self_entity exception returns None (logged) so self-binding is skipped and the subject falls through to ordinary binding, never crashing perception; success returns (uuid, SELF_SUBJECT_DISPLAY)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/typed_scalar_service.py: `ensure_scalar_state_activated` always calls adapter.activate_scalar_state() with no schema-ready precheck, then raises ScalarStateNotActivatedError when scalar_state_schema_ready() is false, and returns the result with schema_ready True (60-74); `ensure_activated` runs it at most once per service instance and sets _activated only after it returns (99-105). `perceive_and_persist` calls it after validating k and threshold and before any extraction (186-189), and `repair_pending_bindings` rejects a bool, negative or non-int limit first (319-320) and then calls it (321)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/typed_scalar_service.py: the extraction audit is one event per pass, 'rows_dropped' or 'rows_clean', with kept, dropped, by_reason, k and episode counts (198-201, 238-249); per-sample proposal detail is built only when the audit is enabled, is limited to _AUDIT_PROPOSALS_PER_SAMPLE (64) proposals per sample with the overflow counted (28, 225-237), and `_proposal_audit_summary` carries offsets and normalized values but no quote text (31-49)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/typed_scalar_service.py: the gate is called with align_spans=True always, resolve_bridges=counting_match and counting_v2 forwarded only when true (203, 250-254); under defer_rebuild the rebuild callback is a stub returning complete False so rows keep projection_pending (258-261), else history-enabled services use rebuild_scalar_projections and others rebuild_scalar_state with the one captured as_of (262-267). Clean turns are the episode uuids no sample marked unclean, empty unless every sample reported its marks, and a None mark clears them all (207-208, 291-295); they are returned under clean_turns only when report_clean_turns is set (296-297) and with spans only under defer_rebuild (298-305). The lookup seam is optional and read through getattr on the adapter (284-285, 345-346)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

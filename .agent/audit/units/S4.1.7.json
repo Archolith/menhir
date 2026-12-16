@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "S4.1.7",
+  "title": "Belief domain substrate",
+  "responsibility": "Hold the belief-layer domain types: the RecallBucket assertion-policy buckets, QueryIntent, EvidenceSignal, the evidence and candidate dataclasses, the baseline log-odds BeliefScorer with its classify thresholds, and the intent-aware currentness policy that re-buckets scored beliefs. Only three of these types have a production consumer.",
+  "parent": "S4.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/belief.py"
+  ],
+  "watches": [
+    "src/menhir/domain/__init__.py",
+    "src/menhir/domain/truth/attestation.py",
+    "src/menhir/domain/truth/kinds.py",
+    "src/menhir/domain/warden.py",
+    "src/menhir/services/assertion_pipeline.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/belief.py#BeliefScorer",
+    "src/menhir/domain/belief.py#currentness_bucket",
+    "src/menhir/domain/belief.py#build_intent_aware_packet",
+    "src/menhir/domain/belief.py#QueryIntent",
+    "src/menhir/domain/belief.py#RecallBucket",
+    "src/menhir/domain/belief.py#EvidenceSignal"
+  ],
+  "tests": [
+    "tests/domain/test_belief.py",
+    "tests/domain/test_belief_currentness.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only QueryIntent, RecallBucket and EvidenceSignal have production importers: QueryIntent in domain/warden.py:27 and services/assertion_pipeline.py:26, RecallBucket in domain/truth/attestation.py:29 and EvidenceSignal in domain/truth/kinds.py:23. domain/__init__.py:3-14 re-exports BeliefCandidate, BeliefCandidateType, BeliefEvidence, BeliefHead, BeliefRecallPacket, BeliefScore, BeliefScorer, EvidencePolarity, EvidenceSignal and RecallBucket, and no other src file names the scorer, packet or evidence types; currentness_bucket, build_intent_aware_packet, is_superseded_belief and is_unsafe_belief are not named anywhere else in src. The scoring and currentness policy is test-only (possible-issue #1292); the module's own comment says it graduates only after a bench result (belief.py:321-330)."
+    },
+    {
+      "id": "I2",
+      "text": "BeliefEvidence rejects strength < 0 with ValueError (belief.py:151-153); NaN passes. BeliefScorer.score rejects a prior outside the open interval (0, 1) (:209-210). A signal missing from the weights contributes 0.0 (:218), and an empty signal_weights dict falls back to DEFAULT_SIGNAL_WEIGHTS because of 'or' (:197); the default table has a weight for each of the 21 EvidenceSignal members (:106-128)."
+    },
+    {
+      "id": "I3",
+      "text": "score computes log-odds = ln(prior / (1 - prior)) plus the sum of weight x strength for SUPPORTS minus the same for CONTRADICTS, tracks support and contradiction separately, and applies a sigmoid to the log-odds clamped to +/-700 so extreme evidence saturates instead of raising (belief.py:212-235). The rationale line is signed weight to two decimals, the signal value and the optional note (:228-231). rank sorts by probability descending (:253-267)."
+    },
+    {
+      "id": "I4",
+      "text": "classify applies its rules in this order (belief.py:308-318): head SUPERSEDED with probability >= 0.70 gives DO_NOT_ASSERT; probability < 0.35 gives DO_NOT_ASSERT; support > 0 and contradiction > 0 and contradiction >= 0.45 x support gives CONFLICT_SET; probability >= 0.80 gives SAFE_TO_ASSERT; >= 0.55 gives MENTION_WITH_UNCERTAINTY; otherwise DO_NOT_ASSERT. It never emits the three R3 buckets HISTORICAL_ONLY, ANERGIC_CURRENT or BLOCKED (:40-46). build_recall_packet has no default arm in its match, so a BeliefScore whose bucket is one of those three is dropped from the packet without error (:280-289)."
+    },
+    {
+      "id": "I5",
+      "text": "currentness_bucket (belief.py:350-375) returns BLOCKED when is_unsafe, then the base bucket when the belief is not superseded; for a superseded belief HISTORICAL intent gives HISTORICAL_ONLY, CONFLICT intent keeps CONFLICT_SET and otherwise gives HISTORICAL_ONLY, and CURRENT intent turns SAFE_TO_ASSERT or MENTION_WITH_UNCERTAINTY into ANERGIC_CURRENT and everything else into HISTORICAL_ONLY. is_superseded_belief is true when any evidence item carries IS_EXPIRED or LATER_CONTRADICTED, whatever its polarity (:334-347). is_unsafe_belief is true for any non-superseded score whose bucket is DO_NOT_ASSERT (:378-383), so a SUPERSEDED-head belief scored >= 0.70 with no supersession evidence is classified DO_NOT_ASSERT and then BLOCKED, not historical."
+    },
+    {
+      "id": "I6",
+      "text": "build_intent_aware_packet places each (score, evidence) pair in exactly one of the seven groups and orders each group by probability descending (belief.py:386-416)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}
