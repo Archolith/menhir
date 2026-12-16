@@ -1,3 +1,11 @@
+## 2026-12-15 - Episode twin pins and flag_memory guards
+
+- A flagged ingest now flags the Graphiti twin too, and `flag_memory`/`unflag_memory` act on both twins of an episode.
+- Startup pins are scoped by namespace (queue twins have no `group_id`) and a pair is listed and counted once.
+- `flag_memory` refuses evidence projections, derived Views, erased memories and legacy structural nodes
+  atomically with the write, so a racing retire or erase cannot leave a pin.
+- The route-namespace guard test now reads the real `routes_*.py` modules.
+
 ## 2026-12-15 - Fix: enum strings, Neo4j timestamps and namespace trimming in recall (S3 audit F1, F2)
 
 - `NodeScope`, `FreshnessState` and `ProcessingState` are now `StrEnum`, so `str()` gives the stored value (`SESSION`, not `NodeScope.SESSION`). Scope and freshness checks that fell back to an enum default were comparing against the wrong text.

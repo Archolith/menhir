@@ -40,7 +40,10 @@ class _FlagNeo4j(_RecordingNeo4j):
 
     def execute(self, query: str, params: dict[str, Any] | None = None):
         self.calls.append((query, params or {}))
-        return [] if "structure_role" in query else [{"nodes_updated": 1}]
+        if "FOREACH" not in query:
+            return [{"structural": False, "is_view": False, "evidence_projection": False,
+                     "erased": False, "retired": False, "role": "legacy_project_scan"}]
+        return [{"nodes_updated": 1}]
 
 
 def test_flag_with_priority_stores_it_and_flag_without_keeps_it() -> None:
@@ -49,7 +52,7 @@ def test_flag_with_priority_stores_it_and_flag_without_keeps_it() -> None:
 
     assert repo.flag_memory("node-1", bootstrap_scope="general", pin_priority=70)
     query, params = neo4j.calls[-1]
-    assert "n.pin_priority = $pin_priority" in query
+    assert "x.pin_priority = $pin_priority" in query
     assert params["pin_priority"] == 70
 
     assert repo.flag_memory("node-1")
@@ -61,11 +64,12 @@ def test_flag_with_priority_stores_it_and_flag_without_keeps_it() -> None:
 def test_unflag_clears_priority_so_a_later_flag_cannot_revive_it() -> None:
     neo4j = _RecordingNeo4j([{"nodes_updated": 1}])
     MemoryQueryRepository(neo4j).unflag_memory("node-1")
-    assert "n.pin_priority = null" in neo4j.calls[-1][0]
+    assert "x.pin_priority = null" in neo4j.calls[-1][0]
 
 
 def test_pin_counts_use_the_same_filter_as_the_pin_list() -> None:
     from menhir.infrastructure.memory_queries import _flagged_pin_filter
+    from menhir.infrastructure.memory_queries_flagged import _flagged_twin_exclusion_cypher
 
     neo4j = _RecordingNeo4j()
     repo = MemoryQueryRepository(neo4j)
@@ -73,10 +77,34 @@ def test_pin_counts_use_the_same_filter_as_the_pin_list() -> None:
     repo.fetch_flagged_pin_counts(workspace="ws", namespace="tenant-a")
     repo.fetch_flagged_memory_bootstrap_version(workspace="ws", namespace="tenant-a")
     clauses, expected_params = _flagged_pin_filter("ws", "tenant-a")
-    assert expected_params["group_ids"] == ["tenant-a"]
+    assert expected_params["tenant_namespaces"] == ["tenant-a"]
+    assert "group_ids" not in expected_params
+    twin_clause = _flagged_twin_exclusion_cypher(render_native=False)
     for query, params in neo4j.calls:
         assert all(clause in query for clause in clauses)
         assert {k: v for k, v in params.items() if k != "limit"} == expected_params
+        # List, counts and version all suppress the Graphiti twin only when its
+        # same-tenant queue twin would itself be returned by the same read.
+        assert twin_clause in query
+        assert "coalesce(_q.user_flagged, false) = true" in query
+        assert "_q.bootstrap_scope IN $allowed_scopes" in query
+        assert "collect(CASE WHEN _qv THEN _q.uuid END) AS _qs" in query
+        assert "WHERE size(_qs) = 0" in query
+        assert "WITH n, _q WHERE _q IS NULL" not in query
+
+def test_stamping_a_flagged_ingest_flags_the_graphiti_twin_too() -> None:
+    neo4j = _RecordingNeo4j([{"nodes_touched": 1}])
+    from menhir.infrastructure.episode_stamping import EpisodeStampingRepository
+
+    stamping = EpisodeStampingRepository()
+    stamping.neo4j = neo4j
+    stamping.stamp_ingest_metadata(
+        node_uuids=["g-1"], edge_uuids=[], session_id="s", user_id="u",
+        source="agent", source_confidence=0.9, namespace="ns", bootstrap_scope="general",
+    )
+    query, params = neo4j.calls[0]
+    assert "n.user_flagged = CASE WHEN q IS NOT NULL THEN coalesce(q.user_flagged, false)" in query
+    assert params["bootstrap_scope"] == "general"
 
 
 # --- MCP surfaces -----------------------------------------------------------------
