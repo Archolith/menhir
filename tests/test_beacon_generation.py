@@ -115,7 +115,7 @@ def test_scanner_indexed_documents_never_publish_role_none(
          "root_path": None, "doc_type": None},
     ]
     reader = _reader(root=str(repo))
-    reader.query_documents = StructureGraphWriter(neo4j=neo4j).query_documents
+    reader.query_evidence_documents = StructureGraphWriter(neo4j=neo4j).query_evidence_documents
 
     outcome = generate_beacon(reader, "fixture", repo, beacon_python=beacon_python)
 
@@ -461,6 +461,8 @@ def test_cli_reader_uses_canonical_structure_adapter(monkeypatch: pytest.MonkeyP
         for method in (
             "get_project_root_path", "get_project_coverage", "get_scan_fingerprint",
             "query_overview", "query_files", "query_documents", "get_beacon_evidence_guard",
+            "query_evidence_overview", "query_evidence_files", "query_evidence_documents",
+            "describe_active_writers",
         ):
             assert callable(getattr(reader, method))
     finally:

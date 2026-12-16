@@ -59,8 +59,8 @@ def _reader(
     }
     return SimpleNamespace(
         _guard_state=guard_state,
-        get_beacon_evidence_guard=lambda p: dict(guard_state),
-        query_overview=lambda p: (
+        get_beacon_evidence_guard=lambda p, root_path=None: dict(guard_state),
+        query_evidence_overview=lambda pid: (
             overview
             or {
                 "description": "Fixture project for the evidence dump.",
@@ -72,7 +72,7 @@ def _reader(
                 "contains_repos": [],
             }
         ),
-        query_documents=lambda p, path_filter="", document_type=None: (
+        query_evidence_documents=lambda pid: (
             documents
             or [
                 {
@@ -87,7 +87,7 @@ def _reader(
                 },
             ]
         ),
-        query_files=lambda p, path_filter="": (
+        query_evidence_files=lambda pid: (
             files
             or [
                 {"path": "src/core.py", "role": "file", "description": "core"},
@@ -238,13 +238,13 @@ def test_missing_structure_identity_fails_closed(tmp_path: Path) -> None:
 
 def test_writer_revision_change_during_graph_reads_fails_closed(tmp_path: Path) -> None:
     reader = _reader(root=str(tmp_path))
-    query_documents = reader.query_documents
+    query_documents = reader.query_evidence_documents
 
     def interleaved_documents(*args, **kwargs):
         reader._guard_state["writer_revision"] = "writer-2"
         return query_documents(*args, **kwargs)
 
-    reader.query_documents = interleaved_documents
+    reader.query_evidence_documents = interleaved_documents
     with pytest.raises(BeaconEvidenceError, match="changed while evidence was read"):
         dump_evidence(reader, "fixture", tmp_path)
 
