@@ -1,0 +1,298 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "949518036c3cbb1e11787dd1dd0b58af1cc857c8",
+        "path": "src/menhir/config/__init__.py"
+      },
+      {
+        "blob": "072ec4c2502fbcd4c1e2c82fac99a02c60c077c7",
+        "path": "src/menhir/core/backend_client.py"
+      },
+      {
+        "blob": "975199fe6f5951971462398aca6e4643b7ac23b1",
+        "path": "src/menhir/core/backend_client_ops.py"
+      },
+      {
+        "blob": "2ec1e9ac44867b268dca5f8a353115a8a54fbc53",
+        "path": "src/menhir/core/backend_client_ops_candidates.py"
+      },
+      {
+        "blob": "7bf8f4326efc05a2c30619834197ae8f36e9fffc",
+        "path": "src/menhir/core/backend_client_ops_conflicts.py"
+      },
+      {
+        "blob": "2a6d0b3148ebc1e8d3fc05ad6cccc248bd61cd22",
+        "path": "src/menhir/core/backend_client_ops_operator.py"
+      },
+      {
+        "blob": "8d760a36a0e506084da4fb95d8d98328f2f73d9a",
+        "path": "src/menhir/core/backend_client_ops_queue.py"
+      },
+      {
+        "blob": "432b9e752f9beef250d88ea44742c8b179c960d8",
+        "path": "src/menhir/core/backend_client_ops_recall.py"
+      },
+      {
+        "blob": "95f2d1e3335a2b280a63efd72056c9535ddea1ee",
+        "path": "src/menhir/core/backend_client_ops_records.py"
+      },
+      {
+        "blob": "d97274eb89de907c110c19ea6cdc3132db4730e5",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "720a5a833d6e9058b830fd3ae3d044d72db204fd",
+        "path": "src/menhir/core/backend_config.py"
+      },
+      {
+        "blob": "10fae43ddf47072a32b1d482e58aa5c35488ad76",
+        "path": "src/menhir/core/backend_impl.py"
+      },
+      {
+        "blob": "be6569a13a6d25014afa8c1394882b58d5a54b74",
+        "path": "src/menhir/core/backend_protocol.py"
+      },
+      {
+        "blob": "251dbe0be1989024ea5708589b9d54f314d0ddb4",
+        "path": "src/menhir/core/backend_protocol_ops.py"
+      },
+      {
+        "blob": "1883bb3ab4092f6f46b874d9a212d938fac4907b",
+        "path": "src/menhir/core/backend_protocol_recall.py"
+      },
+      {
+        "blob": "128c8828c79e131fb0beb01f92663c2baf75a768",
+        "path": "src/menhir/core/backend_protocol_temporal.py"
+      },
+      {
+        "blob": "7cffd9a283a7cdf027edbf3d88280bcf6cbd1ead",
+        "path": "src/menhir/core/backend_protocol_todos.py"
+      },
+      {
+        "blob": "f08c6a0ebda865b83e1da0d1687f96a11a50820b",
+        "path": "src/menhir/core/backend_shared.py"
+      },
+      {
+        "blob": "ecb10882db751aac286462760b3db173e5c1e2b0",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "31eccb8a5dc1122b78ee6b2f17679c1000f6b57c",
+        "path": "tests/test_backend_mcp_boundaries.py"
+      },
+      {
+        "blob": "3213455ab329322ad013c0271cb4e45c6f19879c",
+        "path": "tests/test_backend_record_turn_evidence.py"
+      },
+      {
+        "blob": "011f2a127a9e60b5170db14448451c0d472f102c",
+        "path": "tests/test_backend_roundtrip.py"
+      },
+      {
+        "blob": "daaf94cb51f042f6e226f2b26d7c752abf557260",
+        "path": "tests/test_counted_verdict_limit.py"
+      },
+      {
+        "blob": "8c02b7c453f98a2610e4d8347223dce10a1d5525",
+        "path": "tests/test_explicit_recall_limit_661.py"
+      },
+      {
+        "blob": "57d7ec67497886ca56abef1eb47053f34be9eb14",
+        "path": "tests/test_operator_warnings.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/core/backend_impl.py",
+      "src/menhir/mcp/server.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ops/review_inbox.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_backend_mcp_boundaries.py tests/test_backend_record_turn_evidence.py tests/test_backend_roundtrip.py tests/test_explicit_recall_limit_661.py tests/test_operator_warnings.py tests/test_counted_verdict_limit.py [92 passed, 2 warnings in 8.07s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "edecd8bda64e6e85033ef4731139bb3d08994634e37cffda72e5fffd4824480e"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F01",
+      "status": "open",
+      "summary": "aclose not under _client_lock (backend_client.py:121-126) (src/menhir/core/backend_client.py:91-99,121-126) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F02",
+      "status": "open",
+      "summary": "`int(await self._request(\"get_queue_depth\"))` TypeError on empty body (backend_client_ops_conflicts.py:103,106,134) (src/menhir/core/backend_client_ops_conflicts.py:58-63,102-106,133-134) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F03",
+      "status": "open",
+      "summary": "skew note only attached when result is a dict; header parse failure swallowed (backend_client_ops_recall.py:73-75; backend_client.py:150-151) (src/menhir/core/backend_client_ops_recall.py:69-76; src/menhir/core/backend_client.py:146-151) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F04",
+      "status": "open",
+      "summary": "no tests for aclose/lazy-client/int(None)/injected client/422 fall-through (tests/test_backend_roundtrip.py, tests/test_mcp_backend_client_hardening.py (searched); src/menhir/core/backend_client.py:91-126) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F05",
+      "status": "open",
+      "summary": "no scheme check on base_url (src/menhir/core/backend_client.py:74-83,107-109,134-138) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "d573e0b1-acb8-4570-bb9e-de0b8b25c100/F06",
+      "status": "open",
+      "summary": "injected client ignores base_url/timeout_s (backend_client.py:91-93) (src/menhir/core/backend_client.py:78-86,91-99) [P3]"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d573e0b1-acb8-4570-bb9e-de0b8b25c100",
+  "reviewed_at": "2026-12-16T14:14:55Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.4 at c49df407. Lanes (S6.1.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "BackendClient composed from BackendClientOpsMixin+MemoryBackend (backend_client.py:71), exercised via backend_impl re-export in roundtrip tests No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1–I12 verified against code; no drift found No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Recall 500-retry-once present (recall.py:60-68); no other retry by design No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Coercions guarded where declared (`or {}`/`or []`); exception is finding #2 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Single lazily-created client under lock (backend_client.py:91-99), 30s default timeout No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Namespace-omission patterns duplicated across mixins but each documented at site No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Comments checked (User-Agent rationale, namespace omission, recall retry) match code No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Transport only; no evidence evaluation in this unit",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No text transformation in client; pass-through delegates only",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Client sends namespace as declared; server-side pinning verified in watches (routes_handlers.py:325-371) forces pinned namespace regardless of omission No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No time-based value selection in client",
+      "verdict": "not_run"
+    }
+  ]
+}

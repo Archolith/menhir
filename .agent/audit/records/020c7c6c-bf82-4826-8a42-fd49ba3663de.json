@@ -1,0 +1,288 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a7d38a6d3826c5a704929ed7a4e4b5744f2ab37a",
+        "path": "src/menhir/api/auth_dispatch.py"
+      },
+      {
+        "blob": "3663210b9b858b7ab931fabc92b6321bc37c33c3",
+        "path": "src/menhir/api/mcp_remote.py"
+      },
+      {
+        "blob": "12954cbc8cae099bd86c33ebac0f33332cdc14b3",
+        "path": "src/menhir/api/production_routes.py"
+      },
+      {
+        "blob": "faa5697c6a7566152933317a4825d89218989cbc",
+        "path": "src/menhir/api/server.py"
+      },
+      {
+        "blob": "f9e2027ffea45e34a2f336636a4e6380e7a49a65",
+        "path": "src/menhir/core/request_context.py"
+      },
+      {
+        "blob": "fc0c195682002fff8506e4db565cd245ce0fc24f",
+        "path": "src/menhir/mcp/contracts.py"
+      },
+      {
+        "blob": "d207a5087deea8d4951657cedb95c2ecfba76281",
+        "path": "src/menhir/mcp/contracts_resource.py"
+      },
+      {
+        "blob": "8b6a618d56704c9cc40d1269550b275a85d32239",
+        "path": "src/menhir/mcp/contracts_scope.py"
+      },
+      {
+        "blob": "e707e015551a68cb12898bb46c047fe996e81ff9",
+        "path": "src/menhir/mcp/resources.py"
+      },
+      {
+        "blob": "514824f66891cabafe4f4ceda1fcede1916c977c",
+        "path": "src/menhir/mcp/served_metadata.py"
+      },
+      {
+        "blob": "29962f640fd586c27fbfdedd93aa64cbd6d6b898",
+        "path": "src/menhir/mcp/server.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "80553cb55c96d3553319ed35ea70d6a1f2d9d1fb",
+        "path": "src/menhir/mcp/tools/__init__.py"
+      },
+      {
+        "blob": "b3371a8d136bd077e3c50622a2c0822c005dbf2c",
+        "path": "tests/test_initialize_build_version.py"
+      },
+      {
+        "blob": "f6ca5581fa157f0240db43a7c0ee5695d8feb82b",
+        "path": "tests/test_mcp_remote.py"
+      },
+      {
+        "blob": "45c6a99af568185dcdfaebfff7d7d5da4fd61b3f",
+        "path": "tests/test_readyz_build_info.py"
+      },
+      {
+        "blob": "fdf3e7a5422baa1f681278ddaa42fdda9f312740",
+        "path": "tests/test_readyz_check_followups.py"
+      },
+      {
+        "blob": "54eb3cee1d4e66b584e952dd4fc79fd7ffe02270",
+        "path": "tests/test_remote_tool_search.py"
+      },
+      {
+        "blob": "f2f3533ea13edd3cb3b29700c2f33313bb8f33e6",
+        "path": "tests/test_rest_route_tool_allowlist.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/production_routes.py",
+      "src/menhir/api/server.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/cli/tool_usage.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_mcp_remote.py tests/test_rest_route_tool_allowlist.py tests/test_initialize_build_version.py tests/test_readyz_build_info.py tests/test_readyz_check_followups.py [102 passed, 2 warnings in 29.85s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "2fd84912c5f6c9bc414267e3e1878715ebe80eeffcfb8796f8b76e372ab26c27"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A12",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F01",
+      "status": "open",
+      "summary": "`_required_tier_by_name` duplicates `production_tool_tiers` (src/menhir/api/mcp_remote.py:38-47; src/menhir/mcp/tool_profiles.py:230-239) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F02",
+      "status": "open",
+      "summary": "list_resources advertises operator resources to an untiered caller while reads refuse (src/menhir/api/mcp_remote.py:63-66,315-322; src/menhir/mcp/contracts_scope.py:109-125; src/menhir/mcp/contracts_resource.py:86-94) [P3]; see also S6.1.9 F04 (same defect (list_resources advertises operator resources to an unbound-tier caller while reads refuse))"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F03",
+      "status": "open",
+      "summary": "digest cache process-global, unkeyed (served_metadata.py:170-185) (src/menhir/mcp/served_metadata.py:52-58,170-185) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F04",
+      "status": "open",
+      "summary": "unbounded search_tools query, O(terms x docs^2) (mcp_remote.py:164-200) (src/menhir/api/mcp_remote.py:164-200,267-275) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F05",
+      "status": "open",
+      "summary": "`_stamp_server_version` silent no-op; lifecycle docstring drift (src/menhir/api/mcp_remote.py:69-82,325-341) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F06",
+      "status": "open",
+      "summary": "synthetic tools advertised under deny-all allowlist (:234-239,301-304) (src/menhir/api/mcp_remote.py:234-239) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F07",
+      "status": "open",
+      "summary": "invalid tool-search switch silently ignored (src/menhir/api/mcp_remote.py:114-122,248-265) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F08",
+      "status": "open",
+      "summary": "no list_resources tests (tests/test_mcp_remote.py (whole file); src/menhir/api/mcp_remote.py:55-66,315-322) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "020c7c6c-bf82-4826-8a42-fd49ba3663de/F09",
+      "status": "open",
+      "summary": "ALWAYS_VISIBLE_TOOLS duplicated in mcp_remote.py:95-105 and server.py:38-50 (src/menhir/api/mcp_remote.py:94-105; src/menhir/mcp/server.py:38-50) [P3]; duplicate of #1306"
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-s6-section-audit-results.md",
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "020c7c6c-bf82-4826-8a42-fd49ba3663de",
+  "reviewed_at": "2026-12-16T14:16:52Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.8 at c49df407. Lanes (S6.1.8; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.8",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Builders wired in api/server.py:50 and server_support.py:391-396; digest consumed by production_routes.py:101-103 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 1 (I6 duplication); I1-I5 verified against code, line numbers current",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "release_record restores env in finally (served_metadata.py:147-151); digest failure leaves cache unset so a later call retries No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "compute_metadata digests instructions + unfiltered catalog sorted by name (served_metadata.py:98-119); resources/version not covered, by stated design No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Search/call operate only over caller's filtered catalog (mcp_remote.py:267-290); no secrets logged in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "FastMCP.list_tools bypass in compute_metadata (served_metadata.py:98) matches TierFilteredFastMCP override seam No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "MENHIR_REMOTE_TOOL_SEARCH/header/query reach _tool_search_active (mcp_remote.py:248-265); host=0.0.0.0 rationale holds because BearerAuthMiddleware gates /mcp-http (auth_dispatch.py:38,121-129) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F01, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory content, time or confidence values handled in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Owned files perform no memory reads; resource reads delegate to BaseJsonResource.execute gates No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Owned files perform no backend reads; call_tool delegates to FastMCP.call_tool/BaseTool.execute which enforces pins No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No time-valued data handled in owned files No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}
