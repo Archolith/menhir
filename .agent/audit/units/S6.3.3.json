@@ -42,27 +42,27 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "run never crashes in src/menhir/cli/hook.py: capture returns early and prints nothing (109-115), and any other exception prints a stderr line plus a degraded JSON envelope instead of propagating (129-141)."
+      "text": "run never crashes in src/menhir/cli/hook.py: capture returns early and prints nothing (130-136), and any other exception prints a stderr line plus a degraded JSON envelope instead of propagating (129-141)."
     },
     {
       "id": "I2",
-      "text": "Scrubbing fails closed in src/menhir/cli/hook.py: PayloadScrubFailed from scrub_payload withholds all memory sections and logs no memory text (144-183), and a context scrub failure after the lists passed also withholds every section (173-207)."
+      "text": "Scrubbing fails closed in src/menhir/cli/hook.py: PayloadScrubFailed from scrub_payload withholds all memory sections and logs no memory text (168-207), and a context scrub failure after the lists passed also withholds every section (197-231)."
     },
     {
       "id": "I3",
-      "text": "Frequency gate output in src/menhir/cli/hook.py: when should_run_this_turn skips a turn, only a write-nudge envelope is printed and recall is skipped (303-325)."
+      "text": "Frequency gate output in src/menhir/cli/hook.py: when should_run_this_turn skips a turn, only a write-nudge envelope is printed and recall is skipped (327-349)."
     },
     {
       "id": "I4",
-      "text": "Recall timeout in src/menhir/cli/hook.py: context recall uses CONTEXT_TIMEOUT_S = 8.0 with max_extension=0.0, and timeout or failure falls back to flagged-only context (346-375, 461-490)."
+      "text": "Recall timeout in src/menhir/cli/hook.py: context recall uses CONTEXT_TIMEOUT_S = 8.0 with max_extension=0.0, and timeout or failure falls back to flagged-only context (370-399, 485-514)."
     },
     {
       "id": "I5",
-      "text": "Namespace pin in src/menhir/cli/hook.py: client_namespace_pin reads MENHIR_CLIENT_NAMESPACES via pinned_namespace_for, and the pin overrides --workspace for reads (224-232, 299-300, 428-429)."
+      "text": "Namespace pin in src/menhir/cli/hook.py: client_namespace_pin reads MENHIR_CLIENT_NAMESPACES via pinned_namespace_for, and the pin overrides --workspace for reads (248-256, 323-324, 452-453)."
     },
     {
       "id": "I6",
-      "text": "Install semantics in src/menhir/cli/hook.py: install_hooks upserts UserPromptSubmit, Stop and SessionStart, removes the legacy PostCompact entry, preserves third-party commands co-registered in menhir entries, and marks entries with the substring menhir.cli (64-90, 659-684, 687-782); uninstall sweeps all four events (581-652)."
+      "text": "Install semantics in src/menhir/cli/hook.py: install_hooks upserts UserPromptSubmit, Stop and SessionStart, removes the legacy PostCompact entry, preserves third-party commands co-registered in menhir entries, and marks entries with the substring menhir.cli (64-90, 683-708, 711-806); uninstall sweeps all four events (605-676)."
     },
     {
       "id": "I7",

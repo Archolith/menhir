@@ -70,7 +70,7 @@
     },
     {
       "id": "I4",
-      "text": "Credential scrubbing and bounded packet request: src/menhir/explorer/explorer_app_core.py QueryFilteredPacketRequest is extra=forbid with query 1-1000 chars, limit 1-20, max_chars 2,000-16,000, and max_general 0-10 (18-26); _scrub_or_withhold fails closed with HTTP 500/WITHHELD_MESSAGE on PayloadScrubFailed (29-36); JSONResponse scrubs every string leaf before serializing (39-43); _ScrubbingTemplates scrubs the render context but not the request (46-58); TEMPLATES and STATIC_DIR point at the package templates/static (61, 64)."
+      "text": "Credential scrubbing and bounded packet request: src/menhir/explorer/explorer_app_core.py QueryFilteredPacketRequest is extra=forbid with query 1-1000 chars, limit 1-20, max_chars 2,000-16,000, and max_general 0-10 (18-26); _scrub_or_withhold fails closed with HTTP 500/WITHHELD_MESSAGE on PayloadScrubFailed (29-36); JSONResponse scrubs every string leaf before serializing (39-43); _ScrubbingTemplates scrubs the render context but not the request (46-58); TEMPLATES and STATIC_DIR point at the package templates/static (63, 66)."
     },
     {
       "id": "I5",
@@ -82,7 +82,7 @@
     },
     {
       "id": "I7",
-      "text": "Feature taxonomy: src/menhir/explorer/feature_taxonomy.py PARENTS maps operations to ordered parent groups (25-116); classify returns the mapped parent, collapses resource reads/kind to resources, and falls back to other for unmapped operations (121-132); parent_order returns parents then resources then other (135-137); tests/test_feature_taxonomy.py pins SSOT-10 (every registered tool classified, no phantom tools)."
+      "text": "Feature taxonomy: src/menhir/explorer/feature_taxonomy.py PARENTS maps operations to ordered parent groups (25-116); classify returns the mapped parent, collapses resource reads/kind to resources, and falls back to other for unmapped operations (124-135); parent_order returns parents then resources then other (138-140); tests/test_feature_taxonomy.py pins SSOT-10 (every registered tool classified, no phantom tools)."
     },
     {
       "id": "I8",

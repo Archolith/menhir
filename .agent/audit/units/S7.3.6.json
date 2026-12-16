@@ -74,11 +74,11 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/config/settings_helpers.py: validate_no_auth_bind_safety (136-179) refuses a non-loopback bind with no API key unless the deployment is authenticated or MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH is set; assert_bind_safe (182-200) resolves the auth mode once through resolve_auth_mode. parse_bool_env (104-116) accepts only true, 1 and yes (_TRUTHY 101) and parse_csv_env (119-121) is the plain comma-list parser; parse_client_tools (71) and parse_client_namespaces (90) split on commas themselves for their key=value entries."
+      "text": "src/menhir/config/settings_helpers.py: validate_no_auth_bind_safety (130-173) refuses a non-loopback bind with no API key unless the deployment is authenticated or MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH is set; assert_bind_safe (176-194) resolves the auth mode once through resolve_auth_mode. parse_bool_env (106-118) accepts only true, 1 and yes (_TRUTHY 103) and parse_csv_env (121-123) is the plain comma-list parser; parse_client_tools (73) and parse_client_namespaces (92) split on commas themselves for their key=value entries."
     },
     {
       "id": "I6",
-      "text": "src/menhir/config/settings_helpers.py: redact_uri_credentials (207-250) always strips userinfo and returns UNPARSEABLE_URI (204) for a URI it cannot parse, so no caller can leak a password by a parse failure; redact_uri_for_display (258-304) additionally drops the query and fragment and masks userinfo with USERINFO_MASK (255)."
+      "text": "src/menhir/config/settings_helpers.py: redact_uri_credentials (201-244) always strips userinfo and returns UNPARSEABLE_URI (198) for a URI it cannot parse, so no caller can leak a password by a parse failure; redact_uri_for_display (252-298) additionally drops the query and fragment and masks userinfo with USERINFO_MASK (249)."
     },
     {
       "id": "I7",

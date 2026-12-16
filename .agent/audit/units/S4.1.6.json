@@ -45,7 +45,7 @@
     },
     {
       "id": "I5",
-      "text": "The pipeline attaches provenance after ranking and only for results whose memory_type is not in _NO_PROVENANCE_TYPES and that have no view_kind (services/recall_pipeline_run.py:1697-1715); a failure in the batched query is logged and leaves provenance=None, while programming errors are re-raised (:1723-1726). A result the query returns no row for (Views, projection- or scan-built nodes, or entities with no contributing episode) keeps provenance=None and so no label (infrastructure/memory_queries_provenance.py:155-160)."
+      "text": "The pipeline attaches provenance after ranking and only for results whose memory_type is not in _NO_PROVENANCE_TYPES and that have no view_kind (services/recall_pipeline_run.py:1699-1717); a failure in the batched query is logged and leaves provenance=None, while programming errors are re-raised (:1725-1728). A result the query returns no row for (Views, projection- or scan-built nodes, or entities with no contributing episode) keeps provenance=None and so no label (infrastructure/memory_queries_provenance.py:155-160)."
     }
   ],
   "audits": [

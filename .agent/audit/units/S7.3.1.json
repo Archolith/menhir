@@ -79,7 +79,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/telemetry/__init__.py: facade re-exports of the store, recorders and connection helper, plus the enable_llm_usage_telemetry (29-34) and enable_operator_warning_persistence (37-43) switches. src/menhir/infrastructure/telemetry/recall_store.py: TelemetryRecallStoreMixin is a pure mixin composition of the receipts, query-log, folds, diagnostics, sessions and archive mixins with no logic of its own (class at 16)."
+      "text": "src/menhir/infrastructure/telemetry/__init__.py: facade re-exports of the store, recorders and connection helper, plus the enable_llm_usage_telemetry (30-35) and enable_operator_warning_persistence (38-44) switches. src/menhir/infrastructure/telemetry/recall_store.py: TelemetryRecallStoreMixin is a pure mixin composition of the receipts, query-log, folds, diagnostics, sessions and archive mixins with no logic of its own (class at 16)."
     }
   ],
   "audits": [

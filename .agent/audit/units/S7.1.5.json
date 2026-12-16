@@ -31,27 +31,27 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/graph_backend.py: SagaOwnershipRevoked (54-60) is deliberately a RuntimeError, not a Neo4j driver error, and GraphOperationNotImplemented (63-69) is a NotImplementedError."
+      "text": "src/menhir/infrastructure/graph_backend.py: SagaOwnershipRevoked (55-61) is deliberately a RuntimeError, not a Neo4j driver error, and GraphOperationNotImplemented (64-70) is a NotImplementedError."
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/graph_backend.py: GraphBackend (72-682) declares only name and store abstract, dialect (85-92) returns dialect_for(self), and every other method (129 by an AST count) raises GraphOperationNotImplemented(self.name, ...)."
+      "text": "src/menhir/infrastructure/graph_backend.py: GraphBackend (72-682) declares only name and store abstract, dialect (86-93) returns dialect_for(self), and every other method (129 by an AST count) raises GraphOperationNotImplemented(self.name, ...)."
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/graph_backend.py: resolve_falkor_db_path (706-731) requires an explicit MENHIR_FALKOR_PATH to be absolute after ~ expansion and not a directory, and defaults to state_dir()/menhir.rdb."
+      "text": "src/menhir/infrastructure/graph_backend.py: resolve_falkor_db_path (730-755) requires an explicit MENHIR_FALKOR_PATH to be absolute after ~ expansion and not a directory, and defaults to state_dir()/menhir.rdb."
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/graph_backend.py: open_graph_store (742-772) returns a FalkorLiteRepository only when uri is None, settings is not None and the selected backend is falkor (raising RuntimeError if falkordblite is not importable), and otherwise a Neo4jRepository built with neo4j_connection_options (808-822); acquire_graph_store_ownership (825-830) runs RETURN 1 AS ok for a FalkorLiteRepository."
+      "text": "src/menhir/infrastructure/graph_backend.py: open_graph_store (766-796) returns a FalkorLiteRepository only when uri is None, settings is not None and the selected backend is falkor (raising RuntimeError if falkordblite is not importable), and otherwise a Neo4jRepository built with neo4j_connection_options (832-846); acquire_graph_store_ownership (849-854) runs RETURN 1 AS ok for a FalkorLiteRepository."
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/graph_backend.py: build_graph_backend (926-940) returns an existing GraphBackend unchanged, wraps a FalkorLiteRepository in FalkorBackend and wraps anything else in Neo4jBackend; runtime_graph_backend (883-892) prefers adapter.backend, then artifacts.neo4j, then adapter.neo4j."
+      "text": "src/menhir/infrastructure/graph_backend.py: build_graph_backend (950-964) returns an existing GraphBackend unchanged, wraps a FalkorLiteRepository in FalkorBackend and wraps anything else in Neo4jBackend; runtime_graph_backend (907-916) prefers adapter.backend, then artifacts.neo4j, then adapter.neo4j."
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/graph_backend.py: is_server_rolled_back_error (685-691) and is_store_busy_error (694-698) classify errors, and revocation_scope (919-923) imports the Neo4j revocation_scope lazily inside the function (921)."
+      "text": "src/menhir/infrastructure/graph_backend.py: is_server_rolled_back_error (709-715) and is_store_busy_error (718-722) classify errors, and revocation_scope (943-947) imports the Neo4j revocation_scope lazily inside the function (945)."
     },
     {
       "id": "I7",

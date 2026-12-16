@@ -57,7 +57,7 @@
     },
     {
       "id": "I6",
-      "text": "Possible issue: src/menhir/api/mcp_remote.py ALWAYS_VISIBLE_TOOLS (:94-105) duplicates the always_visible list in src/menhir/mcp/server.py (:38-50), kept in step only by a comment at :94; a change to one list silently diverges the stdio and remote tool-search catalogs (#1306). _required_tier_by_name (:38-47) likewise duplicates production_tool_tiers in src/menhir/mcp/tool_profiles.py (:225-234)."
+      "text": "Possible issue: src/menhir/api/mcp_remote.py ALWAYS_VISIBLE_TOOLS (:94-105) duplicates the always_visible list in src/menhir/mcp/server.py (:38-50), kept in step only by a comment at :94; a change to one list silently diverges the stdio and remote tool-search catalogs (#1306). _required_tier_by_name (:38-47) likewise duplicates production_tool_tiers in src/menhir/mcp/tool_profiles.py (:230-239)."
     }
   ],
   "audits": [

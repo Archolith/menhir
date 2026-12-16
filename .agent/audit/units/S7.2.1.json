@@ -63,15 +63,15 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/openai_rate_limit.py: only a transient 402 or a non-billing RateLimitError is retried (is_retryable_rate_limit, 188-193); billing states (codes, prefixes and message markers, 60-76) never retry. find_quota_exhaustion (206-227) walks __cause__/__context__ and skips a transient 402; quota_exhausted_error (241-257) returns an existing ProviderQuotaExhaustedError or chains a new one."
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: only a transient 402 or a non-billing RateLimitError is retried (is_retryable_rate_limit, 203-208); billing states (codes, prefixes and message markers, 60-76) never retry. find_quota_exhaustion (221-242) walks __cause__/__context__ and skips a transient 402; quota_exhausted_error (256-272) returns an existing ProviderQuotaExhaustedError or chains a new one."
     },
     {
       "id": "I9",
-      "text": "src/menhir/infrastructure/openai_rate_limit.py: retry kwargs set reraise=True (421); attempts come from MENHIR_OPENAI_RATE_LIMIT_MAX_ATTEMPTS with a minimum of 1 (_int_or, 382-386, 418); each wait is min(max_wait, max(jitter, server hint)) (400-402)."
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: retry kwargs set reraise=True (436); attempts come from MENHIR_OPENAI_RATE_LIMIT_MAX_ATTEMPTS with a minimum of 1 (_int_or, 397-401, 433); each wait is min(max_wait, max(jitter, server hint)) (415-417)."
     },
     {
       "id": "I10",
-      "text": "src/menhir/infrastructure/openai_rate_limit.py: await_with_backoff_aware_timeout (478-521) caps wall time at timeout_s * (1 + max_extension) (496), so 429 sleeps pause the deadline but cannot extend it forever; the clock reports sleeps to a parent clock (79-125) and the backoff wrappers feed it (431-463)."
+      "text": "src/menhir/infrastructure/openai_rate_limit.py: await_with_backoff_aware_timeout (493-536) caps wall time at timeout_s * (1 + max_extension) (511), so 429 sleeps pause the deadline but cannot extend it forever; the clock reports sleeps to a parent clock (94-140) and the backoff wrappers feed it (446-478)."
     }
   ],
   "audits": [

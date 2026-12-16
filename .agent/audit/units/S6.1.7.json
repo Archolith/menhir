@@ -72,15 +72,15 @@
     },
     {
       "id": "I6",
-      "text": "Phase 3 handlers: src/menhir/api/routes_handlers.py phase3_run_impl requires the agent tier (:58), answers 503 when settings or the synchronous chat client are missing (:61-62, :86-90), refuses a pinned caller that names a different namespace rather than forcing the pin, because the run mutates, while a missing namespace gets the caller's pin (require_namespace_target, core/tenancy.py:136-160) (:93-96) and maps provider-unavailable errors to 503 (:127-136). phase3_status_impl and phase3_views_impl force the pinned namespace (:207, :223). phase3_reset_impl requires the operator tier, records the destructive op, calls delete_namespace, maps ValueError to 400 and then purges the turn evidence (:248-275). src/menhir/api/routes_support_status.py _require_phase3_adapter answers 503 without a graph adapter (:141-147)."
+      "text": "Phase 3 handlers: src/menhir/api/routes_handlers.py phase3_run_impl requires the agent tier (:59), answers 503 when settings or the synchronous chat client are missing (:62-63, :87-91), refuses a pinned caller that names a different namespace rather than forcing the pin, because the run mutates, while a missing namespace gets the caller's pin (require_namespace_target, core/tenancy.py:136-160) (:93-96) and maps provider-unavailable errors to 503 (:127-136). phase3_status_impl and phase3_views_impl force the pinned namespace (:207, :223). phase3_reset_impl requires the operator tier, records the destructive op, calls delete_namespace, maps ValueError to 400 and then purges the turn evidence (:248-275). src/menhir/api/routes_support_status.py _require_phase3_adapter answers 503 without a graph adapter (:141-147)."
     },
     {
       "id": "I7",
-      "text": "Backend invoke: src/menhir/api/routes_handlers.py _refuse_restricted_client refuses a client with a tool allowlist or policy with 403 and refuses a pinned client any operation that takes no namespace unless it is in PINNED_GLOBAL_OPERATIONS (:280-321). _pin_backend_invoke_namespace forces the pin only for methods that declare namespace (:324-370). backend_invoke_impl records destructive ops for operator-tier operations (:434-435), maps PermissionError to 403, ValueError to 400 and InvalidQueryPreset to 422 (:438-450), logs only the body key names (:451-465) and returns background warnings in the x-menhir-bg-warnings header (:466-472). src/menhir/api/routes_admin.py backend_invoke forwards to it with the support helpers (:20-34)."
+      "text": "Backend invoke: src/menhir/api/routes_handlers.py _refuse_restricted_client refuses a client with a tool allowlist or policy with 403 and refuses a pinned client any operation that takes no namespace unless it is in PINNED_GLOBAL_OPERATIONS (:281-322). _pin_backend_invoke_namespace forces the pin only for methods that declare namespace (:325-371). backend_invoke_impl records destructive ops for operator-tier operations (:435-436), maps PermissionError to 403, ValueError to 400 and InvalidQueryPreset to 422 (:438-450), logs only the body key names (:456-470) and returns background warnings in the x-menhir-bg-warnings header (:471-477). src/menhir/api/routes_admin.py backend_invoke forwards to it with the support helpers (:20-34)."
     },
     {
       "id": "I8",
-      "text": "Possible issue (#1306): src/menhir/api/routes_handlers.py backend_invoke_impl raises RuntimeError for an unknown operation (:387-388), which the generic handler turns into a 500 rather than a 404 or 400. Related to I3: _require_tier lets a request with no bound tier through (routes_support_core.py:26), so the guarantee rests on the auth middleware always binding a tier. The always-visible tool list is duplicated in src/menhir/api/mcp_remote.py:94-105 and src/menhir/mcp/server.py:38-50 (see S6.1.8)."
+      "text": "Possible issue (#1306): src/menhir/api/routes_handlers.py backend_invoke_impl raises RuntimeError for an unknown operation (:388-389), which the generic handler turns into a 500 rather than a 404 or 400. Related to I3: _require_tier lets a request with no bound tier through (routes_support_core.py:26), so the guarantee rests on the auth middleware always binding a tier. The always-visible tool list is duplicated in src/menhir/api/mcp_remote.py:94-105 and src/menhir/mcp/server.py:38-50 (see S6.1.8)."
     },
     {
       "id": "I9",
@@ -92,7 +92,7 @@
     },
     {
       "id": "I11",
-      "text": "S6.2 strays: mint_client_impl, list_clients_impl and revoke_client_impl (routes_handlers.py:475-549, all operator tier, bootstrap mint closed with 409 once a token exists at :496-503) and the /admin/clients routes (routes_admin.py:37-67) are client-admin behaviour owned by S6.2 in function but located in this unit's files."
+      "text": "S6.2 strays: mint_client_impl, list_clients_impl and revoke_client_impl (routes_handlers.py:480-554, all operator tier, bootstrap mint closed with 409 once a token exists at :501-508) and the /admin/clients routes (routes_admin.py:37-67) are client-admin behaviour owned by S6.2 in function but located in this unit's files."
     }
   ],
   "audits": [

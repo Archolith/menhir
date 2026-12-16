@@ -58,7 +58,7 @@
     },
     {
       "id": "I8",
-      "text": "The scanner and git binding ignore the publication artifacts: _BEACON_ROOT_FILES = {'beacon.generated.yaml', '.beacon.generated.lock'} and _BEACON_ROOT_PREFIXES = ('.beacon.generated.', '.beacon-evidence-') in watched project_scanner_core.py:264-273, used at project_scanner.py:251, :313, :497. If those names change here without changing the scanner, the stage, lock and scratch files change the scan fingerprint and the before_publish evidence guard refuses."
+      "text": "The scanner and git binding ignore the publication artifacts: _BEACON_ROOT_FILES = {'beacon.generated.yaml', '.beacon.generated.lock'} and _BEACON_ROOT_PREFIXES = ('.beacon.generated.', '.beacon-evidence-') in watched project_scanner_core.py:281-290, used at project_scanner.py:264, :335, :533. If those names change here without changing the scanner, the stage, lock and scratch files change the scan fingerprint and the before_publish evidence guard refuses."
     }
   ],
   "audits": [

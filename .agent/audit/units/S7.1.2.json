@@ -47,19 +47,19 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/cypher.py: memory_timestamp_cypher (31-67) returns null for unsupported input through its final ELSE null (63-66), and memory_recency_cypher (70-77) uses raw fields when native is true and normalized timestamps otherwise."
+      "text": "src/menhir/infrastructure/cypher.py: memory_timestamp_cypher (32-68) returns null for unsupported input through its final ELSE null (64-67), and memory_recency_cypher (71-78) uses raw fields when native is true and normalized timestamps otherwise."
     },
     {
       "id": "I6",
-      "text": "src/menhir/infrastructure/cypher.py: the Cypher builder (80-281) merges consecutive WHERE, SET, ON_CREATE_SET, ON_MATCH_SET and RETURN operations (_MERGEABLE 99-102, _merge_consecutive_ops 221-233)."
+      "text": "src/menhir/infrastructure/cypher.py: the Cypher builder (81-282) merges consecutive WHERE, SET, ON_CREATE_SET, ON_MATCH_SET and RETURN operations (_MERGEABLE 100-103, _merge_consecutive_ops 222-234)."
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/cypher.py: non_derived_view_cypher (371-390) requires not is_view, not is_quantstate and view_kind IS NULL, and ENTITY_METADATA_FIELDS (406-466) must stay below it (comment 404-405); EPISODE_NOT_MARKED is marker_absent_cypher('n') (368)."
+      "text": "src/menhir/infrastructure/cypher.py: non_derived_view_cypher (372-391) requires not is_view, not is_quantstate and view_kind IS NULL, and ENTITY_METADATA_FIELDS (407-467) must stay below it (comment 405-406); EPISODE_NOT_MARKED is marker_absent_cypher('n') (369)."
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/cypher.py: build_reset_or_fail_query (569-618) adds EPISODE_NOT_MARKED to the WHERE (591) and gates on $max_attempts exhaustion (593-595); FORCE_RESET_SET is at 624-637."
+      "text": "src/menhir/infrastructure/cypher.py: build_reset_or_fail_query (569-618) adds EPISODE_NOT_MARKED to the WHERE (591) and gates on $max_attempts exhaustion (611-613); FORCE_RESET_SET is at 624-637."
     }
   ],
   "audits": [

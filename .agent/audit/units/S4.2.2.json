@@ -74,7 +74,7 @@
     },
     {
       "id": "I7",
-      "text": "Possible-issue #1293: two lock property names guard the same nodes. CONFLICT_RESOLVE_LOCK is '_conflict_resolve_lock' (consolidation_queries_core.py:61) and is set/removed on a and b and on all group members in set_conflict (consolidation_queries_conflict_status.py:133, 145); remove_conflict_member and auto_resolve_settled_conflict_group separately set/remove '_conflict_group_lock' on group members (:249-250, :340-341). Falkor does not use these tokens; it uses the fence lock (falkor_backend/_consolidation_cypher_conflicts.py:178)."
+      "text": "Possible-issue #1293: two lock property names guard the same nodes. CONFLICT_RESOLVE_LOCK is '_conflict_resolve_lock' (consolidation_queries_core.py:70) and is set/removed on a and b and on all group members in set_conflict (consolidation_queries_conflict_status.py:133, 145); remove_conflict_member and auto_resolve_settled_conflict_group separately set/remove '_conflict_group_lock' on group members (:249-250, :340-341). Falkor does not use these tokens; it uses the fence lock (falkor_backend/_consolidation_cypher_conflicts.py:178)."
     },
     {
       "id": "I8",

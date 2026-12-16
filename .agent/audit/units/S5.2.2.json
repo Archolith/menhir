@@ -46,7 +46,7 @@
     },
     {
       "id": "I6",
-      "text": "Consumers apply this module once at the entry and the read engine does not re-normalize: StructureGraphWriter._query_path and _query_paths read the project root only when a path is absolute (structure_queries_index.py:122-135), and GraphStructureReads states it performs no normalization of its own (graph_structure_reads.py:9-12, :464-467). The only public surface is the three names in __all__ (:108-112); path_relative_to_root is also importable by name."
+      "text": "Consumers apply this module once at the entry and the read engine does not re-normalize: StructureGraphWriter._query_path and _query_paths read the project root only when a path is absolute (structure_queries_index.py:132-145), and GraphStructureReads states it performs no normalization of its own (graph_structure_reads.py:9-12, :464-467). The only public surface is the three names in __all__ (:108-112); path_relative_to_root is also importable by name."
     }
   ],
   "audits": [

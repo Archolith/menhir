@@ -45,7 +45,7 @@
     },
     {
       "id": "I5",
-      "text": "The docstring promises that a PROMOTED node is immune to merging and that conflicting claims go to manual review (promote_memory.py:13-17). This tool only sets the scope and confidence; the promises are enforced elsewhere, in the watched correlation_service.py (:320, :422) and lifecycle_consolidation.py (:428), which carry the SSOT-08 handling. Nothing in this unit demotes a PROMOTED node."
+      "text": "The docstring promises that a PROMOTED node is immune to merging and that conflicting claims go to manual review (promote_memory.py:13-17). This tool only sets the scope and confidence; the promises are enforced elsewhere, in the watched correlation_service.py (:324, :426) and lifecycle_consolidation.py (:428), which carry the SSOT-08 handling. Nothing in this unit demotes a PROMOTED node."
     }
   ],
   "audits": [

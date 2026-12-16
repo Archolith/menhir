@@ -34,15 +34,15 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/llm.py: _chat_text re-raises LlmUsageControlSignal without retry or a None result (206-212); a budget refusal is a decision, not a provider fault."
+      "text": "src/menhir/infrastructure/llm.py: _chat_text re-raises LlmUsageControlSignal without retry or a None result (210-216); a budget refusal is a decision, not a provider fault."
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/llm.py: a provider 429 (any rate_limit_category) is never retried in the outer loop (218-232); the inner rate-limit backoff owns it, and the call returns None or re-raises when raise_call_failures is set."
+      "text": "src/menhir/infrastructure/llm.py: a provider 429 (any rate_limit_category) is never retried in the outer loop (224-238); the inner rate-limit backoff owns it, and the call returns None or re-raises when raise_call_failures is set."
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/llm.py: a 4xx other than 408 and 409 (_RETRYABLE_4XX, 29) and NotImplementedError are non-recoverable and not retried (233-246); TimeoutError is not retried either (213-217)."
+      "text": "src/menhir/infrastructure/llm.py: a 4xx other than 408 and 409 (_RETRYABLE_4XX, 33) and NotImplementedError are non-recoverable and not retried (233-246); TimeoutError is not retried either (213-217)."
     },
     {
       "id": "I4",
@@ -50,7 +50,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/llm.py: an empty prompt returns None without a call (175-176), and an empty completion after thinking-tag stripping returns None (193-202). The contradiction and identity judgments use max_retries=0 (336, 382); rederive_from_sources also sets raise_call_failures so an outage differs from an item fault (443-444)."
+      "text": "src/menhir/infrastructure/llm.py: an empty prompt returns None without a call (179-180), and an empty completion after thinking-tag stripping returns None (197-206). The contradiction and identity judgments use max_retries=0 (342, 388); rederive_from_sources also sets raise_call_failures so an outage differs from an item fault (467-468)."
     },
     {
       "id": "I6",

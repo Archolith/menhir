@@ -43,7 +43,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Coverage: unknown is never complete. get_project_coverage returns known False when the project row is absent or has no files_indexed (graph_structure_reads.py:53-63), so a project scanned before coverage tracking cannot be reported as fully indexed. which_paths_indexed matches paths EXACTLY, de-duplicated, and re-filters the returned rows against the requested set (:65-83); it must not normalize, because a second differing normalization let /src/a.py count as indexed while the traversal matched nothing (:68-70). The StructureGraphWriter wrappers for both only forward here (structure_queries_index.py:84-104)."
+      "text": "Coverage: unknown is never complete. get_project_coverage returns known False when the project row is absent or has no files_indexed (graph_structure_reads.py:53-63), so a project scanned before coverage tracking cannot be reported as fully indexed. which_paths_indexed matches paths EXACTLY, de-duplicated, and re-filters the returned rows against the requested set (:65-83); it must not normalize, because a second differing normalization let /src/a.py count as indexed while the traversal matched nothing (:68-70). The StructureGraphWriter wrappers for both only forward here (structure_queries_index.py:94-114)."
     },
     {
       "id": "I2",
@@ -51,7 +51,7 @@
     },
     {
       "id": "I3",
-      "text": "Affected tests come from TESTS edges plus direct and test-chain imports: the TESTS query covers changed and affected files (:546-561); importing_tests picks up a test that imports changed code directly or through test helpers only, not through source hops, so one change does not select the whole suite (:474-479, :510-516). _test_selection from structure_queries_core.py:49-62 maps a test file to itself and a conftest.py to its directory, and helpers select nothing (:562-568)."
+      "text": "Affected tests come from TESTS edges plus direct and test-chain imports: the TESTS query covers changed and affected files (:546-561); importing_tests picks up a test that imports changed code directly or through test helpers only, not through source hops, so one change does not select the whole suite (:474-479, :510-516). _test_selection from structure_queries_core.py:46-59 maps a test file to itself and a conftest.py to its directory, and helpers select nothing (:562-568)."
     },
     {
       "id": "I4",

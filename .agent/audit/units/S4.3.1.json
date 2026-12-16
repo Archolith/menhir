@@ -46,7 +46,7 @@
     },
     {
       "id": "I3",
-      "text": "resolve_registration raises ValueError for an unknown type (src/menhir/domain/work_artifact.py:200-201), defaults a falsy status to INITIAL_STATUS[type] (:202), raises for a resolved SUPERSEDED with supersede_artifact guidance (:203-207), and raises for any resolved status not in valid_statuses(type) (:208-209); otherwise it returns the resolved status (:210). create_artifact delegates to it before writing (src/menhir/infrastructure/base/work_artifact_base_write.py:63-65), and _write_source calls require_known_medium (src/menhir/domain/work_artifact.py:213-217; caller src/menhir/infrastructure/base/work_artifact_base_write.py:133)."
+      "text": "resolve_registration raises ValueError for an unknown type (src/menhir/domain/work_artifact.py:200-201), defaults a falsy status to INITIAL_STATUS[type] (:202), raises for a resolved SUPERSEDED with supersede_artifact guidance (:203-207), and raises for any resolved status not in valid_statuses(type) (:208-209); otherwise it returns the resolved status (:210). create_artifact delegates to it before writing (src/menhir/infrastructure/base/work_artifact_base_write.py:64-66), and _write_source calls require_known_medium (src/menhir/domain/work_artifact.py:213-217; caller src/menhir/infrastructure/base/work_artifact_base_write.py:138)."
     },
     {
       "id": "I4",

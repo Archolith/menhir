@@ -39,7 +39,7 @@
     },
     {
       "id": "I2",
-      "text": "Diff paths are read from git headers, not guessed: extract_diff_file_paths takes the names from '--- ', '+++ ' and 'diff --git ' lines (:146-175), unquotes C-style escapes (:130-143), and maps a root-level file to './name' so it cannot match a basename in a subfolder (:143). A 'diff --git' line whose pathname contains a literal ' b/' is used only when old and new are identical and split at the exact middle; otherwise it is skipped and the --- and +++ lines supply the names (:159-167). Any other diff line, including context and body lines, goes through extract_file_paths (:171-173), which is why the enrichment step weights diff references 0.3 against 1.0 for narrative (enrichment_steps_repair.py:194-197)."
+      "text": "Diff paths are read from git headers, not guessed: extract_diff_file_paths takes the names from '--- ', '+++ ' and 'diff --git ' lines (:146-175), unquotes C-style escapes (:130-143), and maps a root-level file to './name' so it cannot match a basename in a subfolder (:143). A 'diff --git' line whose pathname contains a literal ' b/' is used only when old and new are identical and split at the exact middle; otherwise it is skipped and the --- and +++ lines supply the names (:159-167). Any other diff line, including context and body lines, goes through extract_file_paths (:171-173), which is why the enrichment step weights diff references 0.3 against 1.0 for narrative (enrichment_steps_repair.py:217-220)."
     },
     {
       "id": "I3",
@@ -55,11 +55,11 @@
     },
     {
       "id": "I6",
-      "text": "create_anchor_edges links semantic entities to structural entities, capped at max_edges (default MAX_ANCHOR_EDGES_PER_EPISODE = 256, :26, :249) by islice over the structural-major product before the write (:262-271), with an info log when the cap bites (:260-261). The write MATCHes both ends, requires the semantic end to have no structure_role and the structural end to have one (:276-277), and uses MERGE with ON CREATE only (:278-285), so an existing edge keeps its original created_at, weight and anchor_source and is never refreshed. The returned count is every matched pair including pre-existing edges (:253-254, :286, :290), so re-anchoring consumes the caller's remaining budget (enrichment_steps_repair.py:212-236). Every edge carries source 'structural-anchor' and the origin in anchor_source (:281-282). The Falkor twin is create_anchor_edges_falkor in falkor_backend/misc.py:138-186."
+      "text": "create_anchor_edges links semantic entities to structural entities, capped at max_edges (default MAX_ANCHOR_EDGES_PER_EPISODE = 256, :26, :249) by islice over the structural-major product before the write (:262-271), with an info log when the cap bites (:260-261). The write MATCHes both ends, requires the semantic end to have no structure_role and the structural end to have one (:276-277), and uses MERGE with ON CREATE only (:278-285), so an existing edge keeps its original created_at, weight and anchor_source and is never refreshed. The returned count is every matched pair including pre-existing edges (:253-254, :286, :290), so re-anchoring consumes the caller's remaining budget (enrichment_steps_repair.py:235-259). Every edge carries source 'structural-anchor' and the origin in anchor_source (:281-282). The Falkor twin is create_anchor_edges_falkor in falkor_backend/misc.py:139-187."
     },
     {
       "id": "I7",
-      "text": "The edge's created_at is the clock the stale predicate compares dirty_at against (S5.3.2): the Neo4j write stamps datetime() (:284) and the Falkor twin stamps $now (falkor_backend/misc.py:181, :185). Because ON CREATE never refreshes it, a memory re-anchored after a file changed stays stale until the edge is replaced."
+      "text": "The edge's created_at is the clock the stale predicate compares dirty_at against (S5.3.2): the Neo4j write stamps datetime() (:284) and the Falkor twin stamps $now (falkor_backend/misc.py:182, :186). Because ON CREATE never refreshes it, a memory re-anchored after a file changed stays stale until the edge is replaced."
     },
     {
       "id": "I8",
@@ -67,7 +67,7 @@
     },
     {
       "id": "I9",
-      "text": "Possible-issue #1304, edge uuid format differs by backend: create_anchor_edges stamps r.uuid with str(uuid4()), dashed (structural_anchoring.py:266), while the Falkor twin stamps uuid4().hex, undashed (falkor_backend/misc.py:162), so the same logical edge has a different uuid spelling depending on the backend and a consumer that compares edge uuids across backends will not match."
+      "text": "Possible-issue #1304, edge uuid format differs by backend: create_anchor_edges stamps r.uuid with str(uuid4()), dashed (structural_anchoring.py:266), while the Falkor twin stamps uuid4().hex, undashed (falkor_backend/misc.py:163), so the same logical edge has a different uuid spelling depending on the backend and a consumer that compares edge uuids across backends will not match."
     }
   ],
   "audits": [

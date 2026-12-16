@@ -38,7 +38,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Unknown project is refused before any empty answer: every mode except projects raises McpToolRefusal when project is empty (query_structure.py:206-207), then fetches the projects listing and raises code not_found with the known-project sample when the name is absent (:209-212, :855-867). A missing project must never read as an empty result."
+      "text": "Unknown project is refused before any empty answer: every mode except projects raises McpToolRefusal when project is empty (query_structure.py:228-229), then fetches the projects listing and raises code not_found with the known-project sample when the name is absent (:231-234, :877-889). A missing project must never read as an empty result."
     },
     {
       "id": "I2",
@@ -66,7 +66,7 @@
     },
     {
       "id": "I8",
-      "text": "Possible-issue #1301, documents doc_type filter is unreachable from this tool: the documents branch builds kwargs from path only (:413-416), so the doc_type parameter the backend reads (core/backend_runtime_data_ops_structure.py:289-297) and query_documents' document_type argument (structure_queries_reads.py:61-82) are never set by a caller of this tool, although the comment at :414 names it. The tag a document shows comes from the row's doc_type (:421-426)."
+      "text": "Possible-issue #1301, documents doc_type filter is unreachable from this tool: the documents branch builds kwargs from path only (:413-416), so the doc_type parameter the backend reads (core/backend_runtime_data_ops_structure.py:326-334) and query_documents' document_type argument (structure_queries_reads.py:61-82) are never set by a caller of this tool, although the comment at :414 names it. The tag a document shows comes from the row's doc_type (:421-426)."
     },
     {
       "id": "I9",

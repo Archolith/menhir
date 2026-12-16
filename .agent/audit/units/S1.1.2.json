@@ -85,7 +85,7 @@
     },
     {
       "id": "I7",
-      "text": "The FalkorDBLite recorder mints a fresh uuid4 turn id and normalizes occurred_at before handing off to the shared writer that merges on the namespace-scoped turn_key, so a repeat records no second node (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:32-47`)."
+      "text": "The FalkorDBLite recorder mints a fresh uuid4 turn id and normalizes occurred_at before handing off to the shared writer that merges on the namespace-scoped turn_key, so a repeat records no second node (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:35-50`)."
     },
     {
       "id": "I8",
@@ -101,7 +101,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/cli/turn_capture.py: `run_capture` (285-311) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (299-306), triage runs before any connection is opened (307-310), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
+      "text": "src/menhir/cli/turn_capture.py: `run_capture` (295-321) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (309-316), triage runs before any connection is opened (317-320), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-272); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (273-281), and a stuck connection is abandoned with the thread (254-256)."
     },
     {
       "id": "I12",
@@ -113,11 +113,11 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (21-107) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (53-58), scrubs the text and the metadata JSON through ensure_scrubbed (56, 98), defaults declarant to the role (59), derives or namespace-scopes the turn_key (62-69), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (81, 95-96), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (70-86). `load_preceding_context` (154-180) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (175-178), returning oldest first (180)."
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (24-110) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (56-61), scrubs the text and the metadata JSON through ensure_scrubbed (59, 101), defaults declarant to the role (62), derives or namespace-scopes the turn_key (65-72), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (84, 98-99), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (73-89). `load_preceding_context` (161-187) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (182-185), returning oldest first (187)."
     },
     {
       "id": "I15",
-      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (117-137) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (192-205); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (121-135); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (109-115) is a global count of any role='user' evidence used only by the scalar visibility gate."
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (182-207) and `list_dirty_evidence_namespaces` (120-140) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (192-205); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (124-138); `fetch_by_uuid` (139-152) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (112-118) is a global count of any role='user' evidence used only by the scalar visibility gate."
     }
   ],
   "audits": [

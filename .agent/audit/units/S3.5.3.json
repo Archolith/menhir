@@ -24,11 +24,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "The tool clamps limit to max(1, min(int(limit), 50)) (recall_history.py:63; RECALL_HISTORY_MAX = 50 at :12) and sets limit_applied in the payload only when the applied value differs from the request (:89-90). The pipeline clamps again (enforced in watched services/recall_pipeline_history.py:172)."
+      "text": "The tool clamps limit to max(1, min(int(limit), 50)) (recall_history.py:63; RECALL_HISTORY_MAX = 50 at :12) and sets limit_applied in the payload only when the applied value differs from the request (:89-90). The pipeline clamps again (enforced in watched services/recall_pipeline_history.py:173)."
     },
     {
       "id": "I2",
-      "text": "Error mapping: an McpToolRefusal from lower layers is re-raised unchanged, and a ValueError (for example an empty query, enforced in watched recall_pipeline_history.py:171) becomes McpToolRefusal(code='invalid_argument') (recall_history.py:71-74). Namespace '' becomes None (:68)."
+      "text": "Error mapping: an McpToolRefusal from lower layers is re-raised unchanged, and a ValueError (for example an empty query, enforced in watched recall_pipeline_history.py:172) becomes McpToolRefusal(code='invalid_argument') (recall_history.py:71-74). Namespace '' becomes None (:68)."
     },
     {
       "id": "I3",
@@ -36,11 +36,11 @@
     },
     {
       "id": "I4",
-      "text": "Retired rows are always included (include_retired=True, enforced in watched recall_pipeline_history.py:188), content is whitespace-collapsed and cut at 4000 characters plus an ellipsis (:32, :197-199), and the order is (reference_time or '', content, uuid) (:208, #1161). The sort runs after the cosine top-N limit, so the result is 'oldest first among the best N matches', not the N oldest; rows with no time sort first."
+      "text": "Retired rows are always included (include_retired=True, enforced in watched recall_pipeline_history.py:189), content is whitespace-collapsed and cut at 4000 characters plus an ellipsis (:33, :198-200), and the order is (reference_time or '', content, uuid) (:209, #1161). The sort runs after the cosine top-N limit, so the result is 'oldest first among the best N matches', not the N oldest; rows with no time sort first."
     },
     {
       "id": "I5",
-      "text": "An embedding failure with a breaker note yields a degraded empty result carrying the pipeline's note rather than an error (enforced in watched recall_pipeline_history.py:174-181); an empty result carries a fixed note (:212). The tool does not distinguish these from a genuinely empty history except through note."
+      "text": "An embedding failure with a breaker note yields a degraded empty result carrying the pipeline's note rather than an error (enforced in watched recall_pipeline_history.py:175-182); an empty result carries a fixed note (:213). The tool does not distinguish these from a genuinely empty history except through note."
     },
     {
       "id": "I6",

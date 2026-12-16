@@ -36,11 +36,11 @@
     },
     {
       "id": "I2",
-      "text": "ListConflictsTool.endpoint resolves the status filter with _resolve_conflict_status_filter(status) (src/menhir/mcp/tools/conflict/list_conflicts.py:81), which maps 'all' to None and allows only unresolved/resolved/auto-resolved otherwise (src/menhir/mcp/formatters_queue.py:49-56), forwards namespace only when truthy (:86) and calls backend.list_conflict_groups(status=status_filter, limit=limit) (:87-89). McpToolRefusal is re-raised unchanged (:129-130) and any ValueError becomes McpToolRefusal code='invalid_argument' (:131-132)."
+      "text": "ListConflictsTool.endpoint resolves the status filter with _resolve_conflict_status_filter(status) (src/menhir/mcp/tools/conflict/list_conflicts.py:81), which maps 'all' to None and allows only unresolved/resolved/auto-resolved otherwise (src/menhir/mcp/formatters_queue.py:50-57), forwards namespace only when truthy (:86) and calls backend.list_conflict_groups(status=status_filter, limit=limit) (:87-89). McpToolRefusal is re-raised unchanged (:129-130) and any ValueError becomes McpToolRefusal code='invalid_argument' (:131-132)."
     },
     {
       "id": "I3",
-      "text": "Members are sorted by node_created_at via _coerce_conflict_members (src/menhir/mcp/formatters_queue.py:66-70; sort key :59-63 puts missing dates last by uuid), then tagged 'older' for index 0 and 'newer' otherwise (src/menhir/mcp/tools/conflict/list_conflicts.py:106), with summary excerpt(content, 120) (:107) and status/scope defaulting to 'unknown' (:104-105). detected_at is _coerce_iso(created_at) (:97). _origin_note always reports recorded=False and promoted_bypass_possible only when a member scope is PROMOTED (:36-58). A suggested_resolution (replace, keep members[0], remove members[1]) is added only when len(members) >= 2 (:112-119)."
+      "text": "Members are sorted by node_created_at via _coerce_conflict_members (src/menhir/mcp/formatters_queue.py:67-71; sort key :59-63 puts missing dates last by uuid), then tagged 'older' for index 0 and 'newer' otherwise (src/menhir/mcp/tools/conflict/list_conflicts.py:106), with summary excerpt(content, 120) (:107) and status/scope defaulting to 'unknown' (:104-105). detected_at is _coerce_iso(created_at) (:97). _origin_note always reports recorded=False and promoted_bypass_possible only when a member scope is PROMOTED (:36-58). A suggested_resolution (replace, keep members[0], remove members[1]) is added only when len(members) >= 2 (:112-119)."
     },
     {
       "id": "I4",

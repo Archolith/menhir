@@ -36,15 +36,15 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:74-84); extract_polyglot_imports returns ([], {}) when unavailable (polyglot_treesitter_imports.py:171-172); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:119-130); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_resolve.py:186-188). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:430-436, 467-473)."
+      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:77-87); extract_polyglot_imports returns ([], {}) when unavailable (polyglot_treesitter_imports.py:171-172); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:122-133); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_resolve.py:186-188). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:466-472, 503-509)."
     },
     {
       "id": "I2",
-      "text": "Minified-file exclusion: lang_for_path returns None for .min.js, .min.mjs, .min.cjs and .bundle.js before the extension map (polyglot_treesitter_core.py:89-90), and _parse_tree also returns None for text >= 20,000 chars with mean line >= 300 (polyglot_treesitter_core.py:59-62, 119-121). Minified vendor/bundle files therefore produce no imports, symbols or call edges."
+      "text": "Minified-file exclusion: lang_for_path returns None for .min.js, .min.mjs, .min.cjs and .bundle.js before the extension map (polyglot_treesitter_core.py:92-93), and _parse_tree also returns None for text >= 20,000 chars with mean line >= 300 (polyglot_treesitter_core.py:62-65, 122-124). Minified vendor/bundle files therefore produce no imports, symbols or call edges."
     },
     {
       "id": "I3",
-      "text": "Import extraction gating and dedup: extract_polyglot_imports indexes supported files, reads through the injected read_text_fn and skips OSError (polyglot_treesitter_imports.py:174-200), pre-indexes JVM files by package.stem and package and Go non-test files by directory (:180-206), and reads go.mod with OSError yielding '' (polyglot_treesitter_symbols.py:213-224). add_edge skips empty/self targets and dedups by (source, target) (polyglot_treesitter_imports.py:210-221); external or unresolved specifiers/imports produce no edge. The scanner merges only pairs not already present (project_scanner.py:412-417)."
+      "text": "Import extraction gating and dedup: extract_polyglot_imports indexes supported files, reads through the injected read_text_fn and skips OSError (polyglot_treesitter_imports.py:174-200), pre-indexes JVM files by package.stem and package and Go non-test files by directory (:180-206), and reads go.mod with OSError yielding '' (polyglot_treesitter_symbols.py:213-224). add_edge skips empty/self targets and dedups by (source, target) (polyglot_treesitter_imports.py:210-221); external or unresolved specifiers/imports produce no edge. The scanner merges only pairs not already present (project_scanner.py:448-453)."
     },
     {
       "id": "I4",
@@ -68,7 +68,7 @@
     },
     {
       "id": "I9",
-      "text": "Symbol extraction: extract_polyglot_symbols maps TS/JS, Kotlin, Java, Go, Rust and C/C++ declaration nodes to class/interface/struct/enum/function/method SymbolEntries (polyglot_treesitter_symbols.py:49-149). The cap is _MAX_SYMBOLS_PER_FILE=60; reaching it sets truncated and stops adding symbols (polyglot_treesitter_core.py:16, polyglot_treesitter_symbols.py:33-35). Signatures are first lines capped at 160 chars (polyglot_treesitter_core.py:137-140) and docstrings are always ''. _sym_path is file::name or file::parent.name (polyglot_treesitter_core.py:155-158)."
+      "text": "Symbol extraction: extract_polyglot_symbols maps TS/JS, Kotlin, Java, Go, Rust and C/C++ declaration nodes to class/interface/struct/enum/function/method SymbolEntries (polyglot_treesitter_symbols.py:49-149). The cap is _MAX_SYMBOLS_PER_FILE=60; reaching it sets truncated and stops adding symbols (polyglot_treesitter_core.py:19, polyglot_treesitter_symbols.py:33-35). Signatures are first lines capped at 160 chars (polyglot_treesitter_core.py:140-143) and docstrings are always ''. _sym_path is file::name or file::parent.name (polyglot_treesitter_core.py:194-197)."
     },
     {
       "id": "I10",
@@ -76,7 +76,7 @@
     },
     {
       "id": "I11",
-      "text": "Scanner-boundary read behaviour: polyglot extraction itself has no _MAX_FILE_BYTES/_getsize_for_scan guard; ProjectScanner.scan reads polyglot files through _read_text_for_scan for symbols (project_scanner.py:433-437) and calls (:470-473), unlike the guarded Python paths, while imports go through extract_polyglot_imports (:409-411). This is a scanner contract, not a polyglot-module invariant; the missing polyglot size cap is a known gap tracked in #1299. _read_go_module_path also reads go.mod with a direct read_text rather than through the containment-checked reader (polyglot_treesitter_symbols.py:213-224)."
+      "text": "Scanner-boundary read behaviour: polyglot extraction itself has no _MAX_FILE_BYTES/_getsize_for_scan guard; ProjectScanner.scan reads polyglot files through _read_text_for_scan for symbols (project_scanner.py:469-473) and calls (:506-509), unlike the guarded Python paths, while imports go through extract_polyglot_imports (:445-447). This is a scanner contract, not a polyglot-module invariant; the missing polyglot size cap is a known gap tracked in #1299. _read_go_module_path also reads go.mod with a direct read_text rather than through the containment-checked reader (polyglot_treesitter_symbols.py:213-224)."
     },
     {
       "id": "I12",

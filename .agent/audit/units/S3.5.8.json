@@ -36,7 +36,7 @@
     },
     {
       "id": "I3",
-      "text": "The scratch evidence file is unlinked in a finally block around the build, and an OSError from the unlink is swallowed (:96-107). It is written into repo_root, so it exists inside the project tree while Beacon runs; the scanner ignores the '.beacon-evidence-' prefix (watched project_scanner_core.py:264-273)."
+      "text": "The scratch evidence file is unlinked in a finally block around the build, and an OSError from the unlink is swallowed (:96-107). It is written into repo_root, so it exists inside the project tree while Beacon runs; the scanner ignores the '.beacon-evidence-' prefix (watched project_scanner_core.py:281-290)."
     },
     {
       "id": "I4",

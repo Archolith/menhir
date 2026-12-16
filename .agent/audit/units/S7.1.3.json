@@ -40,7 +40,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/schema.py: get_phase1_bootstrap_queries (683-703) returns DDL only when schema_only is set and DDL plus defaults otherwise; scalar-state activation DDL (get_scalar_state_activation_queries 411-496, SCALAR_STATE_REQUIRED_INDEXES 393-408) is not part of it (comment 692-695)."
+      "text": "src/menhir/infrastructure/schema.py: get_phase1_bootstrap_queries (683-703) returns DDL only when schema_only is set and DDL plus defaults otherwise; scalar-state activation DDL (get_scalar_state_activation_queries 437-522, SCALAR_STATE_REQUIRED_INDEXES 419-434) is not part of it (comment 719-722)."
     },
     {
       "id": "I3",
@@ -48,7 +48,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/schema.py: node and edge defaults (_node_defaults_queries 545-636, _edge_defaults_queries 636-658) are keyed on _menhir_schema_v < _SCHEMA_V (_SCHEMA_V = 1 at 44), and edge defaults match a directed relationship (637-643)."
+      "text": "src/menhir/infrastructure/schema.py: node and edge defaults (_node_defaults_queries 571-662, _edge_defaults_queries 662-684) are keyed on _menhir_schema_v < _SCHEMA_V (_SCHEMA_V = 1 at 44), and edge defaults match a directed relationship (663-669)."
     },
     {
       "id": "I5",

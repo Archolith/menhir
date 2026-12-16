@@ -47,11 +47,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:157-233): a submodule is recognised when the gitdir's parent directory is named modules or modules appears in its path (:199-201) and a linked worktree when the gitdir's parent is named worktrees (:209), whose common dir is then resolved by _resolve_common_dir (:210); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE or PLAIN (:97-106), and is_secondary_checkout is derived from the kind (:92-95). A gitdir pointer is read by _read_gitdir_pointer (:109-131) and the common dir by _resolve_common_dir (:134-154)."
+      "text": "classify_root never calls git (src/menhir/infrastructure/repo_topology.py:157-233): a submodule is recognised when the gitdir's parent directory is named modules or modules appears in its path (:209-211) and a linked worktree when the gitdir's parent is named worktrees (:219), whose common dir is then resolved by _resolve_common_dir (:220); anything it cannot resolve is UNRESOLVABLE or MISSING. may_scan is true only for CLONE or PLAIN (:97-106), and is_secondary_checkout is derived from the kind (:92-95). A gitdir pointer is read by _read_gitdir_pointer (:119-141) and the common dir by _resolve_common_dir (:144-164)."
     },
     {
       "id": "I2",
-      "text": "ensure_scan_root_owns_identity (src/menhir/domain/project_identity.py:101-185): a MISSING root is refused unless allow_unobservable_root is set (:130-135); UNRESOLVABLE is never overridable (:137-143); force counts only for the operator tier (may_force, :145) and a force without it is refused before the shape refusals (:151-154); a secondary checkout is refused (:156-172); a fork whose recorded root differs is refused, comparing with samefile and then a casefold fallback (:82-98, :176-185). normalize_project_root_path casefolds Windows paths (:60-75)."
+      "text": "ensure_scan_root_owns_identity (src/menhir/domain/project_identity.py:101-185): a MISSING root is refused unless allow_unobservable_root is set (:135-140); UNRESOLVABLE is never overridable (:142-148); force counts only for the operator tier (may_force, :150) and a force without it is refused before the shape refusals (:156-159); a secondary checkout is refused (:156-172); a fork whose recorded root differs is refused, comparing with samefile and then a casefold fallback (:83-99, :180-189). normalize_project_root_path casefolds Windows paths (:61-76)."
     },
     {
       "id": "I3",
@@ -63,27 +63,27 @@
     },
     {
       "id": "I5",
-      "text": "settle_project_identity (src/menhir/services/project_identity_service.py:128-200) pre-verifies the root binding with lookup_project_root_binding and _unverified_reason (:118-125), binds with rebind=action is not None and resolve_conflict=action is ADOPT, and mints a uuid4 only when project_id is None or the action is NEW (:177-179). It returns a (claim, resolution) pair (:192-200): the claim is built from the bound claim_generation, and the callers treat a None claim as the unresolved case (src/menhir/services/scheduler_tasks_structure.py:73-80)."
+      "text": "settle_project_identity (src/menhir/services/project_identity_service.py:133-205) pre-verifies the root binding with lookup_project_root_binding and _unverified_reason (:123-130), binds with rebind=action is not None and resolve_conflict=action is ADOPT, and mints a uuid4 only when project_id is None or the action is NEW (:182-184). It returns a (claim, resolution) pair (:197-205): the claim is built from the bound claim_generation, and the callers treat a None claim as the unresolved case (src/menhir/services/scheduler_tasks_structure.py:100-107)."
     },
     {
       "id": "I6",
-      "text": "bind_project_identity (src/menhir/infrastructure/project_identity_binding.py:196-386): a rebind is routed to _transfer; otherwise it MERGEs with claim_generation=1 only ON CREATE; a uniqueness-constraint violation becomes IdentityRootContested (:242-281); a conflicted or superseded identity is refused (:290-302); a host or root conflict marks the identity conflicted for both sides (:304-326); legacy nodes are stamped (:337-364) and the repository gap is filled (:366-375); an ordinary rescan does not bump the generation (:377-386). Uniqueness constraints are declared at :85-100 and _active_rivals is at :162-193."
+      "text": "bind_project_identity (src/menhir/infrastructure/project_identity_binding.py:196-386): a rebind is routed to _transfer; otherwise it MERGEs with claim_generation=1 only ON CREATE; a uniqueness-constraint violation becomes IdentityRootContested (:242-281); a conflicted or superseded identity is refused (:294-306); a host or root conflict marks the identity conflicted for both sides (:308-330); legacy nodes are stamped (:341-368) and the repository gap is filled (:370-379); an ordinary rescan does not bump the generation (:381-390). Uniqueness constraints are declared at :88-103 and _active_rivals is at :162-193."
     },
     {
       "id": "I7",
-      "text": "_transfer (src/menhir/infrastructure/project_identity_binding.py:389-559): a conflicted identity is refused (:426-438); rival ids are computed in Python (:444) and locked (:449-451); one statement retires rivals (state superseded, root_key null) and claims the root with next_generation, guarded by WHERE held = 0 so it only applies when no live writer holds any involved identity (:453-498); a constraint violation becomes IdentityRootContested (:512-518); an empty result is diagnosed through writers_holding_identities (:520-552). binding_for_root, root_binding, read_binding and clear_conflict follow at :562-660, and clear_conflict is routed through _transfer."
+      "text": "_transfer (src/menhir/infrastructure/project_identity_binding.py:393-563): a conflicted identity is refused (:430-442); rival ids are computed in Python (:448) and locked (:453-455); one statement retires rivals (state superseded, root_key null) and claims the root with next_generation, guarded by WHERE held = 0 so it only applies when no live writer holds any involved identity (:457-502); a constraint violation becomes IdentityRootContested (:516-522); an empty result is diagnosed through writers_holding_identities (:524-556). binding_for_root, root_binding, read_binding and clear_conflict follow at :562-660, and clear_conflict is routed through _transfer."
     },
     {
       "id": "I8",
-      "text": "Writer admission (src/menhir/infrastructure/structure_write_fence.py:117-204): a claim is required (:149-154); an identity write-lock probe is taken by setting last_admission_probe (:162); state, host, root_key and claim generation are all compared (:164-167); the frozen flag is checked (:171); the entry is registered on both the project and the fence node (:172-173). Only after a failed admission is the reason diagnosed, as StructureWritesFrozen or StaleIdentityClaim (:188-204). STALE_WRITER_SECONDS is 900 (:61)."
+      "text": "Writer admission (src/menhir/infrastructure/structure_write_fence.py:135-222): a claim is required (:167-172); an identity write-lock probe is taken by setting last_admission_probe (:180); state, host, root_key and claim generation are all compared (:182-185); the frozen flag is checked (:189); the entry is registered on both the project and the fence node (:190-191). Only after a failed admission is the reason diagnosed, as StructureWritesFrozen or StaleIdentityClaim (:206-222). STALE_WRITER_SECONDS is 900 (:75)."
     },
     {
       "id": "I9",
-      "text": "issue_structure_scan_generation (src/menhir/infrastructure/structure_write_fence.py:207-230) admits under the claim, increments structure_scan_generation, and releases in a finally. lock_structure_project (:245-265) and writers_holding_identities (:268-293) support transfer; release_structure_writer (:296-326) is best-effort and removes both registry entries in one statement; fence_status reads the fence (:361-386). _clean strips the pipe delimiter from entry fields (:113-114) and IdentityClaim.as_entry_fields (:105-106) builds them."
+      "text": "issue_structure_scan_generation (src/menhir/infrastructure/structure_write_fence.py:225-248) admits under the claim, increments structure_scan_generation, and releases in a finally. lock_structure_project (:245-265) and writers_holding_identities (:542-567) support transfer; release_structure_writer (:570-600) is best-effort and removes both registry entries in one statement; fence_status reads the fence (:635-660). _clean strips the pipe delimiter from entry fields (:131-132) and IdentityClaim.as_entry_fields (:123-124) builds them."
     },
     {
       "id": "I10",
-      "text": "Known gap (possible-issue #1299): raise_fence (src/menhir/infrastructure/structure_write_fence.py:329-342), lower_fence (:345-358), clear_conflict (src/menhir/infrastructure/project_identity_binding.py:642-660) and read_binding (:625-639) have no caller anywhere in src outside their definitions and __all__; clear_conflict is mentioned elsewhere only in a docstring (project_identity_binding.py:219). The migration fence and conflict-clearing path therefore have no production entry point."
+      "text": "Known gap (possible-issue #1299): raise_fence (src/menhir/infrastructure/structure_write_fence.py:603-616), lower_fence (:619-632), clear_conflict (src/menhir/infrastructure/project_identity_binding.py:648-666) and read_binding (:631-645) have no caller anywhere in src outside their definitions and __all__; clear_conflict is mentioned elsewhere only in a docstring (project_identity_binding.py:223). The migration fence and conflict-clearing path therefore have no production entry point."
     },
     {
       "id": "I11",
@@ -91,7 +91,7 @@
     },
     {
       "id": "I12",
-      "text": "StaleStructureScan (src/menhir/infrastructure/structure_write_fence.py:79) is the error type for a scan-generation mismatch, and _STRUCTURE_PUBLICATION_GUARD_CYPHER (:233-242) requires bound state, host, root_key and claim generation, and compares structure_scan_generation for equality only when a scan_generation is supplied (:240-241). Publication itself is performed by publish_project in the structure writers, which this unit does not own and does not claim."
+      "text": "StaleStructureScan (src/menhir/infrastructure/structure_write_fence.py:93) is the error type for a scan-generation mismatch, and _STRUCTURE_PUBLICATION_GUARD_CYPHER (:251-260) requires bound state, host, root_key and claim generation, and compares structure_scan_generation for equality only when a scan_generation is supplied (:258-259). Publication itself is performed by publish_project in the structure writers, which this unit does not own and does not claim."
     }
   ],
   "audits": [

@@ -74,7 +74,7 @@
     },
     {
       "id": "I7",
-      "text": "Registration: src/menhir/mcp/tools/__init__.py ALL_TOOLS concatenates the ingest, recall, conflict and ops groups (:17); registered_tools adds the snapshot staging tools only when staging_enabled() (:21-35); register_all_tools validates scope and metadata for the full list before instantiating and registering any tool (:38-46). The group modules src/menhir/mcp/tools/ingest/__init__.py (:19), src/menhir/mcp/tools/recall/__init__.py (:12) and src/menhir/mcp/tools/ops/__init__.py (:46-89) build INGEST_TOOLS, RECALL_TOOLS and OPS_TOOLS lists by import, so a tool missing from its list is never registered or validated."
+      "text": "Registration: src/menhir/mcp/tools/__init__.py ALL_TOOLS concatenates the ingest, recall, conflict and ops groups (:17); registered_tools adds the snapshot staging tools only when staging_enabled() (:21-35); register_all_tools validates scope and metadata for the full list before instantiating and registering any tool (:42-50). The group modules src/menhir/mcp/tools/ingest/__init__.py (:19), src/menhir/mcp/tools/recall/__init__.py (:12) and src/menhir/mcp/tools/ops/__init__.py (:46-89) build INGEST_TOOLS, RECALL_TOOLS and OPS_TOOLS lists by import, so a tool missing from its list is never registered or validated."
     },
     {
       "id": "I8",

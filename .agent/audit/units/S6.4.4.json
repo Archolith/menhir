@@ -65,7 +65,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/services/scheduler_protocols.py: SchedulerLeaseStoreProtocol declares try_acquire, renew, release, fetch, and force_acquire (139-160), mirroring SchedulerLeaseStore; force_acquire returns the previous row or None."
+      "text": "src/menhir/services/scheduler_protocols.py: SchedulerLeaseStoreProtocol declares try_acquire, renew, release, fetch, and force_acquire (144-165), mirroring SchedulerLeaseStore; force_acquire returns the previous row or None."
     }
   ],
   "audits": [

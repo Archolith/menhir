@@ -36,19 +36,19 @@
     },
     {
       "id": "I2",
-      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the staging tools are not registered unless the mode accepts uploads, and each tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:73-80`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:134-136`, `src/menhir/mcp/tools/__init__.py:30-35`)."
+      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the staging tools are not registered unless the mode accepts uploads, and each tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:68-75`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:170-172`, `src/menhir/mcp/tools/__init__.py:30-35`)."
     },
     {
       "id": "I3",
-      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes` and `chunk_bytes` outside `1..max_chunk_bytes`; `put_chunk` validates the declared length before base64 decode, then checks decoded length, digest, index range and the negotiated chunk size (`src/menhir/snapshot/receive.py:180-189`, `src/menhir/snapshot/receive.py:276-303`, `src/menhir/snapshot/receive_records.py:82-92`)."
+      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes` and `chunk_bytes` outside `1..max_chunk_bytes`; `put_chunk` validates the declared length before base64 decode, then checks decoded length, digest, index range and the negotiated chunk size (`src/menhir/snapshot/receive.py:180-189`, `src/menhir/snapshot/receive.py:276-303`, `src/menhir/snapshot/receive_records.py:99-109`)."
     },
     {
       "id": "I4",
-      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED`, drops its blob, and is idempotent; `sweep` expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes terminal records after the one-hour terminal retention window, and reclaims orphan blobs with no readable record (`src/menhir/snapshot/receive.py:370-406`, `src/menhir/snapshot/receive.py:408-420`, `src/menhir/snapshot/receive_records.py:83-89`)."
+      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED`, drops its blob, and is idempotent; `sweep` expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes terminal records after the one-hour terminal retention window, and reclaims orphan blobs with no readable record (`src/menhir/snapshot/receive.py:370-406`, `src/menhir/snapshot/receive.py:408-420`, `src/menhir/snapshot/receive_records.py:100-106`)."
     },
     {
       "id": "I5",
-      "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:230-264`, `src/menhir/snapshot/receive_records.py:73-92`)."
+      "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:230-264`, `src/menhir/snapshot/receive_records.py:90-109`)."
     }
   ],
   "audits": [

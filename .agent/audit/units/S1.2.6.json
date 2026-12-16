@@ -55,7 +55,7 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/domain/self_identity.py: `GATE_APPROVED_HUMAN_SOURCES` is exactly `{user, manual}` and is documented as trustworthy only while the gated intake remains the single production writer of persisted source (142-156). `eligible_self_evidence` fails closed for `None`/missing kind, folded never-self source kinds, and assistant/tool/system roles, then requires USER for TRUSTED_USER_TURN or USER plus episode and subject node for EXPLICIT_SELF_SUBJECT (649-672). `declare_self_subject` refuses promotion unless the context is TRUSTED_USER_TURN with USER role, an episode uuid, and a non-blank printable node uuid of at most 256 chars from a non-never-self source (551-563), and `proves_self_subject` requires eligible evidence, EXPLICIT_SELF_SUBJECT, and an exact subject-node uuid match (597-603)."
+      "text": "src/menhir/domain/self_identity.py: `GATE_APPROVED_HUMAN_SOURCES` is exactly `{user, manual}` and is documented as trustworthy only while the gated intake remains the single production writer of persisted source (142-156). `eligible_self_evidence` fails closed for `None`/missing kind, folded never-self source kinds, and assistant/tool/system roles, then requires USER for TRUSTED_USER_TURN or USER plus episode and subject node for EXPLICIT_SELF_SUBJECT (649-672). `declare_self_subject` refuses promotion unless the context is TRUSTED_USER_TURN with USER role, an episode uuid, and a non-blank printable node uuid of at most 256 chars from a non-never-self source (553-565), and `proves_self_subject` requires eligible evidence, EXPLICIT_SELF_SUBJECT, and an exact subject-node uuid match (599-605)."
     },
     {
       "id": "I7",
@@ -63,7 +63,7 @@
     },
     {
       "id": "I8",
-      "text": "src/menhir/domain/self_identity.py: `inferred_subject_endpoint_for_claim` returns None when an anchored endpoint exists, when a non-agent-quoted evidence projection is present, for assistant/tool/system roles, for never-self sources, or on reserved-prefix collision (433-463). `InferredSubjectEndpointEnvelope.__post_init__` recomputes its marker from version, namespace, and episode uuid and rejects mismatches (405-421, 428-430). `self_context_for_pending_episode` grants USER/TRUSTED_USER_TURN only for gate-approved persisted sources, otherwise UNKNOWN/no evidence with `subject_node_uuid=None`, so a retry cannot strengthen evidence (606-646). `self_uuid_for_namespace` and `inferred_self_uuid_for_namespace` use distinct uuid5 name strings `menhir-self:` and `menhir-inferred-self:` over the normalized logical namespace (381-385, 491-500)."
+      "text": "src/menhir/domain/self_identity.py: `inferred_subject_endpoint_for_claim` returns None when an anchored endpoint exists, when a non-agent-quoted evidence projection is present, for assistant/tool/system roles, for never-self sources, or on reserved-prefix collision (433-463). `InferredSubjectEndpointEnvelope.__post_init__` recomputes its marker from version, namespace, and episode uuid and rejects mismatches (406-422, 429-431). `self_context_for_pending_episode` grants USER/TRUSTED_USER_TURN only for gate-approved persisted sources, otherwise UNKNOWN/no evidence with `subject_node_uuid=None`, so a retry cannot strengthen evidence (608-648). `self_uuid_for_namespace` and `inferred_self_uuid_for_namespace` use distinct uuid5 name strings `menhir-self:` and `menhir-inferred-self:` over the normalized logical namespace (381-385, 493-502)."
     },
     {
       "id": "I9",
@@ -83,11 +83,11 @@
     },
     {
       "id": "I13",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_bind_inferred_endpoint` validates the preallocated owned node, episode scope, physical group, single exact marker, unique non-blank node uuids, and absence of pre-stamped reserved self uuids before any mutation (146-167). It also requires current-episode attribution on every marker edge and index_map entry `0` for the marker uuid (176-185). Only the owned author node (deepcopy) and the edges are copied; other nodes are reused, and `nodes`/`edges`/`index_map` are replaced only after `bind_inferred_self` succeeds (187-204)."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_bind_inferred_endpoint` validates the preallocated owned node, episode scope, physical group, single exact marker, unique non-blank node uuids, and absence of pre-stamped reserved self uuids before any mutation (156-177). It also requires current-episode attribution on every marker edge and index_map entry `0` for the marker uuid (186-195). Only the owned author node (deepcopy) and the edges are copied; other nodes are reused, and `nodes`/`edges`/`index_map` are replaced only after `bind_inferred_self` succeeds (197-214)."
     },
     {
       "id": "I14",
-      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_quarantine_inferred_markers` removes marker nodes and every edge touching them in place and pops their `index_map` entries (114-130). `_record_inferred_binding` quarantines markers when no inferred endpoint exists and, on `AmbiguousSelfBindingError`, quarantines instead of failing extraction while returning an AMBIGUOUS result (207-234). Both `_record_self_binding_decision` and the inferred telemetry block swallow telemetry exceptions so observability cannot fail an ingest (82-96, 235-249)."
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py: `_quarantine_inferred_markers` removes marker nodes and every edge touching them in place and pops their `index_map` entries (114-130). `_record_inferred_binding` quarantines markers when no inferred endpoint exists and, on `AmbiguousSelfBindingError`, quarantines instead of failing extraction while returning an AMBIGUOUS result (217-244). Both `_record_self_binding_decision` and the inferred telemetry block swallow telemetry exceptions so observability cannot fail an ingest (82-96, 245-259)."
     },
     {
       "id": "I15",

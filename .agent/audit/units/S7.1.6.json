@@ -36,11 +36,11 @@
     },
     {
       "id": "I3",
-      "text": "src/menhir/infrastructure/falkor_backend/factories.py: every factory imports its Falkor repository lazily and passes self._store; erasure_derived_preview delegates through episode_maintenance() (87-90), publication_intents passes repo= (119-127), projection_lifecycle takes commit_timeout_s (155-162) and read_snapshot_receipts is at 164-180."
+      "text": "src/menhir/infrastructure/falkor_backend/factories.py: every factory imports its Falkor repository lazily and passes self._store; erasure_derived_preview delegates through episode_maintenance() (88-91), publication_intents passes repo= (125-133), projection_lifecycle takes commit_timeout_s (161-168) and read_snapshot_receipts is at 164-180."
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/neo4j_backend/factories.py: every factory imports its Neo4j repository lazily; episode_maintenance (77), typed_assertion_repairs (108) and project_identity_bindings (130) use @graph_operations, and publication_intents passes neo4j= (164-168) where the Falkor factory passes repo=."
+      "text": "src/menhir/infrastructure/neo4j_backend/factories.py: every factory imports its Neo4j repository lazily; episode_maintenance (78), typed_assertion_repairs (109) and project_identity_bindings (136) use @graph_operations, and publication_intents passes neo4j= (172-176) where the Falkor factory passes repo=."
     },
     {
       "id": "I5",

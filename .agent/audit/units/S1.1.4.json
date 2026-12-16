@@ -39,11 +39,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Bundle paths are refused, never repaired: `normalize_bundle_path` rejects empty paths, backslashes, control characters, absolute paths, drive/UNC prefixes, `..` and `.` segments, empty segments, trailing dot or space, Windows-reserved names, paths over 1024 UTF-8 bytes and segments over 255 UTF-8 bytes; `BundlePathError.str` is the stable code only and the rejected path lives on `.path` for local client output (`src/menhir/snapshot/protocol.py:240-277`)."
+      "text": "Bundle paths are refused, never repaired: `normalize_bundle_path` rejects empty paths, backslashes, control characters, absolute paths, drive/UNC prefixes, `..` and `.` segments, empty segments, trailing dot or space, Windows-reserved names, paths over 1024 UTF-8 bytes and segments over 255 UTF-8 bytes; `BundlePathError.str` is the stable code only and the rejected path lives on `.path` for local client output (`src/menhir/snapshot/protocol.py:242-279`)."
     },
     {
       "id": "I2",
-      "text": "Secret-risk labelling blocks the sync before any network call: `SelectionPolicy.classify` returns `REFUSE` for real dotenv files (`.env` and `.env.*` without `.example/.sample/.template/.dist/.defaults`), credential basenames (`.netrc`, `id_*`, `credentials.json`, `secrets.json/yaml`) and private-key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx`, `.asc`) unless the path is in `allowed_secret_paths`; `write_bundle` raises `BundlerError` while any refusal stands and `cli/sync.py` exits before constructing the uploader (`src/menhir/snapshot/policy.py:138-180`, `src/menhir/snapshot/bundler.py:407-411`, `src/menhir/cli/sync.py:241-242`)."
+      "text": "Secret-risk labelling blocks the sync before any network call: `SelectionPolicy.classify` returns `REFUSE` for real dotenv files (`.env` and `.env.*` without `.example/.sample/.template/.dist/.defaults`), credential basenames (`.netrc`, `id_*`, `credentials.json`, `secrets.json/yaml`) and private-key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx`, `.asc`) unless the path is in `allowed_secret_paths`; `write_bundle` raises `BundlerError` while any refusal stands and `cli/sync.py` exits before constructing the uploader (`src/menhir/snapshot/policy.py:138-180`, `src/menhir/snapshot/bundler.py:482-486`, `src/menhir/cli/sync.py:339-340`)."
     },
     {
       "id": "I3",
@@ -51,7 +51,7 @@
     },
     {
       "id": "I4",
-      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every path and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:290-346`, `src/menhir/snapshot/protocol.py:374-454`)."
+      "text": "The manifest digest is authoritative and verified on parse: `SnapshotManifest.build` sorts records by UTF-8 path, refuses duplicates and case/unicode collisions, and computes `tree_digest` over path, size, sha256 and executable bit; `from_mapping` re-normalizes every path and refuses mismatched protocol version, file count, byte total or digest (`src/menhir/snapshot/protocol.py:292-348`, `src/menhir/snapshot/protocol.py:374-454`)."
     },
     {
       "id": "I5",
@@ -59,19 +59,19 @@
     },
     {
       "id": "I6",
-      "text": "src/menhir/snapshot/archive_plan.py: `plan_archive` (121-214) is a pure decision over the zip central directory: it opens nothing on disk beyond the given Path or bytes, writes nothing, and raises BundleFormatError on the first violation instead of collecting them (6-8, 124-129). An unreadable archive raises ERR_ARCHIVE_UNREADABLE (130-137); the entry count is checked against limits.max_file_count before any per-entry work (142-148); every error carries a stable code and a fixed message that never echoes the attacker-chosen path (169, 174, 180)."
+      "text": "src/menhir/snapshot/archive_plan.py: `plan_archive` (121-214) is a pure decision over the zip central directory: it opens nothing on disk beyond the given Path or bytes, writes nothing, and raises BundleFormatError on the first violation instead of collecting them (6-8, 107-112). An unreadable archive raises ERR_ARCHIVE_UNREADABLE (113-120); the entry count is checked against limits.max_file_count before any per-entry work (125-131); every error carries a stable code and a fixed message that never echoes the attacker-chosen path (154, 159, 165)."
     },
     {
       "id": "I7",
-      "text": "src/menhir/snapshot/archive_plan.py: per entry, in order: a positively non-regular entry (symlink, device, socket) is refused, while an archive from a non-Unix host or with no recorded mode type is accepted (92-108, 156-160); the archive's own name is re-normalised with normalize_bundle_path and a BundlePathError is re-raised as BundleFormatError with its code (162-170); a duplicate path and a case-fold plus NFC collision are refused rather than reconciled (172-181, 111-118); the declared file_size is checked against max_file_bytes, then a per-entry expansion ratio above MAX_EXPANSION_RATIO=100 (skipped when compress_size is 0), then the running total against max_total_bytes (183-204, 67). Declared sizes only refuse early and are never trusted as small; the writing half must still count bytes (22-25)."
+      "text": "src/menhir/snapshot/archive_plan.py: per entry, in order: a positively non-regular entry (symlink, device, socket) is refused, while an archive from a non-Unix host or with no recorded mode type is accepted (85-101, 139-143); the archive's own name is re-normalised with normalize_bundle_path and a BundlePathError is re-raised as BundleFormatError with its code (162-170); a duplicate path and a case-fold plus NFC collision are refused rather than reconciled (172-181, 111-118); the declared file_size is checked against max_file_bytes, then a per-entry expansion ratio above MAX_EXPANSION_RATIO=100 (skipped when compress_size is 0), then the running total against max_total_bytes (183-204, 67). Declared sizes only refuse early and are never trusted as small; the writing half must still count bytes (22-25)."
     },
     {
       "id": "I8",
-      "text": "src/menhir/snapshot/archive_plan.py: the plan keeps the normalised path as the name to write under and the raw archive name only for opening the entry; raw_name must not reach a log or an error (76-85, 208-212). Directories are skipped (88-89) and bytes input is wrapped in a BytesIO (132, 217-220). ERR_ARCHIVE_UNREADABLE and ERR_ARCHIVE_ENTRY_NOT_REGULAR are declared here, additive to the frozen protocol codes (57-61)."
+      "text": "src/menhir/snapshot/archive_plan.py: the plan keeps the normalised path as the name to write under and the raw archive name only for opening the entry; raw_name must not reach a log or an error (69-78, 195-199). Directories are skipped (81-82) and bytes input is wrapped in a BytesIO (115, 204-207). ERR_ARCHIVE_UNREADABLE and ERR_ARCHIVE_ENTRY_NOT_REGULAR are declared here, additive to the frozen protocol codes (56-60)."
     },
     {
       "id": "I9",
-      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-51) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, so a mis-ordered manifest fails the digest check (24, 36-38, 40-51). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (54-60). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (63-76). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
+      "text": "src/menhir/snapshot/protocol_digest.py: `compute_tree_digest` (31-51) hashes a domain separator then, per record in the caller's order, path, decimal size, sha256 and the executable bit with NUL and newline separators, and returns sha256:<hex>; it does not sort, so a mis-ordered manifest fails the digest check (24, 36-38, 41-52). `sort_records` orders by the UTF-8 bytes of the path, independent of locale (55-61). `b64_encoded_len` and `chunk_count` raise ValueError on a negative length or a non-positive chunk size, and zero bytes is zero chunks (64-77). The module is re-exported by the protocol facade; import from the facade (3-4, 14-20)."
     },
     {
       "id": "I10",
