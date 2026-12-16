@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.2.3",
   "title": "Graphiti fork pin guards and client construction",
-  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (pin archolith-graphiti-core==0.32.1.post5 in pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched.",
+  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (the exact archolith-graphiti-core pin is pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched.",
   "parent": "S7.2",
   "risk": "high",
   "owns": [
@@ -48,7 +48,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/graphiti_client_core.py: the import guard (24-63) leaves placeholder names and _GRAPHITI_IMPORT_ERROR when graphiti_core is absent, and raises ImportError naming archolith-graphiti-core==0.32.1.post5 (51-61) when the shared package is broken or lacks GraphitiRequestTooLargeError. The pin is pyproject.toml:17. The messages at 208 and 234 name older minimum versions with 'or later'."
+      "text": "src/menhir/infrastructure/graphiti_client_core.py: the import guard (24-63) leaves placeholder names and _GRAPHITI_IMPORT_ERROR when graphiti_core is absent, and raises ImportError naming the pinned archolith-graphiti-core version (51-61) when the shared package is broken or lacks GraphitiRequestTooLargeError. The pin is pyproject.toml:17. The messages at 208 and 234 name older minimum versions with 'or later'."
     },
     {
       "id": "I5",
