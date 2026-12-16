@@ -110,7 +110,7 @@
     "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
     "test_results": [
       {
-        "command": "python -m pytest -q tests/test_graphiti_fork_contract.py tests/test_graphiti_fork_hook_check.py tests/test_graphiti_client.py tests/infrastructure/test_provider_402_billing.py [1 failed (env: installed fork 0.31.2.post3 != pinned 0.32.1.post5), 66 passed, 1 warning; failing test: tests/test_graphiti_fork_contract.py::test_installed_fork_and_lock_match_the_immutable_dependency; environment mismatch of the shared venv, not a defect]",
+        "command": "python -m pytest -q tests/test_graphiti_fork_contract.py tests/test_graphiti_fork_hook_check.py tests/test_graphiti_client.py tests/infrastructure/test_provider_402_billing.py [1 failed (env: installed fork 0.31.2.post3 != the pinned fork version), 66 passed, 1 warning; failing test: tests/test_graphiti_fork_contract.py::test_installed_fork_and_lock_match_the_immutable_dependency; environment mismatch of the shared venv, not a defect]",
         "result": "fail"
       },
       {
@@ -198,7 +198,7 @@
   "unknowns": [
     "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
     "Findings marked 'confirmed (code)' were established by reading code, not by execution.",
-    "One offline test failed because the shared venv has archolith-graphiti-core 0.31.2.post3 installed while the base commit pins 0.32.1.post5; this is an environment mismatch, not a defect, so the fork-contract test was not exercised against the pinned fork."
+    "One offline test failed because the shared venv has archolith-graphiti-core 0.31.2.post3 installed while the base commit pins a newer fork version; this is an environment mismatch, not a defect, so the fork-contract test was not exercised against the pinned fork."
   ],
   "verdicts": [
     {
