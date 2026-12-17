@@ -12,7 +12,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.namespace import namespace_group_id_error
+from menhir.domain.namespace import namespace_group_id_error, tenant_scope_params
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 
@@ -55,7 +55,71 @@ from menhir.infrastructure.view_models import (
     _timeline_surface,
 )
 
+
+class _ScalarViewIdentityPreflight(Enum):
+    NO_CURRENT = "no_current"
+    ONE_CURRENT = "one_current"
+    MULTIPLE_CURRENT = "multiple_current"
+    UNVERIFIED = "unverified"
+
+
 class ViewQueryRepositoryMixin:
+    def _preflight_scalar_view_identity(
+        self, *, trusted_namespace: str, candidate_view_keys: tuple[str, ...],
+    ) -> _ScalarViewIdentityPreflight:
+        """Count owned current scalar-state identities, without selecting one.
+
+        Only migration preflight with a resolved, authorized logical silo and
+        exact same-slot keys supplied by the server. This does not build keys,
+        authorize a caller, acquire a fence, or prove it is safe to reuse an
+        identity. No normal View read or write calls it.
+        """
+        if (
+            not isinstance(trusted_namespace, str)
+            or not trusted_namespace
+            or namespace_group_id_error(trusted_namespace) is not None
+        ):
+            raise ValueError("scalar View preflight requires an explicit logical namespace")
+        if (
+            not isinstance(candidate_view_keys, tuple)
+            or not 1 <= len(candidate_view_keys) <= 2
+            or any(not isinstance(key, str) or not key or key != key.strip() for key in candidate_view_keys)
+            or len(set(candidate_view_keys)) != len(candidate_view_keys)
+        ):
+            raise ValueError("scalar View preflight requires one or two distinct exact candidate keys")
+
+        # The keys bound the scan, but do not establish ownership. Count every
+        # current match before examining the group and stamp, so an uncertain
+        # match cannot be reported as an unused slot. The result contains only
+        # two counts, never the candidate UUID, key, namespace, or View content.
+        rows = self._execute(
+            "MATCH (n:Entity {view_kind: 'scalar_state'}) "
+            "WHERE n.view_key IN $candidate_view_keys AND coalesce(n.view_current, true) "
+            "RETURN count(n) AS current_count, count(CASE WHEN "
+            "n.group_id IN $tenant_namespaces "
+            "AND (n.namespace IS NULL OR n.namespace IN $tenant_namespaces) "
+            "AND n.uuid = toString(n.uuid) AND n.uuid <> '' AND trim(toString(n.uuid)) = n.uuid "
+            "AND (n.ss_view_key_current IS NULL OR n.ss_view_key_current = n.view_key) "
+            "AND (n.view_class IS NULL OR n.view_class = 'FACT') "
+            "AND (n.type IS NULL OR (n.type <> 'STRUCTURE' AND n.type <> 'METRIC')) "
+            "AND n.structure_project IS NULL AND n.structure_path IS NULL "
+            "AND n.structure_role IS NULL AND NOT coalesce(n.is_evidence_projection, false) "
+            "AND NOT ('Metric' IN labels(n)) "
+            "THEN 1 END) AS verified_count",
+            {"candidate_view_keys": list(candidate_view_keys), **tenant_scope_params(trusted_namespace)},
+        )
+        outcome = _ScalarViewIdentityPreflight
+        if len(rows) != 1 or not isinstance(rows[0], dict):
+            return outcome.UNVERIFIED
+        current, verified = rows[0].get("current_count"), rows[0].get("verified_count")
+        if type(current) is not int or type(verified) is not int or current < 0 or current != verified:
+            return outcome.UNVERIFIED
+        if current == 0:
+            return outcome.NO_CURRENT
+        if current == 1:
+            return outcome.ONE_CURRENT
+        return outcome.MULTIPLE_CURRENT
+
     def fetch_current(
         self, kind_name: str, *, subject: str, namespace: str, subject_uuid: str | None = None,
         **key_fields: Any,
