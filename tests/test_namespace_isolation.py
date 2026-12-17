@@ -145,16 +145,28 @@ async def test_recall_without_namespace_does_not_scope_adjacency(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_recall_default_namespace_includes_legacy_unstamped_nodes(
-    stub_graphiti_client, stub_memory_graph_adapter
+@pytest.mark.parametrize("namespace", ["default", ""])
+async def test_recall_default_namespace_includes_only_verified_legacy_default_nodes(
+    stub_graphiti_client, stub_memory_graph_adapter, namespace: str,
 ) -> None:
-    # Legacy nodes lack a namespace property; they belong to the default silo.
-    stub_graphiti_client.search_scored_results = [("legacy", "legacy", 0.9)]
-    stub_memory_graph_adapter.candidate_metadata = [_meta("legacy", None)]
+    # A blank group or an explicit blank stamp verifies legacy default ownership.
+    # Absence of both does not.
+    rows = [
+        _meta("legacy-group", None) | {"group_id": ""},
+        _meta("legacy-stamp", ""),
+        _meta("unknown", None),
+        _meta("foreign-group", None) | {"group_id": "alpha"},
+    ]
+    stub_graphiti_client.search_scored_results = [
+        (str(row["uuid"]), str(row["name"]), 0.9) for row in rows
+    ]
+    stub_memory_graph_adapter.candidate_metadata = rows
 
-    result = await _svc(stub_graphiti_client, stub_memory_graph_adapter).recall("q", namespace="default")
+    result = await _svc(stub_graphiti_client, stub_memory_graph_adapter).recall(
+        "q", namespace=namespace, update_access=False,
+    )
 
-    assert {r.uuid for r in result.results} == {"legacy"}
+    assert {r.uuid for r in result.results} == {"legacy-group", "legacy-stamp"}
 
 
 # --- namespace deletion guard ---
