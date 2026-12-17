@@ -1,3 +1,8 @@
+## 2026-12-17 - Prepare a read-only scalar View identity preflight
+
+- Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
+
+
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 
 - Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
@@ -25,6 +30,11 @@
 - Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
 - Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
 - Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
+## 2026-12-17 - Fix: verify pending recall ownership before and after waiting
+
+- An explicit pending recall accepts both stored default spellings and a verified legacy graph group, but no longer counts an unstamped, unpartitioned row toward its limit.
+- Pending fallback and READY candidates recheck ownership after reading processing status. Global and session behavior, ordering, writers and stored data are unchanged.
+
 ## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
 
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
@@ -34,6 +44,10 @@
 ## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
 
 - Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.
+## 2026-12-17 - Prepare default-silo transport compatibility
+
+- Separate an inactive client pin from the configured namespace inside the pin resolver. Existing pin strings, REST/MCP request behavior, authorization, and storage mappings are unchanged.
+- Record and test how omitted, null, empty, and literal default namespace requests reach scoped reads and Python clients before any namespace contract changes.
 
 ## 2026-12-16 - Fix: section audit sees callers that belong to another unit
 
@@ -88,6 +102,11 @@
 
 - `create_evidence_projection` computes one boolean from the turn's `source_kind` (trimmed, lower-cased, `-` as `_`) before the `MERGE`, and on create stamps `source='agent_quoted'` with `source_confidence_for("agent_quoted")` for such a turn. Every other turn keeps `source='user'` and the user tier. The label is decided inside the statement, so a caller cannot pick it, and the `ADMITTED_ON` link is unchanged.
 - The new projections preserve `agent_quoted`, and recall checks existing projections and their Graphiti twins against the original turn.
+
+## 2026-12-17 - Separate WorkArtifact storage stamp from logical scope
+
+- WorkArtifact creation uses the shared namespace stamp helper on Neo4j and Falkor. Today's stored value, return value, artifact and source identities, and locator handling are unchanged. No partition key was added.
+- Before switching the default stamp, verify scoped and unscoped list, lookup, snapshot, question and declaration reads, retaining their existing policies. Check lifecycle status transitions separately: the mutation uses exact scoped matching in both reads and writes, plus a compare-and-set on the observed status, type and namespace. The current recheck coalesces NULL and empty; distinguish unknown ownership from verified default before an empty stamp becomes canonical. Do not substitute the wider shared-artifact read rule.
 
 ## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
 

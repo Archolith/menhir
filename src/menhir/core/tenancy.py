@@ -43,16 +43,28 @@ from menhir.config import MemorySettings
 from .request_context import get_request_session
 
 
-def pinned_namespace_for(client_name: str | None, settings: MemorySettings) -> str:
-    """The namespace `client_name` is pinned to by `MENHIR_CLIENT_NAMESPACES`, or "" when none.
+def _active_namespace_pin_for(client_name: str | None, settings: MemorySettings) -> str | None:
+    """Resolve the active configured pin, keeping absence outside the namespace value.
 
-    For callers with no request session, such as the Claude Code hooks, which act for the client
-    named by `MENHIR_CLIENT_NAME`. `pinned_namespace` resolves request callers through this too.
+    This is a policy lookup, not request-input or storage normalization. An empty
+    setting remains inactive under the existing config contract. The literal
+    default pin and named pins are returned unchanged.
     """
     key = (client_name or "").strip().lower()
     if not key:
-        return ""
-    return (settings.client_namespaces or {}).get(key, "")
+        return None
+    configured = (settings.client_namespaces or {}).get(key)
+    return None if configured == "" else configured
+
+
+def pinned_namespace_for(client_name: str | None, settings: MemorySettings) -> str:
+    """Return the client's pin, or the legacy empty-string marker when unpinned.
+
+    This also serves callers without a request session, such as the Claude Code
+    hooks acting for the client named by MENHIR_CLIENT_NAME.
+    """
+    pin = _active_namespace_pin_for(client_name, settings)
+    return "" if pin is None else pin
 
 
 def pinned_namespace(settings: MemorySettings | None = None) -> str:
