@@ -97,6 +97,10 @@
 - The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
 - World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
 
+## 2026-12-17 - Rehearse restoring a frozen embedded graph
+
+- Verify an isolated FalkorDBLite backup, restart and rollback against synthetic mixed-scope data and pending ingest state. No runtime behavior or production recovery controls changed.
+
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
