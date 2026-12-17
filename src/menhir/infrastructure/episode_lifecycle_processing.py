@@ -12,7 +12,14 @@ from menhir.domain.recall_visibility import (
     memory_retired_cypher,
 )
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
-from menhir.domain.namespace import optional_recall_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    EPISODE_RECALL_NAMESPACE_FIELD,
+    effective_memory_namespace_cypher,
+    optional_recall_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+    tenant_scope_prefilter_cypher,
+)
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -30,6 +37,10 @@ from menhir.domain.graphiti_coverage_receipt import (
     coverage_set_clauses,
 )
 from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_PATTERN
+
+
+# Separate ownership evidence from the historical status-display fallback.
+_RECALL_EPISODE_OWNER = f"{effective_memory_namespace_cypher('n')} AS {EPISODE_RECALL_NAMESPACE_FIELD}"
 
 
 class EpisodeProcessingMixin:
@@ -216,6 +227,7 @@ class EpisodeProcessingMixin:
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
                 MEMORY_RETURN_FIELDS,
+                _RECALL_EPISODE_OWNER,
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
                 f"coalesce(({source_eligible}), false) AS source_search_eligible",
@@ -241,6 +253,11 @@ class EpisodeProcessingMixin:
             return []
 
         safe_limit = max(1, min(limit, 10))
+        scope = optional_recall_namespace(namespace)
+        # The index-friendly prefilter also requires a real ownership field. In
+        # particular, the shared final predicate alone defaults a double-NULL row.
+        # Run both before LIMIT; an unscoped caller retains its existing selection.
+        scope_prefilter = [tenant_scope_prefilter_cypher("n")] if scope is not None else []
         native = dialect_for(self.neo4j).native
         # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
         # WHERE, so it is projected first and filtered on the result.
@@ -249,6 +266,7 @@ class EpisodeProcessingMixin:
             Cypher()
             .match("(n:Episodic)")
             .where(
+                *scope_prefilter,
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
                 # S3.1.5/F02: only Menhir's own queue node, never an evidence-projection node.
                 menhir_queue_episode_cypher("n"),
@@ -271,6 +289,7 @@ class EpisodeProcessingMixin:
             builder
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
+                _RECALL_EPISODE_OWNER,
                 "labels(n) AS labels",
                 "n.type AS type",
                 "n.scope AS scope",
@@ -287,7 +306,7 @@ class EpisodeProcessingMixin:
             cypher,
             params={
                 "tokens": tokens, "limit": safe_limit,
-                **tenant_scope_params(optional_recall_namespace(namespace)),
+                **tenant_scope_params(scope),
                 "include_session": include_session, "session_id": session_id,
             },
         )
