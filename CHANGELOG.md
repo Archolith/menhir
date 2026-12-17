@@ -19,6 +19,9 @@
 ## 2026-12-17 - Test: check descriptions of registered MCP tools
 
 - Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
+## 2026-12-17 - Guard selected namespace bindings in offline CI
+
+- Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
 
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
