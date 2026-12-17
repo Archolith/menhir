@@ -6,6 +6,13 @@
 - Publication cleanup covers every step, not just `FileNotFoundError`. A failed stage write no longer leaves temp files, and a failed evidence write no longer leaves `.beacon-evidence-*.json` files. New manifests are published as `0o644`, and a refresh keeps the existing file's mode.
 - `menhir beacon` no longer resolves `--repo` symlinks, so the publish root guard applies. It also configures logging, refuses an empty `--repo`, and reports reader and driver errors on one line.
 - New tests cover a refresh with a changed payload and the CLI's `--refresh`/`--expected-sha256` paths.
+## 2026-12-16 - Fix: recall query text stays out of logs and can always be erased (S3 audit C1)
+
+- Recall logs and the opt-in recall audit trail show `sha256:<12 hex> len=<n>` instead of the query. Search, oracle and recall-lane failures that could echo the query log the exception type and stack, not its message.
+- `recall_query_log` redacts credentials before storing, and every row names its namespace (`default` when none was given). `recall_history` queries were logged with no namespace even when one was passed. Session erasure now reaches the query text too.
+- On upgrade, old rows without a namespace become `default`; old `recall_history` ones lose their query text, because their namespace was never recorded. Old recall-audit rows lose their raw query slice.
+- A `recall_history` refused by the embedding provider scrubs the query it returns. A search lane that is cancelled no longer leaves its sibling running. Recall receipts are written off the event loop.
+- Legacy padded or blank namespaces in `recall_query_log` are canonicalized on upgrade, so an exact-match erase reaches them.
 
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 

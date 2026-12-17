@@ -8,6 +8,9 @@ from __future__ import annotations
 from typing import Any
 
 import asyncio
+from collections.abc import Coroutine
+
+from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.infrastructure.circuit_breaker import breaker_origin
 from menhir.infrastructure.embedding_cache import get_embedding_cache
 from menhir.infrastructure.graphiti_request_log import (
@@ -25,6 +28,21 @@ from menhir.infrastructure.graphiti_client_core import (
     logger,
     _is_vector_dimension_mismatch_error,
 )
+
+
+async def _run_lanes(lanes: list[Coroutine[object, object, None]]) -> None:
+    """Run lanes together; no lane outlives this call, whatever ends it.
+
+    Plain ``gather`` leaves the siblings running when one lane raises. Not a ``TaskGroup``: that
+    would wrap the lane's exception in an ``ExceptionGroup``.
+    """
+    tasks = [asyncio.ensure_future(lane) for lane in lanes]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 class SearchMixin:
@@ -126,7 +144,7 @@ class SearchMixin:
                 else:
                     logger.warning(
                         "Graphiti search_scored falling back to bm25-only after vector dimension mismatch: %s",
-                        exc,
+                        exc.__class__.__name__,
                     )
                 fallback_config = SearchConfig(
                     node_config=NodeSearchConfig(
@@ -142,11 +160,10 @@ class SearchMixin:
                 )
             else:
                 logger.error(
-                    "Graphiti fused node search failed query=%r; retrying isolated BM25/cosine lanes: %s: %s",
-                    query,
+                    "Graphiti fused node search failed query=%s; retrying isolated BM25/cosine lanes: %s",
+                    query_ref(query),
                     exc.__class__.__name__,
-                    exc,
-                    exc_info=True,
+                    exc_info=withheld_exc_info(exc),
                 )
                 ranked = await self.search_ranked_by_method(
                     query,
@@ -241,7 +258,7 @@ class SearchMixin:
             # uniqueness measure and would reintroduce the scale mismatch.
             logger.warning(
                 "Graphiti count_similar_by_cosine failed (cosine index unavailable): %s",
-                exc,
+                exc.__class__.__name__,
             )
             return -1
 
@@ -333,18 +350,18 @@ class SearchMixin:
                     return
                 if method == "cosine_similarity" and _is_vector_dimension_mismatch_error(exc):
                     logger.warning(
-                        "Graphiti cosine pass skipped after vector dimension mismatch: %s", exc
+                        "Graphiti cosine pass skipped after vector dimension mismatch: %s",
+                        exc.__class__.__name__,
                     )
                     ranked[method] = []
                     failures[method] = exc
                     return
                 logger.error(
-                    "Graphiti %s lane failed query=%r; other retrieval lanes will continue: %s: %s",
+                    "Graphiti %s lane failed query=%s; other retrieval lanes will continue: %s",
                     method,
-                    query,
+                    query_ref(query),
                     exc.__class__.__name__,
-                    exc,
-                    exc_info=True,
+                    exc_info=withheld_exc_info(exc),
                 )
                 ranked[method] = []
                 failures[method] = exc
@@ -371,9 +388,9 @@ class SearchMixin:
                     )
             ranked[method] = hits
 
-        # `_run_lane` swallows its own failures into `failures`, so nothing here can raise and
-        # `return_exceptions` would only hide a genuine bug in the lane body.
-        await asyncio.gather(*(_run_lane(method) for method in methods))
+        # `_run_lane` turns every Exception into a `failures` entry; only a cancellation or another
+        # BaseException gets out of a lane.
+        await _run_lanes([_run_lane(method) for method in methods])
 
         if methods and len(failures) == len(methods):
             detail = ", ".join(

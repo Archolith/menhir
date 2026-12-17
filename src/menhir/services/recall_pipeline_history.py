@@ -179,7 +179,9 @@ async def run_recall_history(
         )
         if note is None:
             raise
-        return RecallHistoryResult(query=stripped, memories=(), note=note)
+        return await asyncio.to_thread(
+            scrub_read_result, RecallHistoryResult(query=stripped, memories=(), note=note)
+        )
     rows = await asyncio.to_thread(
         service.graph_adapter.search_episode_embeddings,
         query_vector,

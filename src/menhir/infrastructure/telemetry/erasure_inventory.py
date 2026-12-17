@@ -214,12 +214,12 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
     ContentColumn(
         table="recall_query_log",
         column="query",
-        shape=ErasureShape.NAMESPACE_KEYED,
-        key_columns=("namespace",),
+        shape=ErasureShape.ANY_SUBJECT,
+        key_columns=("namespace", "session_id"),
         note=(
-            "Opt-in recall query log (MENHIR_TELEMETRY_RECORD_RECALL_QUERIES); raw user query "
-            "text, NULL when privacy_redact is on. Has a namespace column, so it is purgeable "
-            "by namespace."
+            "Opt-in recall query log (MENHIR_TELEMETRY_RECORD_RECALL_QUERIES); credential-scrubbed "
+            "query text, NULL when privacy_redact is on. Erasing the namespace the recall ran in "
+            "or its session clears the text."
         ),
     ),
     ContentColumn(

@@ -10,6 +10,7 @@ import pytest
 
 from menhir.infrastructure.graph_backend import build_graph_backend
 
+from menhir.domain.query_privacy import query_ref
 from menhir.domain.recall import QueryPreset, RecallResult
 from menhir.domain.retrieval_tuning import (
     CandidateSource,
@@ -752,7 +753,8 @@ async def test_recall_reports_search_failure_as_degraded_not_zero_match(
     assert result.results == []
     assert result.search_error == "graphiti_search_unavailable:AttributeError"
     assert "not a confirmed zero-match" in (result.note or "")
-    assert "query='yawn.rip vps'" in caplog.text
+    assert f"query={query_ref('yawn.rip vps')}" in caplog.text
+    assert "yawn.rip vps" not in caplog.text
     assert any(record.exc_info is not None for record in caplog.records)
 
 
