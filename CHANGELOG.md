@@ -19,6 +19,9 @@
 ## 2026-12-17 - Document client namespace compatibility
 
 - Record how the released Python client, CLI hooks, representative MCP and REST clients, and integrations send missing, null and empty namespace values. Add offline wire checks without changing the request contract.
+## 2026-12-17 - Guard selected namespace bindings in offline CI
+
+- Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
 
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
@@ -66,6 +69,10 @@
 - The CLI hook gives rerank a 4 s budget, so a cold CPU rerank keeps unreranked context instead of losing all of it. The worker thread still runs to completion before the hook exits.
 - `candidate_text` no longer repeats the text when name and content are the same.
 - `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
+
+## 2026-12-17 - Verify startup pin scope across graph backends
+
+- Cover both stored default spellings, named and omitted scope, workspace selection, pin limits and the full-set receipt version on Neo4j and FalkorDB. The startup read contract is unchanged.
 
 ## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
 
