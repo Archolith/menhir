@@ -1,3 +1,8 @@
+## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
+
+- Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.
+- Scalar-history recall follows both settings: turning off scalar-state hides existing history Views as well. Both settings remain on by default; history can still be turned off on its own.
+- The recall facade rejects nonpositive result and candidate limits, drains cancelled lane tasks, prevents new rehydration tasks during shutdown, and surfaces adapter wiring errors instead of reporting them as search outages. Backend search failures still return a degraded result.
 ## 2026-12-16 - Fix: recall sorts stored timestamps by instant (S3 audit F2)
 
 - Source-memory and history output use chronological order even when timestamp strings use different offsets, fractional seconds, or a Neo4j zone suffix. The episode-search mixed-dimension fallback and temporal-fact recency cap use the same parsed order without changing relevance or rewriting timestamps.

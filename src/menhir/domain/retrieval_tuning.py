@@ -217,6 +217,7 @@ class RetrievalTuningConfig:
     # overlap generation + meet-point convergence) over the candidate pool and attach the
     # outcome to the trace. Default OFF (it adds one bulk graph query per traced recall);
     # opt in to measure FACET's contribution on the live graph before wiring it active.
+    # Experimental per-request tuning (Recall Lab), not a deployed recall setting.
     enable_facet_shadow: bool = False
     # Experimental active FACET lane: derive facet-overlap/convergence order over
     # the retrieved pool and fuse that rank with the existing candidate order.

@@ -861,6 +861,53 @@ async def test_recall_survives_post_recall_write_failure(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_read_only_service_returns_results_without_touching_nodes(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+) -> None:
+    from unittest.mock import Mock
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    touch = Mock()
+    monkeypatch.setattr(stub_memory_graph_adapter, "touch_retrieved_nodes", touch)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    svc.read_only = True
+    result = await svc.recall("test query")
+    assert {memory.uuid for memory in result.results} == {"entity-1", "entity-2"}
+    assert result.nodes_touched == 0
+    touch.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unavailable_graphiti_trace_degrades_before_shadow_search(
+    stub_memory_graph_adapter,
+) -> None:
+    from menhir.core.bootstrap import UnavailableGraphitiClient
+
+    service = _build_recall_service(UnavailableGraphitiClient("unavailable"), stub_memory_graph_adapter)
+    result = await service.recall("example", trace=True)
+    assert result.search_error == "graphiti_search_unavailable:RuntimeError"
+    assert result.results == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_local_candidate_processing_error_is_not_a_malformed_graph_row(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+) -> None:
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+
+    def bad_renderer(*args, **kwargs):
+        raise AttributeError("rendering bug")
+
+    monkeypatch.setattr("menhir.services.recall_pipeline_run._select_candidate_content", bad_renderer)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    with pytest.raises(AttributeError, match="rendering bug"):
+        await svc.recall("example")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_recall_waits_for_relevant_pending_episode(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
