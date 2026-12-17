@@ -293,6 +293,37 @@ Residual risk: <untested boundary, flaky test, unavailable dependency, or none k
 For documentation-only work, explicitly say why pytest was unnecessary and report the document or
 artifact checks that replaced it.
 
+## Offline default-silo SQLite restore evidence
+
+`python -m pytest -q tests/infrastructure/test_default_silo_sqlite_restore.py` is the Stage 0
+fixture check for two **independent** SQLite files: the telemetry sidecar that also holds deferred
+actions, and the per-run paid-answer/rebuild journal. It backs up each file through SQLite with
+committed writes still in its WAL and an uncommitted transaction open. It checks each frozen
+artifact before restoring it twice to fresh paths. Verification includes file SHA-256, SQLite/schema
+version markers, exact schema/index/trigger SQL, integrity and foreign-key checks, and exact ordered
+values for selected tables. The primary database and WAL are unchanged by capture. Restored files
+are inspected with query-only SQLite connections; no application constructor can run schema
+initialization or repair against them.
+
+The fixtures preserve pending action retry status and lineage keys, session receipt metadata,
+separate default-spelling and named namespace floors, denylist membership, and the paid journal's
+answer bytes, spend and plan positions, hash and erase marker. They do not assign namespace
+ownership to rows that do not carry it or normalize any stored spelling. The tests block Python
+network calls and new threads and restrict SQLite connections to pytest's temporary directory.
+They never start Menhir services or resume an action, erase, replay, paid call or outbound delivery.
+
+Negative cases check only the fixture restore helper: it refuses an existing destination, a
+missing artifact, an incomplete in-memory receipt, mismatched file bytes or logical state, and a
+non-SQLite file. These refusals leave the fixture directory and its file contents unchanged. The
+fixture receipt is not a durable recovery manifest.
+
+This is not a production backup, a deployed backup-wrapper exercise, a schema-upgrade test, or a
+cross-store restore proof. These files are captured independently with no common cutoff and no
+graph, secondary sidecar, deployment configuration, or external checkpoint. The production gate
+still requires a separately approved drained generation, an exhaustive deployment-specific store
+inventory and manifest, and coordinated verification in an isolated matching environment before
+any writer or migration is activated.
+
 ## Service checks
 
 `python smoke_test.py` checks configured connectivity. `python -m menhir.main` performs dependency

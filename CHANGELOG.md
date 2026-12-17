@@ -1,3 +1,7 @@
+## 2026-12-17 - Test: rehearse independent SQLite sidecar restores
+
+- Added offline coverage for restoring committed WAL data and excluding uncommitted changes in the synthetic telemetry/pending-action database and the separate paid-run journal.
+- Checks verify two fresh restores per file without schema initialization or replay, and reject incomplete or damaged fixture evidence. This is not a coordinated migration backup.
 ## 2026-12-17 - Check consolidation discovery scope without running workers
 
 - Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
