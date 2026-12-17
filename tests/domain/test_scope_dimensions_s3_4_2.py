@@ -16,11 +16,15 @@ def test_each_dimension_conflicts_when_set_on_both_sides_and_differs(dim: str) -
     assert scope_conflict(q, c) == (True, (dim,))
 
 
-@pytest.mark.parametrize("dim", SCOPE_DIMENSIONS)
+@pytest.mark.parametrize("dim", ("repo", "project", "branch"))
 @pytest.mark.parametrize("missing", [None, ""])
-def test_unset_or_empty_dimension_never_conflicts(dim: str, missing: str | None) -> None:
+def test_unset_or_empty_non_namespace_dimension_never_conflicts(dim: str, missing: str | None) -> None:
     assert scope_conflict(MemoryScope(**{dim: "a"}), MemoryScope(**{dim: missing})) == (False, ())
     assert scope_conflict(MemoryScope(**{dim: missing}), MemoryScope(**{dim: "a"})) == (False, ())
+
+
+def test_omitted_query_namespace_does_not_conflict() -> None:
+    assert scope_conflict(MemoryScope(), MemoryScope(namespace="a")) == (False, ())
 
 
 def test_namespace_comparison_is_case_sensitive() -> None:
