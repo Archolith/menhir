@@ -62,6 +62,7 @@ scripts are indexed in the private `Archolith/menhir-deploy` repository.
 | `.github/workflows/publish-pypi.yml` | Tag-triggered release: test gate, PyPI, release image, image version tag, GitHub release; finished stages are skipped on a re-run |
 | `deploy/release_pipeline.py` | Release decisions for `publish-pypi.yml`: derives inputs from the tag, detects finished stages, tags the image with the exact manifest bytes |
 | `bump.py` | Prepares a release PR: `version` or `fork` updates every file that states the version or pin, all or nothing, then checks `uv.lock` |
+| `changelog_fold.py` | Folds `changelog.d/` and `.agent/changelog.d/` fragments verbatim into the changelogs (`--check` validates only) |
 | `run_mcp_gateway.py` | stdio launcher for the MCP server |
 | `conflict_group_signal_survey.py` | read-only survey of existing conflict groups: member scope, shared episodes/anchors, stored-vector cosine, optional RRF (`--rrf`); plan `menhir-conflict-detection-signal-2026-08-09` |
 | `build_conflict_fixture.py` | re-embeds the names in `tests/fixtures/conflict_pairs.json` and rewrites their cosines and embedder stamp; review the diff, a moved cosine can move the floor; plan `menhir-conflict-similarity-floor-plan-2026-11-05` |
