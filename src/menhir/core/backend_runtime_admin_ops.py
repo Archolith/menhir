@@ -9,7 +9,7 @@ from typing import Any
 
 from menhir.config import redact_uri_credentials
 from menhir.core.tenancy import pinned_namespace, require_own_object
-from menhir.domain.namespace import namespace_spellings
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD, namespace_spellings
 from menhir.infrastructure.providers import ProviderConfig
 from menhir.services.embedding_identity import (
     LEGACY_EMBEDDING_MODELS,
@@ -169,13 +169,16 @@ class RuntimeProviderAdminOpsMixin:
         row = await self._off_loop(
             self.built.graph_adapter.fetch_episode_processing, episode_uuid
         )
-        if row is None or "source_search_eligible" not in row:
+        if row is None:
+            return None
+        row = dict(row)
+        row.pop(EPISODE_RECALL_NAMESPACE_FIELD, None)
+        if "source_search_eligible" not in row:
             return _to_jsonable(row)
         from menhir.infrastructure.embedding_dimensions import (
             expected_graphiti_embedding_dimension,
         )
 
-        row = dict(row)
         status, reason = source_search_status(
             eligible=bool(row.pop("source_search_eligible")),
             size=row.pop("source_embedding_size"),
