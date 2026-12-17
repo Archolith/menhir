@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from menhir.domain.namespace import namespace_to_group_ids, optional_recall_namespace
+from menhir.domain.namespace import (
+    optional_recall_namespace,
+    projected_memory_scope,
+    timeline_cursor_scope_key,
+)
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.timeline import (
     TimelineEntry,
@@ -29,6 +33,10 @@ from menhir.services.recall_pipeline import (
     embed_refusal_note,
 )
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+
 #: Headline cap: whitespace-collapsed content, then a trailing ellipsis.
 _HEADLINE_MAX_CHARS = 160
 
@@ -39,6 +47,9 @@ _EPOCH = "1970-01-01T00:00:00Z"
 
 #: At most this many typed histories are paged beside a subject timeline.
 _TYPED_HISTORY_CAP = 10
+
+#: Public page size; graph backends also clamp their reads to this size.
+_TIMELINE_PAGE_CAP = 50
 
 #: Candidate hits fetched in query mode, tried in rank order until one has a timeline position.
 _QUERY_ANCHOR_CANDIDATES = 20
@@ -144,6 +155,13 @@ async def _probe_page(
         kwargs["after" if side == "after" else "before"] = key
     rows = await asyncio.to_thread(adapter.timeline_page, **kwargs)
     has_more = len(rows) > count
+    if len(rows) == count == _TIMELINE_PAGE_CAP:
+        # The repositories clamp the count+1 probe. Check the next key without
+        # increasing the public page size or changing the cursor contract.
+        edge = rows[0] if side == "before" else rows[-1]
+        kwargs["before" if side == "before" else "after"] = _row_key(edge)
+        kwargs["limit"] = 1
+        has_more = bool(await asyncio.to_thread(adapter.timeline_page, **kwargs))
     # Rows always arrive ASCENDING (the repository reverses its DESC `before` query
     # internally). The rows closest to the boundary key are the last ones for a
     # `before` page and the first ones for an `after` page.
@@ -165,35 +183,40 @@ async def _typed_histories(
     The default page is the LATEST `history_limit` entries of each View. At most
     `_TYPED_HISTORY_CAP` histories are returned; the caller gets a note when more exist.
     """
+    namespace = optional_recall_namespace(namespace)
     # Recall-visible only: flag-off delete repair leaves OPERATOR-audience history Views.
     scalar_views = await asyncio.to_thread(
         adapter.list_recall_visible_scalar_history_views, subject_uuid=subject_uuid, namespace=namespace
     )
-    descriptors: list[dict[str, Any]] = []
+    descriptors: dict[str, tuple[str, str]] = {}
+    ambiguous: set[str] = set()
     for view in scalar_views:
-        descriptors.append({
-            "kind": "scalar",
-            "view_uuid": str(view["uuid"]),
-            "label": str(view.get("attribute") or view.get("view_key") or view["uuid"]),
-        })
-    if history_view is not None:
-        descriptors = [d for d in descriptors if d["view_uuid"] == history_view]
-    hidden = len(descriptors) - _TYPED_HISTORY_CAP
-    descriptors = descriptors[:_TYPED_HISTORY_CAP]
+        view_uuid = str(view["uuid"])
+        if history_view is not None and view_uuid != history_view:
+            continue
+        view_scope = projected_memory_scope(view)
+        if view_scope is None or (namespace is not None and view_scope != namespace):
+            continue
+        label = str(view.get("attribute") or view.get("view_key") or view_uuid)
+        if view_uuid in descriptors and descriptors[view_uuid][0] != view_scope:
+            ambiguous.add(view_uuid)
+        descriptors.setdefault(view_uuid, (view_scope, label))
+    unique = [
+        (view_uuid, *fields) for view_uuid, fields in descriptors.items() if view_uuid not in ambiguous
+    ]
+    hidden = len(unique) - _TYPED_HISTORY_CAP
 
     histories: list[TypedHistory] = []
-    for descriptor in descriptors:
-        kind = descriptor["kind"]
-        view_uuid = descriptor["view_uuid"]
+    for view_uuid, view_scope, label in unique[:_TYPED_HISTORY_CAP]:
         reader = adapter.list_scalar_history_entries
         first = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=0, limit=1, namespace=namespace
+            reader, view_uuid=view_uuid, offset=0, limit=1, namespace=view_scope
         )
         total = int(first.get("total") or 0)
         offset = history_offset if history_offset is not None else max(0, total - history_limit)
         offset = max(0, int(offset))
         page = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=offset, limit=history_limit, namespace=namespace
+            reader, view_uuid=view_uuid, offset=offset, limit=history_limit, namespace=view_scope
         )
         entries = tuple(
             TypedHistoryEntry(
@@ -208,9 +231,9 @@ async def _typed_histories(
         )
         prev_offset = max(0, offset - history_limit) if offset > 0 else None
         histories.append(TypedHistory(
-            kind=kind,
+            kind="scalar",
             view_uuid=view_uuid,
-            label=descriptor["label"],
+            label=label,
             total=total,
             offset=offset,
             entries=entries,
@@ -219,6 +242,29 @@ async def _typed_histories(
         ))
     note = _HISTORY_TRUNCATION_NOTE.format(shown=len(histories), hidden=hidden) if hidden > 0 else None
     return tuple(histories), note
+
+
+async def _page_facts(
+    adapter: MemoryGraphAdapter, rows: list[dict[str, Any]], namespace: str | None
+) -> dict[str, list[dict[str, Any]]]:
+    """Fetch each episode's facts with its proven scope, including on a global page."""
+    scopes_by_uuid: dict[str, set[str | None]] = {}
+    for row in rows:
+        scopes_by_uuid.setdefault(str(row["uuid"]), set()).add(projected_memory_scope(row))
+    batches: dict[str, list[str]] = {}
+    for episode_uuid, scopes in scopes_by_uuid.items():
+        if len(scopes) != 1:
+            continue
+        scope = next(iter(scopes))
+        if scope is not None and (namespace is None or scope == namespace):
+            batches.setdefault(scope, []).append(episode_uuid)
+    result: dict[str, list[dict[str, Any]]] = {}
+    for scope, episode_uuids in batches.items():
+        scoped_facts = await asyncio.to_thread(
+            adapter.timeline_facts, episode_uuids=episode_uuids, namespace=scope
+        )
+        result.update((key, scoped_facts[key]) for key in episode_uuids if key in scoped_facts)
+    return result
 
 
 async def run_recall_timeline(
@@ -254,7 +300,7 @@ async def run_recall_timeline(
         raise ValueError("detail must be 'headline' or 'full'")
     if direction not in ("before", "after", "both"):
         raise ValueError("direction must be one of 'before', 'after', 'both'")
-    safe_limit = max(1, min(int(limit), 50))
+    safe_limit = max(1, min(int(limit), _TIMELINE_PAGE_CAP))
     safe_history_limit = max(1, min(int(history_limit), 50))
 
     if at is not None:
@@ -283,7 +329,7 @@ async def run_recall_timeline(
             "is required"
         )
 
-    namespace_key = "|".join(namespace_to_group_ids(namespace) or ["*"])
+    namespace_key = timeline_cursor_scope_key(namespace)
     subject_uuid: str | None = None
     subject_name: str | None = None
     if subject is not None:
@@ -441,11 +487,7 @@ async def run_recall_timeline(
 
     facts_map: dict[str, list[dict[str, Any]]] = {}
     if facts and page_rows:
-        facts_map = await asyncio.to_thread(
-            adapter.timeline_facts,
-            episode_uuids=[str(r["uuid"]) for r in page_rows],
-            namespace=namespace,
-        )
+        facts_map = await _page_facts(adapter, page_rows, namespace)
     entries = tuple(
         _entry_from_row(
             row,

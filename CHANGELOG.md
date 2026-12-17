@@ -1,3 +1,9 @@
+## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
+
+- Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
+- Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
+- Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
+
 ## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
 
 - An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.

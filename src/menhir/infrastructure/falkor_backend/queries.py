@@ -15,7 +15,9 @@ from typing import Any
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     TenancyScheme,
+    memory_scope_projection_cypher,
     namespace_spellings,
+    projected_memory_scope,
     tenant_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
@@ -31,7 +33,9 @@ from menhir.infrastructure.memory_queries import (
     admission_provenance_state,
 )
 
-_EPOCH = "1970-01-01T00:00:00Z"
+# _canonical_instant also normalizes cursor inputs. Use its stored-time spelling
+# for missing created_at so a cursor taken from that row compares equal.
+_EPOCH = encode_instant("1970-01-01T00:00:00Z")
 
 _NEIGHBOR_RETURN = (
     "n.uuid AS uuid, n.content AS content, n.source AS source, n.session_id AS session_id, "
@@ -47,6 +51,7 @@ def _episode_retired(variable: str) -> str:
 _TIMELINE_RETURN = (
     "n.uuid AS uuid, toString(n.valid_at) AS valid_at, toString(n.created_at) AS created_at, "
     "n.content AS content, n.session_id AS session_id, n.source AS source, "
+    f"{memory_scope_projection_cypher('n')}, "
     f"({_episode_retired('n')} OR any(rq IN qs WHERE {_episode_retired('rq')})) "
     "AS memory_retired"
 )
@@ -136,7 +141,7 @@ def _timeline_projection_cypher() -> str:
     return (
         "OPTIONAL MATCH (q:Episodic) "
         f"WHERE q.resolved_episode_uuid = n.uuid AND {visibility} AND {non_structural} "
-        "WITH n, collect(q) AS qs WHERE size(qs) > 0"
+        "WITH n, collect(DISTINCT q) AS qs WHERE size(qs) > 0"
     )
 
 
@@ -440,13 +445,19 @@ def timeline_anchor_falkor(
         f"""
         MATCH (a:Episodic)
         WHERE {resolve}
-        RETURN a.resolved_episode_uuid AS target
+        RETURN a.resolved_episode_uuid AS target, {memory_scope_projection_cypher("a")}
         LIMIT 1
         """,
         params=params,
     )
     target_uuid = resolve_rows[0].get("target") if resolve_rows else None
-    if not target_uuid:
+    if target_uuid:
+        # The receipt-to-episode hop must use the receipt's verified scope,
+        # even when the caller can browse all namespaces.
+        namespace = projected_memory_scope(resolve_rows[0])
+        if namespace is None:
+            return None
+    else:
         target_uuid = uuid
     params["target_uuid"] = target_uuid
 

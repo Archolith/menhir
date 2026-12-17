@@ -327,7 +327,12 @@ class ReadsProvenanceMixin:
         self, *, episode_uuids: list[str], namespace: str | None
     ) -> dict[str, list[dict[str, Any]]]:
         """RELATES_TO facts attached to the page's episodes, grouped per episode."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.namespace import (
+            same_memory_scope_cypher,
+            same_memory_scope_params,
+            tenant_scope_cypher,
+            tenant_scope_params,
+        )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
 
         safe_uuids = [u for u in episode_uuids if u][:50]
@@ -339,7 +344,7 @@ class ReadsProvenanceMixin:
                   -[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")}
+              AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}
             WITH DISTINCT episode_uuid, r
             ORDER BY r.valid_at
             WITH episode_uuid, collect({{
@@ -353,6 +358,7 @@ class ReadsProvenanceMixin:
         params: dict[str, Any] = {
             "episode_uuids": safe_uuids,
             **tenant_scope_params(namespace),
+            **same_memory_scope_params(),
         }
         rows = self._store.execute(query, params=params)
         return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}

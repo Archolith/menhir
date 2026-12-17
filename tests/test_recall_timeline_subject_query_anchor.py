@@ -130,7 +130,10 @@ async def test_subject_query_with_nothing_anchorable_returns_exhausted_note() ->
 
 @pytest.mark.asyncio
 async def test_empty_outcomes_keep_typed_histories_and_combine_notes() -> None:
-    views = [{"uuid": f"view-{i}", "attribute": f"attr-{i}"} for i in range(12)]
+    views = [
+        {"uuid": f"view-{i}", "attribute": f"attr-{i}", "namespace_stamp": "ns"}
+        for i in range(12)
+    ]
     # True no-hits branch.
     none = _Adapter(_ROWS, [], involving=set())
     none.views = views
