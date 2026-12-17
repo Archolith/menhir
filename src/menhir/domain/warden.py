@@ -107,15 +107,17 @@ class ScopeWarden:
 
     Refuses a candidate whose repo/project/branch/namespace conflicts with the query's —
     an old-branch memory, another repo's memory, the same filename in a different project.
-    Permissive on missing scope (absence is 'unknown', not non-self): no scope on either
-    side -> ADMIT. This is the gap currentness does NOT cover (temporal vs scope)."""
+    Missing repo/project/branch is not a conflict, but an explicit query namespace
+    requires verified candidate ownership. This is separate from temporal currentness."""
 
     name: str = "scope"
 
     def evaluate(self, ctx: WardenContext) -> WardenVerdict:
-        if ctx.query_scope is None or ctx.candidate_scope is None:
+        if ctx.query_scope is None or (
+            ctx.candidate_scope is None and ctx.query_scope.namespace is None
+        ):
             return WardenVerdict(WardenDecision.ADMIT, self.name, reason="scope unknown")
-        conflict, dims = scope_conflict(ctx.query_scope, ctx.candidate_scope)
+        conflict, dims = scope_conflict(ctx.query_scope, ctx.candidate_scope or MemoryScope())
         if conflict:
             return WardenVerdict(WardenDecision.REFUSE, self.name, reason=f"wrong scope: {', '.join(dims)}")
         return WardenVerdict(WardenDecision.ADMIT, self.name, reason="same scope")

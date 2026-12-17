@@ -74,23 +74,65 @@ def normalize_namespace(value: Any) -> str:
     return text or DEFAULT_NAMESPACE
 
 
+def optional_recall_namespace(value: object) -> str | None:
+    """Decode explicit default aliases for internal reads, without changing omission policy.
+
+    Keep named inputs exact: this is not endpoint validation and must not turn a padded
+    named input into a different partition. A malformed query is never treated as global.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError("namespace must be a string or None")
+    logical = normalize_namespace(value)
+    return DEFAULT_NAMESPACE if logical == DEFAULT_NAMESPACE else value
+
+
+def effective_memory_namespace(namespace: object, group_id: object = None) -> str | None:
+    """Decode a hydrated row's explicit stamp, else its legacy partition.
+
+    A malformed stamp is unknown, not permission to fall back to another field.
+    Do not infer ownership from absent or padded stored values: intake aliases are not
+    evidence of which silo a persisted row belongs to.
+    """
+    value = group_id if namespace is None else namespace
+    if not isinstance(value, str) or value != value.strip():
+        return None
+    return normalize_namespace(value)
+
+
+def effective_memory_namespace_cypher(variable: str) -> str:
+    """Project memory ownership without the legacy double-NULL default-membership fallback."""
+    if not variable or not variable.isidentifier():
+        raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
+    return f"coalesce({variable}.namespace, {variable}.group_id)"
+
+
+def legacy_scalar_read_scope(namespace: str | None) -> str:
+    """Preserve the scalar lane's current single-spelling selection and View-key preference.
+
+    In particular, an omitted scope still reads the default silo (#1183). Do not reuse
+    the general recall alias filter here until existing scalar View identities are reconciled.
+    """
+    return DEFAULT_NAMESPACE if namespace is None else namespace
+
+
+def recall_group_ids(namespace: str | None) -> list[str] | None:
+    """Graphiti retrieval only: look in both default partitions during the read transition."""
+    return namespace_spellings(optional_recall_namespace(namespace))
+
+
 def namespace_spellings(namespace: str | None) -> list[str] | None:
     """Every persisted spelling of *namespace*, for matching a raw node property.
 
-    OWNER RULING 2026-08-21: ``''`` and ``'default'`` are **the same legacy/default silo**, and
-    ``'default'`` is the canonical value going forward -- an explicit value is far less ambiguous
-    than an empty string.
+    The December 15 storage plan targets an explicitly stored empty string, without
+    changing the logical name. Until writer cutover, legacy data reconciliation and read
+    narrowing are complete, both stored spellings represent the same default silo.
 
-    ``namespace_to_group_ids`` already encodes that rule for graphiti's ``group_id``. This is the
-    same rule for nodes matched on their own ``namespace`` property, which is not the same field:
-    ``:TurnEvidence`` carries ``namespace`` and **no** ``group_id`` at all, so a group_id predicate
-    silently matches nothing there. Two fields, one rule, declared once.
+    ``:TurnEvidence`` has only a namespace property. Graphiti nodes also have group_id;
+    this scoped membership filter is distinct from their single-group write binding.
 
-    ``None`` -> ``None`` (no filter), matching the sibling helpers.
-
-    Both spellings are accepted on READ until the persisted values are migrated to the canonical
-    one; a read that accepted only ``'default'`` would go blind to every existing row the moment
-    the ruling was adopted.
+    ``None`` means no filter, matching the sibling helpers.
     """
     if namespace is None:
         return None

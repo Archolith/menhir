@@ -233,6 +233,47 @@ def test_new_caller_stales_and_impacts(tmp_path: Path) -> None:
     assert any(f"new caller: {rel}" in reason for reason in cell["reasons"])
 
 
+def test_caller_owned_by_another_unit_is_compared_like_any_other(tmp_path: Path) -> None:
+    """S3.5.1 owns a file importing S1.3.5's: recorded, it stays current; added later, it is new."""
+    root = build_repo(tmp_path)
+    before = head_sha(root)
+    write_record(root, "S1.3.5", ["A01"])
+    source = (root / AUTHORITY).read_text(encoding="utf-8")
+    write_file(root, AUTHORITY, source + "\n\nfrom menhir.services.owned import run_owned  # noqa\n")
+    stage(root, AUTHORITY)
+    commit_all(root, "another unit's file calls the owned module")
+
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "stale" and f"new caller: {AUTHORITY}" in cell["reasons"]
+    impact = build_impact(root, before, head_sha(root))
+    assert {"unit": "S1.3.5", "owned_path": OWNED, "caller": AUTHORITY} in impact["new_callers"]
+
+    root = build_repo(tmp_path / "recorded")
+    write_file(root, AUTHORITY, source + "\n\nfrom menhir.services.owned import run_owned  # noqa\n")
+    stage(root, AUTHORITY)
+    commit_all(root, "the caller exists before the review")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    assert AUTHORITY in record["evidence"]["observed_callers"]
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert (cell["state"], cell["reasons"]) == ("current", [])
+
+
+def test_files_of_one_unit_are_not_its_own_callers(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    rel = ".agent/audit/units/S1.3.5.json"
+    unit = load_json(root, rel)
+    unit["owns"] = sorted([OWNED, OTHER])
+    unit["watches"] = []
+    save_json(root, rel, unit)
+    stage(root, rel)
+    commit_all(root, "one unit owns both the module and its caller")
+    inv = build_inventory(root, ref=head_sha(root))
+    record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01"])
+    assert record["evidence"]["observed_callers"] == []
+    impact = build_impact(root, f"{head_sha(root)}~1", head_sha(root))
+    assert [c for c in impact["new_callers"] if c["unit"] == "S1.3.5"] == []
+
+
 def test_missing_reviewed_commit_is_unknown(tmp_path: Path) -> None:
     root = build_repo(tmp_path)
     record_uuid, _ = write_record(root, "S1.3.5", ["A01"])

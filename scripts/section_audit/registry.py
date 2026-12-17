@@ -710,17 +710,25 @@ def _module_for_path(path: str) -> str:
     return ".".join(parts)
 
 
-def static_importers(inventory: Inventory, owned_paths: list[str]) -> dict[str, list[str]]:
+def static_importers(
+    inventory: Inventory, owned_paths: list[str], *, include_owned: bool = False
+) -> dict[str, list[str]]:
     """Static ``ast`` import scan: which tracked source files import a target module.
 
     This is a list of callers to inspect, not a reachability proof: dynamic
     dispatch and string-based registration are invisible to it.
+
+    Importers among ``owned_paths`` are left out, which is right for one unit's files. A scan over
+    several units must pass ``include_owned=True`` and drop each unit's own files itself, or every
+    caller that belongs to another unit goes missing.
     """
     targets = {path: _module_for_path(path) for path in owned_paths if path.startswith("src/") and path.endswith(".py")}
     importers: dict[str, list[str]] = {path: [] for path in targets}
-    owned_set = set(targets)
+    by_module: dict[str, list[str]] = {}
+    for path, target_module in targets.items():
+        by_module.setdefault(target_module, []).append(path)
     for path in inventory.source_python():
-        if path in owned_set:
+        if path in targets and not include_owned:
             continue
         try:
             tree = ast.parse(read_tracked_text(inventory, path))
@@ -743,9 +751,15 @@ def static_importers(inventory: Inventory, owned_paths: list[str]) -> dict[str, 
                     imported.append(base)
                 for alias in node.names:
                     imported.append(f"{base}.{alias.name}" if base else alias.name)
-        for owned_path, target_module in targets.items():
-            if any(name == target_module or name.startswith(target_module + ".") for name in imported):
-                importers[owned_path].append(path)
+        # Importing a.b.c also imports a and a.b.
+        prefixes: set[str] = set()
+        for name in imported:
+            parts = name.split(".")
+            prefixes.update(".".join(parts[:end]) for end in range(1, len(parts) + 1))
+        for prefix in prefixes & by_module.keys():
+            for owned_path in by_module[prefix]:
+                if owned_path != path:
+                    importers[owned_path].append(path)
     return {path: sorted(paths) for path, paths in sorted(importers.items())}
 
 
