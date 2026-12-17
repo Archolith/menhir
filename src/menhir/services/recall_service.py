@@ -62,6 +62,7 @@ class RecallService(RecallSupportMixin):
     read_only: bool = False
     rerank_model_dir: str = ""  # MENHIR_RECALL_RERANK_MODEL_DIR; used when tuning enables rerank
     rerank_device: str = "auto"  # MENHIR_RECALL_RERANK_DEVICE: auto | cpu | cuda
+    rerank_timeout_s: float | None = None  # per-recall rerank budget; None = unbounded (servers)
     _rehydration_tasks: set[asyncio.Task[None]] = field(default_factory=set)
     _rehydration_closed: bool = field(default=False, init=False, repr=False)
 
