@@ -24,6 +24,12 @@
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
 - Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
 - This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+
+## 2026-12-17 - Prepare default-silo transport compatibility
+
+- Separate an inactive client pin from the configured namespace inside the pin resolver. Existing pin strings, REST/MCP request behavior, authorization, and storage mappings are unchanged.
+- Record and test how omitted, null, empty, and literal default namespace requests reach scoped reads and Python clients before any namespace contract changes.
+
 ## 2026-12-16 - Fix: section audit sees callers that belong to another unit
 
 - `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
