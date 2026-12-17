@@ -501,6 +501,25 @@ def find_projects_by_repository(
     )
 
 
+def _require_repository_binding(raw: dict[str, Any]) -> None:
+    """Require the recorded repository, commit, and clean-checkout binding."""
+    if not str(raw.get("indexed_repository") or "").strip():
+        raise BeaconEvidenceError(
+            "project has no recorded repository origin; evidence cannot be bound to a "
+            "repository. Add an origin remote and re-ingest"
+        )
+    if not raw.get("indexed_commit"):
+        raise BeaconEvidenceError(
+            "project was not indexed from a git checkout, or before commits were recorded; "
+            "re-ingest from the repository"
+        )
+    if raw.get("indexed_dirty") is not False:
+        raise BeaconEvidenceError(
+            "project was indexed from a checkout with uncommitted changes; "
+            "commit and re-ingest so the evidence describes a commit"
+        )
+
+
 def _provider_guard(reader: ProviderEvidenceReader, project_id: str) -> dict[str, Any]:
     raw = reader.get_beacon_evidence_guard_by_id(project_id)
     if not raw.get("project_known"):
@@ -518,21 +537,7 @@ def _provider_guard(reader: ProviderEvidenceReader, project_id: str) -> dict[str
         raise BeaconEvidenceError("project has no fenced structure identity; re-ingest first")
     if raw.get("active_writers"):
         raise _active_writers_error(reader, raw, project_id, "retry")
-    if not str(raw.get("indexed_repository") or "").strip():
-        raise BeaconEvidenceError(
-            "project has no recorded repository origin; evidence cannot be bound to a "
-            "repository. Add an origin remote and re-ingest"
-        )
-    if not raw.get("indexed_commit"):
-        raise BeaconEvidenceError(
-            "project was not indexed from a git checkout, or before commits were recorded; "
-            "re-ingest from the repository"
-        )
-    if raw.get("indexed_dirty") is not False:
-        raise BeaconEvidenceError(
-            "project was indexed from a checkout with uncommitted changes; "
-            "commit and re-ingest so the evidence describes a commit"
-        )
+    _require_repository_binding(raw)
     return raw
 
 
