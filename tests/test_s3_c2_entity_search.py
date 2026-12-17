@@ -224,22 +224,32 @@ async def test_foreign_refusal_and_masked_context_do_not_claim_embedding_is_down
     isolated.assert_awaited_once()
 
 
-async def test_embedding_programming_error_is_not_silenced_or_retried(monkeypatch):
-    client = _wrapper()
+async def test_embedding_programming_error_is_logged_and_keeps_keyword_hits(monkeypatch, caplog):
+    client = _wrapper(admitted=["a"])
     isolated = AsyncMock(return_value={})
     monkeypatch.setattr(client, "search_ranked_by_method", isolated)
+    calls = []
 
     async def bug():
         raise TypeError("unexpected embedder signature")
 
-    async def fused(*_args, **_kwargs):
-        await client.embed_breaker.call(bug)
+    async def search(*_args, **_kwargs):
+        calls.append(_args)
+        if len(calls) == 1:
+            await client.embed_breaker.call(bug)
+        return _rows([_node("a")])
 
-    client.client.search_.side_effect = fused
-    with pytest.raises(TypeError, match="unexpected embedder signature"):
-        await client.search_scored("fixture")
-    client.client.search_.assert_awaited_once()
+    client.client.search_.side_effect = search
+    with caplog.at_level("ERROR"):
+        result = await client.search_scored("fixture")
+    assert isinstance(result, KeywordOnlyEntityHits)
+    assert result == [("a", "verified a", 0.9)]
+    # One fused attempt, then a BM25-only query: no second embed and no isolated cosine lane.
+    assert client.client.search_.await_count == 2
+    fallback_config = calls[1][1]
+    assert [m.value for m in fallback_config.node_config.search_methods] == ["bm25"]
     isolated.assert_not_awaited()
+    assert "after embedder error: TypeError" in caplog.text
 
 
 def _embedder():

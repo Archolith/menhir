@@ -212,13 +212,22 @@ class SearchMixin:
             )
         except Exception as exc:
             embed_down = self._embed_unavailable(exc)
-            if embed_down is not None or _is_vector_dimension_mismatch_error(exc):
+            embed_bug = embed_down is None and self._embed_failure(exc) is not None
+            if embed_down is not None or embed_bug or _is_vector_dimension_mismatch_error(exc):
                 # The embed breaker reports its own state (#630): degrade to keyword-only quietly,
                 # without logging the query or a traceback, and without embedding again.
                 if embed_down is not None:
                     logger.info(
                         "Graphiti search_scored using bm25-only: embedding unavailable (%s)",
                         embed_down,
+                    )
+                elif embed_bug:
+                    # A deterministic embedder bug is logged loudly, but the lexical lane needs no
+                    # embedding, so recall keeps its keyword hits without a second provider call.
+                    logger.error(
+                        "Graphiti search_scored using bm25-only after embedder error: %s",
+                        exc.__class__.__name__,
+                        exc_info=withheld_exc_info(exc),
                     )
                 else:
                     logger.warning(
@@ -238,10 +247,6 @@ class SearchMixin:
                     fallback_config,
                     group_ids=group_ids,
                 )
-            elif self._embed_failure(exc) is not None:
-                # A deterministic embedder bug must surface, not silently look like an outage
-                # or make a second copy of the same failing provider call.
-                raise
             else:
                 logger.error(
                     "Graphiti fused node search failed query=%s; retrying isolated BM25/cosine lanes: %s",
