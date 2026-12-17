@@ -4,6 +4,10 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
+
+- A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
+
 ## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
 
 - An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
