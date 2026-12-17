@@ -11,6 +11,10 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-17 - Test: check descriptions of registered MCP tools
+
+- Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
+
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
 - Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.
