@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Half of hook.CONTEXT_TIMEOUT_S (8 s): the rest is left for graph search and formatting.
+HOOK_RERANK_TIMEOUT_S = 4.0
+
 
 @dataclass
 class HookServices:
@@ -124,6 +127,9 @@ def build_hook_services(
             # keeps the floor.
             rerank_model_dir=cached_model_dir_for_settings(settings),
             rerank_device=str(getattr(settings, "recall_rerank_device", "auto")),
+            # A cold CPU rerank (model load + 50 pairs) can eat the hook's 8 s context budget and
+            # drop all context; bounded here it degrades to the unreranked floor instead.
+            rerank_timeout_s=HOOK_RERANK_TIMEOUT_S,
         )
         context_builder = ContextBuilderService(
             recall_service=recall_service,

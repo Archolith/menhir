@@ -76,7 +76,7 @@ from menhir.domain.retrieval_trace_models import (
     ViewReachability,
 )
 from menhir.infrastructure.graphiti_client import _circuit_open_cause
-from menhir.services.cross_encoder_rerank import order_by_rerank
+from menhir.services.cross_encoder_rerank import order_by_rerank, retry_model_fetch_if_due, warn_once
 from menhir.services.ranking_explain import build_ranking_rows
 from menhir.services.rerank_oracle import CrossEncoderRerankOracle, logits_of, rerank_candidate
 from menhir.services.hybrid_retrieval import FusionLane, weighted_rrf_multi
@@ -1499,6 +1499,11 @@ async def _run_recall(
     # Only when a frontier portion will read it (active gate/ranking, oracle_combined, or shadow),
     # so the old path issues no extra query. Merged into metadata_by_uuid so both
     # _apply_frontier and the shadow see it.
+    if tuning.enable_cross_encoder_rerank and not getattr(service, "rerank_model_dir", ""):
+        try:  # a boot-time model download that failed is retried here, after a backoff
+            retry_model_fetch_if_due(service)
+        except Exception:  # noqa: BLE001 - never let the retry break recall
+            logger.debug("rerank model fetch retry failed", exc_info=True)
     will_rerank = (
         tuning.ranking_strategy != RANKER_ORACLE_ONLY
         and tuning.enable_cross_encoder_rerank
@@ -1547,6 +1552,7 @@ async def _run_recall(
             model_dir=getattr(service, "rerank_model_dir", ""),
             device=getattr(service, "rerank_device", "auto"),
             top_n=tuning.rerank_top_n,
+            timeout_s=getattr(service, "rerank_timeout_s", None),
         )
         rerank_results, rerank_note = await rerank_oracle.score_batch(
             QueryContext(text=query),
@@ -1559,7 +1565,14 @@ async def _run_recall(
             ],
         )
         if rerank_results is not None:
-            rerank = logits_of(rerank_results) or None
+            rerank = logits_of(rerank_results)
+            if rerank is None:
+                # No candidate had an eligible logit: treat rerank as unavailable, preserving
+                # the usual floor, oracle blend and result limit.
+                rerank_results = None
+                rerank_note = rerank_note or "rerank unavailable (no finite logits eligible); RRF floor applied"
+                warn_once(f"recall rerank found no candidate with an eligible finite logit; floor applied "
+                          f"(rerank_top_n={tuning.rerank_top_n})")
         _t_phases["rerank"] = int((perf_counter() - _t) * 1000)
     # The strategy that actually ordered this recall: without rerank logits every strategy
     # runs as oracle_only (floor + residual blend), as it did before strategies existed.

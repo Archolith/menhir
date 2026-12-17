@@ -120,8 +120,9 @@ class RecallFrontierMixin:
         from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle, logits_of
         from menhir.services.retrieval_oracles import default_oracles
 
-        combined = rerank_results is not None
         try:
+            rerank_logits = logits_of(rerank_results) if rerank_results is not None else None
+            combined = rerank_logits is not None
             cmems = []
             for s in scored:
                 md = dict(metadata_by_uuid.get(s.uuid, {}))
@@ -146,7 +147,7 @@ class RecallFrontierMixin:
                     default_oracles(),
                     batch_oracles=[PrecomputedBatchOracle(RERANK_ORACLE_NAME, rerank_results)],
                 )
-                if combined else None
+                if combined and rerank_results is not None else None
             )
             pipeline = AssertionPipeline(
                 LogSpaceOracleCombiner(tuning.oracle_role_weights), executor=executor,
@@ -170,19 +171,28 @@ class RecallFrontierMixin:
                 )
 
             result = scored
-            if combined:
+            if rerank_logits is not None:
                 # Head (rerank-scored) before tail whatever the weights; combiner rank inside each.
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 incoming = {s.uuid: i for i, s in enumerate(scored)}
-                scored_ids = logits_of(rerank_results)
                 result = sorted(
                     scored,
                     key=lambda s: (
-                        s.uuid not in scored_ids,
+                        s.uuid not in rerank_logits,
                         rank_of.get(s.uuid, len(rank_of)),
                         incoming[s.uuid],
                     ),
                 )
+                # F06: rewrite final_score with a running minimum so final_score is non-increasing
+                # in rank order. Smaller than changing ContextBuilderService._deduplicate.
+                running_min = None
+                result = [
+                    replace(
+                        s,
+                        final_score=(running_min := s.final_score if running_min is None else min(running_min, s.final_score)),
+                    )
+                    for s in result
+                ]
             elif tuning.enable_oracle_ranking:
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 result = _blend_oracle_order(

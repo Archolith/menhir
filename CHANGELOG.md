@@ -3,6 +3,18 @@
 - Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
 - Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
 - Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
+## 2026-12-16 - Fix: cross-encoder rerank degrades instead of failing recall (S3 audit C6)
+
+- When rerank scores no candidate with a finite logit (or `rerank_top_n <= 0`), recall falls back to the oracle-only ranking instead of capping results with a false "reranked" note. NaN or infinite scores are treated as unscored in both rerank orderings.
+- Text building and score casting now sit inside rerank's degradation boundary, so odd metadata or a short score list degrades to the RRF floor. Queries longer than 512 tokens are truncated (`longest_first`) instead of failing the rerank.
+- The scoring slot is taken on the event loop before a worker thread is used, and server startup preloads the model in a worker thread, not on the loop.
+- The reported rerank device is the provider ONNX Runtime actually activated; an explicit `cuda` request that ends up on CPU is reported as rerank unavailable (cuda never falls back, nothing is cached) and recall keeps the RRF floor.
+- A blank `MENHIR_RECALL_RERANK_MODEL_DIR` is treated as unset everywhere. Invalid `recall_rerank_device` or `recall_rerank_threads` values fail at settings load, before any download.
+- A transient boot-time model download failure is retried from recall (60 s backoff per attempt, 3 attempts in all); a digest mismatch is not retried. The ready log names the resolved device.
+- In the `oracle_combined` ordering, `final_score` no longer rises down the list, so context dedup keeps the higher-ranked duplicate.
+- The CLI hook gives rerank a 4 s budget, so a cold CPU rerank keeps unreranked context instead of losing all of it. The worker thread still runs to completion before the hook exits.
+- `candidate_text` no longer repeats the text when name and content are the same.
+- `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
 
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
