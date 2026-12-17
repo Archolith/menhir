@@ -267,7 +267,7 @@ class RecallFrontierMixin:
         Feeds both the warden gate and the shadow (they read these metadata keys). Best-effort:
         a fetch failure leaves both absent (warden treats as unanchored; scope stays unknown)
         and never breaks recall."""
-        from menhir.domain.artifact_role import derive_work_artifact_projection
+        from menhir.domain.artifact_role import derive_work_artifact_projection, merge_work_artifact_roles
         from menhir.domain.self_reinforcement import episode_source_evidence_kind
         from menhir.domain.temporal import derive_edge_temporal_projection
 
@@ -340,10 +340,7 @@ class RecallFrontierMixin:
                         meta["artifact_status"] = work_proj["artifact_status"]
                     if not meta.get("superseded_by") and work_proj.get("superseded_by"):
                         meta["superseded_by"] = work_proj["superseded_by"]
-                    if not meta.get("artifact_type") and work_proj.get("artifact_type"):
-                        meta["artifact_type"] = work_proj["artifact_type"]
-                    if work_proj.get("artifact_types"):
-                        meta["artifact_types"] = work_proj["artifact_types"]
+                    merge_work_artifact_roles(meta, work_proj)
                     if not meta.get("valid_at") and edge_temporal.get("valid_at"):
                         meta["valid_at"] = edge_temporal["valid_at"]
                     if not meta.get("invalid_at") and edge_temporal.get("invalid_at"):

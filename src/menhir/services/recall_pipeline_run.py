@@ -178,6 +178,7 @@ async def _run_recall(
         state="not_run" if configured_guards else "disabled",
     )
     authority_layer: list[ScalarAuthorityVerdict] = []
+    expiry_verdict_uuids: set[str] = set()
 
     # --- Pending episode wait ---
     visible_pending_rows: list[dict[str, object]] = []
@@ -959,6 +960,7 @@ async def _run_recall(
                                 scalar_scope, subj, attr, scp, vk, un)
                             if euuid not in existing_uuids:
                                 existing_uuids.add(euuid)
+                                expiry_verdict_uuids.add(euuid)
                                 e_founded = False
                                 try:
                                     e_founded = await asyncio.to_thread(
@@ -1000,7 +1002,10 @@ async def _run_recall(
                                     "namespace": scalar_scope,
                                     "view_kind": "scalar_state", "view_current": True,
                                     "scalar_expiry": True, "expired_value": exp.expired_value,
-                                    "valid_at": exp.valid_at, "has_foundation": e_founded,
+                                    # The fold date ends world validity; it does not tell us
+                                    # when a belief was withdrawn (expired_at/known-at).
+                                    "valid_at": exp.valid_at, "invalid_at": exp.valid_at,
+                                    "has_foundation": e_founded,
                                 }
                                 contributor_payload = await _assertion_contributor_payload(
                                     list(exp.contributor_ids),
@@ -1126,6 +1131,7 @@ async def _run_recall(
                 else:
                     candidate_inputs.append(authority_candidate)
                 metadata_by_uuid[vuuid] = {
+                    **metadata_by_uuid.get(vuuid, {}),
                     "name": vname, "content": vname, "namespace": view.get("namespace"),
                     "view_kind": "scalar_state", "view_current": True,
                     "ss_value": view.get("value"), "valid_at": view.get("valid_at"),
@@ -1224,7 +1230,7 @@ async def _run_recall(
             from menhir.domain.scalar_view_suppression import authority_query_intent
             _sh_intent = authority_query_intent(query)
             _sh_wants_history = (
-                _query_wants_history(query)
+                _query_wants_history(query, enabled=tuning.enable_intent_lens)
                 or _sh_intent in (QueryIntent.COMPARISON, QueryIntent.PREVIOUS_VALUE)
             )
             _sh_existing = {str(c["uuid"]) for c in candidate_inputs}
@@ -1664,7 +1670,12 @@ async def _run_recall(
     scored = [
         replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
-            replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
+            replace(
+                row, warden_label=WardenLabel.HISTORICAL,
+                # An injected expiry verdict may still lead with "current value unknown";
+                # an ordinary world-ended value can never retain current-value authority.
+                is_scalar_authority=row.is_scalar_authority and row.uuid in expiry_verdict_uuids,
+            )
             if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
         )
         for row in scored
