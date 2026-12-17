@@ -184,7 +184,9 @@ async def test_receipt_is_written_off_the_loop_and_ratable_at_once(store) -> Non
 
     with patch.object(TelemetryRecallReceiptsMixin, "record_recall_receipt", spy):
         token = feedback.mint_recall_receipt("recall_memories")
-        rated = store.record_recall_feedback(score_label="useful", score_value=1.0, token=token)
+        rated = store.record_recall_feedback(
+            score_label="useful", score_value=1.0, token=token, session_id="sess-1"
+        )
     assert rated is not None and rated["token"] == token
     assert threads and threading.get_ident() not in threads
 

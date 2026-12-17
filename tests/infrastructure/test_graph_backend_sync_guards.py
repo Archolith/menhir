@@ -262,7 +262,6 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/telemetry/lifecycle_store_stats.py", "datetime("): 8,
     ("infrastructure/telemetry/recall_store_diagnostics.py", "datetime("): 3,
     ("infrastructure/telemetry/recall_store_folds.py", "datetime("): 2,
-    ("infrastructure/telemetry/recall_store_receipts.py", "datetime("): 1,
     ("infrastructure/telemetry/tool_usage_query.py", "datetime("): 1,
     ("infrastructure/temporal_repository.py", "datetime("): 1,
     ("infrastructure/todo_repository_core.py", "datetime("): 2,
