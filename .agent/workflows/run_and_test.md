@@ -86,6 +86,27 @@ cross-function dataflow, all Python scopes or writers outside these module
 families. This is not full E3 or an isolation proof. Expand the census
 and verify actual Neo4j, FalkorDB and SQLite bindings before writer cutover.
 
+### Namespace parameter contracts (E3 Phase 2)
+
+Run `python -m pytest -q tests/test_namespace_parameter_contracts.py` for the
+same two owner families. This adds role checks for the named View forwarding
+keywords, recognized execute/plan parameter slots and the `dict` constructor.
+Known maps must show literal keys or derive from the canonical
+`tenant_scope_params` producer; a local map can be followed only while it has
+a single preceding definition and no opaque use. Positional splats that could
+supply the parameter map are not proved; keyword splats must show an explicit
+envelope and its parameter map. The View calls keep their original namespace
+parameter rather than passing a stamp or starting a new lock identity. This
+check does not resolve call aliases, analyze calls in lambda/comprehension
+bodies, infer roles for arbitrary DTO constructors, parse Cypher, evaluate
+dynamic keys, or prove field values across functions.
+
+The [Phase 2 baseline](../../tests/data/namespace_parameter_phase2_baseline.json)
+caps current opaque maps and forwarding sites, identifies the surrounding
+call and visible producer uses (including enclosing branch syntax), and gives
+a removal gate for each. Run Phase 1 independently; a new diagnostic may not
+be hidden by editing either baseline.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:

@@ -51,6 +51,9 @@
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
 - Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
 - This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+## 2026-12-17 - Check namespace parameter-map custody in offline CI
+
+- Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
 
 ## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
 

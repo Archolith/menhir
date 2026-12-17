@@ -29,8 +29,8 @@ def _owner_sources(root: Path):
     return sorted({path for pattern in PATTERNS for path in root.glob(pattern)})
 
 
-def _baseline() -> Counter:
-    rows = json.loads(BASELINE.read_text(encoding="utf-8"))
+def _baseline(path: Path = BASELINE) -> Counter:
+    rows = json.loads(path.read_text(encoding="utf-8"))
     counts = Counter()
     for row in rows:
         key = tuple(row[k] for k in ("path", "scope", "target", "expression", "origin", "expected", "context"))
