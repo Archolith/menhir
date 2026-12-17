@@ -110,8 +110,13 @@ async def _initialize_services(
                 and capabilities.enrichment_ready
             ),
             _partial_resources=partial_resources,
+            preload_rerank=False,
             **({"extensions": registry} if registry else {}),
         )
+        # Hashing the ~90 MB model and building the ORT session must not block the event loop.
+        from menhir.services.cross_encoder_rerank import preload_for_settings
+
+        await asyncio.to_thread(preload_for_settings, settings)
     except BaseException:
         if partial_resources:
             from types import SimpleNamespace
