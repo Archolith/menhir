@@ -63,6 +63,7 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
         "idle queue poll; enrichment hard ceiling, wall-clock on purpose so the attempt ends "
         "before its lease stops renewing (backoff-aware would outlive the lease)",
     ),
+    "services/cross_encoder_rerank.py": (1, "local ONNX model inference; no OpenAI call"),
     "services/maintenance_scheduler_lease.py": (1, "stop / lease-lost event waits"),
     "services/maintenance_scheduler_runloop.py": (2, "stop / lease-lost event waits"),
     INFRA + "dns_cache.py": (1, "connect-timeout bound on a getaddrinfo lookup (no OpenAI call)"),

@@ -181,8 +181,12 @@ def build_memory_services(
     extensions: RuntimeExtensions | None = None,
     graph_repository: Any = None,
     _partial_resources: dict[str, Any] | None = None,
+    preload_rerank: bool = True,
 ) -> BuildArtifacts:
     """Build collaborators for the v1 memory pipeline.
+
+    ``preload_rerank=False`` skips the synchronous rerank model load (it hashes ~90 MB and builds an
+    ONNX session); async callers then run ``preload_for_settings`` in a worker thread themselves.
 
     Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
     injected Lite repository and must close its Graphiti client first.
@@ -287,7 +291,8 @@ def build_memory_services(
         # With no model dir, core/runtime.py starts the pinned background fetch.
         from menhir.services.cross_encoder_rerank import preload_for_settings
 
-        preload_for_settings(settings)
+        if preload_rerank:
+            preload_for_settings(settings)
         recall_service = RecallService(
             graphiti_client=graphiti_client,
             graph_adapter=graph_adapter,
@@ -303,7 +308,7 @@ def build_memory_services(
             ),
             read_only=read_only,
             # Off means no model dir: tunings that default the rerank on (Lab, view-entropy) stay off.
-            rerank_model_dir=settings.recall_rerank_model_dir if settings.recall_rerank_enabled else "",
+            rerank_model_dir=(settings.recall_rerank_model_dir or "").strip() if settings.recall_rerank_enabled else "",
             rerank_device=settings.recall_rerank_device,
         )
         context_builder = ContextBuilderService(

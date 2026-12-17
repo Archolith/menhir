@@ -42,6 +42,14 @@ class MemorySettingsValidationMixin:
                 "MENHIR_ANCHORED_TIME_BASE_URL requires MENHIR_ANCHORED_TIME_MODEL "
                 "(the ingest model name must not be sent to a different server)"
             )
+        # Checked here, before any model download, so a typo fails at settings load.
+        device = str(self.recall_rerank_device).strip().lower()
+        if device not in {"auto", "cpu", "cuda"}:
+            raise ValueError(f"recall_rerank_device must be auto, cpu or cuda, got {self.recall_rerank_device!r}")
+        object.__setattr__(self, "recall_rerank_device", device)
+        threads = self.recall_rerank_threads
+        if isinstance(threads, bool) or not isinstance(threads, int) or not 0 <= threads <= 256:
+            raise ValueError(f"recall_rerank_threads must be an int in 0..256, got {threads!r}")
         if self.api_port < 1 or self.api_port > 65535:
             raise ValueError(f"api_port must be 1-65535, got {self.api_port}")
         if self.max_llm_calls_per_session_window < 0:
