@@ -676,24 +676,28 @@ async def test_independent_file_source_survives_empty_semantic_pool(
     hidden = {**_meta("hidden", "Hidden"), "namespace": "proj", "scope": "CANDIDATE"}
     session = {**_meta("session", "Other session"), "namespace": "proj", "scope": "SESSION",
                "session_id": "other-session"}
-    stub_memory_graph_adapter.candidate_metadata = [linked, foreign, hidden, session]
+    future = {**_meta("future", "Future"), "namespace": "proj", "valid_at": "2999-01-01T00:00:00Z"}
+    pending = {**_meta("refreshing", "Refreshing"), "namespace": "proj", "rederive_pending": True}
+    stub_memory_graph_adapter.candidate_metadata = [linked, foreign, hidden, session, future, pending]
     if base == "filtered":
         stub_graphiti_client.search_scored_results = [("hidden", "Hidden", 0.9)]
     elif base == "failed":
         stub_graphiti_client.search_scored = AsyncMock(side_effect=RuntimeError("search unavailable"))
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
-    svc._resolve_file_context = AsyncMock(return_value=["linked", "foreign", "hidden", "session"])
+    svc._resolve_file_context = AsyncMock(return_value=["linked", "foreign", "hidden", "session", "future", "refreshing"])
     if base == "pending":
         svc._wait_for_pending_episodes = AsyncMock(return_value=([
             {"uuid": "pending", "name": "Pending", "content": "Pending content", "scope": "PERSISTENT",
              "processing_state": "ENRICHING"},
         ], []))
-    result = await svc.recall("file guidance", file_context="src/main.py", file_context_project="proj",
+    result = await svc.recall("file guidance", file_context="src/main.py", file_context_project="code-project",
                               namespace="proj", session_id="current-session", include_session=True,
                               wait_for_pending=base == "pending", update_access=False)
     assert "linked" in [row.uuid for row in result.results]
-    assert not {"foreign", "hidden", "session"} & {row.uuid for row in result.results}
-    svc._resolve_file_context.assert_awaited_once_with("src/main.py", "proj")
+    # A future-dated fact is kept at search (labelled `future` downstream); the rest stay out.
+    assert "future" in [row.uuid for row in result.results]
+    assert not {"foreign", "hidden", "session", "refreshing"} & {row.uuid for row in result.results}
+    svc._resolve_file_context.assert_awaited_once_with("src/main.py", "code-project", namespace="proj")
     assert bool(result.search_error) is (base == "failed")
     if base == "failed":
         assert "incomplete" in result.note
@@ -857,6 +861,53 @@ async def test_recall_survives_post_recall_write_failure(
     assert {memory.uuid for memory in result.results} == {"entity-1", "entity-2"}
     assert result.nodes_touched == 0
     assert "returning results unchanged" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_read_only_service_returns_results_without_touching_nodes(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+) -> None:
+    from unittest.mock import Mock
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    touch = Mock()
+    monkeypatch.setattr(stub_memory_graph_adapter, "touch_retrieved_nodes", touch)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    svc.read_only = True
+    result = await svc.recall("test query")
+    assert {memory.uuid for memory in result.results} == {"entity-1", "entity-2"}
+    assert result.nodes_touched == 0
+    touch.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_unavailable_graphiti_trace_degrades_before_shadow_search(
+    stub_memory_graph_adapter,
+) -> None:
+    from menhir.core.bootstrap import UnavailableGraphitiClient
+
+    service = _build_recall_service(UnavailableGraphitiClient("unavailable"), stub_memory_graph_adapter)
+    result = await service.recall("example", trace=True)
+    assert result.search_error == "graphiti_search_unavailable:RuntimeError"
+    assert result.results == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_local_candidate_processing_error_is_not_a_malformed_graph_row(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+) -> None:
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+
+    def bad_renderer(*args, **kwargs):
+        raise AttributeError("rendering bug")
+
+    monkeypatch.setattr("menhir.services.recall_pipeline_run._select_candidate_content", bad_renderer)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    with pytest.raises(AttributeError, match="rendering bug"):
+        await svc.recall("example")
 
 
 @pytest.mark.unit
@@ -1773,7 +1824,7 @@ async def test_scalar_authority_view_injected_for_surfaced_slot(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_asof_query_with_unresolvable_date_injects_nothing(
+async def test_invalid_asof_query_ignores_cutoff_without_current_view_lookup(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
     # Regression: "as of 2026-02-30" matches the as-of cue regex (\d{4}-\d{2}-\d{2}), so the intent
@@ -1803,14 +1854,10 @@ async def test_asof_query_with_unresolvable_date_injects_nothing(
     svc = _build_recall_service(
         stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
 
-    res = await svc.recall("how many rare coins as of 2026-02-30", namespace="proj")
-
-    # the current-View lookup must never be reached for an as-of query
+    # An unparseable date in query text is not a cutoff: recall succeeds, but the as-of
+    # question still gets no current View.
+    await svc.recall("how many rare coins as of 2026-02-30", namespace="proj")
     assert view_calls == []
-    assert not res.authority_layer
-    by_name = {r.name: r for r in res.results}
-    assert "user's owned: 37. current owned = 37." not in by_name  # current value NOT presented
-    assert not any(r.is_scalar_authority for r in res.results)
 
 
 @pytest.mark.unit

@@ -24,7 +24,12 @@ class _LaneClient:
 
 def _lane_wrapper(monkeypatch: pytest.MonkeyPatch, *, delay: float = 0.1) -> GraphitiClient:
     wrapper = GraphitiClient.__new__(GraphitiClient)
-    wrapper.client = type("C", (), {"driver": object()})()
+    class _Driver:
+        async def execute_query(self, query, *, uuids, **kwargs):
+            labels = {"b1": "bm25-hit", "c1": "cosine-hit"}
+            return [{"uuid": uuid, "name": labels[uuid]} for uuid in uuids], None, None
+
+    wrapper.client = type("C", (), {"driver": _Driver()})()
 
     async def _no_wake(*, task: str) -> None:
         return None

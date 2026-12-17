@@ -63,6 +63,9 @@ from menhir.domain.recall import (
     parse_verifier_evidence,
 )
 from menhir.domain.oracles import OracleResult, QueryContext
+from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
+from menhir.domain.temporal_intent import capture_recall_temporal
+from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.retrieval_tuning import (
     RANKER_ORACLE_COMBINED,
     RANKER_ORACLE_ONLY,
@@ -95,7 +98,6 @@ from menhir.services.recall_policies import (
     PENDING_ENTITY_SIMILARITY,
     _authority_contributors,
     _build_temporal_facts,
-    _filter_to_current_beliefs,
     _query_wants_history,
     _render_scalar_history_content,
     _scalar_history_evidence_days_ago,
@@ -106,8 +108,7 @@ from menhir.services.recall_policies import (
 
 
 async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
-    """Recall entry point (parameters: ``_run_recall``). Cancels any lane task still running
-    when recall raises or is cancelled, so no embed/Neo4j work outlives the call."""
+    """Drain owned async lane tasks before returning; running executor threads may finish later."""
     owned: list[asyncio.Task[Any]] = []
     try:
         # #577: the credential scrub runs on every return path and ignores tuning flags.
@@ -120,6 +121,10 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
         for task in owned:
             if not task.done():
                 task.cancel()
+        if owned:
+            # Drain cancellation (and retrieve any finished lane's exception) before
+            # returning control. Do not replace the recall failure with a lane failure.
+            await asyncio.gather(*owned, return_exceptions=True)
 
 
 
@@ -155,6 +160,7 @@ async def _run_recall(
     # (view-entropy) that must not reinforce the very nodes they measure.
     scalar_scope = legacy_scalar_read_scope(namespace)
     namespace = optional_recall_namespace(namespace)
+    temporal = capture_recall_temporal(query)
     _t_total = perf_counter()
     _t_phases: dict[str, int] = {}
     tuning = tuning or RetrievalTuningConfig()
@@ -209,10 +215,30 @@ async def _run_recall(
     search_error: str | None = None
     facet_active_trace: FacetShadowTrace | None = None
     facet_active_warning: str | None = None
+    # Resolve and invoke the async adapter outside the recovery boundary. A missing
+    # method or a bad call signature is a wiring error, not an outage. The provider
+    # can throw different exceptions while awaiting (e.g. Graphiti decoding bad rows).
+    search = service.graphiti_client.search_scored(
+        query, num_results=candidate_k, group_ids=group_ids
+    )
     try:
-        search_results = await service.graphiti_client.search_scored(
-            query, num_results=candidate_k, group_ids=group_ids
+        search_results = await search
+    except Exception as exc:
+        search_error = f"graphiti_search_unavailable:{exc.__class__.__name__}"
+        logger.error(
+            "Graphiti search unavailable (degraded mode); query=%s preset=%s namespace=%r "
+            "falling back to empty results: %s",
+            query_ref(query),
+            preset.value,
+            namespace,
+            exc.__class__.__name__,
+            exc_info=withheld_exc_info(exc),
         )
+        search_results = []
+        source_map = {}
+        contributing_source_map = {}
+        score_kind_map = {}
+    else:
         source_map = {uuid: CandidateSource.VECTOR for uuid, _, _ in search_results}
         contributing_source_map = {
             uuid: frozenset({CandidateSource.VECTOR})
@@ -242,21 +268,6 @@ async def _run_recall(
                     exc.__class__.__name__,
                     exc_info=withheld_exc_info(exc),
                 )
-    except Exception as exc:
-        search_error = f"graphiti_search_unavailable:{exc.__class__.__name__}"
-        logger.error(
-            "Graphiti search unavailable (degraded mode); query=%s preset=%s namespace=%r "
-            "falling back to empty results: %s",
-            query_ref(query),
-            preset.value,
-            namespace,
-            exc.__class__.__name__,
-            exc_info=withheld_exc_info(exc),
-        )
-        search_results = []
-        source_map = {}
-        contributing_source_map = {}
-        score_kind_map = {}
 
     # Experimental active FACET lane. FACET can only rank candidates already
     # retrieved into the bounded pool; it never expands graph scope. Fuse its
@@ -277,8 +288,7 @@ async def _run_recall(
                 for row in facet_active_trace.rows
                 if row.candidate_id in facet_name_map
             ]
-            for rank, (uuid, _name) in enumerate(facet_hits, start=1):
-                rank_shadow.setdefault(uuid, {})["facet_rank"] = rank
+            # The ordered rows in trace.facet_active already expose the lane's ranks.
             if facet_hits and tuning.facet_weight > 0.0:
                 previous_sources = dict(source_map)
                 previous_contributors = dict(contributing_source_map)
@@ -358,7 +368,10 @@ async def _run_recall(
     if file_context:
         _t = perf_counter()
         try:
-            file_linked_uuids = await service._resolve_file_context(file_context, file_context_project)
+            file_linked_uuids = await service._resolve_file_context(
+                file_context, file_context_project,
+                **({"namespace": namespace} if namespace is not None else {}),
+            )
         except Exception:
             logger.exception(
                 "File context resolution failed path=%r project=%r; continuing without linked candidates",
@@ -419,40 +432,8 @@ async def _run_recall(
             similarity = float(similarity_map.get(uuid, 0.0))
             if not math.isfinite(similarity):
                 raise ValueError("candidate similarity is not finite")
-            candidate_inputs.append(
-                {
-                    "uuid": uuid,
-                    "name": str(meta.get("name") or uuid),
-                    "content": _select_candidate_content(meta, preset=preset),
-                    "scope": scope,
-                    "memory_type": str(meta.get("type") or "SEMANTIC"),
-                    "similarity": similarity,
-                    "last_accessed_days_ago": days_ago(meta.get("last_accessed")),
-                    "edge_count": edge_count,
-                    "freshness": freshness,
-                    "has_conflict": bool(meta.get("conflict_group_id")),
-                    "conflict_status": meta.get("conflict_status") or None,
-                    "source": source_map.get(uuid, CandidateSource.VECTOR),
-                    "contributing_sources": contributing_source_map.get(uuid, frozenset()),
-                    "retrieval_score_kind": score_kind_map.get(
-                        uuid, RetrievalScoreKind.GRAPHITI_RRF
-                    ),
-                    "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
-                    "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
-                    "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
-                    "content_cosine": None,
-                    "is_superseded_view": is_superseded_view,
-                    "view_kind": meta.get("view_kind"),
-                    "status": meta.get("status"),
-                    "artifact_status": meta.get("artifact_status"),
-                    "superseded_by": meta.get("superseded_by"),
-                    "needs_review": meta.get("needs_review") is True,
-                    "review_reason": meta.get("review_reason"),
-                    "review_flagged_at": meta.get("review_flagged_at"),
-                    "verifier_evidence": parse_verifier_evidence(meta.get("verifier_evidence")),
-                }
-            )
-        except Exception as exc:
+            last_accessed_days_ago = days_ago(meta.get("last_accessed"))
+        except (TypeError, ValueError, OverflowError) as exc:
             logger.error(
                 "Recall skipped malformed candidate metadata uuid=%r keys=%s: %s: %s",
                 uuid,
@@ -461,6 +442,40 @@ async def _run_recall(
                 exc,
                 exc_info=True,
             )
+            continue
+        candidate_inputs.append(
+            {
+                "uuid": uuid,
+                "name": str(meta.get("name") or uuid),
+                "content": _select_candidate_content(meta, preset=preset),
+                "scope": scope,
+                "memory_type": str(meta.get("type") or "SEMANTIC"),
+                "similarity": similarity,
+                "last_accessed_days_ago": last_accessed_days_ago,
+                "edge_count": edge_count,
+                "freshness": freshness,
+                "has_conflict": bool(meta.get("conflict_group_id")),
+                "conflict_status": meta.get("conflict_status") or None,
+                "source": source_map.get(uuid, CandidateSource.VECTOR),
+                "contributing_sources": contributing_source_map.get(uuid, frozenset()),
+                "retrieval_score_kind": score_kind_map.get(
+                    uuid, RetrievalScoreKind.GRAPHITI_RRF
+                ),
+                "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
+                "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
+                "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
+                "content_cosine": None,
+                "is_superseded_view": is_superseded_view,
+                "view_kind": meta.get("view_kind"),
+                "status": meta.get("status"),
+                "artifact_status": meta.get("artifact_status"),
+                "superseded_by": meta.get("superseded_by"),
+                "needs_review": meta.get("needs_review") is True,
+                "review_reason": meta.get("review_reason"),
+                "review_flagged_at": meta.get("review_flagged_at"),
+                "verifier_evidence": parse_verifier_evidence(meta.get("verifier_evidence")),
+            }
+        )
     _t_phases["metadata_fetch"] = int((perf_counter() - _t) * 1000)
 
     # Pre-initialize: populated by the observation lane if it runs; read by the scalar_history
@@ -656,10 +671,9 @@ async def _run_recall(
             # not folding future in), cached per subject. Absent a foundation the View is injected as
             # ADVISORY (is_scalar_authority=False): the current value is still surfaced, just never
             # falsely presented as verified authority.
-            from datetime import datetime, timezone
             from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent
             from menhir.domain.scalar_view_suppression import authority_query_intent
-            _now = datetime.now(timezone.utc)
+            _now = temporal.now
             _authority_by_subject: dict[str, dict[tuple[str, str, str, str], str]] = {}
             # G13: an EXPIRED slot has NO current View by design; for a current-state (or bare) query
             # the recall must surface the EXPIRY VERDICT (last-known + date + current-UNKNOWN) so the
@@ -671,14 +685,10 @@ async def _run_recall(
             # NOT a raw observation ordering. History cues without a date (PREVIOUS_VALUE) carry no
             # resolvable timestamp, so they fall through to ordinary ranking (slice A already keeps the
             # expiry verdict off a history query). Only an explicit date is folded here.
-            from menhir.domain.temporal_intent import classify_temporal_intent
-            _as_of_str = classify_temporal_intent(query).as_of
-            _as_of_dt = None
-            if _intent == QueryIntent.COMPARISON and _as_of_str:
-                try:
-                    _as_of_dt = datetime.strptime(_as_of_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                except ValueError:
-                    _as_of_dt = None
+            # The scalar fold is world-time over currently materializable assertions.
+            # It cannot reconstruct what was known before a later correction.
+            _as_of_dt = temporal.cutoff if _intent == QueryIntent.COMPARISON and temporal.world_only else None
+            _as_of_str = temporal.cutoff_text
             _asof_states_by_subject: dict[str, dict[tuple[str, str, str, str], Any]] = {}
 
             def _asof_state_for(subject_uuid: str, slot: tuple[str, str, str, str]):
@@ -838,12 +848,12 @@ async def _run_recall(
                         "scalar-authority injection skipped low similarity slot=%r cosine=%.3f",
                         (subj, attr), _best)
                     continue
+                if temporal.cutoff is not None and not temporal.world_only:
+                    # There is no bitemporal scalar fold here; current Views are not historical answers.
+                    continue
                 if _intent == QueryIntent.COMPARISON and _as_of_dt is None:
-                    # The as-of date matched _AS_OF_RE (so intent is COMPARISON) but did not resolve
-                    # to a real calendar date -- e.g. "as of 2026-02-30". Injecting nothing is the
-                    # only safe answer: falling through would hand back the CURRENT View, which is
-                    # never the answer to "as of <date>", and the expiry verdict below is
-                    # current-state-only so it would not correct it either.
+                    # Without a world-time cutoff this scalar fold cannot answer the question.
+                    # Do not substitute today's View for a historical knowledge lookup.
                     continue
                 if _intent == QueryIntent.COMPARISON and _as_of_dt is not None:
                     # G13 slice B: lead with the AS-OF folded value at <date>; the current View is not
@@ -868,7 +878,7 @@ async def _run_recall(
                                 # Same fold bound as the as-of value: newer evidence up to <date>.
                                 a_stale_by = await _newer_related(
                                     subj, attr, vk, st.valid_at, before=_as_of_dt.isoformat())
-                            a_leads = a_founded and a_stale_by == []
+                            a_leads = a_founded and a_stale_by == [] and _as_of_dt <= temporal.now
                             aname = (f"{st.subject_display or 'user'}'s {attr} as of {_as_of_str} = "
                                      f"{st.value}.")
                             candidate_inputs.append({
@@ -1522,7 +1532,10 @@ async def _run_recall(
     guard_status = warden_status if warden_status.configured_guards else None
     if frontier_active and candidate_inputs:
         _t = perf_counter()
-        await service._attach_frontier_metadata(eligible_uuids, metadata_by_uuid, warden_status=guard_status)
+        await service._attach_frontier_metadata(
+            eligible_uuids, metadata_by_uuid, warden_status=guard_status,
+            include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
+        )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
         # Propagate :WorkArtifact-projected lifecycle fields (#579) onto CandidateData so
         # ScoredMemory -> memory_lifecycle_note sees them in recall_memories / context / REST.
@@ -1534,6 +1547,17 @@ async def _run_recall(
             )
             for c in candidates
         ]
+
+    temporal_roles = {
+        c.uuid: temporal_role(temporal_fact_metadata(metadata_by_uuid.get(c.uuid) or {}), context=temporal)
+        for c in candidates
+    }
+    # This eligibility fence is independent of optional ranking or Warden diagnostics.
+    excluded_roles = {TemporalRole.NOT_YET_VALID, TemporalRole.NOT_YET_KNOWN, TemporalRole.INVALID_BOUNDS}
+    if temporal.world_only and temporal.cutoff is not None:
+        excluded_roles.add(TemporalRole.EXPIRED_WORLD)
+    candidates = [c for c in candidates if temporal_roles[c.uuid] not in excluded_roles]
+    will_rerank = will_rerank and bool(candidates)
 
     _fc_norm = (
         await service._normalize_file_context_path(file_context, file_context_project) if file_context else ""
@@ -1568,11 +1592,11 @@ async def _run_recall(
         if rerank_results is not None:
             rerank = logits_of(rerank_results)
             if rerank is None:
-                # Nothing was scored (every logit non-finite, or rerank_top_n <= 0): the same as
-                # rerank unavailable, so the floor, oracle blend and result limit stay as they were.
+                # No candidate had an eligible logit: treat rerank as unavailable, preserving
+                # the usual floor, oracle blend and result limit.
                 rerank_results = None
-                rerank_note = rerank_note or "rerank unavailable (no finite logits); RRF floor applied"
-                warn_once(f"recall rerank scored no candidate with a finite logit, floor applied "
+                rerank_note = rerank_note or "rerank unavailable (no finite logits eligible); RRF floor applied"
+                warn_once(f"recall rerank found no candidate with an eligible finite logit; floor applied "
                           f"(rerank_top_n={tuning.rerank_top_n})")
         _t_phases["rerank"] = int((perf_counter() - _t) * 1000)
     # The strategy that actually ordered this recall: without rerank logits every strategy
@@ -1625,9 +1649,19 @@ async def _run_recall(
         scored, frontier_note = await service._apply_frontier(
             query, namespace, scored, metadata_by_uuid, frontier_tuning,
             query_project=file_context_project, query_files=query_files,
-            warden_status=guard_status, **frontier_kwargs,
+            warden_status=guard_status, temporal=temporal, **frontier_kwargs,
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
+
+    # The explicit future qualifier also applies when the optional Warden is off.
+    scored = [
+        replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
+        if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
+            replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
+            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
+        )
+        for row in scored
+    ]
 
     # Retain the default context budget for reranked calls with no explicit result limit.
     result_limit = min(limit, tuning.rerank_max_results) if rerank is not None and not limit_is_explicit else limit
@@ -1692,10 +1726,10 @@ async def _run_recall(
                 service.graph_adapter.fetch_temporal_facts, result_uuids_for_facts,
                 namespace=namespace,
             )
-            if not include_invalidated:
-                fact_rows = _filter_to_current_beliefs(fact_rows)
             facts_by_uuid = _build_temporal_facts(
                 fact_rows,
+                temporal=temporal,
+                include_invalidated=include_invalidated or temporal.cutoff is not None,
                 ended=tuning.enable_anchored_time_expiry,
                 said_time=tuning.enable_fact_said_time,
             )
@@ -1874,6 +1908,7 @@ async def _run_recall(
                     query_project=file_context_project,
                     query_files=query_files,
                     tuning=tuning,
+                    temporal=temporal,
                 )
                 record_mcp_event(
                     kind="background",

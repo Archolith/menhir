@@ -66,7 +66,7 @@ class ToolEventsMixin:
         )
 
     def find_cross_linked_semantic_entities(
-        self, structural_uuids: list[str]
+        self, structural_uuids: list[str], *, namespace: str | None = None
     ) -> list[str]:
         """Find semantic entity UUIDs anchored to the given structural entities."""
-        return self._backend.find_cross_linked_semantic_entities(structural_uuids)
+        return self._backend.find_cross_linked_semantic_entities(structural_uuids, namespace=namespace)

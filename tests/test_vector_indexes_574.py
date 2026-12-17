@@ -529,6 +529,8 @@ class _RepoNeo4j:
                 out.append("stats")
             elif "db.index.vector.query" in q:
                 out.append("search")
+            elif "MATCH (f:EvidenceNamespaceFence)" in q:
+                out.append("fence")
             else:
                 out.append("scan")
         return out
@@ -543,7 +545,8 @@ def test_lanes_without_catalog_issue_single_scan() -> None:
     neo4j2 = _RepoNeo4j()
     repo2 = MemoryQueryRepository(neo4j2)  # type: ignore[arg-type]
     repo2.search_assertion_embeddings([0.1, 0.2], limit=5)
-    assert len(neo4j2.calls) == 1 and "MATCH (a:TypedAssertion)" in neo4j2.calls[0][0]
+    # One candidate scan, then exactly one bounded namespace-fence read over the returned rows.
+    assert neo4j2.kinds() == ["scan", "fence"] and "MATCH (a:TypedAssertion)" in neo4j2.calls[0][0]
 
 
 def test_episode_lane_uses_index_with_same_predicates_as_scan() -> None:
@@ -593,7 +596,7 @@ def test_assertion_lane_search_starts_at_index_call_with_scan_predicates() -> No
     )
     repo = MemoryQueryRepository(neo4j, vector_catalog=VectorIndexCatalog())  # type: ignore[arg-type]
     assert repo.search_assertion_embeddings([0.1, 0.2], limit=5, namespaces=["ns"]) == found
-    assert neo4j.kinds() == ["show", "stats", "search"]
+    assert neo4j.kinds() == ["show", "stats", "search", "fence"]
     query, params = neo4j.calls[2]
     assert query.startswith(ann_call(TYPED_ASSERTION_NAME_EMBEDDING, "a") + " WITH a WHERE ")
     assert "NOT coalesce(a.superseded, false)" in query
@@ -623,8 +626,8 @@ def test_lane_incomplete_at_cap_falls_back_to_scan() -> None:
     neo4j = _Full(show=[_row(TYPED_ASSERTION_NAME_EMBEDDING, dims=2)], search_rows=[])
     repo = MemoryQueryRepository(neo4j, vector_catalog=VectorIndexCatalog())  # type: ignore[arg-type]
     repo.search_assertion_embeddings([0.1, 0.2], limit=5)
-    assert neo4j.kinds()[-1] == "scan"
-    assert "MATCH (a:TypedAssertion)" in neo4j.calls[-1][0]
+    assert neo4j.kinds()[-2:] == ["scan", "fence"]
+    assert "MATCH (a:TypedAssertion)" in neo4j.calls[-2][0]
 
 
 def test_episode_lane_with_subject_uuid_scans_without_ann() -> None:

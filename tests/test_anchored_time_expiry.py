@@ -519,9 +519,10 @@ def test_ended_role_for_unexpired_facts_whose_end_passed() -> None:
         "superseded_belief", False)
     assert facts["open"].temporal_role == "current_belief"
     # The boundary is inclusive: an end at exactly now has passed.
-    at_end = _build_temporal_facts(_rows(), ended=True, now=datetime(2024, 4, 1, tzinfo=timezone.utc))
+    known = [{**_rows()[0], "created_at": "2024-03-27T00:00:00Z"}]
+    at_end = _build_temporal_facts(known, ended=True, now=datetime(2024, 4, 1, tzinfo=timezone.utc))
     assert {f.fact: f.temporal_role for f in at_end["n1"]}["trip"] == "ended"
-    just_before = _build_temporal_facts(_rows(), ended=True,
+    just_before = _build_temporal_facts(known, ended=True,
                                         now=datetime(2024, 4, 1, tzinfo=timezone.utc) - timedelta(seconds=1))
     assert {f.fact: f.temporal_role for f in just_before["n1"]}["trip"] == "current_belief"
 
@@ -531,7 +532,7 @@ def test_recall_flag_off_is_identical() -> None:
 
     assert _build_temporal_facts(_rows(), ended=False) == _build_temporal_facts(_rows())
     assert {f.temporal_role for f in _build_temporal_facts(_rows())["n1"]} == {
-        "current_belief", "superseded_belief"}
+        "current_belief", "superseded_belief", "expired_world"}
 
 
 def test_context_line_marks_ended_and_is_unchanged_otherwise() -> None:
@@ -545,7 +546,7 @@ def test_context_line_marks_ended_and_is_unchanged_otherwise() -> None:
     trip_on = next(line for line in on_lines if "| trip |" in line)
     assert trip_on.endswith("belief: current belief, ended 2024-04-01T00:00:00Z[UTC]")
     trip_off = next(line for line in off_lines if "| trip |" in line)
-    assert trip_off.endswith("belief: current belief")
+    assert trip_off.endswith("belief: expired world")
     assert [line for line in on_lines if "| trip |" not in line] == [
         line for line in off_lines if "| trip |" not in line]
 

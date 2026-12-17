@@ -199,6 +199,14 @@ class _DummyOpenAIChat:
         self.completions = _DummyChatCompletions(response=response)
 
 
+class _AdmittingSearchDriver:
+    def __init__(self, names: dict[str, str]) -> None:
+        self.names = names
+
+    async def execute_query(self, query, *, uuids, **kwargs):
+        return [{"uuid": uuid, "name": self.names[uuid]} for uuid in uuids], None, None
+
+
 def _stub_search_config(monkeypatch: pytest.MonkeyPatch) -> None:
     search_config_module = ModuleType("graphiti_core.search.search_config")
 
@@ -907,7 +915,9 @@ async def test_search_scored_retries_with_bm25_when_vector_dimensions_mismatch(
             )
 
     _stub_search_config(monkeypatch)
-    wrapper = GraphitiClient(client=_SearchClient())
+    client = _SearchClient()
+    client.driver = _AdmittingSearchDriver({"n3": "node-3"})
+    wrapper = GraphitiClient(client=client)
 
     scored = await wrapper.search_scored("hello", num_results=5)
 
@@ -964,7 +974,9 @@ async def test_search_scored_skips_one_malformed_returned_node(
             )
 
     _stub_search_config(monkeypatch)
-    wrapper = GraphitiClient(client=_SearchClient())
+    client = _SearchClient()
+    client.driver = _AdmittingSearchDriver({"valid-1": "valid result"})
+    wrapper = GraphitiClient(client=client)
 
     with caplog.at_level(logging.ERROR):
         scored = await wrapper.search_scored("hello", num_results=5)
@@ -992,7 +1004,8 @@ async def test_search_ranked_by_method_keeps_healthy_lane_when_other_fails(
 
     monkeypatch.setattr(search_utils, "node_fulltext_search", _bm25_failure)
     monkeypatch.setattr(search_utils, "node_similarity_search", _cosine_success)
-    wrapper = GraphitiClient(client=type("Client", (), {"driver": object()})())
+    driver = _AdmittingSearchDriver({"cosine-1": "surviving semantic result"})
+    wrapper = GraphitiClient(client=type("Client", (), {"driver": driver})())
     monkeypatch.setattr(wrapper, "embed_query", _embedding)
 
     with caplog.at_level(logging.ERROR):

@@ -308,6 +308,7 @@ class ContextBuilderService:
         include_warden_status: bool = False,
         namespace: str | None = None,
         exclude_todo_uuids: Collection[str] = (),
+        update_access: bool = True,
     ) -> ContextResult:
         """Recall memories and pack them into a token-budget-limited string.
 
@@ -319,6 +320,8 @@ class ContextBuilderService:
         # invalidated candidates; it only prevents a recalled older fact from losing the
         # happened-at stamp needed to compare it with a later fact.
         recall_kwargs: dict[str, Any] = {}
+        if not update_access:
+            recall_kwargs["update_access"] = False
         if include_warden_status:
             recall_kwargs["include_warden_status"] = True
         if self.retrieval_tuning is not None:
@@ -531,7 +534,9 @@ class ContextBuilderService:
             if mem.is_superseded_view:
                 markers.append("superseded view")
             if mem.warden_label is not None:
-                markers.append(f"flagged: {mem.warden_label.value}")
+                label = mem.warden_label.value
+                markers.append("future at the requested cutoff, not current" if label == "future"
+                               else f"flagged: {label}")
             if mem.breakdown.conflict_bonus == 1.0:
                 markers.append("unresolved conflict")
             provenance_marker = provenance_label(mem.provenance)

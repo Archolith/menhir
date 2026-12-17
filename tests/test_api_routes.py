@@ -992,3 +992,23 @@ def test_context_forwards_optional_warden_status(client, fake_backend, show):
     response = client.post("/api/context", json={"query": "config", "include_warden_status": show})
     assert response.status_code == 200
     assert fake_backend.build_context.call_args.kwargs.get("include_warden_status", False) is show
+
+
+def test_invalid_cutoff_returns_validation_error_and_future_annotation_is_serialized(client, fake_backend):
+    from menhir.domain.temporal import InvalidTemporalCutoff
+
+    fake_backend.recall.side_effect = InvalidTemporalCutoff("Invalid temporal cutoff")
+    invalid = client.post("/api/recall", json={"query": "plans as of 2026-02-30"})
+    assert invalid.status_code == 422 and "temporal cutoff" in invalid.json()["detail"]
+
+    fake_backend.recall.side_effect = None
+    fake_backend.recall.return_value = {"results": [
+        {"uuid": "future", "name": "future", "content": "scheduled", "scope": "PERSISTENT",
+         "memory_type": "SEMANTIC", "final_score": 0.8, "warden_label": "future",
+         "temporal_facts": [{"fact": "scheduled", "temporal_role": "future", "is_current_belief": False}]}
+    ]}
+    response = client.post("/api/recall", json={"query": "plans as of 2099-01-01"})
+    assert response.status_code == 200
+    [row] = response.json()["results"]
+    assert row["warden_label"] == "future"
+    assert row["temporal_facts"][0]["is_current_belief"] is False

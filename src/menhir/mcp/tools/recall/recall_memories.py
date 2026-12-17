@@ -10,6 +10,7 @@ from menhir.mcp.formatters import _compact_scored_item
 from menhir.mcp.service_access import get_request_session
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.namespace_note import namespace_note
 from menhir.mcp.telemetry.tracker import McpToolRefusal
@@ -190,7 +191,7 @@ class RecallMemoriesTool(BaseJsonTool):
                 trace=trace,
                 source_memory_limit=backend_limit,
             )
-        except InvalidQueryPresetError as exc:
+        except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
             raise McpToolRefusal(str(exc)) from exc
         now = datetime.now(timezone.utc)
         retrieved_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")

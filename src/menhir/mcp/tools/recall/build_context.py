@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.mcp.service_access import get_mcp_session, get_request_session
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -106,7 +107,7 @@ class BuildContextTool(BaseTextTool):
                 **({"include_warden_status": True} if include_warden_status else {}),
                 namespace=namespace or None,
             )
-        except InvalidQueryPresetError as exc:
+        except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
             raise McpToolRefusal(str(exc)) from exc
 
         # Temporal header — client-id-specific last_accessed lookup

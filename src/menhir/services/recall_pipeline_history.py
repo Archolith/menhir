@@ -16,12 +16,15 @@ from menhir.domain.namespace import (
     effective_memory_namespace,
     optional_recall_namespace,
 )
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
     RecallHistoryResult,
     ScalarAuthorityVerdict,
     SourceMemory,
 )
+
+from menhir.domain.temporal import search_valid_at_allows
 
 from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
@@ -63,6 +66,10 @@ def _memory_admitted(
     # A raw-capture copy of a failed episode (written before #662) duplicates the episode, which
     # the source-memory lane now returns, and was never retired when the episode later succeeded.
     if meta.get("raw_capture") is True:
+        return False
+    if meta.get("rederive_pending") or meta.get("activation_pending"):
+        return False
+    if not search_valid_at_allows(meta.get("valid_at")):
         return False
     scope = str(meta.get("scope") or NodeScope.SESSION)
     freshness = str(meta.get("freshness") or FreshnessState.ACTIVE)
@@ -212,7 +219,7 @@ async def run_recall_history(
             source=row.get("source") or None,
             retired=bool(row.get("memory_retired")),
         ))
-    memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
+    memories.sort(key=lambda sm: (iso8601_sort_key(sm.reference_time), sm.content, sm.uuid))  # #1161
     return await asyncio.to_thread(scrub_read_result, RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),

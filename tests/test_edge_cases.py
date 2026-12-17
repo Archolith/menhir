@@ -870,7 +870,11 @@ class TestCountSimilarByCosineCounting:
         async def async_search(*args, **kwargs):
             return results
 
+        async def verify_nodes(_query, *, uuids, **_params):
+            return [{"uuid": uuid, "name": uuid} for uuid in uuids], None, None
+
         mock_client.search_ = async_search
+        mock_client.driver = SimpleNamespace(execute_query=verify_nodes)
 
         graphiti = GraphitiClient(client=mock_client)
         # Override the endpoint guard to not actually try to wake anything

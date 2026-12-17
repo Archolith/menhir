@@ -74,6 +74,7 @@ class RecallRehydrationMixin:
         self,
         file_path: str,
         project: str | None = None,
+        *, namespace: str | None = None,
     ) -> list[str]:
         """Resolve file path -> structural neighbors -> cross-linked semantic UUIDs.
 
@@ -111,4 +112,5 @@ class RecallRehydrationMixin:
 
         return await asyncio.to_thread(
             self.graph_adapter.find_cross_linked_semantic_entities, structural_neighbors,
+            **({"namespace": namespace} if namespace is not None else {}),
         )
