@@ -40,6 +40,9 @@ DEFAULT_NAMESPACE = "default"
 #: that let callers choose would have made it eight.
 _TENANT_PARAM = "tenant_namespaces"
 
+#: Internal ownership evidence on a processing-status snapshot, not a public status field.
+EPISODE_RECALL_NAMESPACE_FIELD = "_episode_recall_namespace"
+
 # Mirrors graphiti_core.helpers.validate_group_id's character rule exactly. A namespace
 # that fails this becomes an invalid group_id and graphiti rejects it -- but only deep in
 # the background enrichment worker, long after the MCP caller that supplied it is gone.
