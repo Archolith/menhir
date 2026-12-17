@@ -1,3 +1,7 @@
+## 2026-12-17 - Check consolidation discovery scope without running workers
+
+- Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
+
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 
 - Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
