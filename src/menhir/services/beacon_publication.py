@@ -156,6 +156,77 @@ def _cleanup(stage_path: str | None, lock_fd: int | None, owned_lock: Path | Non
             _LOGGER.warning("failed to remove publication lock %s: %s", owned_lock, exc)
 
 
+def _stage_payload(
+    root: Path,
+    payload: bytes,
+    validate: Callable[[Path], None],
+) -> str:
+    """Create, write, validate, and re-read a staged temp file.
+
+    The staged file is removed if any step fails; ``_write_stage`` owns the descriptor.
+    """
+    stage_fd, stage_path = tempfile.mkstemp(
+        dir=root, prefix=_STAGE_PREFIX, suffix=_STAGE_SUFFIX
+    )
+    try:
+        _write_stage(stage_fd, payload)
+        validate(Path(stage_path))
+
+        stage = Path(stage_path)
+        if stage.is_symlink():
+            raise PublicationError(f"staged candidate is a symlink: {stage}")
+        if stage.read_bytes() != payload:
+            raise PublicationError("staged candidate changed after validation")
+    except BaseException:
+        try:
+            os.unlink(stage_path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            _LOGGER.warning("failed to remove staged candidate %s: %s", stage_path, exc)
+        raise
+    return stage_path
+
+
+def _publish_staged(
+    target: Path,
+    stage_path: str,
+    payload: bytes,
+    expected: str | None,
+    digest: str,
+) -> str:
+    """Compare-and-swap the staged file into place; return its sha256."""
+
+    # Validation may have been slow: re-inspect the target before mutating it.
+    current = _inspect_target(target)
+    if expected is None:
+        if current is not None:
+            raise PublicationError(f"output appeared during publication: {target}")
+        try:
+            _apply_mode(stage_path, None)
+            os.link(stage_path, target)
+        except FileExistsError as exc:
+            raise PublicationError(
+                f"output appeared during publication: {target}"
+            ) from exc
+        except OSError as exc:
+            raise PublicationError(f"cannot publish {target}: {exc}") from exc
+        return digest
+
+    if current is None:
+        raise PublicationError("target disappeared during validation")
+    if _sha256(current) != expected:
+        raise PublicationError("target changed during validation")
+    if current == payload:
+        return digest  # identical bytes: preserve mtime, skip replacement
+    try:
+        _apply_mode(stage_path, target)
+        os.replace(stage_path, target)
+    except OSError as exc:
+        raise PublicationError(f"cannot replace {target}: {exc}") from exc
+    return digest
+
+
 def publish_manifest(
     root: Path,
     payload: bytes,
@@ -194,49 +265,13 @@ def publish_manifest(
         lock_fd = _acquire_lock(lock_path)
         owned_lock = lock_path
 
-        stage_fd, stage_path = tempfile.mkstemp(
-            dir=root, prefix=_STAGE_PREFIX, suffix=_STAGE_SUFFIX
-        )
-        _write_stage(stage_fd, payload)
-        validate(Path(stage_path))
-
-        stage = Path(stage_path)
-        if stage.is_symlink():
-            raise PublicationError(f"staged candidate is a symlink: {stage}")
-        if stage.read_bytes() != payload:
-            raise PublicationError("staged candidate changed after validation")
+        stage_path = _stage_payload(root, payload, validate)
 
         # The caller's source/version guard belongs here: after expensive validation, while the
         # publication lock is held, and immediately before the target-side compare-and-swap.
         if before_publish is not None:
             before_publish()
 
-        # Validation may have been slow: re-inspect the target before mutating it.
-        current = _inspect_target(target)
-        if expected is None:
-            if current is not None:
-                raise PublicationError(f"output appeared during publication: {target}")
-            try:
-                _apply_mode(stage_path, None)
-                os.link(stage_path, target)
-            except FileExistsError as exc:
-                raise PublicationError(
-                    f"output appeared during publication: {target}"
-                ) from exc
-            except OSError as exc:
-                raise PublicationError(f"cannot publish {target}: {exc}") from exc
-        else:
-            if current is None:
-                raise PublicationError("target disappeared during validation")
-            if _sha256(current) != expected:
-                raise PublicationError("target changed during validation")
-            if current == payload:
-                return digest  # identical bytes: preserve mtime, skip replacement
-            try:
-                _apply_mode(stage_path, target)
-                os.replace(stage_path, target)
-            except OSError as exc:
-                raise PublicationError(f"cannot replace {target}: {exc}") from exc
-        return digest
+        return _publish_staged(target, stage_path, payload, expected, digest)
     finally:
         _cleanup(stage_path, lock_fd, owned_lock)

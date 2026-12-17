@@ -11,7 +11,7 @@ import logging
 import os
 import shutil
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import typer
 
@@ -48,6 +48,37 @@ def _reader() -> Any:
         raise
 
 
+def _refuse(exc: BaseException) -> NoReturn:
+    """Format and echo one refusal line, then exit with EXIT_REFUSED."""
+    message = " ".join(str(exc).split()) or exc.__class__.__name__
+    if len(message) > _MAX_MESSAGE_CHARS:
+        message = message[:_MAX_MESSAGE_CHARS] + " [truncated]"
+    typer.echo(f"beacon generate refused: {message}", err=True)
+    raise typer.Exit(EXIT_REFUSED) from None
+
+
+def _resolve_beacon_python(beacon_python: str) -> str:
+    """Resolve a path against the cwd or a bare name on PATH; refuse a name not found."""
+    if (
+        "/" in beacon_python
+        or "\\" in beacon_python
+        or os.sep in beacon_python
+        or Path(beacon_python).is_absolute()
+    ):
+        p = Path(beacon_python)
+        if not p.is_absolute():
+            p = Path.cwd() / p
+        return str(p)
+    found = shutil.which(beacon_python)
+    if found is None:
+        typer.echo(
+            f"beacon generate refused: beacon python not found: {beacon_python}",
+            err=True,
+        )
+        raise typer.Exit(EXIT_REFUSED) from None
+    return str(Path(found))
+
+
 @beacon_app.command()
 def generate(
     project: Annotated[
@@ -74,8 +105,7 @@ def generate(
     ] = "",
 ) -> None:
     """Generate or refresh beacon.generated.yaml from Menhir-held project knowledge."""
-    from menhir.infrastructure.falkor import FalkorStoreBusy
-    from menhir.infrastructure.graph_backend import graph_driver_errors
+    from menhir.infrastructure.graph_backend import graph_driver_errors, is_store_busy_error
     from menhir.infrastructure.logging_config import configure_logging
     from menhir.infrastructure.project_scanner_core import ScanReadError
     from menhir.services.beacon_compat import BeaconCompatError
@@ -90,25 +120,7 @@ def generate(
     if not repo_root.is_absolute():
         repo_root = Path.cwd() / repo_root
 
-    if (
-        "/" in beacon_python
-        or "\\" in beacon_python
-        or os.sep in beacon_python
-        or Path(beacon_python).is_absolute()
-    ):
-        p = Path(beacon_python)
-        if not p.is_absolute():
-            p = Path.cwd() / p
-        beacon_python = str(p)
-    else:
-        found = shutil.which(beacon_python)
-        if found is None:
-            typer.echo(
-                f"beacon generate refused: beacon python not found: {beacon_python}",
-                err=True,
-            )
-            raise typer.Exit(EXIT_REFUSED) from None
-        beacon_python = str(Path(found))
+    beacon_python = _resolve_beacon_python(beacon_python)
 
     neo4j = None
     try:
@@ -126,15 +138,14 @@ def generate(
         BeaconCompatError,
         OSError,
         ValueError,
-        FalkorStoreBusy,
         ScanReadError,
         *graph_driver_errors(),
     ) as exc:
-        message = " ".join(str(exc).split()) or exc.__class__.__name__
-        if len(message) > _MAX_MESSAGE_CHARS:
-            message = message[:_MAX_MESSAGE_CHARS] + " [truncated]"
-        typer.echo(f"beacon generate refused: {message}", err=True)
-        raise typer.Exit(EXIT_REFUSED) from None
+        _refuse(exc)
+    except RuntimeError as exc:
+        if not is_store_busy_error(exc):
+            raise
+        _refuse(exc)
     finally:
         if neo4j is not None:
             try:
