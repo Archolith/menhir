@@ -43,7 +43,7 @@ from menhir.domain.assertion_operations import (
 from menhir.domain.count_anchor_hint import count_anchor_hint
 from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
-from menhir.domain.namespace import namespace_to_group_ids, stamped_namespace
+from menhir.domain.namespace import legacy_scalar_read_scope, optional_recall_namespace, recall_group_ids
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
@@ -156,6 +156,8 @@ async def _run_recall(
     # update_access=False makes recall a pure read: no last_accessed touches, no
     # edge-weight reinforcement, no rehydration scheduling. For measurement probes
     # (view-entropy) that must not reinforce the very nodes they measure.
+    scalar_scope = legacy_scalar_read_scope(namespace)
+    namespace = optional_recall_namespace(namespace)
     _t_total = perf_counter()
     _t_phases: dict[str, int] = {}
     tuning = tuning or RetrievalTuningConfig()
@@ -201,7 +203,7 @@ async def _run_recall(
     # source-aware. A single fused vector+BM25 search whose hits are all
     # attributed VECTOR.
     _t = perf_counter()
-    group_ids = namespace_to_group_ids(namespace)
+    group_ids = recall_group_ids(namespace)
     source_map: dict[str, CandidateSource] = {}
     contributing_source_map: dict[str, frozenset[CandidateSource]] = {}
     score_kind_map: dict[str, RetrievalScoreKind] = {}
@@ -495,8 +497,7 @@ async def _run_recall(
     # when NO :Entity candidate matched -- the exact "the fact lives only on the assertion log" case.
     # Only MATERIALIZABLE observations surface (the lane query filters superseded/binding_pending).
     # Flag-OFF -> no search, byte-identical recall. Failures never break recall.
-    # No namespace reads the default silo here (#1183): lane reads pass stamped_namespace(None),
-    # the key the scalar and counting lanes write namespace-less evidence under.
+    # scalar_scope preserves the existing single-spelling reads and winner preference (#1183, #1360).
     if service.scalar_view_authority_enabled or service.scalar_history_enabled:
         _t = perf_counter()
         # Phase 4b instrumentation: the additive authority path emits its own recall_audit events
@@ -516,7 +517,7 @@ async def _run_recall(
             obs_vec = await service.graphiti_client.embed_query(query)
             obs_hits = await asyncio.to_thread(
                 service.graph_adapter.search_assertion_embeddings,
-                obs_vec, limit=10, namespaces=[stamped_namespace(namespace)],
+                obs_vec, limit=10, namespaces=[scalar_scope],
             )
             # Counting off: occurrence rows never enter recall. An operation the table does not know
             # is neither a value nor a counted happening, so it never enters recall either.
@@ -694,7 +695,7 @@ async def _run_recall(
                     try:
                         svc = service.graph_adapter.scalar_state_service()
                         res = svc.fold_entity(
-                            subject_uuid, namespace=stamped_namespace(namespace), as_of=_as_of_dt)
+                            subject_uuid, namespace=scalar_scope, as_of=_as_of_dt)
                         _asof_states_by_subject[subject_uuid] = {
                             (s.attribute, s.scope, s.value_kind, s.unit): s for s in res.states}
                     except Exception:
@@ -709,7 +710,7 @@ async def _run_recall(
                     try:
                         svc = service.graph_adapter.scalar_state_service()
                         _expiries_by_subject[subject_uuid] = svc.current_expiries(
-                            subject_uuid, namespace=stamped_namespace(namespace), as_of=_now)
+                            subject_uuid, namespace=scalar_scope, as_of=_now)
                     except Exception:
                         logger.exception(
                             "expiry read failed subject=%r; no verdict", subject_uuid)
@@ -752,7 +753,7 @@ async def _run_recall(
                     try:
                         svc = service.graph_adapter.scalar_state_service()
                         _authority_by_subject[subject_uuid] = svc.current_authority(
-                            subject_uuid, namespace=stamped_namespace(namespace), as_of=_now)
+                            subject_uuid, namespace=scalar_scope, as_of=_now)
                     except Exception:
                         logger.exception(
                             "foundation-gate authority read failed subject=%r; advisory", subject_uuid)
@@ -775,7 +776,7 @@ async def _run_recall(
                     return await asyncio.to_thread(
                         service.graph_adapter.fetch_scalar_authority_contributors,
                         view_uuid=view_uuid, limit=8, offset=0,
-                        namespace=stamped_namespace(namespace))
+                        namespace=scalar_scope)
                 except Exception:
                     logger.exception("structured View provenance unavailable; returning head only")
                     return {"contributors": [], "total": 0, "next_offset": None}
@@ -806,7 +807,7 @@ async def _run_recall(
                     rows = await asyncio.to_thread(
                         service.graph_adapter.newer_subject_assertions,
                         subject_uuids=subjects, value_kind=value_kind, after=str(after),
-                        before=before, namespace=stamped_namespace(namespace),
+                        before=before, namespace=scalar_scope,
                         limit=_STALE_LEAD_ATTR_LIMIT)
                 except Exception:
                     logger.exception(
@@ -859,7 +860,7 @@ async def _run_recall(
                     st = _asof_state_for(subj, (attr, scp, vk, un))
                     if st is not None:
                         auuid = _asof_candidate_uuid(
-                            stamped_namespace(namespace), _as_of_str, subj, attr, scp, vk, un)
+                            scalar_scope, _as_of_str, subj, attr, scp, vk, un)
                         if auuid not in existing_uuids:
                             existing_uuids.add(auuid)
                             a_founded = False
@@ -867,7 +868,7 @@ async def _run_recall(
                                 a_founded = await asyncio.to_thread(
                                     service.graph_adapter.assertions_have_user_foundation,
                                     assertion_ids=list(st.contributor_ids),
-                                    namespace=stamped_namespace(namespace))
+                                    namespace=scalar_scope)
                             except Exception:
                                 logger.exception(
                                     "as-of foundation read failed slot=%r; advisory", (subj, attr))
@@ -895,7 +896,7 @@ async def _run_recall(
                             })
                             metadata_by_uuid[auuid] = {
                                 "name": aname, "content": aname,
-                                "namespace": stamped_namespace(namespace),
+                                "namespace": scalar_scope,
                                 "view_kind": "scalar_state", "view_current": True,
                                 "scalar_asof": _as_of_str, "as_of_value": st.value,
                                 "valid_at": st.valid_at, "has_foundation": a_founded,
@@ -926,7 +927,7 @@ async def _run_recall(
                             ))
                             _authority_audit.audit(
                                 "authority_annotation", "leads" if a_leads else "advisory",
-                                namespace=stamped_namespace(namespace), subject_uuid=subj,
+                                namespace=scalar_scope, subject_uuid=subj,
                                 slot=[attr, scp, vk, un],
                                 details={"kind": "as_of", "as_of": _as_of_str,
                                          "value": str(st.value), "user_foundation": a_founded,
@@ -936,7 +937,7 @@ async def _run_recall(
                 view = await asyncio.to_thread(
                     service.graph_adapter.fetch_current_scalar_view_for_slot,
                     subject_uuid=subj, attribute=attr, scope=scp, value_kind=vk, unit=un,
-                    namespace=stamped_namespace(namespace),
+                    namespace=scalar_scope,
                 )
                 if not view:
                     # G13: no current View. If the slot EXPIRED (value ended, no replacement) and the
@@ -947,7 +948,7 @@ async def _run_recall(
                         exp = _expiry_for(subj, (attr, scp, vk, un))
                         if exp is not None:
                             euuid = _expiry_candidate_uuid(
-                                stamped_namespace(namespace), subj, attr, scp, vk, un)
+                                scalar_scope, subj, attr, scp, vk, un)
                             if euuid not in existing_uuids:
                                 existing_uuids.add(euuid)
                                 e_founded = False
@@ -955,7 +956,7 @@ async def _run_recall(
                                     e_founded = await asyncio.to_thread(
                                         service.graph_adapter.assertions_have_user_foundation,
                                         assertion_ids=list(exp.contributor_ids),
-                                        namespace=stamped_namespace(namespace))
+                                        namespace=scalar_scope)
                                 except Exception:
                                     logger.exception(
                                         "expiry foundation read failed slot=%r; advisory",
@@ -988,7 +989,7 @@ async def _run_recall(
                                 })
                                 metadata_by_uuid[euuid] = {
                                     "name": ename, "content": ename,
-                                    "namespace": stamped_namespace(namespace),
+                                    "namespace": scalar_scope,
                                     "view_kind": "scalar_state", "view_current": True,
                                     "scalar_expiry": True, "expired_value": exp.expired_value,
                                     "valid_at": exp.valid_at, "has_foundation": e_founded,
@@ -1014,7 +1015,7 @@ async def _run_recall(
                                 ))
                                 _authority_audit.audit(
                                     "authority_annotation", "leads" if e_leads else "advisory",
-                                    namespace=stamped_namespace(namespace), subject_uuid=subj,
+                                    namespace=scalar_scope, subject_uuid=subj,
                                     slot=[attr, scp, vk, un],
                                     details={"kind": "expiry", "expired_value": str(exp.expired_value),
                                              "valid_at": exp.valid_at, "user_foundation": e_founded,
@@ -1060,7 +1061,7 @@ async def _run_recall(
                     try:
                         user_foundation = await asyncio.to_thread(
                             service.graph_adapter.scalar_view_has_user_foundation,
-                            view_uuid=vuuid, namespace=stamped_namespace(namespace))
+                            view_uuid=vuuid, namespace=scalar_scope)
                     except Exception:
                         logger.exception(
                             "foundation-gate FOUNDS read failed view=%r; advisory", vuuid)
@@ -1148,7 +1149,7 @@ async def _run_recall(
                     _counted_verdicts_emitted += 1
                 _authority_audit.audit(
                     "authority_annotation", "leads" if view_leads else "advisory",
-                    namespace=stamped_namespace(namespace), subject_uuid=subj,
+                    namespace=scalar_scope, subject_uuid=subj,
                     slot=[attr, scp, vk, un],
                     details={"kind": "current", "value": str(view.get("value")),
                              "effective_tier": tier, "tier_foundation": tier_foundation,
@@ -1161,7 +1162,7 @@ async def _run_recall(
             # under which intent -- the top-line the MEASURE run reads to confirm the lane ran.
             if service.scalar_view_authority_enabled:
                 _authority_audit.audit(
-                    "observation_lane", "surfaced", namespace=stamped_namespace(namespace),
+                    "observation_lane", "surfaced", namespace=scalar_scope,
                     details={"observations_added": obs_added,
                              "authority_annotations": auth_added,
                              "intent": _intent.value, "query_ref": query_ref(query)})
@@ -1187,7 +1188,7 @@ async def _run_recall(
                     "Scalar observation lane failed; observation and authority results were omitted.")
                 if service.scalar_view_authority_enabled:
                     _authority_audit.audit(
-                        "observation_lane", "rolled_back", namespace=stamped_namespace(namespace),
+                        "observation_lane", "rolled_back", namespace=scalar_scope,
                         details={"error": exc.__class__.__name__, "query_ref": query_ref(query),
                                  "stage": "authority" if _obs_stage_done else "observation"})
         _t_phases["observation_lane"] = int((perf_counter() - _t) * 1000)
@@ -1235,7 +1236,7 @@ async def _run_recall(
                     service.graph_adapter.fetch_current_scalar_view_for_slot,
                     subject_uuid=subj, attribute=attr, scope=scp,
                     value_kind=vk, unit=un,
-                    namespace=stamped_namespace(namespace),
+                    namespace=scalar_scope,
                 )
                 if (
                     _state_view
@@ -1252,7 +1253,7 @@ async def _run_recall(
                     service.graph_adapter.fetch_scalar_history,
                     subject_uuid=subj, attribute=attr, scope=scp,
                     value_kind=vk, unit=un,
-                    namespace=stamped_namespace(namespace),
+                    namespace=scalar_scope,
                 )
                 if not hv or not _projection_is_recall_eligible(hv):
                     continue
@@ -1291,7 +1292,7 @@ async def _run_recall(
                 })
                 metadata_by_uuid[huuid] = {
                     "name": hname, "content": hcontent,
-                    "namespace": stamped_namespace(namespace),
+                    "namespace": scalar_scope,
                     "view_kind": "scalar_history", "view_current": True,
                     "entry_count": int(hv.get("entry_count") or 0),
                     "payload_entry_count": int(
@@ -1361,7 +1362,7 @@ async def _run_recall(
         try:
             # No namespace suppresses against the default silo, where its verdicts came from (#1183).
             suppressed = service._plan_view_authority_suppression(
-                query, stamped_namespace(namespace), candidate_inputs)
+                query, scalar_scope, candidate_inputs)
             if suppressed:
                 candidate_inputs = [
                     c for c in candidate_inputs if str(c["uuid"]) not in suppressed

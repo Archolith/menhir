@@ -149,18 +149,26 @@ async def test_digest_hashes_the_passed_server_and_readyz_uses_the_served_instan
     assert json.loads(response.body)["build"]["mcp_metadata_sha256"] == expected
 
 
-def test_create_app_exposes_the_served_mcp_instance(tmp_path: Path) -> None:
-    from menhir.api.server import create_app
+def test_create_app_exposes_the_served_mcp_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.api import server
+    from menhir.api.mcp_remote import StatelessHTTPFastMCP, create_mcp_streamable_http_app
     from tests.test_production_runtime_surface import _production_settings
 
-    wrapped = create_app(
+    transport, instance = create_mcp_streamable_http_app()
+    monkeypatch.setattr(server, "create_mcp_streamable_http_app", lambda: (transport, instance))
+    wrapped = server.create_app(
         settings=_production_settings(
             oauth_as_dir=str(tmp_path / "oauth"),
             oauth_signing_key_path=str(tmp_path / "oauth-signing-key.test.json"),
         )
     )
-    instance = wrapped.app.app.state.mcp_http_instance
-    assert type(instance).__name__ == "TierFilteredFastMCP"
+    app = wrapped.app.app
+    route = next(route for route in app.routes if getattr(route, "path", None) == "/mcp-http")
+    assert route.app is transport.routes[0].app
+    assert app.state.mcp_http_instance is instance
+    assert isinstance(instance, StatelessHTTPFastMCP)
     assert instance.session_manager is not None
 
 
