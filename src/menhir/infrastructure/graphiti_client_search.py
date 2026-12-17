@@ -5,29 +5,31 @@ Part of menhir.infrastructure.graphiti_client; re-exported by that facade.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
 import asyncio
-from collections.abc import Coroutine, Iterable
+import math
+from collections.abc import Coroutine, Iterable, Sequence
+
+import httpx
+import openai
 
 from menhir.domain.namespace import graphiti_search_scope_params
+from menhir.domain.retrieval_tuning import KeywordOnlyEntityHits
 from menhir.domain.temporal import search_valid_at_allows
 from menhir.infrastructure.base.graph_reads import ENTITY_SEARCH_ADMISSION_QUERY
 
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
-from menhir.infrastructure.circuit_breaker import breaker_origin
-from menhir.infrastructure.embedding_cache import get_embedding_cache
+from menhir.infrastructure.circuit_breaker import (
+    CircuitOpenError,
+    breaker_failure,
+    should_trip_circuit,
+)
 from menhir.infrastructure.graphiti_request_log import (
-    EMBED_SOURCE_NETWORK,
     active_request_log,
     mark_embed_incomplete_active,
 )
-from menhir.infrastructure.graphiti_client_breakers import (
-    BreakerGuardedEmbedder,
-    _record_embeds,
-    _record_embed_failure,
-    _circuit_open_cause,
-)
+from menhir.infrastructure.graphiti_client_breakers import BreakerGuardedEmbedder
 from menhir.infrastructure.graphiti_client_core import (
     logger,
     _is_vector_dimension_mismatch_error,
@@ -57,39 +59,72 @@ def _search_entity_uuid(node: object) -> str | None:
     return uuid.strip() if isinstance(uuid, str) and uuid.strip() else None
 
 
+class _EntityRows(Protocol):
+    @property
+    def nodes(self) -> Sequence[object]: ...
+
+    @property
+    def node_reranker_scores(self) -> Sequence[float]: ...
+
+
+def _scored_entity_rows(results: _EntityRows) -> dict[str, float]:
+    nodes, scores = results.nodes, results.node_reranker_scores
+    if len(nodes) != len(scores):
+        logger.warning("Graphiti search_scored returned misaligned node and score counts")
+    scored: dict[str, float] = {}
+    for node, raw_score in zip(nodes, scores, strict=False):
+        try:
+            uuid = _search_entity_uuid(node)
+            if uuid is None:
+                if not getattr(node, "uuid", None):
+                    logger.error("Graphiti search_scored skipped malformed result (no UUID)")
+                continue
+            score = float(raw_score)
+            if not math.isfinite(score):
+                raise ValueError("non-finite score")
+            scored.setdefault(uuid, score)
+        except (TypeError, ValueError, OverflowError) as exc:
+            logger.error("Graphiti search_scored skipped malformed result: %s", type(exc).__name__)
+    return scored
+
+
+class _RankedEntityLanes(dict[str, list[tuple[str, str]]]):
+    """Keep the dict contract while distinguishing an empty lane from an unavailable one."""
+
+    def __init__(
+        self, lanes: dict[str, list[tuple[str, str]]], *, cosine_unavailable: bool,
+    ) -> None:
+        super().__init__(lanes)
+        self.cosine_unavailable = cosine_unavailable
+
+
 class SearchMixin:
     """Search, embed-query, ranking, breaker snapshots, cache stats, and close."""
 
     async def search(self, query: str, **kwargs: Any) -> Any:
-        """Delegate graph search to Graphiti."""
-
+        """Delegate raw Graphiti search; recall uses the checked entity search below."""
+        self._note_embedder_bypass()
         return await self.client.search(query, **kwargs)
 
-    async def embed_query(self, query: str) -> list[float]:
-        """Embed a retrieval query with Graphiti's already-resolved embedder."""
-        if self.embedder_ref is None:
-            raise RuntimeError("Graphiti embedder is unavailable")
+    def _attached_guarded_embedder(self) -> BreakerGuardedEmbedder | None:
         guarded = getattr(self.client, "embedder", None)
         if isinstance(guarded, BreakerGuardedEmbedder) and guarded.breaker is self._embed_breaker:
-            # Cache first, then the breaker: the same path Graphiti's own embeds take.
-            vector = await guarded.create(query)
-        else:
-            # The normal branch records inside ``guarded.create``; only this one records here.
-            try:
-                vector = await self._embed_breaker.call(
-                    lambda: self.embedder_ref.create(query)
-                )
-            except Exception:
-                _record_embed_failure(self.embedder_ref, [query])
-                raise
-            _record_embeds(self.embedder_ref, [query], [vector], EMBED_SOURCE_NETWORK)
-        return [float(value) for value in vector]
+            return guarded
+        return None
+
+    async def embed_query(self, query: str) -> list[float]:
+        """Embed through the same replay, cache, breaker and logging path in both branches."""
+        if self.embedder_ref is None:
+            raise RuntimeError("Graphiti embedder is unavailable")
+        guarded = self._attached_guarded_embedder()
+        if guarded is None:
+            guarded = BreakerGuardedEmbedder(self.embedder_ref, cache=self.embedding_cache)
+            guarded.breaker = self._embed_breaker
+        return [float(value) for value in await guarded.create(query)]
 
     def _note_embedder_bypass(self) -> None:
         """Mark the bound log's embeddings incomplete when Graphiti's embedder skips the choke point."""
-        if active_request_log() is not None and not isinstance(
-            getattr(self.client, "embedder", None), BreakerGuardedEmbedder
-        ):
+        if active_request_log() is not None and self._attached_guarded_embedder() is None:
             mark_embed_incomplete_active()
 
     def _embed_unavailable(self, exc: BaseException) -> str | None:
@@ -98,13 +133,19 @@ class SearchMixin:
         Covers both a refusal (CircuitOpenError) and the embed provider's own error, which is
         what the call that trips the breaker, and every failed probe, raise.
         """
-        refusal = _circuit_open_cause(exc)
-        if refusal is not None:
-            return (refusal.snapshot or {}).get("reason") or "open"
-        name = getattr(getattr(self, "_embed_breaker", None), "name", None)
-        if name is not None and breaker_origin(exc) == name:
+        failure = self._embed_failure(exc)
+        if isinstance(failure, CircuitOpenError):
+            return (failure.snapshot or {}).get("reason") or "open"
+        if isinstance(failure, Exception) and (
+            isinstance(failure, (httpx.HTTPError, openai.APIError)) or should_trip_circuit(failure)
+        ):
             return "embed_provider_error"
         return None
+
+    def _embed_failure(self, exc: BaseException) -> BaseException | None:
+        failure = breaker_failure(exc, include_context=True)
+        name = getattr(self._embed_breaker, "name", None)
+        return failure[1] if failure is not None and failure[0] == name else None
 
     async def _verified_entity_names(
         self, uuids: Iterable[str], group_ids: list[str] | None,
@@ -141,7 +182,7 @@ class SearchMixin:
         list[EntityNode] (separate from .episodes), and we additionally skip
         any node whose labels include 'Episodic' as a defensive check.
         """
-        if group_ids == []:
+        if group_ids == [] or num_results <= 0:
             return []
 
         from graphiti_core.search.search_config import (
@@ -161,7 +202,9 @@ class SearchMixin:
             ),
             limit=num_results,
         )
+        keyword_only = False
         try:
+            self._note_embedder_bypass()
             results = await self.client.search_(
                 query,
                 config,
@@ -169,7 +212,8 @@ class SearchMixin:
             )
         except Exception as exc:
             embed_down = self._embed_unavailable(exc)
-            if embed_down is not None or _is_vector_dimension_mismatch_error(exc):
+            embed_bug = embed_down is None and self._embed_failure(exc) is not None
+            if embed_down is not None or embed_bug or _is_vector_dimension_mismatch_error(exc):
                 # The embed breaker reports its own state (#630): degrade to keyword-only quietly,
                 # without logging the query or a traceback, and without embedding again.
                 if embed_down is not None:
@@ -177,11 +221,20 @@ class SearchMixin:
                         "Graphiti search_scored using bm25-only: embedding unavailable (%s)",
                         embed_down,
                     )
+                elif embed_bug:
+                    # A deterministic embedder bug is logged loudly, but the lexical lane needs no
+                    # embedding, so recall keeps its keyword hits without a second provider call.
+                    logger.error(
+                        "Graphiti search_scored using bm25-only after embedder error: %s",
+                        exc.__class__.__name__,
+                        exc_info=withheld_exc_info(exc),
+                    )
                 else:
                     logger.warning(
                         "Graphiti search_scored falling back to bm25-only after vector dimension mismatch: %s",
                         exc.__class__.__name__,
                     )
+                keyword_only = True
                 fallback_config = SearchConfig(
                     node_config=NodeSearchConfig(
                         search_methods=[NodeSearchMethod.bm25],
@@ -201,43 +254,35 @@ class SearchMixin:
                     exc.__class__.__name__,
                     exc_info=withheld_exc_info(exc),
                 )
-                ranked = await self.search_ranked_by_method(
-                    query,
-                    methods=["bm25", "cosine_similarity"],
-                    num_results=num_results,
-                    group_ids=group_ids,
-                )
-                from graphiti_core.search.search_utils import rrf
+                return await self._search_scored_isolated(query, num_results, group_ids)
 
-                lane_order = ["bm25", "cosine_similarity"]
-                names = {
-                    uuid: name
-                    for method in lane_order
-                    for uuid, name in ranked.get(method, [])
-                }
-                uuids, scores = rrf([
-                    [uuid for uuid, _name in ranked.get(method, [])]
-                    for method in lane_order
-                    if ranked.get(method)
-                ])
-                return [
-                    (uuid, names.get(uuid, uuid), float(score))
-                    for uuid, score in zip(uuids[:num_results], scores[:num_results])
-                ]
+        scored = _scored_entity_rows(results)
+        names = await self._verified_entity_names(scored, group_ids)
+        admitted = [(uuid, names[uuid], score) for uuid, score in scored.items() if uuid in names]
+        bounded = admitted[:num_results]
+        return KeywordOnlyEntityHits(bounded) if keyword_only else bounded
 
-        scored: list[tuple[str, float]] = []
-        for node, score in zip(results.nodes, results.node_reranker_scores):
-            try:
-                uuid = _search_entity_uuid(node)
-                if uuid is not None:
-                    scored.append((uuid, float(score)))
-                elif not getattr(node, "uuid", None):
-                    logger.error("Graphiti search_scored skipped malformed result (no UUID)")
-            except (TypeError, ValueError, OverflowError) as exc:
-                logger.error("Graphiti search_scored skipped malformed result: %s", type(exc).__name__)
+    async def _search_scored_isolated(
+        self, query: str, num_results: int, group_ids: list[str] | None,
+    ) -> list[tuple[str, str, float]]:
+        from graphiti_core.search.search_utils import rrf
 
-        names = await self._verified_entity_names((uuid for uuid, _ in scored), group_ids)
-        return [(uuid, names[uuid], score) for uuid, score in scored if uuid in names]
+        lane_order = ["bm25", "cosine_similarity"]
+        ranked = await self.search_ranked_by_method(
+            query, methods=lane_order, num_results=num_results, group_ids=group_ids,
+        )
+        names = {uuid: name for method in lane_order for uuid, name in ranked.get(method, [])}
+        uuids, scores = rrf([
+            [uuid for uuid, _name in ranked[method]]
+            for method in lane_order if ranked.get(method)
+        ])
+        rows = [
+            (uuid, names[uuid], float(score))
+            for uuid, score in zip(uuids[:num_results], scores[:num_results], strict=True)
+        ]
+        if isinstance(ranked, _RankedEntityLanes) and ranked.cosine_unavailable:
+            return KeywordOnlyEntityHits(rows)
+        return rows
 
     async def count_similar_by_cosine(
         self,
@@ -259,7 +304,7 @@ class SearchMixin:
         1/(1+count) saturates below 0.1 by ~9 neighbors and below 0.2 by ~4, so any cap >= ~10
         cannot change a decision — the cap is immaterial to the gates.
         """
-        if group_ids == []:
+        if group_ids == [] or limit <= 0:
             return 0
 
         from graphiti_core.search.search_config import (
@@ -278,6 +323,7 @@ class SearchMixin:
             limit=limit + 1,
         )
         try:
+            self._note_embedder_bypass()
             results = await self.client.search_(
                 query,
                 config,
@@ -296,14 +342,18 @@ class SearchMixin:
 
         # Count only admitted UUIDs. Failure to verify is unavailable, not zero neighbors.
         try:
-            discovered = list(dict.fromkeys(
-                uuid for node in results.nodes
-                if (uuid := _search_entity_uuid(node)) is not None and uuid != exclude_uuid
-            ))
+            discovered = dict.fromkeys(
+                uuid for node in results.nodes if (uuid := _search_entity_uuid(node)) is not None
+            )
+            present_self = exclude_uuid in discovered
+            discovered.pop(exclude_uuid, None)
             verified = await self._verified_entity_names(discovered, group_ids)
-            # The initial extra slot is reserved for the known self exclusion. If a full
-            # probe loses any other results, the real neighborhood size is unknown.
-            if len(results.nodes) >= config.limit and len(verified) != len(discovered):
+            # The extra slot is reserved for a known self exclusion. Losing any other
+            # slot in a full probe (including malformed or duplicate rows) leaves the
+            # neighborhood size uncertain unless the verified count already meets the cap.
+            if len(verified) >= limit:
+                return limit
+            if len(results.nodes) >= config.limit and len(verified) + present_self != len(results.nodes):
                 return -1
             return len(verified)
         except Exception as exc:
@@ -355,8 +405,9 @@ class SearchMixin:
             if method not in supported:
                 raise ValueError(f"Unsupported search method: {method!r}")
 
+        methods = list(dict.fromkeys(methods))
         # Only None means an unscoped read. An empty allowlist authorizes no candidates.
-        if group_ids == []:
+        if group_ids == [] or num_results <= 0:
             return {method: [] for method in methods}
 
         ranked: dict[str, list[str]] = {}
@@ -381,6 +432,9 @@ class SearchMixin:
                         group_ids,
                         2 * num_results,
                     )
+                ranked[method] = list(dict.fromkeys(
+                    uuid for node in nodes if (uuid := _search_entity_uuid(node)) is not None
+                ))
             except Exception as exc:
                 if method == "cosine_similarity" and self._embed_unavailable(exc) is not None:
                     logger.info("Graphiti cosine pass skipped: embedding unavailable")
@@ -406,8 +460,6 @@ class SearchMixin:
                 failures[method] = exc
                 return
 
-            ranked[method] = [uuid for node in nodes if (uuid := _search_entity_uuid(node)) is not None]
-
         # `_run_lane` turns every Exception into a `failures` entry; only a cancellation or another
         # BaseException gets out of a lane.
         await _run_lanes([_run_lane(method) for method in methods])
@@ -421,10 +473,13 @@ class SearchMixin:
         names = await self._verified_entity_names(
             (uuid for lane in ranked.values() for uuid in lane), group_ids,
         )
-        return {
-            method: [(uuid, names[uuid]) for uuid in lane if uuid in names]
-            for method, lane in ranked.items()
-        }
+        return _RankedEntityLanes(
+            {
+                method: [(uuid, names[uuid]) for uuid in ranked[method] if uuid in names][:num_results]
+                for method in methods
+            },
+            cosine_unavailable="cosine_similarity" in failures,
+        )
 
     def circuit_breaker_snapshots(self) -> dict[str, dict[str, Any]]:
         """Return state snapshots for all circuit breakers."""
@@ -436,9 +491,10 @@ class SearchMixin:
         }
 
     def embedding_cache_stats(self) -> dict[str, int]:
-        """Return embedding cache hit/miss/size stats."""
-
-        return get_embedding_cache().stats()
+        """Report the cache used by this client's query embedder."""
+        guarded = self._attached_guarded_embedder()
+        cache = guarded.cache if guarded is not None else self.embedding_cache
+        return cache.stats() if cache is not None else {"hits": 0, "misses": 0, "size": 0}
 
     async def close(self) -> None:
         """Close the underlying Graphiti client."""
