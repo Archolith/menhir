@@ -18,6 +18,7 @@ See ``docs/research/retrieval/retrieval-tuning-stack.md`` (hybrid alpha) and
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from enum import Enum
 
 
@@ -225,8 +226,9 @@ class RetrievalTuningConfig:
     enable_facet_shadow: bool = False
     # Experimental active FACET lane: derive facet-overlap/convergence order over
     # the retrieved pool and fuse that rank with the existing candidate order.
-    # Unlike enable_facet_shadow, this changes similarity, admission provenance,
-    # and final ranking. Default OFF preserves production behavior.
+    # Unlike enable_facet_shadow, this can change similarity and final ranking.
+    # FACET contributes provenance but does not replace the admission source.
+    # Default OFF preserves production behavior.
     enable_facet_candidates: bool = False
     facet_weight: float = 0.5
     # --- Frontier portions (active; each OFF == plain ScoringService order) ---
@@ -308,9 +310,9 @@ class RetrievalTuningConfig:
                 'scalar_observation_recall must be "all", "gated" or "off", '
                 f"got {self.scalar_observation_recall!r}"
             )
-        if self.facet_weight < 0.0:
+        if not isfinite(self.facet_weight) or self.facet_weight < 0.0:
             raise ValueError(
-                f"facet_weight must be >= 0.0, got {self.facet_weight!r}"
+                f"facet_weight must be finite and >= 0.0, got {self.facet_weight!r}"
             )
         if self.ranking_strategy not in RANKING_STRATEGIES:
             raise ValueError(

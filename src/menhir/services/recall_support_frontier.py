@@ -11,7 +11,9 @@ from typing import Any
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import WardenExecutionStatus, ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
-from menhir.domain.retrieval_trace_models import FacetShadowRow, FacetShadowTrace
+from menhir.domain.retrieval_trace_models import (
+    FacetReaderUnavailableTrace, FacetShadowRow, FacetShadowTrace,
+)
 from menhir.domain.temporal import RecallTemporalContext
 from menhir.infrastructure.telemetry import record_mcp_event
 from menhir.services.recall_policies import (
@@ -29,6 +31,7 @@ class RecallFrontierMixin:
         eligible_uuids: list[str],
         *,
         query_project: str | None = None,
+        query_files: tuple[str, ...] = (),
         active: bool = False,
     ) -> FacetShadowTrace:
         """FACET candidate-generation pass over the recall pool.
@@ -41,22 +44,30 @@ class RecallFrontierMixin:
         from menhir.domain.facet_candidate_source import FacetCandidateSource
         from menhir.domain.facet_derivation import derive_facets
         from menhir.domain.facets import FacetedQuery
+        from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
 
-        q_facets = derive_facets(content=query, project=query_project, namespace=namespace)
+        q_facets = derive_facets(
+            content=query, project=query_project, namespace=namespace, anchored_files=query_files,
+        )
         query_pairs = sorted(f"{f}={v}" for f, v in q_facets.discrete_pairs())
         backend = getattr(self.graph_adapter, "backend", None)
-        if backend is None:  # no graph reader (e.g. stub adapter) -> empty, never crash
-            return FacetShadowTrace(
+        factory = getattr(backend, "facet_graph_reader", None)
+        try:
+            reader = factory(namespace=namespace) if factory is not None else None
+        except GraphOperationNotImplemented:
+            reader = None
+        if reader is None:  # unavailable is distinct from a successful empty graph result
+            return FacetReaderUnavailableTrace(
                 pool=len(eligible_uuids), candidates=0, query_facets=query_pairs, rows=[],
                 note=(
-                    "active facet unavailable: no Neo4j reader; base ranking retained."
+                    "active facet unavailable: no facet graph reader; base ranking retained."
                     if active
-                    else "observe-only: no Neo4j reader on the graph adapter; "
+                    else "observe-only: no facet graph reader on the graph adapter; "
                     "facet shadow skipped."
                 ),
             )
 
-        source = FacetCandidateSource(backend.facet_graph_reader(namespace=namespace))
+        source = FacetCandidateSource(reader)
         explanations = await asyncio.to_thread(
             source.contribute, FacetedQuery(facets=q_facets), list(eligible_uuids)
         )
