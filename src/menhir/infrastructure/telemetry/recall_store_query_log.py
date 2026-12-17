@@ -8,6 +8,8 @@ import logging
 import sqlite3
 from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
+from menhir.domain.secret_scrub import non_refusing_policy, prepare_memory_text
 from menhir.infrastructure.telemetry.helpers import _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,15 @@ def initialize_recall_query_log_schema(conn: sqlite3.Connection) -> None:
     )
 
 
+def _storable_query(query: str) -> str | None:
+    """The query with credentials redacted, or None when the scan fails (never unchecked text)."""
+    try:
+        return str(prepare_memory_text(query, policy=non_refusing_policy()))
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        logger.warning("recall query text not stored: credential scan failed (%s)", type(exc).__name__)
+        return None
+
+
 class TelemetryRecallQueryLogMixin:
     def record_recall_query(
         self,
@@ -63,7 +74,8 @@ class TelemetryRecallQueryLogMixin:
         """Log one recall's query and ordered results for later evaluation-set building.
 
         Best-effort: a failed write is logged and swallowed so it can never break the recall
-        it describes. ``store_query_text=False`` stores only the SHA-256 of the query.
+        it describes. ``store_query_text=False`` stores only the SHA-256 of the query. The
+        namespace is always stamped, so a namespace erasure reaches the row.
         """
         try:
             self._ensure_ready()
@@ -82,10 +94,10 @@ class TelemetryRecallQueryLogMixin:
                         created_at or _utc_now_iso(),
                         client_id or "",
                         session_id or "",
-                        namespace,
+                        normalize_namespace(namespace),
                         preset,
                         limit,
-                        query if store_query_text else None,
+                        _storable_query(query) if store_query_text else None,
                         hashlib.sha256(query.encode("utf-8")).hexdigest(),
                         json.dumps(list(result_ids or []), default=str),
                         json.dumps(list(result_scores or []), default=str),

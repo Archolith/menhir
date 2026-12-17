@@ -381,6 +381,45 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
             """
         )
 
+    if "namespace" in _table_columns(conn, "recall_query_log"):
+        # recall_history never recorded the namespace it ran in, so its unowned text could belong
+        # to any silo: drop it. Everywhere else NULL meant the default silo.
+        conn.execute(
+            "UPDATE recall_query_log SET query = NULL "
+            "WHERE operation = 'recall_history' AND (namespace IS NULL OR trim(namespace) = '')"
+        )
+        conn.execute(
+            "UPDATE recall_query_log SET namespace = 'default' "
+            "WHERE namespace IS NULL OR trim(namespace) = ''"
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_recall_query_log_namespace_lineage
+            AFTER INSERT ON recall_query_log
+            WHEN NEW.namespace IS NULL OR trim(NEW.namespace) = ''
+            BEGIN
+                UPDATE recall_query_log
+                SET namespace = 'default',
+                    query = CASE WHEN NEW.operation = 'recall_history' THEN NULL ELSE query END
+                WHERE id = NEW.id;
+            END
+            """
+        )
+
+    if "details_json" in _table_columns(conn, "lifecycle_events"):
+        # Older recall_audit rows hold a raw slice of the query under a correlation id that no
+        # erasure resolves. CASE, not AND: SQLite may evaluate AND terms in either order, and
+        # json_extract raises on invalid JSON.
+        conn.execute(
+            """
+            UPDATE lifecycle_events
+            SET details_json = json_remove(details_json, '$.query')
+            WHERE phase = 'recall_audit'
+              AND CASE WHEN json_valid(details_json)
+                       THEN json_type(details_json, '$.query') IS NOT NULL ELSE 0 END
+            """
+        )
+
     _ensure_forward_lineage_guards(conn)
     ensure_replay_observation_schema(conn)
     ensure_erasure_denylist(conn)

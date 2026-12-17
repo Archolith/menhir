@@ -174,6 +174,15 @@ class OffLoopObservabilityWritesMixin:
                 return None
         return parent(*args, **kwargs)
 
+    # rate_recall reads receipts back, through ``_connect``, which drains this queue first.
+    def record_recall_receipt(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        parent = super().record_recall_receipt  # type: ignore[misc]
+        if on_event_loop_thread():
+            queued_kwargs = {**kwargs, "created_at": kwargs.get("created_at") or _utc_now_iso()}
+            if TELEMETRY_WRITER.submit("recall_receipt", lambda: parent(*args, **queued_kwargs)):
+                return None
+        return parent(*args, **kwargs)
+
 
 def _drain_at_exit() -> None:
     if not TELEMETRY_WRITER.drain(_SHUTDOWN_DRAIN_TIMEOUT_S):
