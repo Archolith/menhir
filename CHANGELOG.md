@@ -1,3 +1,7 @@
+## 2026-12-17 - Stabilize the Windows recall-query ownership check
+
+- Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
+
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 
 - Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
