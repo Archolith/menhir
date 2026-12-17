@@ -216,3 +216,54 @@ def test_background_event_payload_holds_no_query_text(store) -> None:
     emit(kind="background", operation="assertion_shadow", payload={"query": QUERY[:60], "candidates": 2})
     (row,) = _sql(store, "SELECT * FROM mcp_events")
     assert "deploy" not in repr(tuple(row)) and '"candidates"' in row["payload_preview"]
+
+
+def test_padded_namespaces_are_canonicalized_and_erasable(store) -> None:
+    """A legacy spelling is invisible to an exact-match erase until it is rewritten."""
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("DROP TRIGGER trg_recall_query_log_namespace_lineage")
+        conn.executemany(
+            "INSERT INTO recall_query_log (operation, namespace, query) VALUES (?, ?, 'q')",
+            [
+                ("recall_memories", " Alpha "),
+                ("recall_history", "\t"),
+                ("recall_memories", "beta"),
+            ],
+        )
+        ensure_lineage_columns(conn)
+        ensure_lineage_columns(conn)  # idempotent
+    assert [(r["namespace"], r["query"]) for r in _rows(store)] == [
+        ("Alpha", "q"), ("default", None), ("beta", "q"),
+    ]
+    _purge(store, namespaces=frozenset({"Alpha"}))
+    assert [r["query"] for r in _rows(store)] == [None, None, "q"]
+
+
+def test_rating_fails_closed_while_a_receipt_is_still_queued(store, monkeypatch) -> None:
+    """A queued receipt is not in the table yet, so an implicit rating must not pick an older one."""
+    from menhir.infrastructure.telemetry.async_writer import TelemetryDrainTimeout
+
+    older = feedback.mint_recall_receipt("recall_memories")
+    assert older is not None
+    newer = feedback.mint_recall_receipt("recall_history")
+    assert newer is not None
+    assert TELEMETRY_WRITER.drain(5)
+
+    monkeypatch.setattr(TELEMETRY_WRITER, "drain", lambda _timeout: False)
+    with pytest.raises(TelemetryDrainTimeout):
+        store.record_recall_feedback(score_label="useful", score_value=1.0, session_id="sess-1")
+    with pytest.raises(TelemetryDrainTimeout):
+        store.record_recall_feedback(
+            score_label="useful", score_value=1.0, token=newer, session_id="sess-1"
+        )
+    monkeypatch.undo()
+    assert [r["rated_at"] for r in _sql(store, "SELECT rated_at FROM recall_receipts ORDER BY id")] == [
+        None, None,
+    ]
+
+    rated = store.record_recall_feedback(
+        score_label="useful", score_value=1.0, token=newer, session_id="sess-1"
+    )
+    assert rated is not None and rated["token"] == newer
+    assert [r["rated_at"] is not None for r in _sql(
+        store, "SELECT rated_at FROM recall_receipts ORDER BY id")] == [False, True]
