@@ -70,7 +70,8 @@ class _Adapter:
     def list_scalar_history_views(self, *, subject_uuid, namespace=None):
         return self.views
 
-    def list_scalar_history_entries(self, *, view_uuid, offset=0, limit=16, namespace=None):
+    def list_scalar_history_entries(self, *, view_uuid, offset=0, limit=16, namespace=None,
+                                   include_occurrences=True):
         return {"entries": [], "total": 0, "next_offset": None}
 
 
@@ -84,6 +85,7 @@ def _svc(adapter: _Adapter) -> RecallService:
         graphiti_client=_Graphiti(),
         graph_adapter=adapter,  # type: ignore[arg-type]
         scoring_service=ScoringService(),
+        scalar_history_enabled=True,
     )
 
 

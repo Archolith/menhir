@@ -310,6 +310,7 @@ class _StubAdapter:
         self.page_calls.append({"subject_uuid": subject_uuid, "namespace": namespace, "after": after,
                                 "before": before, "window_from": window_from,
                                 "window_to": window_to, "limit": limit})
+        limit = max(1, min(int(limit), 50))
         rows = [r for r in self.rows if r["valid_at"] is not None]
         if subject_uuid:
             rows = [r for r in rows if r["uuid"] in self.visible_subjects]
@@ -356,10 +357,16 @@ class _StubAdapter:
         self.view_calls.append({"kind": "scalar", "namespace": namespace})
         return self.scalar_views
 
-    def list_scalar_history_entries(self, *, view_uuid, offset=0, limit=16, namespace=None):
+    def list_scalar_history_entries(
+        self, *, view_uuid, offset=0, limit=16, namespace=None, include_occurrences=True,
+    ):
         self.history_calls.append({"view_uuid": view_uuid, "offset": offset, "limit": limit,
-                                   "namespace": namespace})
+                                   "namespace": namespace, "include_occurrences": include_occurrences})
         entries = self.scalar_entries.get(view_uuid, [])
+        if not include_occurrences:
+            entries = [entry for entry in entries if entry["operation"] != "occurrence"]
+        if offset is None:
+            offset = max(0, len(entries) - limit)
         page = entries[offset:offset + limit]
         end = offset + len(page)
         return {"entries": page, "total": len(entries),
@@ -380,16 +387,151 @@ class _StubGraphiti:
         return [0.1, 0.2]
 
 
-def _svc(adapter: _StubAdapter, graphiti: _StubGraphiti | None = None) -> RecallService:
+def _svc(
+    adapter: _StubAdapter, graphiti: _StubGraphiti | None = None,
+    *, history_enabled: bool = True, counting_enabled: bool = False,
+) -> RecallService:
     return RecallService(
         graphiti_client=graphiti or _StubGraphiti(),
         graph_adapter=adapter,  # type: ignore[arg-type]
         scoring_service=ScoringService(),
+        scalar_history_enabled=history_enabled,
+        counting_enabled=counting_enabled,
     )
 
 
 def _entries(result: TimelineResult) -> list[TimelineEntry]:
     return list(result.entries)
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_earlier", [False, True])
+async def test_single_at_slot_prefers_at_or_before_but_can_fall_forward(with_earlier: bool) -> None:
+    rows = [_row("later", "2026-01-09")]
+    if with_earlier:
+        rows.extend([_row("older", "2026-01-01"), _row("equal", "2026-01-05")])
+    result = await _svc(_StubAdapter(rows)).recall_timeline(at="2026-01-05", limit=1)
+    assert [entry.uuid for entry in result.entries] == ["equal" if with_earlier else "later"]
+
+
+@pytest.mark.asyncio
+async def test_window_limit_fifty_checks_exact_continuation_in_both_directions() -> None:
+    rows = [_row(f"ep-{i:02d}", "2026-01-01T00:00:00Z") for i in range(54)]
+    adapter = _StubAdapter(rows)
+    timeline = _svc(adapter).recall_timeline
+    first = await timeline(namespace="ns", window_from="2026-01-01", limit=50)
+    assert [entry.uuid for entry in first.entries] == [f"ep-{i:02d}" for i in range(50)]
+    assert first.next_cursor
+    assert [call["limit"] for call in adapter.page_calls] == [51, 1]
+    last = await timeline(namespace="ns", cursor=first.next_cursor, limit=50)
+    assert [entry.uuid for entry in last.entries] == [f"ep-{i:02d}" for i in range(50, 54)]
+    assert last.next_cursor is None and last.prev_cursor
+    back = await timeline(namespace="ns", cursor=last.prev_cursor, limit=50)
+    assert back.entries == first.entries and back.prev_cursor is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", ["around", "query"])
+@pytest.mark.parametrize("direction,expected", [
+    ("before", ["ep-1", "ep-2", "ep-3"]),
+    ("after", ["ep-3", "ep-4", "ep-5"]),
+    ("both", ["ep-2", "ep-3", "ep-4"]),
+])
+async def test_anchor_modes_honor_direction(start, direction, expected) -> None:
+    adapter = _StubAdapter([_row(f"ep-{i}", f"2026-01-0{i}") for i in range(1, 6)])
+    adapter.search_hits = [{"uuid": "ep-3"}]
+    result = await _svc(adapter).recall_timeline(
+        direction=direction, limit=3, **{start: "ep-3" if start == "around" else "sample"},
+    )
+    assert [entry.uuid for entry in result.entries] == expected
+    assert [entry.uuid for entry in result.entries if entry.is_anchor] == ["ep-3"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", ["around", "query"])
+async def test_single_anchor_has_no_cursor_for_an_empty_side(start: str) -> None:
+    adapter = _StubAdapter([_row("anchor", "2026-01-01")])
+    adapter.search_hits = [{"uuid": "anchor"}]
+    result = await _svc(adapter).recall_timeline(limit=1, **{start: "anchor"})
+    assert [entry.uuid for entry in result.entries] == ["anchor"]
+    assert result.prev_cursor is None and result.next_cursor is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", [
+    {"window_from": "2026-01-01", "direction": "before"},
+    {"subject": "Rachel", "direction": "after"},
+    {"cursor": encode_cursor(_key(), "before", "*", None), "direction": "after"},
+])
+async def test_timeline_rejects_conflicting_fixed_direction(arguments) -> None:
+    adapter = _StubAdapter()
+    with pytest.raises(ValueError, match="direction conflicts"):
+        await _svc(adapter).recall_timeline(**arguments)
+    assert adapter.page_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", [
+    {"subject": " "}, {"around": " "}, {"cursor": " "},
+    {"window_from": "2026-01-02T11:00:00+00:00", "window_to": "2026-01-02T12:00:00+02:00"},
+    {"cursor": encode_cursor(_key(), "after", "*", None,
+                             window_from="2026-01-03", window_to="2026-01-02")},
+])
+async def test_timeline_rejects_blank_inputs_and_reversed_bounds(arguments) -> None:
+    adapter = _StubAdapter()
+    with pytest.raises(ValueError):
+        await _svc(adapter).recall_timeline(**arguments)
+    assert adapter.page_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when,created", [
+    ("not-an-instant", None),
+    ("2026-01-01T00:00:00Z", "not-an-instant"),
+    ("2026-01-01T00:00:00Z[Unknown/Zone]", None),
+])
+async def test_timeline_validates_both_cursor_timestamps_before_a_page(when, created) -> None:
+    adapter = _StubAdapter()
+    token = encode_cursor((when, created, "ep-1"), "after", "*", None)
+    with pytest.raises(ValueError, match="valid ISO instant"):
+        await _svc(adapter).recall_timeline(cursor=token)
+    assert adapter.page_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [
+    "2026-01-01T00:00:00Z[Unknown/Zone]",
+    "2026-01-01T00:00:00Z[UTC",
+    "2026-01-01T00:00:00Z[UTC]tail",
+    "2026-01-01T00:00:00-06:00[UTC]",
+    "2026-03-08T02:30:00[America/Chicago]",
+])
+async def test_timeline_validates_zone_annotations_before_a_page(value: str) -> None:
+    adapter = _StubAdapter()
+    with pytest.raises(ValueError, match="valid ISO instant"):
+        await _svc(adapter).recall_timeline(at=value)
+    assert adapter.page_calls == []
+
+
+def test_timeline_preserves_zoned_cursor_but_falkor_parameters_are_utc() -> None:
+    from menhir.infrastructure.falkor_backend.queries import timeline_page_falkor
+
+    zoned_key = ("2026-01-01T02:00:00.123456789-06:00[America/Chicago]",
+                 "2026-01-01T00:00:00Z[UTC]", "ep-1")
+    token = encode_cursor(zoned_key, "after", "ns", None)
+    assert decode_cursor(token, namespace_key="ns", subject_uuid=None) == (zoned_key, "after")
+    repository, neo = _repository()
+    repository.timeline_page(namespace="ns", after=zoned_key, limit=2)
+    _query, neo_params = neo.calls[0]
+    assert neo_params["after_valid_at"] == zoned_key[0]
+    falkor = _RecordingRepository()
+    timeline_page_falkor(falkor, namespace="ns", after=zoned_key, limit=2,
+                         window_from="2026-01-01T01:00:00[America/Chicago]")
+    _query, falkor_params = falkor.calls[0]
+    assert falkor_params["after_valid_at"] == "2026-01-01T08:00:00.123456+00:00"
+    assert falkor_params["after_created_at"] == "2026-01-01T00:00:00+00:00"
+    assert falkor_params["window_from"] == "2026-01-01T07:00:00+00:00"
 
 
 @pytest.mark.asyncio
@@ -730,7 +872,8 @@ async def test_typed_histories_default_to_latest_page() -> None:
     assert [e.value for e in history.entries] == ["5", "6", "7"]
     assert history.prev_offset == 1 and history.next_offset is None
     calls = [c for c in adapter.history_calls if c["view_uuid"] == "view-1"]
-    assert calls[-1]["offset"] == 4 and calls[-1]["limit"] == 3
+    assert len(calls) == 1
+    assert calls[0]["offset"] is None and calls[0]["limit"] == 3
 
 
 @pytest.mark.asyncio
@@ -747,6 +890,7 @@ async def test_typed_history_view_and_offset_paging() -> None:
     assert history.offset == 0
     assert [e.value for e in history.entries] == ["1", "2", "3"]
     assert history.next_offset == 3 and history.prev_offset is None
+    assert len(adapter.history_calls) == 1 and adapter.history_calls[0]["offset"] == 0
     assert [e.quote for e in history.entries] == [
         "quote 1", "quote 2", "quote 3"]
 
@@ -777,6 +921,31 @@ async def test_typed_histories_skip_operator_audience_scalar_views() -> None:
     assert paged.histories == ()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("counting_enabled", [False, True])
+async def test_typed_history_service_respects_both_kill_switches(counting_enabled: bool) -> None:
+    adapter = _StubAdapter([])
+    adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
+    adapter.scalar_views = [{"uuid": "view-1", "namespace_stamp": "ns"}]
+    adapter.scalar_entries["view-1"] = [
+        _scalar_entry(1), {**_scalar_entry(2), "operation": "occurrence"},
+    ]
+    disabled = await _svc(adapter, history_enabled=False, counting_enabled=counting_enabled).recall_timeline(
+        namespace="ns", subject="Rachel", history_view="view-1",
+    )
+    assert disabled.histories == ()
+    assert adapter.view_calls == adapter.history_calls == []
+
+    enabled = await _svc(adapter, counting_enabled=counting_enabled).recall_timeline(
+        namespace="ns", subject="Rachel",
+    )
+    assert enabled.histories[0].total == (2 if counting_enabled else 1)
+    assert [entry.value for entry in enabled.histories[0].entries] == (
+        ["1", "2"] if counting_enabled else ["1"]
+    )
+    assert adapter.history_calls[0]["include_occurrences"] is counting_enabled
+
+
 def test_recall_visible_scalar_history_query_applies_visibility() -> None:
     from menhir.domain.recall_visibility import default_recall_visibility_cypher
     from menhir.infrastructure.view_repository import ViewRepository
@@ -803,7 +972,7 @@ async def test_typed_histories_carry_explicit_logical_scope_to_both_reads(scope:
     adapter.scalar_views = [{"uuid": "view-1", "attribute": "test", "namespace_group_id": ""}]
     await _svc(adapter).recall_timeline(namespace=scope, subject="Rachel")
     assert adapter.view_calls[0]["namespace"] == "default"
-    assert len(adapter.history_calls) == 2
+    assert len(adapter.history_calls) == 1
     assert all(call["namespace"] == "default" for call in adapter.history_calls)
     await _svc(adapter).recall_timeline(namespace=None, subject="Rachel")
     assert adapter.view_calls[-1]["namespace"] is None
@@ -855,8 +1024,7 @@ async def test_global_typed_history_deduplicates_and_binds_each_view_scope() -> 
     assert adapter.view_calls == [{"kind": "scalar", "namespace": None}]
     assert [h.view_uuid for h in result.histories] == ["a", "b", "c"]
     assert [(call["view_uuid"], call["namespace"]) for call in adapter.history_calls] == [
-        ("a", "default"), ("a", "default"), ("b", "Team"), ("b", "Team"),
-        ("c", "team"), ("c", "team"),
+        ("a", "default"), ("b", "Team"), ("c", "team"),
     ]
 
     result = await _svc(adapter).recall_timeline(namespace="Team", subject="Rachel", history_view="c")

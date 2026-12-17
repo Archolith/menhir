@@ -24,6 +24,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.timeline import timeline_instant
 from menhir.domain.verbatim_skip_status import effective_state_cypher
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, non_derived_view_cypher
 from menhir.infrastructure.falkor import encode_instant
@@ -345,6 +346,10 @@ def get_session_episode_neighbors_falkor(
     return list(reversed(before_rows)) + list(after_rows)
 
 
+def _canonical_timeline_instant(value: str | None) -> str | None:
+    return encode_instant(timeline_instant("timeline boundary", value)) if value is not None else None
+
+
 def timeline_page_falkor(
     repo: Any,
     *,
@@ -377,8 +382,8 @@ def timeline_page_falkor(
             "(coalesce(n.created_at, $epoch) = coalesce($after_created_at, $epoch) AND "
             "n.uuid > $after_uuid))))"
         )
-        params["after_valid_at"] = _canonical_instant(after[0])
-        params["after_created_at"] = _canonical_instant(after[1])
+        params["after_valid_at"] = _canonical_timeline_instant(after[0])
+        params["after_created_at"] = _canonical_timeline_instant(after[1])
         params["after_uuid"] = after[2]
     if before is not None:
         where.append(
@@ -388,15 +393,15 @@ def timeline_page_falkor(
             "(coalesce(n.created_at, $epoch) = coalesce($before_created_at, $epoch) AND "
             "n.uuid < $before_uuid))))"
         )
-        params["before_valid_at"] = _canonical_instant(before[0])
-        params["before_created_at"] = _canonical_instant(before[1])
+        params["before_valid_at"] = _canonical_timeline_instant(before[0])
+        params["before_created_at"] = _canonical_timeline_instant(before[1])
         params["before_uuid"] = before[2]
     if window_from is not None:
         where.append("n.valid_at >= $window_from")
-        params["window_from"] = _canonical_instant(window_from)
+        params["window_from"] = _canonical_timeline_instant(window_from)
     if window_to is not None:
         where.append("n.valid_at <= $window_to")
-        params["window_to"] = _canonical_instant(window_to)
+        params["window_to"] = _canonical_timeline_instant(window_to)
     desc = before is not None
     direction = "DESC" if desc else "ASC"
     query = f"""
