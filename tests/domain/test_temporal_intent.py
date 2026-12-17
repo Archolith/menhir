@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from menhir.domain.temporal import InvalidTemporalCutoff, TemporalQuery
+from menhir.domain.temporal import InvalidTemporalCutoff, RecallTemporalContext, TemporalQuery
 from menhir.domain.temporal_intent import capture_recall_temporal, classify_temporal_intent
 
 
@@ -61,11 +61,14 @@ def test_hyphenated_names_are_not_cutoffs(text: str) -> None:
 
 
 @pytest.mark.parametrize("cutoff", ["2026-13-40", "2026-03-20T25:61", "2026-03-20T"])
-def test_date_shaped_cutoffs_still_fail_validation_when_malformed(cutoff: str) -> None:
+def test_malformed_date_in_query_text_means_no_cutoff(cutoff: str) -> None:
     text = f"what was true on {cutoff}?"
     assert classify_temporal_intent(text).as_of == cutoff
+    temporal = capture_recall_temporal(text)
+    assert temporal.cutoff is None and temporal.cutoff_text is None
+    # An explicit caller cutoff stays strict.
     with pytest.raises(InvalidTemporalCutoff):
-        capture_recall_temporal(text)
+        RecallTemporalContext.capture(cutoff)
 
 
 def test_datetime_cutoff_keeps_explicit_offset_and_trims_sentence_period() -> None:

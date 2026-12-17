@@ -262,8 +262,6 @@ def _build_temporal_facts(
                 continue  # A retained sibling edge may still be valid at the same cutoff.
             if role is TemporalRole.HISTORICAL and not include_invalidated:
                 continue
-            if role is TemporalRole.EXPIRED_WORLD and not (ended or include_invalidated):
-                continue
             is_current = role in (TemporalRole.CURRENT, TemporalRole.UNKNOWN, TemporalRole.EXPIRED_WORLD)
             label = {
                 TemporalRole.CURRENT: "current_belief", TemporalRole.UNKNOWN: "current_belief",

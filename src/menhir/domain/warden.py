@@ -130,7 +130,8 @@ def temporal_assertion_verdict(role: TemporalRole, intent: QueryIntent) -> Warde
         return WardenVerdict(WardenDecision.FLAG, "temporal", reason="valid at future cutoff",
                              label=WardenLabel.FUTURE)
     if role is TemporalRole.EXPIRED_WORLD and intent is QueryIntent.CURRENT:
-        return WardenVerdict(WardenDecision.REFUSE, "temporal", reason=role.value)
+        return WardenVerdict(WardenDecision.FLAG, "temporal", reason=role.value,
+                             label=WardenLabel.HISTORICAL)
     return None
 
 
@@ -173,6 +174,9 @@ class OracleAdmissionWarden:
         )
         # Kept pending #566/#579 (bitemporal/supersession inputs) and #659.
         if currentness_contradicted and current:
+            if temporal is not None and temporal.label is WardenLabel.HISTORICAL:
+                # World-ended (belief still held): flagged historical, not refused as superseded.
+                return temporal
             return WardenVerdict(WardenDecision.REFUSE, self.name, reason="superseded under current intent")
 
         conflict = any(

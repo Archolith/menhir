@@ -13,9 +13,10 @@
 
 ## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
 
-- Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates return a validation error instead of defaulting to now.
+- Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates in an explicit `as_of`/cutoff parameter return a validation error instead of defaulting to now; a date-shaped token in natural-language query text that does not parse (for example "2026-02-30") is ignored and the query recalls with no cutoff.
 - Historical belief uses knowledge time separately from world validity, so a later correction does not erase what Menhir knew earlier. Invalid temporal rows cannot become current or push valid supporting rows out of the fact budget.
-- The opt-in, client-visible `future` warden label and fact role identify facts selected by an explicit future cutoff; these are never presented as current authority.
+- The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
+- World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
 
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 

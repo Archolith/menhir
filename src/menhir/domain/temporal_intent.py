@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from menhir.domain import temporal_lexicon
-from menhir.domain.temporal import RecallTemporalContext, TemporalQuery
+from menhir.domain.temporal import InvalidTemporalCutoff, RecallTemporalContext, TemporalQuery
 
 # Query-classifier extras. ON PURPOSE audience-specific -- do NOT merge them into the
 # shared core (temporal_lexicon), or the TEXT classifier (facet_derivation) would start
@@ -128,7 +128,11 @@ def classify_temporal_intent(text: str) -> TemporalIntent:
 
 def capture_recall_temporal(text: str) -> RecallTemporalContext:
     intent = classify_temporal_intent(text)
-    return RecallTemporalContext.capture(
-        intent.as_of, world_only=intent.query is TemporalQuery.AS_OF_WORLD,
-        knowledge_only=intent.as_of is not None and intent.query is TemporalQuery.AS_KNOWN_AT,
-    )
+    try:
+        return RecallTemporalContext.capture(
+            intent.as_of, world_only=intent.query is TemporalQuery.AS_OF_WORLD,
+            knowledge_only=intent.as_of is not None and intent.query is TemporalQuery.AS_KNOWN_AT,
+        )
+    except InvalidTemporalCutoff:
+        # A date-shaped token in free text that does not parse is not an explicit cutoff.
+        return RecallTemporalContext.capture()

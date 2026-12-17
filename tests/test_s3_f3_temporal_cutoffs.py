@@ -1,5 +1,5 @@
 """F3: request clocks, bitemporal cutoffs and non-current output."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -92,7 +92,12 @@ async def test_default_recall_has_one_clock_and_explicit_future_is_flagged_in_pu
     svc = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
                         scoring_service=ScoringService())
     current = await svc.recall("show current plans", trace=True)
-    assert [row.uuid for row in current.results] == ["past"]
+    # Ordinary recall labels future-dated memories instead of dropping them.
+    assert [row.uuid for row in current.results] == ["past", "future"]
+    plain_future = next(row for row in current.results if row.uuid == "future")
+    assert plain_future.warden_label is WardenLabel.FUTURE and not plain_future.is_scalar_authority
+    [plain_edge] = plain_future.temporal_facts
+    assert plain_edge.temporal_role == "future" and not plain_edge.is_current_belief
     assert calls == [NOW]
     scheduled = await svc.recall("show plans as of 2026-06-16", trace=True)
     assert {row.uuid for row in scheduled.results} == {"past", "future"}
@@ -120,4 +125,71 @@ def test_bad_facts_never_consume_valid_fact_budget_and_future_cannot_score_curre
     result = TemporalOracle().evaluate(
         QueryContext("what", intent="any", temporal=ctx), CandidateMemory("future", "x", {"valid_at": "2026-06-16"})
     )
-    assert result.polarity is OraclePolarity.CONTRADICT
+    # Future-dated on ordinary recall is labeled FUTURE: the oracle is neutral, never a currentness claim.
+    assert result.polarity is OraclePolarity.MISSING and result.note == "future"
+
+
+def test_temporal_role_future_valid_at_without_cutoff_is_future_not_not_yet_valid():
+    fact = FactTemporal(valid_at="2026-06-16", created_at="2026-05-01")
+    assert clocks.temporal_role(fact, now=NOW) is TemporalRole.FUTURE
+    # An explicit cutoff before the start keeps the exclusion; an explicit future cutoff is FUTURE.
+    assert clocks.temporal_role(fact, as_of="2026-06-01", now=NOW) is TemporalRole.NOT_YET_VALID
+    assert clocks.temporal_role(fact, as_of="2026-07-01", now=NOW) is TemporalRole.FUTURE
+
+
+def _plain_recall_service(stub_graphiti_client, stub_memory_graph_adapter, rows):
+    stub_graphiti_client.search_scored_results = [(uuid, uuid, 0.9 - i / 10) for i, (uuid, _) in enumerate(rows)]
+    stub_memory_graph_adapter.candidate_metadata = [
+        {"uuid": uuid, "name": uuid, "created_at": "2026-05-01", "scope": "PERSISTENT",
+         "freshness": "ACTIVE", "type": "SEMANTIC", "content": uuid, **extra}
+        for uuid, extra in rows
+    ]
+    return RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+                         scoring_service=ScoringService())
+
+
+@pytest.mark.asyncio
+async def test_plain_recall_returns_future_memory_labeled_future(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    future_start = (datetime.now(timezone.utc) + timedelta(days=400)).isoformat()
+    svc = _plain_recall_service(stub_graphiti_client, stub_memory_graph_adapter,
+                                [("now-fact", {"valid_at": "2026-05-01"}), ("later", {"valid_at": future_start})])
+    result = await svc.recall("what is planned")
+    later = next(row for row in result.results if row.uuid == "later")
+    assert later.warden_label is WardenLabel.FUTURE and not later.is_scalar_authority
+
+
+@pytest.mark.asyncio
+async def test_plain_recall_returns_world_ended_memory_flagged_historical(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    svc = _plain_recall_service(stub_graphiti_client, stub_memory_graph_adapter, [
+        ("ended", {"valid_at": "2025-01-01", "invalid_at": "2025-06-01"}),
+        ("live", {"valid_at": "2025-01-01"}),
+    ])
+    result = await svc.recall("what is true")
+    ended = next(row for row in result.results if row.uuid == "ended")
+    assert ended.warden_label is WardenLabel.HISTORICAL and not ended.is_scalar_authority
+
+
+@pytest.mark.asyncio
+async def test_invalid_date_in_query_text_does_not_fail_recall(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    svc = _plain_recall_service(stub_graphiti_client, stub_memory_graph_adapter, [("m", {"valid_at": "2025-01-01"})])
+    for text in ("what happened on 2026-02-30", "meeting on 2026-12-17Tuesday"):
+        result = await svc.recall(text)
+        assert [row.uuid for row in result.results] == ["m"]
+
+
+def test_ended_world_fact_rows_stay_in_temporal_facts_without_cutoff():
+    rows = [{"node_uuid": "m", "fact": "gone", "valid_at": "2025-01-01", "invalid_at": "2025-06-01",
+             "created_at": "2025-01-02"}]
+    ctx = RecallTemporalContext.capture(now=NOW)
+    [plain] = _build_temporal_facts(rows, temporal=ctx, include_invalidated=False)["m"]
+    assert plain.temporal_role == "expired_world"
+    [ended] = _build_temporal_facts(rows, temporal=ctx, ended=True, include_invalidated=False)["m"]
+    assert ended.temporal_role == "ended"
+    world = RecallTemporalContext.capture("2025-07-01", now=NOW, world_only=True)
+    assert _build_temporal_facts(rows, temporal=world)["m"] == ()

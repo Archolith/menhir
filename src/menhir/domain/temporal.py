@@ -242,7 +242,8 @@ def temporal_role(
     if expired is not None and expired <= knowledge_pivot:
         return TemporalRole.HISTORICAL
     if start is not None and start > pivot:
-        return TemporalRole.NOT_YET_VALID
+        # Ordinary recall (no explicit cutoff): a future-dated memory is labeled, not refused.
+        return TemporalRole.FUTURE if ctx.cutoff is None else TemporalRole.NOT_YET_VALID
     if end is not None and end <= pivot:
         return TemporalRole.EXPIRED_WORLD
     if start is not None and start > ctx.now:

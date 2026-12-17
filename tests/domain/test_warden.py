@@ -133,3 +133,17 @@ def test_contradiction_admits_when_no_contradiction() -> None:
     w = ContradictionWarden()
     v = w.evaluate(WardenContext(candidate_id="m1", intent=QueryIntent.CURRENT))
     assert v.decision is WardenDecision.ADMIT
+
+
+# --- temporal_assertion_verdict ---------------------------------------------
+
+def test_temporal_verdict_flags_world_ended_and_future_never_refuses() -> None:
+    from menhir.domain.temporal import TemporalRole
+    from menhir.domain.truth.labels import WardenLabel
+    from menhir.domain.warden import temporal_assertion_verdict
+
+    ended = temporal_assertion_verdict(TemporalRole.EXPIRED_WORLD, QueryIntent.CURRENT)
+    assert ended.decision is WardenDecision.FLAG and ended.label is WardenLabel.HISTORICAL
+    future = temporal_assertion_verdict(TemporalRole.FUTURE, QueryIntent.CURRENT)
+    assert future.decision is WardenDecision.FLAG and future.label is WardenLabel.FUTURE
+    assert temporal_assertion_verdict(TemporalRole.NOT_YET_VALID, QueryIntent.CURRENT).decision is WardenDecision.REFUSE
