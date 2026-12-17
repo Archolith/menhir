@@ -1,13 +1,14 @@
-"""E3 Phase 2 contracts for known View calls and graph query argument maps.
+"""E3 contracts for known View calls and scoped query/forwarding bindings.
 
-This module checks proof of parameter-map shape, not Cypher meaning. Phase 1
-continues to check literals bound to storage roles. No contracts are inferred for
-unknown methods or arbitrary DTO/widget constructors.
+This module checks parameter-map shape and cataloged Python binding roles, not
+Cypher meaning. Phase 1 continues to check literals bound to storage roles. No
+contracts are inferred for unknown methods or arbitrary DTO/widget constructors.
 """
 from __future__ import annotations
 
 import ast
 from hashlib import sha256
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -17,6 +18,15 @@ SCOPE_PARAMS = "tenant_scope_params"
 SCOPE_NAMES = "namespace_spellings"
 UNCHANGED_SCOPE = "unchanged caller namespace parameter"
 MAP_CONTRACT = "literal parameter map or proven domain scope map"
+EMBEDDING_OWNER_PREFIX = "episode_lifecycle_embedding"
+UNCHANGED_FENCE_LIST = "unchanged caller namespaces parameter or built-in list copy"
+EXPLICIT_EMBEDDING_SCOPE = "explicit episode embedding scope"
+EMBEDDING_FORWARDERS = {
+    # (the parameter written at the sink, its positional slot if applicable)
+    "list_episodes_missing_content_embedding_falkor": ("namespace", None),
+    "list_episodes_needing_reembed_falkor": ("namespaces", None),
+    "reembed_scope_state_falkor": ("namespaces", 1),
+}
 FENCE = "reviewed fence binding (coordinated cutover deferred)"
 VIEW_CALLS = {
     "self._write_version": {"namespace": UNCHANGED_SCOPE},
@@ -39,6 +49,7 @@ class BindingContracts:
 
     def __init__(self, scope: _Scope, nodes: list[ast.AST]) -> None:
         self.scope = scope
+        self.embedding_owner = PurePath(scope.visitor.path).name.startswith(EMBEDDING_OWNER_PREFIX)
         self.locals: dict[str, ast.expr] = {}
         self.loads: dict[str, list[ast.Name]] = {}
         self.references: dict[str, set[ast.stmt]] = {}
@@ -83,11 +94,14 @@ class BindingContracts:
                 return parent.arg is None and self._builtin_dict(call)
         return False
 
-    def _builtin_dict(self, call: ast.Call) -> bool:
+    def _is_builtin(self, call: ast.Call, name: str) -> bool:
         return (
-            isinstance(call.func, ast.Name) and call.func.id == "dict"
-            and "dict" not in self.scope.symbols and "*" not in self.scope.symbols
+            isinstance(call.func, ast.Name) and call.func.id == name
+            and name not in self.scope.symbols and "*" not in self.scope.symbols
         )
+
+    def _builtin_dict(self, call: ast.Call) -> bool:
+        return self._is_builtin(call, "dict")
 
     def _literal_entries(self, value: ast.expr) -> list[tuple[str | None, ast.expr]] | None:
         if isinstance(value, ast.Dict):
@@ -113,6 +127,8 @@ class BindingContracts:
         origin = self.scope.origin(value)
         if (not envelope and isinstance(value, ast.Call) and origin.role == SCOPE_PARAMS
                 and not (origin.callable or origin.module)):
+            if self.embedding_owner:
+                self._embedding_scope_producer(value, origin_site, label, context)
             return
         entries = self._literal_entries(value)
         if entries is None:
@@ -125,8 +141,61 @@ class BindingContracts:
                                 envelope=envelope, allow_absent=allow_absent if envelope else False, seen=seen)
             elif key == "params" and envelope:
                 self._check_map(expr, origin_site, f"{label} params", context, allow_absent=allow_absent, seen=seen)
-            elif envelope and key in QUERY_MAP_ONLY_KEYS:
+            elif envelope and self._map_only_key(key):
                 self.scope.check(origin_site, f"{label} unexpected {key}", expr, "use params map", context=context)
+            elif not envelope and self.embedding_owner:
+                if key == "namespaces":
+                    self._embedding_scope(origin_site, f"{label} {key}", expr, key, context)
+                elif key == "tenant_namespaces":
+                    self.scope.check(origin_site, f"{label} {key}", expr,
+                                     "use tenant_scope_params for episode embedding", context=context)
+
+    def _map_only_key(self, key: str) -> bool:
+        return key in QUERY_MAP_ONLY_KEYS or (self.embedding_owner and key == "namespaces")
+
+    def _embedding_scope_producer(self, call: ast.Call, node: ast.AST, label: str, context: str) -> None:
+        if len(call.args) == 1 and not call.keywords:
+            value = call.args[0]
+        elif not call.args and len(call.keywords) == 1 and call.keywords[0].arg == "namespace":
+            value = call.keywords[0].value
+        else:
+            value = call  # An opaque argument list cannot prove the caller's scope.
+        self._embedding_scope(node, f"{label} tenant_scope_params namespace", value, "namespace", context)
+
+    def _embedding_scope(self, node: ast.AST, label: str, value: ast.expr, key: str, context: str) -> None:
+        source = value
+        if (key == "namespaces" and isinstance(value, ast.Call) and self._is_builtin(value, "list")
+                and len(value.args) == 1 and not value.keywords):
+            source = value.args[0]
+        if self.scope.origin(source).trace == f"parameter {key}":
+            # Binding forms such as unpacking and loop/with targets count as
+            # another definition even if there is no simple assignment trace.
+            if key in self.scope.provable:
+                return
+            context = f"{context}; caller parameter has another possible binding"
+        role = UNCHANGED_FENCE_LIST if key == "namespaces" else UNCHANGED_SCOPE
+        self.scope.check(node, label, value, role, context=context)
+
+    def _embedding_handoff(self, node: ast.Call, name: str) -> None:
+        key, slot = EMBEDDING_FORWARDERS[name]
+        context = self._context(node)
+        has_binding = False
+        if slot is not None:
+            arg = next((arg for arg in node.args[:slot + 1] if isinstance(arg, ast.Starred)), None)
+            if arg is None and len(node.args) > slot:
+                arg = node.args[slot]
+            if arg is not None:
+                has_binding = True
+                self._embedding_scope(node, f"{name} positional {key}", arg, key, context)
+        for kw in node.keywords:
+            if kw.arg is None:
+                has_binding = True  # The opaque binding is diagnosed below.
+                self.scope.check(kw, f"{name} keyword **", kw.value, EXPLICIT_EMBEDDING_SCOPE, context=context)
+            elif kw.arg == key:
+                has_binding = True
+                self._embedding_scope(kw, f"{name} keyword {key}", kw.value, key, context)
+        if not has_binding:
+            self.scope.check(node, f"{name} missing {key}", node, EXPLICIT_EMBEDDING_SCOPE, context=context)
 
     def _with_producer_context(self, value: ast.expr, context: str) -> str:
         # Grandfathering one known mutation or escape of an opaque producer must
@@ -184,6 +253,8 @@ class BindingContracts:
             self._view_keywords(node, name)
         if name in QUERY_CALLS:
             self._query_arguments(node, name)
+        if self.embedding_owner and name in EMBEDDING_FORWARDERS:
+            self._embedding_handoff(node, name)
 
     def _view_keywords(self, node: ast.Call, name: str) -> None:
         context = self._context(node)
@@ -213,7 +284,7 @@ class BindingContracts:
                 self._check_map(kw.value, kw, f"{name} keyword params", context, allow_absent=allow_absent)
             elif kw.arg is None:
                 self._check_map(kw.value, kw, f"{name} keyword **", context, envelope=True, allow_absent=allow_absent)
-            elif kw.arg in QUERY_MAP_ONLY_KEYS:
+            elif self._map_only_key(kw.arg):
                 self.scope.check(kw, f"{name} unexpected keyword {kw.arg}", kw.value, "use params map", context=context)
 
     @staticmethod
