@@ -67,6 +67,36 @@ receipt feature (#116) is deferred for MVP; these corrections do not add a scope
 - **Token-budgeted context block** → `build_context` (packs memories + TODOs within a token limit)
 - **How long since last access** → `get_client_context` (no recall, just identity + elapsed time)
 
+### Preserve namespace presence during the default-silo transition
+
+These examples describe the transport-to-backend boundary, not a new default-silo mode
+or the final storage selection. A client
+pin is resolved from trusted request context before applying read filters. With
+`MENHIR_CLIENT_NAMESPACES`, use `client=default` for the default silo; an empty
+assignment is ignored. Named pin values keep their case.
+
+| Boundary | Existing handling |
+| --- | --- |
+| REST named reads, e.g. `POST /api/recall` and `GET /api/scalar-views/{view_uuid}/items` | The pin wins. Without a pin, a nonempty body or query value wins over the header and reaches the route's existing downstream selection. A missing, JSON-null, or empty body value (or omitted/empty query) falls back to the trimmed `X-Menhir-Namespace` header, then to no filter. A whitespace-only body or query string is truthy at this boundary; it is not the header fallback. |
+| Registered MCP reads, e.g. `build_context` | The schema defaults an omitted namespace to an empty string and rejects JSON null. After schema validation, a pin wins. For this tool, omitted and empty reach the backend as no filter; nonempty strings are forwarded. The tool-search proxy uses the same registered tool. MCP resources do not have that argument; scoped resources use the pin and global-only resources can refuse it. |
+| Internal REST dispatch and Python clients | For internal recall dispatch, a pin overrides the input. Without a pin, dispatch preserves the original presence and value of the JSON namespace field when calling the backend; it does not use the named routes' namespace-header fallback. The standalone SDK omits `None` fields, but its explicit empty strings survive on the wire. The bundled `BackendClient` recall delegates send JSON null by default and preserve explicit empty. This does not prove all generated or external clients omit unused arguments. |
+
+The REST Pydantic model has `model_fields_set` before value-only scope selection;
+the MCP JSON argument mapping has presence before the SDK applies schema defaults.
+Do not globally change the interpretation of empty to default-only. For the next
+slice, inventory deployed/generated clients that may serialize an empty default,
+then choose a backward-compatible or versioned contract per endpoint. Resolve
+ambiguous pin configuration separately before accepting a different pin syntax. Keep the
+explicit target requirements and refusals on destructive operations unchanged.
+Verify cache and receipt scope independently: startup workspace/reader receipts
+are not storage scope, and timeline cursors derive their scope from the group
+filter. The in-tree Hermes provider omits namespace on `/context` and `/recall`,
+uses its configured namespace on writes, and caches context by session and
+query. That fixed-scope cache would need an explicit scope key or invalidation
+if the integration gains selectable reads. Changing alias bindings or cursor
+scope requires a separate compatibility check with older cursors, authorized
+scope and subject. Do not reuse unfiltered keys for explicit default.
+
 ### Decide: TODO or memory?
 - **TODO** (`add_todo`): explicit task with open/closed lifecycle, optionally file-linked. Use when the item needs to be tracked and deliberately closed.
 - **Memory** (`add_memory`): fact, decision, preference, or observation to recall and reason about. Use when the item informs future work but has no completion state.
