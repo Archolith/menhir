@@ -1,3 +1,7 @@
+## 2026-12-17 - Pin historical TurnEvidence identity bytes in offline CI
+
+- Check namespace-scoped derived and caller-supplied TurnEvidence keys, operation IDs and scope bindings for both backends with synthetic fixtures. No writer, identity or lock behavior changed.
+
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 
 - Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
