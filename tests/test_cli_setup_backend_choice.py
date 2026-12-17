@@ -837,3 +837,70 @@ def test_single_validated_backend_resolver_rejects_invalid_values(
     assert selected_graph_backend(SimpleNamespace(graph_backend="")) == "neo4j"
     with pytest.raises(ValueError, match="Unsupported MENHIR_GRAPH_BACKEND='sqlite'"):
         selected_graph_backend(SimpleNamespace(graph_backend="sqlite"))
+
+
+
+def test_upsert_recovers_unterminated_quote_without_dropping_following_entries(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text('BROKEN="unclosed\nKEEP=untouched\n', encoding="utf-8")
+    assert upsert_env_keys(env_file, {"BROKEN": "restored"}) == ["set BROKEN"]
+    assert dotenv_values(env_file) == {"BROKEN": "restored", "KEEP": "untouched"}
+
+
+def test_upsert_treats_escaped_single_quote_and_quoted_key_as_one_binding(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = "\n  'SECTION'='it\\'s\nTARGET=inside\n# PLACEHOLDER=inside\nlast'\n"
+    env_file.write_text(original, encoding="utf-8")
+    assert upsert_env_keys(env_file, {"TARGET": "outside", "PLACEHOLDER": "outside"}) == [
+        "added TARGET", "added PLACEHOLDER",
+    ]
+    assert env_file.read_text(encoding="utf-8").startswith(original)
+    assert dotenv_values(env_file) == {
+        "SECTION": "it's\nTARGET=inside\n# PLACEHOLDER=inside\nlast",
+        "TARGET": "outside",
+        "PLACEHOLDER": "outside",
+    }
+
+
+def test_upsert_uses_runtime_interpolation_grammar(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    literal = "https://example.test/${name:tag}"
+    upsert_env_keys(env_file, {"KEY": literal})
+    before = env_file.read_bytes()
+    assert dotenv_values(env_file) == {"KEY": literal}
+    with pytest.raises(ValueError, match="Cannot write literal"):
+        upsert_env_keys(env_file, {"KEY": "https://example.test/${}"})
+    assert env_file.read_bytes() == before
+
+
+def test_setup_rejects_interpolating_falkor_path_before_creating_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    with pytest.raises(SetupError, match="Cannot write literal"):
+        apply_setup(
+            tmp_path, configure_git_hooks=False, backend="falkor",
+            falkor_path="data/${}.rdb",
+        )
+    assert not (tmp_path / ".env").exists()
+
+
+
+def test_upsert_refuses_ambiguous_malformed_multiline_replacement(tmp_path: Path) -> None:
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    initial = 'MESSAGE="first\nOTHER=line\nlast" trailing\nKEEP=unchanged\n'
+    env_file.write_text(initial, encoding="utf-8")
+    with pytest.raises(ValueError, match="repair its malformed multiline"):
+        upsert_env_keys(env_file, {"MESSAGE": "fixed"})
+    assert env_file.read_text(encoding="utf-8") == initial

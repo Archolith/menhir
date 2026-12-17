@@ -5,60 +5,45 @@ Part of menhir.cli.setup; re-exported by that facade.
 
 from __future__ import annotations
 
+from io import StringIO
 from pathlib import Path
+
+from dotenv.parser import parse_stream
+
 from menhir.cli.cli_setup_env import _split_env_line, _format_env_value
 from menhir.cli.cli_setup_falkor import _atomic_write_text
 
-def _find_quoted_value_end(lines: list[str], start_i: int, raw_value: str) -> int:
-    """Return the ending line index for a quoted (possibly multiline) dotenv value."""
-    stripped = raw_value.lstrip()
-    if not stripped or stripped[0] not in ('"', "'"):
-        return start_i
-    quote = stripped[0]
-    segment = stripped[1:]
-    idx = start_i
-    while True:
-        j = 0
-        while j < len(segment):
-            ch = segment[j]
-            if quote == '"' and ch == "\\":
-                j += 2
-                continue
-            if ch == quote:
-                return idx
-            j += 1
-        idx += 1
-        if idx >= len(lines):
-            return len(lines) - 1
-        segment = lines[idx]
-
 
 def _scan_env_entries(
-    lines: list[str],
-) -> tuple[dict[str, list[tuple[int, int]]], dict[str, int]]:
-    """Map active keys to their (start, end) line spans and commented keys to their first line.
-
-    Lines inside multiline quoted values are skipped so embedded ``KEY=value`` or ``# KEY=value``
-    text is never mistaken for a top-level assignment.
-    """
+    text: str,
+) -> tuple[dict[str, list[tuple[int, int]]], dict[str, int], dict[str, str | None], set[int]]:
+    """Use dotenv's own binding boundaries, including its recovery after syntax errors."""
     active_spans: dict[str, list[tuple[int, int]]] = {}
     commented_idx: dict[str, int] = {}
-    i = 0
-    while i < len(lines):
-        parsed = _split_env_line(lines[i])
+    effective: dict[str, str | None] = {}
+    invalid: set[int] = set()
+    for binding in parse_stream(StringIO(text)):
+        raw = binding.original.string
+        entry = raw.lstrip()
+        if not entry:
+            continue
+        # The parser includes preceding whitespace, including blank lines, in the binding.
+        start = binding.original.line - 1 + raw[:len(raw) - len(entry)].count("\n")
+        end = start + entry.removesuffix("\n").count("\n")
+        if binding.key is not None:
+            active_spans.setdefault(binding.key, []).append((start, end))
+            effective[binding.key] = binding.value
+            continue
+        parsed = _split_env_line(entry.split("\n", 1)[0])
         if parsed is None:
-            i += 1
             continue
-        prefix, key, raw_value = parsed
-        if prefix == "":
-            end_i = _find_quoted_value_end(lines, i, raw_value)
-            active_spans.setdefault(key, []).append((i, end_i))
-            i = end_i + 1
-            continue
-        if prefix == "#" and key not in commented_idx:
-            commented_idx[key] = i
-        i += 1
-    return active_spans, commented_idx
+        prefix, key, _ = parsed
+        if prefix == "#":
+            commented_idx.setdefault(key, start)
+        elif binding.error:
+            active_spans.setdefault(key, []).append((start, end))
+            invalid.add(start)
+    return active_spans, commented_idx, effective, invalid
 
 
 def upsert_env_keys(
@@ -74,13 +59,12 @@ def upsert_env_keys(
     - Values with spaces, comments, quotes, newlines, or ``$`` are quoted so they round-trip
       verbatim through runtime ``python-dotenv``; literal ``${...}`` interpolation sequences are
       rejected before any file mutation.
-    - ``None`` values mean *ensure present*: an existing active entry with a non-empty
-      value is left untouched, otherwise ``KEY=`` is written so the operator sees what
-      to fill in. Secrets therefore never get overwritten by re-running setup.
+    - ``None`` values mean *ensure present*: leave existing entries untouched or insert
+      ``KEY=`` for a missing key, so setup does not overwrite operator credentials.
+    - An explicit update can replace a malformed one-line entry. Ambiguous multiline
+      entries must be repaired manually to avoid discarding other settings.
     - ``preserve_nonempty`` fills missing or blank defaults while retaining operator values.
     """
-
-    from dotenv import dotenv_values
 
     # Validate all requested values up front before mutating anything on disk (#1204).
     formatted_updates: dict[str, str | None] = {
@@ -88,10 +72,10 @@ def upsert_env_keys(
         for key, desired in updates.items()
     }
 
-    lines = env_path.read_text(encoding="utf-8").split("\n") if env_path.exists() else [""]
-    parsed_effective = dotenv_values(env_path, interpolate=False) if env_path.is_file() else {}
+    text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
+    lines = text.split("\n")
     changes: list[str] = []
-    active_spans, commented_idx = _scan_env_entries(lines)
+    active_spans, commented_idx, parsed_effective, invalid = _scan_env_entries(text)
 
     drop_indices: set[int] = set()
     for key, desired in updates.items():
@@ -99,15 +83,14 @@ def upsert_env_keys(
         if key in active_spans:
             spans = active_spans[key]
             last_start, last_end = spans[-1]
-            eff_raw = parsed_effective.get(key)
-            if eff_raw is None:
-                _, _, current_raw = _split_env_line(lines[last_start])  # type: ignore[misc]
-                effective_current = current_raw.strip().strip("'\"")
-            else:
-                effective_current = str(eff_raw).strip()
-            if desired is None or (preserve_nonempty and effective_current):
-                continue  # Keep ensure-present entries and explicit operator choices.
-            if effective_current != desired or len(spans) > 1:
+            effective_current = parsed_effective.get(key) or ""
+            if desired is None or (preserve_nonempty and (effective_current or last_start in invalid)):
+                continue  # Do not replace an operator's malformed setting with a default.
+            if effective_current != desired or len(spans) > 1 or last_start in invalid:
+                if any(start in invalid and start != end for start, end in spans):
+                    raise ValueError(
+                        f"Cannot safely update {key}: repair its malformed multiline .env entry first."
+                    )
                 assert formatted is not None
                 lines[last_start] = f"{key}={formatted}"
                 for extra_i in range(last_start + 1, last_end + 1):

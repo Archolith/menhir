@@ -5,13 +5,9 @@ Part of menhir.cli.setup; re-exported by that facade.
 
 from __future__ import annotations
 
-import re
 import sys
 
-#: Matches python-dotenv POSIX variable interpolation syntax (${VAR} or ${VAR:-default}).
-#: python-dotenv evaluates ${...} even inside single quotes when interpolate=True (runtime default),
-#: so a literal ${...} string cannot be round-tripped verbatim through load_dotenv().
-_DOTENV_INTERPOLATION_RE = re.compile(r"\$\{[^}]+\}")
+from dotenv.variables import Variable, parse_variables
 
 
 def _split_env_line(line: str) -> tuple[str, str, str] | None:
@@ -42,7 +38,7 @@ def _format_env_value(value: str, *, key: str | None = None) -> str:
 
     if not value:
         return ""
-    if _DOTENV_INTERPOLATION_RE.search(value):
+    if any(isinstance(atom, Variable) for atom in parse_variables(value)):
         target = f" for {key}" if key else ""
         raise ValueError(
             f"Cannot write literal '${{...}}' interpolation sequence{target} to .env: "
