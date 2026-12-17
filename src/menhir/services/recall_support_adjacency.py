@@ -5,6 +5,8 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 
 from __future__ import annotations
 
+from menhir.domain.temporal import RecallTemporalContext
+
 import asyncio
 import math
 from typing import Any
@@ -143,6 +145,7 @@ class RecallAdjacencyMixin:
         query_project: str | None = None,
         query_files: tuple[str, ...] = (),
         tuning: RetrievalTuningConfig | None = None,
+        temporal: RecallTemporalContext | None = None,
     ) -> AssertionShadowTrace:
         """Observe-only oracle/warden pass over the recall candidate set.
 
@@ -166,7 +169,7 @@ class RecallAdjacencyMixin:
         """
         from menhir.domain.oracle_combiner import LogSpaceOracleCombiner
         from menhir.domain.oracles import CandidateMemory, QueryContext
-        from menhir.domain.temporal_intent import classify_temporal_intent, is_belief_time_query
+        from menhir.domain.temporal_intent import capture_recall_temporal
         from menhir.services.assertion_pipeline import AssertionPipeline
 
         cmems = []
@@ -181,14 +184,13 @@ class RecallAdjacencyMixin:
                 content=str(c.get("content") or c.get("name") or ""),
                 metadata=md,
             ))
-        as_of_time = classify_temporal_intent(query).as_of
+        temporal = temporal or capture_recall_temporal(query)
         qctx = QueryContext(
             text=query,
             namespace=namespace,
             project=query_project,
             files=query_files,
-            as_of_time=as_of_time,
-            as_of_world_only=bool(as_of_time) and not is_belief_time_query(query),
+            temporal=temporal,
         )
         pipeline = AssertionPipeline(
             LogSpaceOracleCombiner(),

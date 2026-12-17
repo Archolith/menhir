@@ -64,6 +64,7 @@ class RecallTemporalFact(BaseModel):
 
 
 class RecallMemory(BaseModel):
+    warden_label: str | None = None  # includes future for explicit future cutoffs
     verifier_evidence: list[VerifierEvidence] = Field(default_factory=list)
     needs_review: bool = False
     review_reason: str | None = None

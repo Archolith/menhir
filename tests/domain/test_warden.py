@@ -133,3 +133,37 @@ def test_contradiction_admits_when_no_contradiction() -> None:
     w = ContradictionWarden()
     v = w.evaluate(WardenContext(candidate_id="m1", intent=QueryIntent.CURRENT))
     assert v.decision is WardenDecision.ADMIT
+
+
+# --- temporal_assertion_verdict ---------------------------------------------
+
+def test_temporal_verdict_flags_world_ended_and_future_never_refuses() -> None:
+    from menhir.domain.temporal import TemporalRole
+    from menhir.domain.truth.labels import WardenLabel
+    from menhir.domain.warden import temporal_assertion_verdict
+
+    ended = temporal_assertion_verdict(TemporalRole.EXPIRED_WORLD, QueryIntent.CURRENT)
+    assert ended.decision is WardenDecision.FLAG and ended.label is WardenLabel.HISTORICAL
+    future = temporal_assertion_verdict(TemporalRole.FUTURE, QueryIntent.CURRENT)
+    assert future.decision is WardenDecision.FLAG and future.label is WardenLabel.FUTURE
+    assert temporal_assertion_verdict(TemporalRole.NOT_YET_VALID, QueryIntent.CURRENT).decision is WardenDecision.REFUSE
+
+
+def test_only_affirmative_oracle_conflict_can_refuse_but_mandatory_blocks_remain():
+    from menhir.domain.warden import OracleAdmissionWarden
+
+    results = [
+        OracleResult("failed", 1.0, failed=True, target=OracleTarget.CONFLICT,
+                     polarity=OraclePolarity.CONTRADICT),
+        OracleResult("uncertain", 1.0, confidence=0.0, target=OracleTarget.CURRENTNESS,
+                     polarity=OraclePolarity.CONTRADICT),
+    ]
+    packet = OraclePacket("c", results, {}, 0.5, 1.0)
+    ctx = WardenContext("c", oracle_packet=packet)
+    assert OracleAdmissionWarden().evaluate(ctx).decision is WardenDecision.ADMIT
+    assert ContradictionWarden().evaluate(ctx).decision is WardenDecision.ADMIT
+    ctx = WardenContext("c", oracle_packet=packet, recorded_conflict=True)
+    assert ContradictionWarden().evaluate(ctx).decision is WardenDecision.REFUSE
+    for blocked in (1.0, float("nan"), float("inf")):
+        packet.role_logits["blocked"] = blocked
+        assert OracleAdmissionWarden().evaluate(ctx).decision is WardenDecision.REFUSE

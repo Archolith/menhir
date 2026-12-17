@@ -7,11 +7,12 @@ import hashlib
 import logging
 import sys
 import threading
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from menhir.domain.oracles import CandidateMemory, OracleResult, QueryContext
+from menhir.domain.oracles import CandidateMemory, OracleResult, OracleTarget, QueryContext
 from menhir.services import cross_encoder_rerank as cer
 from menhir.services.rerank_oracle import (
     CrossEncoderRerankOracle,
@@ -43,11 +44,11 @@ def _rows(*pairs):
 # --- F01 ---
 
 def test_logits_of_is_none_when_nothing_finite():
-    nan = OracleResult.neutral("x")
     assert logits_of({}) is None
-    assert logits_of({"a": nan}) is None
-    assert logits_of({"a": SimpleNamespace(log_odds=float("nan"))}) is None
-    assert logits_of({"a": SimpleNamespace(log_odds=1.5)}) == {"a": 1.5}
+    assert logits_of({"a": OracleResult.neutral("x")}) is None
+    assert logits_of({"a": _rerank_result(float("nan"))}) is None
+    assert logits_of({"a": replace(_rerank_result(1.5), target=OracleTarget.SCOPE)}) is None
+    assert logits_of({"a": _rerank_result(1.5)}) == {"a": 1.5}
 
 
 @pytest.mark.asyncio
@@ -64,6 +65,21 @@ async def test_all_nan_rerank_falls_back_to_the_floor_without_cap(
     res = await _recall(stub_graphiti_client, stub_memory_graph_adapter)
     assert [r.uuid for r in res.results] == ["entity-1", "entity-2"]  # the floor, entity-3 cut
     assert "no finite logits" in (res.note or "")
+    assert "capped" not in (res.note or "")
+
+
+@pytest.mark.asyncio
+async def test_all_finite_but_ineligible_rerank_keeps_floor(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+):
+    async def score_batch(self, query, candidates):
+        ineligible = replace(_rerank_result(6.0), target=OracleTarget.SCOPE)
+        return {candidate.id: ineligible for candidate in candidates}, None
+
+    monkeypatch.setattr(CrossEncoderRerankOracle, "score_batch", score_batch)
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter)
+    assert [memory.uuid for memory in res.results] == ["entity-1", "entity-2"]
+    assert "RRF floor applied" in (res.note or "")
     assert "capped" not in (res.note or "")
 
 
@@ -494,7 +510,7 @@ async def _combined(scored, logits):
     metadata = {row.uuid: {"namespace": "tenant"} for row in scored}
     out = await recall._apply_frontier(
         "which memory is relevant", "tenant", scored, metadata, tuning,
-        rerank_results={k: _rerank_result(v) for k, v in logits.items()},
+        rerank_results={k: v if isinstance(v, OracleResult) else _rerank_result(v) for k, v in logits.items()},
     )
     return out[0] if isinstance(out, tuple) else out
 
@@ -529,3 +545,15 @@ async def test_oracle_combined_non_finite_logit_is_unscored_not_fatal(bad):
     out = await _combined(scored, {"bad": bad, "good": 1.0})
     assert [m.uuid for m in out] == ["good", "bad"]
     assert all(math.isfinite(m.final_score) for m in out)
+
+
+@pytest.mark.asyncio
+async def test_oracle_combined_ineligible_finite_logit_stays_in_the_tail():
+    scored = [
+        _frontier_scored("not-relevance", 0.9, "alpha beta gamma"),
+        _frontier_scored("relevance", 0.4, "delta epsilon zeta"),
+    ]
+    ineligible = replace(_rerank_result(6.0), target=OracleTarget.SCOPE)
+    out = await _combined(scored, {"not-relevance": ineligible, "relevance": -1.0})
+    assert [memory.uuid for memory in out] == ["relevance", "not-relevance"]
+    assert out[0].final_score >= out[1].final_score

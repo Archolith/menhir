@@ -6,6 +6,7 @@ Part of menhir.services.recall_pipeline; re-exported by that facade.
 from __future__ import annotations
 
 from menhir.domain.query_privacy import withheld_exc_info
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.services.recall_pipeline_core import logger
 from menhir.services.recall_pipeline_notes import _embedding_model_kwargs
 
@@ -142,7 +143,7 @@ async def _build_source_memories(
         for rank, i in enumerate(by_relevance, start=1):
             section[i] = replace(section[i], rank=rank)
         # #1161: break equal reference_time on content, so a random uuid only orders true duplicates.
-        section.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))
+        section.sort(key=lambda sm: (iso8601_sort_key(sm.reference_time), sm.content, sm.uuid))
         return tuple(section), None, int((perf_counter() - started) * 1000)
     except Exception as exc:
         if _circuit_open_cause(exc) is not None:

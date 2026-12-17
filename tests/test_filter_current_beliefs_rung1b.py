@@ -96,12 +96,8 @@ class TestFilterToCurrentBeliefs:
         assert result[1]["fact"] == "current-2"
         assert result[1]["expired_at"] is None
 
-    def test_filters_on_expired_at_not_invalid_at(self) -> None:
-        """Filter keys off expired_at (belief invalidation), NOT invalid_at (world validity).
-
-        A row with invalid_at set but expired_at=None (world fact is invalid but
-        belief is still current) must survive the filter.
-        """
+    def test_current_assertion_filter_rejects_world_end_and_belief_end(self) -> None:
+        """Both world and knowledge time can disqualify a current assertion."""
         rows = [
             {
                 "node_uuid": "uuid-1",
@@ -121,11 +117,7 @@ class TestFilterToCurrentBeliefs:
             },
         ]
         result = _filter_to_current_beliefs(rows)
-        assert len(result) == 1
-        # The row with world-invalid but belief-current should survive
-        assert result[0]["fact"] == "world-invalid-but-belief-current"
-        assert result[0]["invalid_at"] == "2025-01-10T00:00:00Z"
-        assert result[0]["expired_at"] is None
+        assert result == []
 
     def test_row_with_missing_expired_at_key(self) -> None:
         """Rows with missing expired_at key default to None (current belief)."""

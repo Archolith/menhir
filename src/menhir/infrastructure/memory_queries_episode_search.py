@@ -16,6 +16,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.vector_indexes import EPISODIC_CONTENT_EMBEDDING
 from menhir.infrastructure.cypher import (
@@ -326,8 +327,8 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
 
         def _sort_top(items: list[dict[str, object]]) -> list[dict[str, object]]:
             # Mirrors the Cypher ORDER BY (cosine DESC, reference_time DESC, content ASC,
-            # session_id ASC, source ASC, uuid ASC). Guarantees top-k ordering for distinct
-            # scores; float64 cosine / string-timestamp tie-breaks may differ slightly from engine.
+            # session_id ASC, source ASC, uuid ASC). Parse the returned timestamp instead
+            # of sorting its text. Float64 cosine scores may differ slightly from the engine.
             items.sort(
                 key=lambda r: (
                     "" if r.get("content") is None else str(r["content"]),
@@ -339,7 +340,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             items.sort(
                 key=lambda r: (
                     float(r.get("cosine") or 0.0),
-                    "" if r.get("reference_time") is None else str(r["reference_time"]),
+                    iso8601_sort_key(r.get("reference_time")),
                 ),
                 reverse=True,
             )
