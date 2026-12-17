@@ -166,36 +166,53 @@ def test_update_edge_facts_types_relationship_as_relates_to() -> None:
         assert "MATCH ()-[r]->()" not in query, repo_cls.__name__
 
 
+def _assert_relationship_index_seek(plan: dict[str, Any] | None) -> None:
+    """Neo4j 6.x exposes EXPLAIN as nested dicts with optional @database suffixes."""
+    assert plan, "EXPLAIN returned no plan"
+    pending = [plan]
+    operators = []
+    while pending:
+        node = pending.pop()
+        operators.append(node["operatorType"].split("@", 1)[0])
+        pending.extend(node.get("children", ()))
+
+    # A typed scan is still linear. Simply ruling out AllRelationshipsScan is not enough.
+    assert "DirectedRelationshipIndexSeek" in operators, operators
+    assert not any("Relationship" in op and "Scan" in op for op in operators), operators
+
+
+@pytest.mark.unit
+def test_relationship_index_seek_requires_positive_plan_evidence() -> None:
+    """Fail closed on missing plans and on either kind of relationship scan."""
+    seek = {"operatorType": "DirectedRelationshipIndexSeek@neo4j", "children": []}
+    _assert_relationship_index_seek({"operatorType": "ProduceResults", "children": [seek]})
+    for invalid in (
+        None,
+        {"operatorType": "ProduceResults"},
+        {"operatorType": "DirectedRelationshipTypeScan@neo4j"},
+        {"operatorType": "AllRelationshipsScan", "children": [seek]},
+    ):
+        with pytest.raises(AssertionError):
+            _assert_relationship_index_seek(invalid)
+
+
 @pytest.mark.online
-def test_update_edge_facts_explain_avoids_all_relationships_scan(test_neo4j_repo) -> None:
-    """#1244: Neo4j EXPLAIN for write_edge_facts must not plan AllRelationshipsScan."""
+def test_update_edge_facts_explain_uses_relationship_index_seek(test_neo4j_repo) -> None:
+    """#1244: require a UUID seek, not a full or type-only relationship scan."""
     from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 
+    _seed(test_neo4j_repo, count=1000)
     test_neo4j_repo.execute(
         "CREATE INDEX relation_uuid IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON (r.uuid)"
     )
+    test_neo4j_repo.execute("CALL db.awaitIndexes(30)")
     recorded = _RecordingNeo4j()
-    ConsolidationRepository(recorded).update_edge_facts(
-        [{"uuid": "e1", "fact": "x", "fact_source": "original"}]
-    )
-    query = recorded.queries[0]
-    with test_neo4j_repo._driver.session(database=test_neo4j_repo._database) as session:
-        summary = session.run(
-            f"EXPLAIN {query}",
-            updates=[{"uuid": "e1", "fact": "x", "fact_source": "original"}],
-        ).consume()
-
-    operators: list[str] = []
-
-    def _collect(plan: Any) -> None:
-        if plan is None:
-            return
-        operators.append(str(plan.operator_type))
-        for child in getattr(plan, "children", ()) or ():
-            _collect(child)
-
-    _collect(summary.plan)
-    assert not any("AllRelationshipsScan" in op for op in operators), operators
+    updates = [{"uuid": "e1", "fact": "x", "fact_source": "original"}]
+    ConsolidationRepository(recorded).update_edge_facts(updates)
+    driver = test_neo4j_repo._get_driver()
+    with driver.session(database=test_neo4j_repo.database) as session:
+        summary = session.run(f"EXPLAIN {recorded.queries[0]}", updates=updates).consume()
+    _assert_relationship_index_seek(summary.plan)
 
 
 # ---------------------------------------------------------------------------
