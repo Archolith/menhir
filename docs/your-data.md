@@ -153,12 +153,15 @@ erasure journal and the erased-id suppression record.
 - `MENHIR_PRIVACY_REDACT` defaults to off. Recall Lab and Extraction Lab runs therefore keep raw
   text in the sidecar for 90 days.
 - `MENHIR_TELEMETRY_RECORD_RECALL_QUERIES` defaults to off. When on, each recall (MCP recall tools and
-  `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text, a SHA-256 of
-  the query, the ordered result ids and scores, and the recall receipt token. Rows are kept for 90
-  days. With `MENHIR_PRIVACY_REDACT=true` the query text is not stored; only the hash, ids and scores
-  are. Namespace erasure scrubs the query text of rows recorded with that namespace; the ids, scores
-  and hash stay. Recalls made without a namespace are recorded with a null namespace, which
-  namespace erasure does not reach, so for those only the 90-day retention removes the query text.
+  `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text (credentials
+  redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, the ordered result ids and scores,
+  and the recall receipt token. Rows are kept for 90 days. With `MENHIR_PRIVACY_REDACT=true` the query
+  text is not stored; only the hash, ids and scores are. Each row records the namespace the recall ran
+  in, or `default` when none was given. Erasing that namespace scrubs the query text; the ids, scores
+  and hash stay.
+- Logs and the recall audit trail never hold query text. They show a reference,
+  `sha256:<12 hex> len=<n>`, which is the start of `recall_query_log.query_sha256`. Errors that could
+  echo the query keep their type and stack, and their message is withheld.
 - To stop prompt capture, set `MENHIR_TURN_EVIDENCE_ENABLED=0` or remove the hooks.
 
 ## Source references

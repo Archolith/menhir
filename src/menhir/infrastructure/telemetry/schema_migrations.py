@@ -17,12 +17,52 @@ from __future__ import annotations
 
 import sqlite3
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.telemetry.erasure_denylist import ensure_erasure_denylist
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 
 
 _NON_EPISODE_SUBJECT_KEY = "__non_episode__"
 _EXTRACTION_LAB_UNSCOPED_KEY = "__extraction_lab_unscoped__"
+
+
+def _normalize_recall_query_log_namespaces(conn: sqlite3.Connection) -> None:
+    """Rewrite legacy ``recall_query_log.namespace`` spellings to the canonical silo name.
+
+    The column is matched exactly by a namespace erasure, so a row stored as ``' alpha '`` --
+    an old REST request wrote the caller's string verbatim -- is invisible to the erase of
+    ``alpha``. :func:`normalize_namespace` is the one rule for "which silo does this value
+    mean": it strips surrounding whitespace (spaces, tabs, newlines) and collapses the empty
+    and whitespace-only cases to ``default``, preserving case. Rows already canonical are not
+    rewritten, so a re-run is a no-op.
+
+    A ``recall_history`` row whose namespace is whitespace-only loses its query text here, for
+    the same reason the migration nulls it for NULL/blank: SQLite's ``trim`` only strips spaces,
+    so a tab-only namespace slipped past that pass and would otherwise be handed the default
+    silo's ownership while still carrying text it never had an owner for.
+    """
+    cursor = conn.execute(
+        "SELECT id, namespace, operation, query FROM recall_query_log WHERE namespace IS NOT NULL"
+    )
+    while True:
+        # Fetched in batches: the table is append-only and can hold far more rows than fit
+        # comfortably in memory, and most rows are already canonical.
+        rows = cursor.fetchmany(500)
+        if not rows:
+            return
+        for row_id, stored, operation, query in rows:
+            canonical = normalize_namespace(stored)
+            if canonical == stored:
+                continue
+            if operation == "recall_history" and query is not None and not stored.strip():
+                conn.execute(
+                    "UPDATE recall_query_log SET namespace = ?, query = NULL WHERE id = ?",
+                    (canonical, row_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE recall_query_log SET namespace = ? WHERE id = ?", (canonical, row_id)
+                )
 
 
 def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -378,6 +418,50 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
             BEGIN
                 UPDATE recall_lab_runs SET namespace = 'default' WHERE id = NEW.id;
             END
+            """
+        )
+
+    if "namespace" in _table_columns(conn, "recall_query_log"):
+        # recall_history never recorded the namespace it ran in, so its unowned text could belong
+        # to any silo: drop it. Everywhere else NULL meant the default silo. This runs BEFORE the
+        # default is assigned below, so a row that only becomes owned by that assignment still
+        # loses its text -- after it, the row would look owned and keep it.
+        conn.execute(
+            "UPDATE recall_query_log SET query = NULL "
+            "WHERE operation = 'recall_history' AND (namespace IS NULL OR trim(namespace) = '')"
+        )
+        conn.execute(
+            "UPDATE recall_query_log SET namespace = 'default' "
+            "WHERE namespace IS NULL OR trim(namespace) = ''"
+        )
+        # Legacy spellings (' alpha ', 'alpha\t') are matched exactly by a namespace erasure, so
+        # the erase of 'alpha' would miss them. Normalize to the canonical silo name.
+        _normalize_recall_query_log_namespaces(conn)
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_recall_query_log_namespace_lineage
+            AFTER INSERT ON recall_query_log
+            WHEN NEW.namespace IS NULL OR trim(NEW.namespace) = ''
+            BEGIN
+                UPDATE recall_query_log
+                SET namespace = 'default',
+                    query = CASE WHEN NEW.operation = 'recall_history' THEN NULL ELSE query END
+                WHERE id = NEW.id;
+            END
+            """
+        )
+
+    if "details_json" in _table_columns(conn, "lifecycle_events"):
+        # Older recall_audit rows hold a raw slice of the query under a correlation id that no
+        # erasure resolves. CASE, not AND: SQLite may evaluate AND terms in either order, and
+        # json_extract raises on invalid JSON.
+        conn.execute(
+            """
+            UPDATE lifecycle_events
+            SET details_json = json_remove(details_json, '$.query')
+            WHERE phase = 'recall_audit'
+              AND CASE WHEN json_valid(details_json)
+                       THEN json_type(details_json, '$.query') IS NOT NULL ELSE 0 END
             """
         )
 
