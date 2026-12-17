@@ -19,7 +19,7 @@ import os
 import threading
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -563,14 +563,19 @@ _now = time.monotonic
 _fetch_retries: dict[int, tuple[Any, Any, int, float]] = {}
 
 
-def _ref(target: Any) -> Any:
+def _ref(target: object) -> Callable[[], object | None]:
+    """Return a no-arg callable that yields ``target`` while it is alive.
+
+    Uses a weak reference when possible so a fetch target can be garbage collected; falls back
+    to a strong reference for objects that do not support weak references.
+    """
     try:
         return weakref.ref(target)
     except TypeError:
         return lambda: target
 
 
-def retry_model_fetch_if_due(target: Any) -> bool:
+def retry_model_fetch_if_due(target: object) -> bool:
     """Start another background fetch for ``target`` when an earlier one failed for a transient
     reason, the backoff has passed and none is running. Called from recall, so a boot-time
     download failure no longer disables rerank until restart. Bounded by MAX_FETCH_ATTEMPTS."""
@@ -585,7 +590,72 @@ def retry_model_fetch_if_due(target: Any) -> bool:
     return start_model_fetch(settings, target, _attempt=attempts + 1) is not None
 
 
-def start_model_fetch(settings: Any, target: Any, *, _attempt: int = 1) -> threading.Thread | None:
+def _run_model_fetch(
+    settings: object,
+    device: str,
+    cache_dir: str | None,
+    *,
+    _attempt: int,
+) -> None:
+    """Fetch and load the pinned model in one background attempt, then publish it.
+
+    Sets ``target.rerank_model_dir`` only after a verified load, so recall never sees a
+    directory that cannot load. On a transient failure each waiting target is recorded for a
+    backoff-limited retry through :func:`retry_model_fetch_if_due`. Never raises.
+    """
+    global _fetch_thread
+
+    resolved_device = device  # replaced by the scorer's device once it has loaded
+
+    def fetch_and_load(force: bool) -> str:
+        nonlocal resolved_device
+        model_dir = fetch_pinned_model(
+            local_files_only=False, force_download=force, cache_dir=cache_dir)
+        scorer = load_reranker(model_dir, device)
+        resolved_device = str(getattr(scorer, "device", device))
+        return model_dir
+
+    log = logging.getLogger(__name__)
+    model_dir = ""
+    retryable = False
+    try:
+        try:
+            model_dir = fetch_and_load(False)
+        except RerankDigestMismatch as exc:
+            # A corrupt or tampered cached copy is never repaired by retrying from the
+            # cache: download once more over it, then give up (SEC-11).
+            log.warning("recall rerank cached model failed its pin, downloading again: %s", exc)
+            model_dir = fetch_and_load(True)
+    except RerankUnavailable as exc:
+        log.warning("recall rerank model unavailable, recall keeps the RRF floor: %s", exc)
+        retryable = not isinstance(exc, RerankDigestMismatch)  # a pin failure is final
+    except Exception as exc:  # never let a background fetch take the server down
+        log.warning("recall rerank model fetch failed (%s); recall keeps the RRF floor",
+                    type(exc).__name__)
+        retryable = True
+    with _FETCH_LOCK:
+        # Set only after a verified load, so recall never sees a dir that cannot load.
+        for waiting in _fetch_targets:
+            if model_dir:
+                waiting.rerank_model_dir = model_dir
+            elif retryable and _attempt < MAX_FETCH_ATTEMPTS:
+                # A transient failure must not disable rerank for the process: recall asks
+                # again through retry_model_fetch_if_due once the backoff has passed.
+                _fetch_retries[id(waiting)] = (
+                    _ref(waiting), settings, _attempt, _now() + FETCH_RETRY_BACKOFF_S * _attempt)
+        _fetch_targets.clear()
+        _fetch_thread = None
+    if model_dir:
+        log.info("recall rerank ready: %s on %s, %s", PINNED_REPO, resolved_device,
+                 threads_label(current_threads()))
+        mount = tmpfs_mount_for(model_dir)
+        if mount is not None:
+            log.warning(
+                "recall rerank model cache is on tmpfs (%s): every restart downloads it again; "
+                "set MENHIR_RECALL_RERANK_CACHE_DIR or HF_HOME to persistent storage", mount)
+
+
+def start_model_fetch(settings: Any, target: object, *, _attempt: int = 1) -> threading.Thread | None:
     """Long-running servers: fetch and load the pinned model in the background, then set
     ``target.rerank_model_dir`` so recall starts reranking. Boot never waits on the network;
     until then, and on any failure, recall keeps the RRF floor. Returns the thread, or None
@@ -604,63 +674,18 @@ def start_model_fetch(settings: Any, target: Any, *, _attempt: int = 1) -> threa
         return None
     device = str(getattr(settings, "recall_rerank_device", "auto"))
     cache_dir = cache_dir_for_settings(settings)
-    log = logging.getLogger(__name__)
-
-    resolved_device = device  # replaced by the scorer's device once it has loaded
-
-    def fetch_and_load(force: bool) -> str:
-        nonlocal resolved_device
-        model_dir = fetch_pinned_model(
-            local_files_only=False, force_download=force, cache_dir=cache_dir)
-        scorer = load_reranker(model_dir, device)
-        resolved_device = str(getattr(scorer, "device", device))
-        return model_dir
-
-    def run() -> None:
-        global _fetch_thread
-        model_dir = ""
-        retryable = False
-        try:
-            try:
-                model_dir = fetch_and_load(False)
-            except RerankDigestMismatch as exc:
-                # A corrupt or tampered cached copy is never repaired by retrying from the
-                # cache: download once more over it, then give up (SEC-11).
-                log.warning("recall rerank cached model failed its pin, downloading again: %s", exc)
-                model_dir = fetch_and_load(True)
-        except RerankUnavailable as exc:
-            log.warning("recall rerank model unavailable, recall keeps the RRF floor: %s", exc)
-            retryable = not isinstance(exc, RerankDigestMismatch)  # a pin failure is final
-        except Exception as exc:  # never let a background fetch take the server down
-            log.warning("recall rerank model fetch failed (%s); recall keeps the RRF floor",
-                        type(exc).__name__)
-            retryable = True
-        with _FETCH_LOCK:
-            # Set only after a verified load, so recall never sees a dir that cannot load.
-            for waiting in _fetch_targets:
-                if model_dir:
-                    waiting.rerank_model_dir = model_dir
-                elif retryable and _attempt < MAX_FETCH_ATTEMPTS:
-                    # A transient failure must not disable rerank for the process: recall asks
-                    # again through retry_model_fetch_if_due once the backoff has passed.
-                    _fetch_retries[id(waiting)] = (
-                        _ref(waiting), settings, _attempt, _now() + FETCH_RETRY_BACKOFF_S * _attempt)
-            _fetch_targets.clear()
-            _fetch_thread = None
-        if model_dir:
-            log.info("recall rerank ready: %s on %s, %s", PINNED_REPO, resolved_device,
-                     threads_label(current_threads()))
-            mount = tmpfs_mount_for(model_dir)
-            if mount is not None:
-                log.warning(
-                    "recall rerank model cache is on tmpfs (%s): every restart downloads it again; "
-                    "set MENHIR_RECALL_RERANK_CACHE_DIR or HF_HOME to persistent storage", mount)
 
     with _FETCH_LOCK:
         _fetch_targets.append(target)
         if _fetch_thread is not None:
             return _fetch_thread
-        thread = threading.Thread(target=run, name="menhir-rerank-fetch", daemon=True)
+        thread = threading.Thread(
+            target=_run_model_fetch,
+            args=(settings, device, cache_dir),
+            kwargs={"_attempt": _attempt},
+            name="menhir-rerank-fetch",
+            daemon=True,
+        )
         _fetch_thread = thread
         try:
             thread.start()
