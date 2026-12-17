@@ -22,6 +22,7 @@ from types import MappingProxyType
 from typing import Mapping, Protocol, runtime_checkable
 
 from menhir.domain.temporal_lens import TemporalLens
+from menhir.domain.temporal import RecallTemporalContext
 
 SCOPE_KEYS: tuple[str, ...] = ("repo", "branch", "project", "namespace")
 
@@ -72,6 +73,7 @@ class QueryContext:
     files: tuple[str, ...] = ()
     symbols: tuple[str, ...] = ()
     tests: tuple[str, ...] = ()
+    temporal: RecallTemporalContext | None = None
 
 
 @dataclass(frozen=True)

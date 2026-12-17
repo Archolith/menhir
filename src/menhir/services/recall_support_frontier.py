@@ -13,6 +13,7 @@ from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import WardenExecutionStatus, ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import FacetShadowRow, FacetShadowTrace
+from menhir.domain.temporal import RecallTemporalContext
 from menhir.infrastructure.telemetry import record_mcp_event
 from menhir.services.recall_policies import (
     _blend_oracle_order, _frontier_trace_enabled, _oracle_similarity,
@@ -94,6 +95,7 @@ class RecallFrontierMixin:
         warden_status: WardenExecutionStatus | None = None,
         rerank_results: dict[str, Any] | None = None,
         explain: dict[str, Any] | None = None,
+        temporal: RecallTemporalContext | None = None,
     ) -> tuple[list[ScoredMemory], str | None]:
         """Apply the ACTIVE frontier portions to the post-floor survivors.
 
@@ -115,12 +117,13 @@ class RecallFrontierMixin:
         """
         from menhir.domain.oracle_combiner import LogSpaceOracleCombiner
         from menhir.domain.oracles import CandidateMemory, QueryContext
-        from menhir.domain.temporal_intent import classify_temporal_intent, is_belief_time_query
+        from menhir.domain.temporal_intent import capture_recall_temporal
         from menhir.services.assertion_pipeline import AssertionPipeline
         from menhir.services.oracle_executor import OracleExecutor
         from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle
         from menhir.services.retrieval_oracles import default_oracles
 
+        temporal = temporal or capture_recall_temporal(query)
         combined = rerank_results is not None
         try:
             cmems = []
@@ -133,14 +136,12 @@ class RecallFrontierMixin:
                     s.retrieval_score_kind,
                 )
                 cmems.append(CandidateMemory(id=s.uuid, content=str(s.content or s.name or ""), metadata=md))
-            as_of_time = classify_temporal_intent(query).as_of
             qctx = QueryContext(
                 text=query,
                 namespace=namespace,
                 project=query_project,
                 files=query_files,
-                as_of_time=as_of_time,
-                as_of_world_only=bool(as_of_time) and not is_belief_time_query(query),
+                temporal=temporal,
             )
             executor = (
                 OracleExecutor(
@@ -256,6 +257,7 @@ class RecallFrontierMixin:
         uuids: list[str],
         metadata_by_uuid: dict[str, Any],
         *, warden_status: WardenExecutionStatus | None = None,
+        include_current_edge_projection: bool = True,
     ) -> None:
         """Merge DERIVED ``evidence_kinds`` and ``project`` into candidate metadata.
 
@@ -321,7 +323,9 @@ class RecallFrontierMixin:
                     if source_kind is not None:
                         kinds.add(source_kind)
                 work_proj = derive_work_artifact_projection(row.get("work_artifacts") or ())
-                edge_temporal = derive_edge_temporal_projection(row.get("fact_temporal"))
+                edge_temporal = (
+                    derive_edge_temporal_projection(row.get("fact_temporal")) if include_current_edge_projection else {}
+                )
                 meta = metadata_by_uuid.get(uuid)
                 if meta is not None:
                     seen.add(uuid)

@@ -11,6 +11,12 @@
 - `candidate_text` no longer repeats the text when name and content are the same.
 - `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
 
+## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
+
+- Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates return a validation error instead of defaulting to now.
+- Historical belief uses knowledge time separately from world validity, so a later correction does not erase what Menhir knew earlier. Invalid temporal rows cannot become current or push valid supporting rows out of the fact budget.
+- The opt-in, client-visible `future` warden label and fact role identify facts selected by an explicit future cutoff; these are never presented as current authority.
+
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.

@@ -30,7 +30,7 @@ from menhir.domain.oracles import (
 )
 from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
 from menhir.domain.scope import SCOPE_DIMENSIONS, MemoryScope, scope_conflict
-from menhir.domain.temporal import FactTemporal, TemporalRole, temporal_role
+from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
 from menhir.domain.truth.kinds import DEFAULT_EVIDENCE_KIND_REGISTRY
 
 
@@ -156,24 +156,16 @@ class TemporalOracle:
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         m = candidate.metadata
-        # A `superseded` flag with no explicit expired_at is treated as belief-expired
-        # (temporal_role keys on expired_at IS NOT NULL -> HISTORICAL).
-        expired_at = _s(m.get("expired_at"))
-        if expired_at is None and m.get("superseded"):
-            expired_at = "superseded"
-        fact = FactTemporal(
-            valid_at=_s(m.get("valid_at")), invalid_at=_s(m.get("invalid_at")),
-            created_at=_s(m.get("created_at")), expired_at=expired_at,
-        )
+        fact = temporal_fact_metadata(m)
         role = temporal_role(
-            fact,
-            as_of=query.as_of_time,
-            check_known_at=not query.as_of_world_only,
+            fact, as_of=query.as_of_time, check_known_at=not query.as_of_world_only, context=query.temporal,
         )
         directness = 1.0 if (fact.valid_at or fact.invalid_at or fact.expired_at or fact.created_at) else 0.5
         intent = query.intent
         meta = self.source_family
 
+        if role in (TemporalRole.INVALID_BOUNDS, TemporalRole.FUTURE):
+            return OracleResult.neutral(self.name, note=role.value)
         if role is TemporalRole.NOT_YET_KNOWN:
             return OracleResult(oracle=self.name, probability=1.0, confidence=1.0,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,

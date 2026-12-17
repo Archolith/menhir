@@ -5,6 +5,8 @@ Part of menhir.api.routes; handlers register on the shared router at import.
 
 from __future__ import annotations
 
+from menhir.domain.temporal import InvalidTemporalCutoff
+
 from fastapi import HTTPException, Query, Request
 from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.domain.recall import InvalidQueryPresetError
@@ -162,7 +164,7 @@ async def context(request: Request, body: ContextRequest) -> ContextResponse:
             namespace=_resolve_namespace(request, body.namespace),
             **context_kwargs,
         )
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ContextResponse(
         query=str(result.get("query") or body.query),

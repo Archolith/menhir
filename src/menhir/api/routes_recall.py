@@ -9,6 +9,7 @@ import asyncio
 from typing import Any, Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from .routes_support import (
@@ -78,7 +79,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
             namespace=resolved_namespace,
             **recall_kwargs,
         )
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _log_api_recall_query(body, result, resolved_namespace)
     return RecallResponse(
@@ -94,6 +95,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                     "Verify the source before asserting this memory as current truth."
                     if m.get("needs_review") is True else None
                 ),
+                warden_label=m.get("warden_label"),
                 status=m.get("status"),
                 artifact_status=m.get("artifact_status"),
                 superseded_by=m.get("superseded_by"),

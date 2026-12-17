@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from enum import Enum
 from typing import Any
 
@@ -94,6 +94,8 @@ class TemporalRole(str, Enum):
     EXPIRED_WORLD = "expired_world" # no longer true in the world (invalid_at passed)
     NOT_YET_KNOWN = "not_yet_known" # learned AFTER the as-of point (temporal leakage)
     UNKNOWN = "unknown"
+    INVALID_BOUNDS = "invalid_bounds"
+    FUTURE = "future"
 
 
 class TemporalQuery(str, Enum):
@@ -104,51 +106,106 @@ class TemporalQuery(str, Enum):
     AS_KNOWN_AT = "as_known_at"        # what menhir knew at known_as_of
 
 
-def is_current_belief(fact: FactTemporal) -> bool:
-    """A fact menhir still believes: its belief has not expired."""
-    return not fact.expired_at  # "" counts as absent, as in was_known_at (S3.3.3/F05)
+class InvalidTemporalCutoff(ValueError):
+    """A caller explicitly requested a cutoff that is not a valid ISO date/time."""
+
+
+def temporal_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_temporal_cutoff(value: str) -> datetime:
+    """UTC calendar dates include their entire day; explicit offsets remain intact."""
+    if not isinstance(value, str):
+        raise InvalidTemporalCutoff("Invalid temporal cutoff; use an ISO date or timestamp")
+    text = value.strip()
+    if len(text) == 10:
+        try:
+            return datetime.combine(date.fromisoformat(text), time.max, timezone.utc)
+        except ValueError:
+            pass
+    pivot = _parse(text)
+    if pivot is None:
+        raise InvalidTemporalCutoff("Invalid temporal cutoff; use an ISO date or timestamp")
+    return pivot
+
+
+@dataclass(frozen=True)
+class RecallTemporalContext:
+    """One immutable recall clock and, when provided, the explicit as-of cutoff."""
+
+    now: datetime
+    cutoff: datetime | None = None
+    world_only: bool = False
+    cutoff_text: str | None = None
+    knowledge_only: bool = False
+
+    @classmethod
+    def capture(cls, as_of: str | None = None, *, world_only: bool = False,
+                knowledge_only: bool = False, now: datetime | None = None) -> "RecallTemporalContext":
+        return cls(now if now is not None else temporal_now(),
+                   parse_temporal_cutoff(as_of) if as_of is not None else None, world_only, as_of,
+                   knowledge_only)
+
+    @property
+    def pivot(self) -> datetime:
+        return self.cutoff if self.cutoff is not None else self.now
+
+
+def temporal_fact_metadata(metadata: Mapping[str, Any]) -> FactTemporal:
+    def _read(name: str) -> str | None:
+        value = metadata.get(name)
+        return None if value is None else str(value)
+
+    expired = _read("expired_at")
+    if not expired and metadata.get("superseded"):
+        expired = "superseded"
+    return FactTemporal(_read("valid_at"), _read("invalid_at"), _read("created_at"), expired)
+
+
+def _bound(value: str | None) -> datetime | None:
+    if value is None or isinstance(value, str) and not value.strip():
+        return None
+    parsed = _parse(value)
+    if parsed is None:
+        raise ValueError("unparseable fact bound")
+    return parsed
+
+
+def is_current_belief(fact: FactTemporal, *, now: datetime | None = None) -> bool:
+    """No temporal contradiction to current belief; wholly undated legacy rows stay eligible."""
+    return temporal_role(fact, now=now) in (TemporalRole.CURRENT, TemporalRole.UNKNOWN)
 
 
 def is_valid_at(fact: FactTemporal, as_of: str) -> bool:
-    """World-time: the fact was true at ``as_of`` (valid_at <= as_of < invalid_at)."""
-    pivot = _parse(as_of)
-    if pivot is None:
+    """World-time only: valid_at <= as_of < invalid_at."""
+    pivot = parse_temporal_cutoff(as_of)
+    try:
+        start, end = _bound(fact.valid_at), _bound(fact.invalid_at)
+    except ValueError:
         return False
-    va, iv = _parse(fact.valid_at), _parse(fact.invalid_at)
-    if va is not None and va > pivot:
-        return False
-    if iv is not None and iv <= pivot:
-        return False
-    return True
+    return (start is None or start <= pivot) and (end is None or end > pivot)
 
 
 def was_known_at(fact: FactTemporal, known_as_of: str) -> bool:
-    """Belief-time: menhir knew the fact at ``known_as_of`` (created_at <= t < expired_at)."""
-    pivot = _parse(known_as_of)
-    if pivot is None:
+    """Knowledge-time only: created_at <= as_of < expired_at."""
+    pivot = parse_temporal_cutoff(known_as_of)
+    try:
+        learned, expired = _bound(fact.created_at), _bound(fact.expired_at)
+    except ValueError:
         return False
-    ca, ex = _parse(fact.created_at), _parse(fact.expired_at)
-    if ca is not None and ca > pivot:
-        return False
-    if ex is not None and ex <= pivot:
-        return False
-    return True
+    return (learned is None or learned <= pivot) and (expired is None or expired > pivot)
 
 
-def matches_query(fact: FactTemporal, query: TemporalQuery, *, as_of: str | None = None) -> bool:
-    """Deterministic recall filter for one temporal lens.
-
-    CURRENT_BELIEF needs no as_of. AS_OF_WORLD / AS_KNOWN_AT require an as_of pivot;
-    without one they fall back to current-belief (safe default — never leak history)."""
-    if query is TemporalQuery.CURRENT_BELIEF:
-        return is_current_belief(fact)
+def matches_query(fact: FactTemporal, query: TemporalQuery, *,
+                  as_of: str | None = None, now: datetime | None = None) -> bool:
     if as_of is None:
-        return is_current_belief(fact)
+        return is_current_belief(fact, now=now)
     if query is TemporalQuery.AS_OF_WORLD:
         return is_valid_at(fact, as_of)
     if query is TemporalQuery.AS_KNOWN_AT:
         return was_known_at(fact, as_of)
-    return is_current_belief(fact)
+    return temporal_role(fact, as_of=as_of, now=now) in (TemporalRole.CURRENT, TemporalRole.UNKNOWN)
 
 
 def temporal_role(
@@ -156,45 +213,54 @@ def temporal_role(
     *,
     as_of: str | None = None,
     check_known_at: bool = True,
+    now: datetime | None = None,
+    context: RecallTemporalContext | None = None,
 ) -> TemporalRole:
-    """Classify a fact's relation to the (optional) reference time, for display.
+    """Distinguish world validity from when the belief was learned or withdrawn.
 
-    Belief expiry dominates (HISTORICAL) — a superseded belief is historical regardless of
-    world validity. With an as_of pivot, world-time edges (not-yet-valid / expired-world)
-    are checked; when ``check_known_at`` is True (belief-time / default), facts learned
-    after ``as_of`` are flagged as ``NOT_YET_KNOWN`` (temporal leakage). World-time
-    queries ("what was true as of <date>") pass ``check_known_at=False`` so a fact valid
-    at ``as_of`` but learned later is not dropped."""
-    if fact.expired_at:
+    Retrospective world-time questions may use later evidence, but do not reassert a
+    currently withdrawn belief as valid. Historical belief uses its own cutoff for BOTH
+    learning and withdrawal; a later correction cannot erase what was known then.
+    """
+    ctx = context or RecallTemporalContext.capture(as_of, world_only=not check_known_at, now=now)
+    pivot = ctx.pivot
+    sentinel = isinstance(fact.expired_at, str) and fact.expired_at.strip().casefold() == "superseded"
+    try:
+        start = _bound(fact.valid_at)
+        # A world end may have been recorded by a later correction. Historical knowledge
+        # uses its own learned/withdrawn bounds and cannot retroactively consume that end.
+        end = None if ctx.knowledge_only else _bound(fact.invalid_at)
+        learned = None if ctx.world_only else _bound(fact.created_at)
+        expired = None if sentinel else _bound(fact.expired_at)
+    except ValueError:
+        return TemporalRole.INVALID_BOUNDS
+    if learned is not None and learned > min(pivot, ctx.now):
+        return TemporalRole.NOT_YET_KNOWN
+    if sentinel:
+        return TemporalRole.INVALID_BOUNDS if ctx.cutoff is not None and not ctx.world_only else TemporalRole.HISTORICAL
+    knowledge_pivot = ctx.now if ctx.world_only else pivot
+    if expired is not None and expired <= knowledge_pivot:
         return TemporalRole.HISTORICAL
-    if as_of is not None:
-        pivot = _parse(as_of)
-        if pivot is not None:
-            if check_known_at:
-                ca = _parse(fact.created_at)
-                if ca is not None and ca > pivot:
-                    return TemporalRole.NOT_YET_KNOWN  # learned after the as-of point
-            va = _parse(fact.valid_at)
-            if va is not None and va > pivot:
-                return TemporalRole.NOT_YET_VALID
-            iv = _parse(fact.invalid_at)
-            if iv is not None and iv <= pivot:
-                return TemporalRole.EXPIRED_WORLD
-    if fact.valid_at is None and fact.created_at is None:
-        return TemporalRole.UNKNOWN
-    return TemporalRole.CURRENT
+    if start is not None and start > pivot:
+        return TemporalRole.NOT_YET_VALID
+    if end is not None and end <= pivot:
+        return TemporalRole.EXPIRED_WORLD
+    if start is not None and start > ctx.now:
+        return TemporalRole.FUTURE
+    return TemporalRole.CURRENT if any((start, end, learned, expired)) else TemporalRole.UNKNOWN
 
 
-_FAR_FUTURE = "9999-12-31"
+_FAR_FUTURE = datetime.max.replace(tzinfo=timezone.utc)
 
 
-def world_time_key(fact: FactTemporal) -> tuple[str, str]:
+def world_time_key(fact: FactTemporal) -> tuple[tuple[bool, datetime], tuple[bool, datetime]]:
     """Sort key by world time (valid_at), then belief time (created_at); missing sorts last.
 
     Ordering keys on when a fact was TRUE, not when menhir learned it — so a memory
     ingested late still threads into its correct chronological place (Chronostratum Rung 3,
     ingestion-order independence)."""
-    return (fact.valid_at or _FAR_FUTURE, fact.created_at or _FAR_FUTURE)
+    valid, created = _parse(fact.valid_at), _parse(fact.created_at)
+    return (valid is None, valid or _FAR_FUTURE), (created is None, created or _FAR_FUTURE)
 
 
 def order_by_world_time(facts: list[tuple[str, FactTemporal]]) -> list[str]:
@@ -206,7 +272,10 @@ def order_by_world_time(facts: list[tuple[str, FactTemporal]]) -> list[str]:
     return [fid for fid, _ in sorted(facts, key=lambda pair: (*world_time_key(pair[1]), pair[0]))]
 
 
-def format_temporal_provenance(fact: FactTemporal, *, as_of: str | None = None) -> str:
+def format_temporal_provenance(
+    fact: FactTemporal, *, as_of: str | None = None, check_known_at: bool = True,
+    now: datetime | None = None,
+) -> str:
     """Render a fact's happened-time vs learned-time for the agent (Chronostratum Rung 1C).
 
     The point is to NOT flatten world-time and belief-time into one date:
@@ -231,7 +300,7 @@ def format_temporal_provenance(fact: FactTemporal, *, as_of: str | None = None) 
     if not parts:
         return "no temporal information"
     label = ", ".join(parts)
-    role = temporal_role(fact, as_of=as_of)
+    role = temporal_role(fact, as_of=as_of, check_known_at=check_known_at, now=now)
     return f"{label} [{role.value}]"
 
 
@@ -275,7 +344,7 @@ def derive_edge_temporal_projection(
                 break
             parsed_valid.append((dt, raw))
         if parsed_valid:
-            projected["valid_at"] = min(parsed_valid, key=lambda pair: pair[0])[1]
+            projected["valid_at"] = min(parsed_valid, key=lambda pair: (pair[0], pair[1]))[1]
 
     invalid_raws = [str(v) for v in (fact_temporal.get("invalid_ats") or ()) if v]
     if len(invalid_raws) == active:
@@ -287,6 +356,6 @@ def derive_edge_temporal_projection(
                 break
             parsed_invalid.append((dt, raw))
         if parsed_invalid:
-            projected["invalid_at"] = max(parsed_invalid, key=lambda pair: pair[0])[1]
+            projected["invalid_at"] = max(parsed_invalid, key=lambda pair: (pair[0], pair[1]))[1]
 
     return projected

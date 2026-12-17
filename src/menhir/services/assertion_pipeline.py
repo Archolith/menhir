@@ -28,6 +28,8 @@ from menhir.domain.intent_affinity import task_intents_to_lens
 from menhir.domain.oracles import CandidateMemory, OraclePacket, QueryContext
 from menhir.domain.query_intent import classify_intent
 from menhir.domain.scope import MemoryScope
+from menhir.domain.temporal import RecallTemporalContext, temporal_fact_metadata, temporal_role
+from menhir.domain.temporal_intent import capture_recall_temporal
 from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.warden import (
     ContradictionWarden,
@@ -37,6 +39,7 @@ from menhir.domain.warden import (
     WardenChain,
     WardenContext,
     WardenDecision,
+    temporal_assertion_verdict,
 )
 from menhir.services.oracle_executor import OracleExecutor
 from menhir.services.retrieval_oracles import default_oracles
@@ -112,6 +115,14 @@ class AssertionPipeline:
 
     async def run(self, query: QueryContext, candidates: list[CandidateMemory]) -> AssertionOutcome:
         query = self._resolve_intent(query)
+        if query.temporal is None:
+            temporal = (
+                RecallTemporalContext.capture(
+                    query.as_of_time, world_only=query.as_of_world_only, knowledge_only=not query.as_of_world_only,
+                )
+                if query.as_of_time is not None else capture_recall_temporal(query.text)
+            )
+            query = replace(query, temporal=temporal)
         grouped = await self.executor.evaluate(query, candidates)
         # The executor keys by candidate id; the combiner breaks score ties by incoming order.
         # Re-key in the caller's order so ties (and an all-neutral oracle outage) keep the
@@ -134,6 +145,7 @@ class AssertionPipeline:
                 candidate_id=cid, intent=intent,
                 query_scope=q_scope, candidate_scope=_candidate_scope(candidate),
                 oracle_packet=packet,
+                temporal_role=temporal_role(temporal_fact_metadata(candidate.metadata), context=query.temporal),
                 recorded_conflict=(bool(candidate.metadata.get("conflict_group_id"))
                                    and candidate.metadata.get("conflict_status") == "unresolved"),
                 pending_conflict=(bool(candidate.metadata.get("conflict_group_id"))
@@ -141,6 +153,10 @@ class AssertionPipeline:
                 unsettled_conflict=candidate.metadata.get("conflict_status") == "auto-resolved",
             )
             verdict = self.chain.evaluate(ctx)
+            temporal_verdict = temporal_assertion_verdict(ctx.temporal_role, intent)
+            if temporal_verdict is not None and verdict.decision is not WardenDecision.REFUSE:
+                if temporal_verdict.decision is WardenDecision.REFUSE or verdict.label is None:
+                    verdict = replace(temporal_verdict, factor=verdict.factor)
             result = AdmissionResult(
                 candidate_id=cid, rank=rank,
                 score=round(packet.combined_probability * verdict.factor, 6),
