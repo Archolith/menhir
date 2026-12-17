@@ -61,6 +61,31 @@ ruff check --select F811,F821,ASYNC src/menhir/changed.py tests/test_changed.py
 The repository has deliberately scoped lint gates and historical baseline findings. Do not turn an
 unrelated whole-repository cleanup into part of an ordinary change.
 
+### Namespace binding check (E3 Phase 1)
+
+Run `python -m pytest -q tests/test_namespace_assignment_discipline.py` when
+changing Python namespace bindings in the episode-stamping or View-write
+repository modules. The normal offline CI lane runs this test without an
+opt-in. The census includes new files under those two module prefixes. It
+checks literal property/parameter bindings and recognized local assignments,
+and follows unchanged names from a single preceding canonical helper binding.
+A conditional expression must have the verified role on both sides. Ambiguous
+bindings and literal helper mutations do not prove provenance. The census
+distinguishes logical namespace, stamped property, partition and group-list
+roles. A new fence-key binding requires separate review; changing a lock
+key is not part of this check.
+
+The [Phase 1 baseline](../../tests/data/namespace_assignment_phase1_baseline.json)
+records the reviewed expressions, syntactic origins, literal map fingerprints,
+immediate assignment/call context and counts, with a removal gate for each
+entry. Line numbers are not part of the identity. This is not an allowlist for a
+file or a claim that old sites are safe to change. A new occurrence or stale
+entry fails. The census does not check runtime query text, dynamically built
+maps or splats, arbitrary DTOs, function parameter defaults as binding targets,
+cross-function dataflow, all Python scopes or writers outside these module
+families. This is not full E3 or an isolation proof. Expand the census
+and verify actual Neo4j, FalkorDB and SQLite bindings before writer cutover.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:

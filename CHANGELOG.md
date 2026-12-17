@@ -19,6 +19,10 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-17 - Guard selected namespace bindings in offline CI
+
+- Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
+
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
 - Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.
