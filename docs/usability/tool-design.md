@@ -101,7 +101,7 @@ endpoint docstring follows it in the registered description and carries the argu
 - `.agent/mcp-tools.yaml`: the tool's group.
 - `.agent/tasks-mcp.md`: when an agent should pick it.
 - `README.md` "Selected MCP tools": if it is part of the everyday set.
-- `CHANGELOG.md`: if users would notice.
+- A `changelog.d/` fragment (not a `CHANGELOG.md` edit): if users would notice.
 
 ## Already checked at startup
 

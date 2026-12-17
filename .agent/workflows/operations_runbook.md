@@ -92,6 +92,47 @@ a dead PID prove this without an attestation. `resolve` takes the reconciliation
 pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure:
 complete a partial erasure with live replay instead. Rows with no owner token need direct repair.
 
+
+## Default-silo recovery rehearsal (disposable Neo4j Community)
+
+Run from the checkout on a dedicated disposable Linux fixture host, not a shared or
+production Docker daemon. The command uses its local Unix socket and an empty Docker client
+configuration, ignoring the selected Docker context. Do not substitute a remote context
+if the local socket is unavailable. The exact Neo4j Community base image pinned in
+[the Neo4j Dockerfile](../../deploy/neo4j-base.Dockerfile) must already be present on that
+fixture host. The container uses no host data mounts, published ports, existing database,
+credentials, or production configuration.
+
+```bash
+(
+  set -eu
+  docker_config=$(mktemp -d)
+  trap 'rmdir -- "$docker_config"' EXIT
+  image=neo4j@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
+  env -u DOCKER_HOST -u DOCKER_CONTEXT docker --config "$docker_config" \
+    --host unix:///var/run/docker.sock run --rm --pull=never --init --network=none \
+    --hostname localhost --user neo4j --cap-drop=ALL --security-opt=no-new-privileges \
+    --tmpfs /data --tmpfs /logs --entrypoint bash \
+    -i "$image" -s < tests/infrastructure/neo4j_stage0_restore_rehearsal.sh
+)
+```
+
+This is a standalone test, not part of the pytest or shared Neo4j CI lanes. It creates,
+stops, dumps and restores only its own synthetic user database. It verifies exact scopes,
+constraints, provenance and retry state; reopens the first restore after saving a claimed row;
+checks native no-overwrite refusal; and loads a second fresh target for rollback. A
+receipt ending in `result=passed` records the fixture scope, engine version, UTC freeze time
+and SHA-256 checksums for the dump, source store and manifest. Keep the reviewed commit with
+the receipt. No fixture files need to leave the container.
+
+[Offline dump](https://neo4j.com/docs/operations-manual/current/backup-restore/offline-backup/)
+and [load](https://neo4j.com/docs/operations-manual/current/backup-restore/restore-dump/) test
+Community's offline path only. This uses the upstream base image, not a verified deployed
+image or Enterprise online backup, and does not cover system data, configuration, other
+stores, Menhir services, or crash and power-loss recovery. A synthetic receipt does not
+replace a separately authorized restore of the real frozen generation on a fenced clone.
+
+
 ## Projection work held after an upgrade
 
 When a registered projection extension moves to a new definition version, pending work queued under

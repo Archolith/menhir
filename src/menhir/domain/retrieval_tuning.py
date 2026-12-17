@@ -21,6 +21,10 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+class KeywordOnlyEntityHits(list[tuple[str, str, float]]):
+    """Legacy search rows tagged internally when only the lexical lane was available."""
+
+
 class CandidateSource(str, Enum):
     """Where a recall candidate came from.
 

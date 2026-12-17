@@ -1,6 +1,10 @@
 ## 2026-12-17 - Stabilize the Windows recall-query ownership check
 
 - Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
+## 2026-12-17 - Test: rehearse independent SQLite sidecar restores
+
+- Added offline coverage for restoring committed WAL data and excluding uncommitted changes in the synthetic telemetry/pending-action database and the separate paid-run journal.
+- Checks verify two fresh restores per file without schema initialization or replay, and reject incomplete or damaged fixture evidence. This is not a coordinated migration backup.
 ## 2026-12-17 - Check consolidation discovery scope without running workers
 
 - Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
@@ -15,6 +19,9 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
+
+- A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
 ## 2026-12-17 - Trace episode stamp parameters on both graph engines
 
 - Exercise the existing Neo4j and embedded FalkorDBLite node stamps with a default alias, explicit internal empty, named namespace and omitted scope. Verify selected IDs, persisted stamps and unchanged partition keys without changing the writer.
@@ -61,6 +68,9 @@
 
 - Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
 
+## 2026-12-17 - Guard episode embedding namespace bindings in offline CI
+
+- Check the episode embedding query maps and Falkor handoffs, keeping the caller's backfill scope and re-embed fence list separate. The owner has no exemptions. Runtime behavior and storage are unchanged.
 ## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
 
 - Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.

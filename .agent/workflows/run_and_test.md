@@ -107,6 +107,31 @@ call and visible producer uses (including enclosing branch syntax), and gives
 a removal gate for each. Run Phase 1 independently; a new diagnostic may not
 be hidden by editing either baseline.
 
+### Episode embedding namespace contracts (E3 owner expansion)
+
+Run `python -m pytest -q tests/test_episode_embedding_namespace_contracts.py`.
+The census covers `episode_lifecycle_embedding*.py`, including new files in
+that family, with **zero exceptions**. It checks the Python parameter maps for
+embedding backfill, re-embed listings and queue-status queries, plus the three
+named Falkor forwarding calls in that owner. The backfill scope map must
+come from `tenant_scope_params` with the original caller scope (including
+`None`). The re-embed/queue `namespaces` list is a separate fence-key input:
+pass the caller's list or a direct built-in `list(...)` copy, not the
+alias-expanded tenant scope. Named Falkor handoffs must explicitly bind
+their required scope. A rebound caller parameter does not establish
+provenance, including bindings made by unpacking or a loop/with target.
+These checks inspect the bindings, not whether every query needs one, list
+contents or in-place mutation, Cypher, runtime dispatch, or an aliased
+forwarding call.
+
+The Falkor helper implementations in
+`falkor_backend/_correlation_and_episodes_cypher.py` are not scanned by this
+owner check. Neither are the other lifecycle owners (processing, pending,
+ready, evidence, claim, self, twins and core), episode maintenance,
+projection-queue reads or embedding workers. Existing stamping and View
+checks keep their separate baselines. These are coverage boundaries, not
+exemptions for future diagnostics; full E3 remains a separate rollout gate.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:
@@ -292,6 +317,37 @@ Residual risk: <untested boundary, flaky test, unavailable dependency, or none k
 
 For documentation-only work, explicitly say why pytest was unnecessary and report the document or
 artifact checks that replaced it.
+
+## Offline default-silo SQLite restore evidence
+
+`python -m pytest -q tests/infrastructure/test_default_silo_sqlite_restore.py` is the Stage 0
+fixture check for two **independent** SQLite files: the telemetry sidecar that also holds deferred
+actions, and the per-run paid-answer/rebuild journal. It backs up each file through SQLite with
+committed writes still in its WAL and an uncommitted transaction open. It checks each frozen
+artifact before restoring it twice to fresh paths. Verification includes file SHA-256, SQLite/schema
+version markers, exact schema/index/trigger SQL, integrity and foreign-key checks, and exact ordered
+values for selected tables. The primary database and WAL are unchanged by capture. Restored files
+are inspected with query-only SQLite connections; no application constructor can run schema
+initialization or repair against them.
+
+The fixtures preserve pending action retry status and lineage keys, session receipt metadata,
+separate default-spelling and named namespace floors, denylist membership, and the paid journal's
+answer bytes, spend and plan positions, hash and erase marker. They do not assign namespace
+ownership to rows that do not carry it or normalize any stored spelling. The tests block Python
+network calls and new threads and restrict SQLite connections to pytest's temporary directory.
+They never start Menhir services or resume an action, erase, replay, paid call or outbound delivery.
+
+Negative cases check only the fixture restore helper: it refuses an existing destination, a
+missing artifact, an incomplete in-memory receipt, mismatched file bytes or logical state, and a
+non-SQLite file. These refusals leave the fixture directory and its file contents unchanged. The
+fixture receipt is not a durable recovery manifest.
+
+This is not a production backup, a deployed backup-wrapper exercise, a schema-upgrade test, or a
+cross-store restore proof. These files are captured independently with no common cutoff and no
+graph, secondary sidecar, deployment configuration, or external checkpoint. The production gate
+still requires a separately approved drained generation, an exhaustive deployment-specific store
+inventory and manifest, and coordinated verification in an isolated matching environment before
+any writer or migration is activated.
 
 ## Service checks
 
