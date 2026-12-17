@@ -224,3 +224,30 @@ artifact checks that replaced it.
 `python smoke_test.py` checks configured connectivity. `python -m menhir.main` performs dependency
 checks for Neo4j plus the configured Graphiti extraction and embedding backends. These are operator
 or integration checks, not substitutes for focused regression tests.
+
+## Offline default-silo Stage 3 preimage fixture
+
+`python -m pytest -q tests/infrastructure/test_default_silo_stage3_preimage.py` checks
+the evidence needed to compare an ordinary graph row cohort to a frozen preimage.
+The harness receives synthetic ownership decisions and stable keys. It checks each
+present physical scope field independently against fixed fixture spellings,
+without using the live read policy. It refuses unsupported ordinary fixture
+owners or unresolved structure markers, missing or competing ownership,
+ambiguous stored scope, and missing or duplicate keys. It records scanner and
+structural rows as exclusions, not default candidates.
+
+The source supplies consecutive ordinals in stable-ID order. Reordering rows
+fails; reordering distinct unaffected fields within a row does not. Exact
+counts, physical stamp/group pairs (including absence), ordinals, and
+unaffected-field hashes per row are retained in the in-memory fixture receipt. Changing a named scope, swapping the two default spellings between
+rows, or changing an excluded row can fail verification even if aggregate
+logical counts still match. The test does not open a store, compute updates,
+persist a manifest, execute a rollback, or authorize migrating any row.
+
+To use this as a real preflight, first review the writer/label/subtype allowlist
+and the independent evidence that proves each ambiguous row's ownership. An
+unclassified row blocks the pass. A deployment-bound manifest and external
+journal must separately bind the drained generation, rollback backup, real
+stable keys, and checkpoint and reconciliation rules. This fixture does not
+choose them. The older one-shot namespace script's broad NULL fill is not
+evidence of ownership and is not part of this rehearsal.

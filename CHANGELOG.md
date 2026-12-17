@@ -59,6 +59,10 @@
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
 - This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
 
+## 2026-12-17 - Test: verify synthetic Stage 3 namespace preimages
+
+- Compare frozen cohort counts, raw spellings, ordinals and hashes without deriving production ownership or executing a migration.
+
 ## 2026-12-16 - Fix: S3 C21 feedback input validation
 
 - Recall ratings refuse invalid scores and explicitly blank receipt IDs before writing. Padded tokens are normalized without falling back to implicit rating.
