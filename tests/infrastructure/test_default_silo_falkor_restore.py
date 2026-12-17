@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from click import unstyle
 from click.testing import Result
 import pytest
 from typer.testing import CliRunner
@@ -135,7 +136,7 @@ def test_frozen_falkor_backup_restores_populated_default_silo_and_pending_work(t
         assert _relationships(restored) == baseline_edges
 
     unattested = restore(interrupted_path, attest_offline=False)
-    assert unattested.exit_code == 2 and "--from-rdb requires --offline-snapshot" in unattested.output
+    assert unattested.exit_code == 2 and "--from-rdb requires --offline-snapshot" in unstyle(unattested.output)
     assert not interrupted_path.exists()
 
     result = restore(interrupted_path)
@@ -170,7 +171,7 @@ def test_frozen_falkor_backup_restores_populated_default_silo_and_pending_work(t
 
     interrupted_digest = _sha256(interrupted_path)
     refused = restore(interrupted_path)
-    assert refused.exit_code == 2 and "the destination RDB already exists" in refused.output
+    assert refused.exit_code == 2 and "the destination RDB already exists" in unstyle(refused.output)
     assert _sha256(interrupted_path) == interrupted_digest
 
     result = restore(rolled_back_path)
