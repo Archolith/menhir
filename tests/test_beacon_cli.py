@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from menhir.cli import beacon as cli_module
 from menhir.cli.beacon import beacon_app
+from menhir.infrastructure.falkor import FalkorStoreBusy
 from menhir.services import beacon_generation as generation_module
 from menhir.services.beacon_compat import BeaconCompatError
 from menhir.services.beacon_generation import BeaconGenerationError
@@ -56,8 +57,9 @@ def cli(monkeypatch: pytest.MonkeyPatch):
         BeaconGenerationError("project index is stale for the current checkout; re-ingest first: proj"),
         BeaconCompatError("beacon subprocess failed (2): build_no_canonical_docs"),
         OSError(30, "Read-only file system"),
+        FalkorStoreBusy("the embedded graph is held by another process"),
     ],
-    ids=["stale-index", "beacon-failure", "os-error"],
+    ids=["stale-index", "beacon-failure", "os-error", "store-busy"],
 )
 def test_expected_refusal_is_one_line_and_exit_2(cli, error) -> None:
     result, neo4j = cli(error)
