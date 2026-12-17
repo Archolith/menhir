@@ -37,12 +37,11 @@ async def _recall(backend, namespace="pfcc"):
 async def test_empty_recall_reports_enriching_pending_and_session_counts() -> None:
     backend = _backend([], {"enriching_count": 3, "pending_count": 1, "session_count": 5})
     payload = await _recall(backend)
-    hint = payload["memory_state_hint"]
-    assert "3 memories are still enriching" in hint
-    assert "1 pending" in hint
-    assert "5 session-scope memories are not yet consolidated" in hint
-    assert "included in recall" not in hint  # false across sessions (session-scope is caller-relative)
-    assert "Source memories" not in hint
+    assert payload["items"] == []
+    assert payload["memory_state_hint"] == (
+        "No ranked results. In this namespace, 3 memories are still enriching, 1 pending."
+        " Namespace-wide session-scope total: 5."
+    )
     backend.fetch_memory_overview.assert_awaited_once_with(namespace="pfcc")
 
 
@@ -52,8 +51,10 @@ async def test_hint_points_at_source_memories_when_the_response_has_them() -> No
         [], {"enriching_count": 1}, source_memories=[{"content": "raw", "uuid": "e"}]
     )
     hint = (await _recall(backend))["memory_state_hint"]
-    assert "1 memory is still enriching" in hint
-    assert "Source memories below may already answer." in hint
+    assert hint == (
+        "No ranked results. In this namespace, 1 memory is still enriching."
+        " Source memories below may already answer."
+    )
 
 
 @pytest.mark.asyncio

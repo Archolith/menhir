@@ -283,7 +283,7 @@ class RecallMemoriesTool(BaseJsonTool):
         if elapsed_since_last_access is not None:
             payload["elapsed_since_last_access"] = elapsed_since_last_access
         if not payload["items"]:
-            # #1109: say why the ranked list is empty (enriching / pending / unconsolidated).
+            # #1109: report namespace counts without claiming why this recall is empty.
             state_hint = await memory_state_hint(
                 backend, namespace, has_source_memories=bool(payload.get("source_memories"))
             )
