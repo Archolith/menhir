@@ -212,7 +212,35 @@ def test_guard_picks_the_identity_whose_root_matches_exactly(tmp_path: Path) -> 
 
     assert guard["project_id"] == "pid-1"
     assert guard["ambiguous"] is False
-    assert "LIMIT 1" not in neo4j.execute.call_args.args[0]
+    query = neo4j.execute.call_args.args[0]
+    assert "LIMIT" not in query.upper()  # no prefilter limit: every same-named row is seen
+
+
+def test_guard_sees_a_matching_row_past_the_fiftieth_same_named_project(
+    tmp_path: Path,
+) -> None:
+    here = tmp_path / "here"
+    roots = [str(tmp_path / f"elsewhere-{i}") for i in range(50)] + [str(here)]
+    neo4j = MagicMock()
+    neo4j.execute.return_value = _guard_rows(*roots)
+    writer = StructureGraphWriter(neo4j=neo4j)
+
+    guard = writer.get_beacon_evidence_guard("shop", root_path=str(here))
+
+    assert guard["project_id"] == "pid-50"
+    assert guard["ambiguous"] is False
+
+
+def test_guard_sees_a_duplicate_past_the_fiftieth_same_named_project(tmp_path: Path) -> None:
+    here = tmp_path / "here"
+    roots = [str(tmp_path / f"elsewhere-{i}") for i in range(50)] + [str(here), str(here)]
+    neo4j = MagicMock()
+    neo4j.execute.return_value = _guard_rows(*roots)
+    writer = StructureGraphWriter(neo4j=neo4j)
+
+    guard = writer.get_beacon_evidence_guard("shop", root_path=str(here))
+
+    assert guard == {"project_known": True, "ambiguous": True}
 
 
 def test_guard_without_a_root_refuses_to_guess_between_same_named_projects() -> None:
@@ -282,7 +310,11 @@ def test_repository_listing_and_by_id_guard_apply_the_bound_rule() -> None:
     neo4j.execute.return_value = []
     writer = StructureGraphWriter(neo4j=neo4j)
     writer.list_indexed_repositories()
-    assert "coalesce(p.state, 'bound') = 'bound'" in neo4j.execute.call_args.args[0]
+    listing = neo4j.execute.call_args.args[0]
+    assert "coalesce(p.state, 'bound') = 'bound'" in listing
+    # A project with no identity is not listed: the identity is required, not optional.
+    assert "OPTIONAL MATCH (p:ProjectIdentity" not in listing
+    assert "p IS NULL" not in listing
     writer.get_beacon_evidence_guard_by_id("pid-A")
     assert "coalesce(p.state, 'bound') AS identity_state" in neo4j.execute.call_args.args[0]
 
@@ -504,7 +536,11 @@ def test_dump_evidence_is_not_exported_but_still_importable() -> None:
 
 @pytest.fixture
 def two_same_named_projects(test_neo4j_repo):
-    """Two identities, one display name; one superseded; one document-ingest node."""
+    """Two identities, one display name; one superseded; one document-ingest node.
+
+    Also an orphan project with the same origin and no identity: it must not be listed, so
+    ``pid-A`` stays the only lookup for that origin.
+    """
     test_neo4j_repo.execute(
         """
         CREATE (pa:ProjectIdentity {project_id: 'pid-A', state: 'bound', active_writers: []})
@@ -527,6 +563,10 @@ def two_same_named_projects(test_neo4j_repo):
         CREATE (di:Entity {structure_project: 'shop', structure_project_id: 'pid-A',
                            structure_role: 'document', structure_path: 'doc:notes',
                            name: 'notes', source: 'document-ingest'})
+        CREATE (o:Entity {structure_project: 'orphan-shop', structure_project_id: 'pid-orphan',
+                          structure_role: 'project', structure_path: '', stack: 'python',
+                          content: 'O', indexed_description: 'Orphan shop', root_path: '/o/shop',
+                          indexed_repository: 'https://git.example.com/org/shop.git'})
         CREATE (fa)-[:IMPORTS]->(fa)
         """
     )

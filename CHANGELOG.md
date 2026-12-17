@@ -1,7 +1,7 @@
 ## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
 
-- Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`.
-- Evidence and the repository lookup are served only for a bound identity; superseded or conflicted identities are refused (or left out of the lookup) instead of causing "ambiguous repository".
+- Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`, and reads every same-named row: the old `LIMIT 50` could hide the real match or a duplicate.
+- Evidence and the repository lookup are served only for a bound identity; superseded or conflicted identities are refused (or left out of the lookup) instead of causing "ambiguous repository". The repository lookup now requires the identity, so a project without one is not listed and cannot make a real repository look ambiguous.
 - `capture_evidence` and the entity counts leave out `document-ingest` nodes. The provider fence also covers `name` and `root_path`, and an active-writer refusal names each writer and its age. Writers are not expired or reaped.
 - `read_git_state` runs git through `git_binding`'s hardened invocation. A git failure or timeout raises `GitStateError` and refuses, and only a real unborn HEAD reads as empty.
 - `normalize_repository` handles `git@host:/org/repo`. Both evidence versions derive `primary_language` the same way, and an empty `indexed_repository` is refused.

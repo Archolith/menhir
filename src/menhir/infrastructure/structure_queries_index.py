@@ -201,7 +201,6 @@ class IndexMixin:
                    coalesce(p.last_structure_writer_id, '') AS writer_revision,
                    coalesce(p.bound_host, '') AS bound_host,
                    coalesce(p.state, 'bound') AS identity_state
-            LIMIT 50
             """,
             {"name": project_name},
         )
@@ -263,9 +262,8 @@ class IndexMixin:
             """
             MATCH (n:Entity {structure_role: 'project'})
             WHERE n.structure_project_id IS NOT NULL AND n.indexed_repository IS NOT NULL
-            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
-            WITH n, p
-            WHERE p IS NULL OR coalesce(p.state, 'bound') = 'bound'
+            MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            WHERE coalesce(p.state, 'bound') = 'bound'
             RETURN n.structure_project_id AS project_id, n.structure_project AS name,
                    n.root_path AS root_path, n.indexed_repository AS repository
             """,
