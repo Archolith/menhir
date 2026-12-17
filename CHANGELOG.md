@@ -1,3 +1,6 @@
+## 2026-12-17 - Check consolidation discovery scope without running workers
+
+- Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
 ## 2026-12-17 - Prepare a read-only scalar View identity preflight
 
 - Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
