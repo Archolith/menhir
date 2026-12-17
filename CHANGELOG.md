@@ -1,3 +1,8 @@
+## 2026-12-17 - Prepare a read-only scalar View identity preflight
+
+- Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
+
+
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 
 - Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
