@@ -62,6 +62,9 @@
 
 - Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
 
+## 2026-12-17 - Guard episode embedding namespace bindings in offline CI
+
+- Check the episode embedding query maps and Falkor handoffs, keeping the caller's backfill scope and re-embed fence list separate. The owner has no exemptions. Runtime behavior and storage are unchanged.
 ## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
 
 - Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.

@@ -107,6 +107,31 @@ call and visible producer uses (including enclosing branch syntax), and gives
 a removal gate for each. Run Phase 1 independently; a new diagnostic may not
 be hidden by editing either baseline.
 
+### Episode embedding namespace contracts (E3 owner expansion)
+
+Run `python -m pytest -q tests/test_episode_embedding_namespace_contracts.py`.
+The census covers `episode_lifecycle_embedding*.py`, including new files in
+that family, with **zero exceptions**. It checks the Python parameter maps for
+embedding backfill, re-embed listings and queue-status queries, plus the three
+named Falkor forwarding calls in that owner. The backfill scope map must
+come from `tenant_scope_params` with the original caller scope (including
+`None`). The re-embed/queue `namespaces` list is a separate fence-key input:
+pass the caller's list or a direct built-in `list(...)` copy, not the
+alias-expanded tenant scope. Named Falkor handoffs must explicitly bind
+their required scope. A rebound caller parameter does not establish
+provenance, including bindings made by unpacking or a loop/with target.
+These checks inspect the bindings, not whether every query needs one, list
+contents or in-place mutation, Cypher, runtime dispatch, or an aliased
+forwarding call.
+
+The Falkor helper implementations in
+`falkor_backend/_correlation_and_episodes_cypher.py` are not scanned by this
+owner check. Neither are the other lifecycle owners (processing, pending,
+ready, evidence, claim, self, twins and core), episode maintenance,
+projection-queue reads or embedding workers. Existing stamping and View
+checks keep their separate baselines. These are coverage boundaries, not
+exemptions for future diagnostics; full E3 remains a separate rollout gate.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:
