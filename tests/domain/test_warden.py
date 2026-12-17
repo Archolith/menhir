@@ -133,3 +133,23 @@ def test_contradiction_admits_when_no_contradiction() -> None:
     w = ContradictionWarden()
     v = w.evaluate(WardenContext(candidate_id="m1", intent=QueryIntent.CURRENT))
     assert v.decision is WardenDecision.ADMIT
+
+
+def test_only_affirmative_oracle_conflict_can_refuse_but_mandatory_blocks_remain():
+    from menhir.domain.warden import OracleAdmissionWarden
+
+    results = [
+        OracleResult("failed", 1.0, failed=True, target=OracleTarget.CONFLICT,
+                     polarity=OraclePolarity.CONTRADICT),
+        OracleResult("uncertain", 1.0, confidence=0.0, target=OracleTarget.CURRENTNESS,
+                     polarity=OraclePolarity.CONTRADICT),
+    ]
+    packet = OraclePacket("c", results, {}, 0.5, 1.0)
+    ctx = WardenContext("c", oracle_packet=packet)
+    assert OracleAdmissionWarden().evaluate(ctx).decision is WardenDecision.ADMIT
+    assert ContradictionWarden().evaluate(ctx).decision is WardenDecision.ADMIT
+    ctx = WardenContext("c", oracle_packet=packet, recorded_conflict=True)
+    assert ContradictionWarden().evaluate(ctx).decision is WardenDecision.REFUSE
+    for blocked in (1.0, float("nan"), float("inf")):
+        packet.role_logits["blocked"] = blocked
+        assert OracleAdmissionWarden().evaluate(ctx).decision is WardenDecision.REFUSE

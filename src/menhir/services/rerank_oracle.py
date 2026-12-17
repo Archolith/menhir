@@ -20,6 +20,7 @@ from menhir.domain.oracles import (
     OracleResult,
     OracleTarget,
     QueryContext,
+    calibrated_rerank_logit,
 )
 from menhir.services.cross_encoder_rerank import rerank_scores, sigmoid
 
@@ -45,13 +46,14 @@ def rerank_candidate(uuid: str, name: str | None, summary: str | None, content: 
 
 def logits_of(results: dict[str, OracleResult]) -> dict[str, float]:
     """``{id: logit}`` for the candidates the oracle scored (finite logits only)."""
-    return {cid: r.log_odds for cid, r in results.items() if r.log_odds is not None}
+    return {cid: logit for cid, row in results.items() if (logit := calibrated_rerank_logit(row)) is not None}
 
 
 class CrossEncoderRerankOracle:
     """Batch relevance oracle over the local ONNX cross-encoder."""
 
     name = RERANK_ORACLE_NAME
+    source_family = RERANK_SOURCE_FAMILY
 
     def __init__(self, *, model_dir: str, device: str, top_n: int, loader: Any = None) -> None:
         self.model_dir = model_dir
@@ -78,9 +80,9 @@ class CrossEncoderRerankOracle:
         for c in candidates:
             logit = logits.get(c.id)
             if logit is None:
-                results[c.id] = OracleResult.neutral(self.name, note="past rerank_top_n")
+                results[c.id] = OracleResult.neutral(self.name, note="past rerank_top_n", source_family=self.source_family)
             elif not math.isfinite(logit):
-                results[c.id] = OracleResult.neutral(self.name, note="non-finite rerank logit")
+                results[c.id] = OracleResult.neutral(self.name, note="non-finite rerank logit", source_family=self.source_family)
             else:
                 results[c.id] = OracleResult(
                     oracle=self.name, probability=sigmoid(logit), polarity=OraclePolarity.SUPPORT,
@@ -103,6 +105,8 @@ class PrecomputedBatchOracle:
 
     def __init__(self, name: str, results: dict[str, OracleResult]) -> None:
         self.name = name
+        families = {result.source_family for result in results.values()}
+        self.source_family = next(iter(families)) if len(families) == 1 else name
         self._results = dict(results)
 
     async def evaluate_batch(

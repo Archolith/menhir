@@ -117,7 +117,7 @@ class RecallFrontierMixin:
         from menhir.domain.temporal_intent import classify_temporal_intent, is_belief_time_query
         from menhir.services.assertion_pipeline import AssertionPipeline
         from menhir.services.oracle_executor import OracleExecutor
-        from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle
+        from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle, logits_of
         from menhir.services.retrieval_oracles import default_oracles
 
         combined = rerank_results is not None
@@ -174,9 +174,7 @@ class RecallFrontierMixin:
                 # Head (rerank-scored) before tail whatever the weights; combiner rank inside each.
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 incoming = {s.uuid: i for i, s in enumerate(scored)}
-                scored_ids = {
-                    cid for cid, r in rerank_results.items() if getattr(r, "log_odds", None) is not None
-                }
+                scored_ids = logits_of(rerank_results)
                 result = sorted(
                     scored,
                     key=lambda s: (

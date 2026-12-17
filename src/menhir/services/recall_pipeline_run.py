@@ -1559,7 +1559,7 @@ async def _run_recall(
             ],
         )
         if rerank_results is not None:
-            rerank = logits_of(rerank_results)
+            rerank = logits_of(rerank_results) or None
         _t_phases["rerank"] = int((perf_counter() - _t) * 1000)
     # The strategy that actually ordered this recall: without rerank logits every strategy
     # runs as oracle_only (floor + residual blend), as it did before strategies existed.
