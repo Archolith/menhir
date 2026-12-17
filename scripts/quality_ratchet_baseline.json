@@ -504,7 +504,7 @@
       "src/menhir/services/artifact_reconciliation_service.py": 1,
       "src/menhir/services/artifact_service.py": 2,
       "src/menhir/services/auto_mutation_policy.py": 1,
-      "src/menhir/services/beacon_evidence.py": 2,
+      "src/menhir/services/beacon_evidence.py": 1,
       "src/menhir/services/context_builder.py": 1,
       "src/menhir/services/correlation_service_checks.py": 1,
       "src/menhir/services/counting_consolidation_core.py": 2,
