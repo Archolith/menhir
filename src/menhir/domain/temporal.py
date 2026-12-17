@@ -90,6 +90,17 @@ def iso8601_sort_key(value: object) -> tuple[bool, datetime]:
 _parse = parse_iso8601
 
 
+def search_valid_at_allows(value: object) -> bool:
+    """An absent legacy bound is unknown and kept; a present bound must parse.
+
+    A future bound is kept: future facts are labelled ``future`` downstream by the recall
+    warden, never refused at search.
+    """
+    if value is None:
+        return True
+    return parse_iso8601(value) is not None
+
+
 @dataclass(frozen=True)
 class FactTemporal:
     """The four bitemporal stamps on a fact (any may be absent)."""

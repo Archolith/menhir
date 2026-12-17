@@ -1,3 +1,10 @@
+## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
+
+- An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
+- File-linked discovery respects explicit namespace scope. Protected candidate hydration and facet reads share marker and namespace-fence checks. Candidate facets use world validity, not text dates or creation time.
+- Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
+- Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
+
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
 - Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.

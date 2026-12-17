@@ -21,7 +21,8 @@ class _FakeNeo4j:
 def test_maps_rows_to_facet_inputs_filtering_nulls() -> None:
     rows = [{
         "uuid": "m1", "content": "fixed the floor", "namespace": "lme-001",
-        "conflict_status": None, "created_at": "2026-07-01T00:00:00Z",
+        "conflict_status": None, "created_at": "2026-06-01T00:00:00Z",
+        "valid_at": "2026-07-01T00:00:00Z",
         "files": ["recall_service.py", None], "projects": ["menhir"], "symbols": ["recall", None],
     }]
     fi = Neo4jFacetGraphReader(_FakeNeo4j(rows)).fetch_facet_inputs(["m1"])["m1"]
@@ -61,4 +62,4 @@ def test_single_bounded_query_over_the_whole_pool() -> None:
     fake = _FakeNeo4j([])
     Neo4jFacetGraphReader(fake).fetch_facet_inputs(["a", "b", "c"])
     assert len(fake.calls) == 1
-    assert fake.calls[0][1] == {"uuids": ["a", "b", "c"]}
+    assert fake.calls[0][1] == {"uuids": ["a", "b", "c"], "tenant_namespaces": None}

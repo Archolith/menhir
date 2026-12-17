@@ -297,18 +297,20 @@ def create_anchor_edges(
 def find_cross_linked_semantic_entities(
     neo4j: Neo4jRepository,
     structural_uuids: list[str],
+    *, namespace: str | None = None,
 ) -> list[str]:
-    """Find semantic entity UUIDs that are ANCHORED_TO the given structural entities."""
+    """Find semantic entity UUIDs linked to structural entities within the request scope."""
     if not structural_uuids:
         return []
+    from menhir.domain.namespace import tenant_scope_params, verified_memory_scope_cypher
 
     rows = neo4j.execute(
-        """
+        f"""
         UNWIND $struct_uuids AS sid
-        MATCH (sem:Entity)-[:ANCHORED_TO]->(struct:Entity {uuid: sid})
-        WHERE sem.structure_role IS NULL
+        MATCH (sem:Entity)-[:ANCHORED_TO]->(struct:Entity {{uuid: sid}})
+        WHERE sem.structure_role IS NULL AND {verified_memory_scope_cypher("sem")}
         RETURN DISTINCT sem.uuid AS uuid
         """,
-        params={"struct_uuids": structural_uuids},
+        params={"struct_uuids": structural_uuids, **tenant_scope_params(namespace)},
     )
     return [str(r["uuid"]) for r in rows if r.get("uuid")]

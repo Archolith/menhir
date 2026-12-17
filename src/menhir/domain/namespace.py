@@ -185,6 +185,30 @@ def tenant_scope_params(namespace: str | None) -> dict[str, list[str] | None]:
     return {_TENANT_PARAM: namespace_spellings(namespace)}
 
 
+def graphiti_search_scope_params(group_ids: list[str] | None) -> dict[str, list[str] | None]:
+    """Bind logical membership for a returned Graphiti candidate, not its discovery group.
+
+    Keep None, the explicit empty allowlist, and a default group distinct. This does
+    not modify the actual Graphiti discovery filter or any writer/lock mapping.
+    """
+    if group_ids is None:
+        return {_TENANT_PARAM: None}
+    return {
+        _TENANT_PARAM: list(dict.fromkeys(
+            alias for group in group_ids for alias in (namespace_spellings(group) or ())
+        )),
+    }
+
+
+def verified_memory_scope_cypher(variable: str = "n") -> str:
+    """Explicit scopes need a known stamp or legacy group, not the NULL default fallback."""
+    scope = tenant_scope_cypher(variable)
+    return (
+        f"({scope} AND (${_TENANT_PARAM} IS NULL OR "
+        f"{variable}.namespace IS NOT NULL OR {variable}.group_id IS NOT NULL))"
+    )
+
+
 def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY) -> str:
     """One Cypher predicate for "this row belongs to the caller's silo" (CF-127).
 

@@ -368,7 +368,10 @@ async def _run_recall(
     if file_context:
         _t = perf_counter()
         try:
-            file_linked_uuids = await service._resolve_file_context(file_context, file_context_project)
+            file_linked_uuids = await service._resolve_file_context(
+                file_context, file_context_project,
+                **({"namespace": namespace} if namespace is not None else {}),
+            )
         except Exception:
             logger.exception(
                 "File context resolution failed path=%r project=%r; continuing without linked candidates",
