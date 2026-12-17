@@ -25,6 +25,7 @@ Start with one file:
 - **about to write a script?** -> `scripts-index.md` — READ THIS FIRST. Every durable instrument in
   BOTH menhir and `archolith-bench`, indexed by the question it answers. Two sessions in a row
   re-derived results an existing instrument already produced.
+- TurnEvidence discovery, cursor scope and counting lease boundaries -> `workflows/consolidation_discovery_checks.md`
 - measuring whether the scalar/View path worked (4-stage coverage matrix, live authority A/Bs)
   -> `workflows/scalar_state_measurement.md` — the instruments live in `archolith-bench`
 - **creating or moving a plan/review/handoff/reference?** -> `workflows/artifact_authoring.md`
