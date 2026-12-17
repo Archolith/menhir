@@ -84,6 +84,11 @@
 - `create_evidence_projection` computes one boolean from the turn's `source_kind` (trimmed, lower-cased, `-` as `_`) before the `MERGE`, and on create stamps `source='agent_quoted'` with `source_confidence_for("agent_quoted")` for such a turn. Every other turn keeps `source='user'` and the user tier. The label is decided inside the statement, so a caller cannot pick it, and the `ADMITTED_ON` link is unchanged.
 - The new projections preserve `agent_quoted`, and recall checks existing projections and their Graphiti twins against the original turn.
 
+## 2026-12-17 - Separate WorkArtifact storage stamp from logical scope
+
+- WorkArtifact creation uses the shared namespace stamp helper on Neo4j and Falkor. Today's stored value, return value, artifact and source identities, and locator handling are unchanged. No partition key was added.
+- Before switching the default stamp, verify scoped and unscoped list, lookup, snapshot, question and declaration reads, retaining their existing policies. Check lifecycle status transitions separately: the mutation uses exact scoped matching in both reads and writes, plus a compare-and-set on the observed status, type and namespace. The current recheck coalesces NULL and empty; distinguish unknown ownership from verified default before an empty stamp becomes canonical. Do not substitute the wider shared-artifact read rule.
+
 ## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
 
 - Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`, and reads every same-named row: the old `LIMIT 50` could hide the real match or a duplicate.
