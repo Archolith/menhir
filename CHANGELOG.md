@@ -1,6 +1,9 @@
 ## 2026-12-17 - Stabilize the Windows recall-query ownership check
 
 - Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
+## 2026-12-17 - Check consolidation discovery scope without running workers
+
+- Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
 ## 2026-12-17 - Prepare a read-only scalar View identity preflight
 
 - Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
@@ -23,6 +26,9 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-17 - Test: check descriptions of registered MCP tools
+
+- Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
 ## 2026-12-17 - Guard selected namespace bindings in offline CI
 
 - Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
@@ -51,7 +57,13 @@
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
 - Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
 - This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+## 2026-12-17 - Check namespace parameter-map custody in offline CI
 
+- Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
+
+## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
+
+- Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.
 ## 2026-12-17 - Prepare default-silo transport compatibility
 
 - Separate an inactive client pin from the configured namespace inside the pin resolver. Existing pin strings, REST/MCP request behavior, authorization, and storage mappings are unchanged.
