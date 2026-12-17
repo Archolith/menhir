@@ -25,7 +25,10 @@ from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     tag_breaker_origin,
 )
 from menhir.infrastructure.graphiti_client import BreakerGuardedEmbedder, GraphitiClient  # noqa: E402
-from menhir.infrastructure.openai_rate_limit import QUOTA_REASON_CODE  # noqa: E402
+from menhir.infrastructure.openai_rate_limit import (  # noqa: E402
+    QUOTA_REASON_CODE,
+    ProviderQuotaExhaustedError,
+)
 from menhir.services.enrichment_steps import add_episode_with_timeout  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -119,7 +122,9 @@ async def _add(client: GraphitiClient) -> None:
         source_description="s",
         reference_time=_WHEN,
         episode_uuid="ep-1",
-        timeout_s=5.0,
+        # Real time, not the fake clock: telemetry writes before the provider call share it, and a
+        # loaded Windows runner spent over 5 s there, so the refusal under test never happened.
+        timeout_s=50.0,
     )
 
 
@@ -186,9 +191,10 @@ async def test_llm_billing_refusal_still_hard_opens_the_llm_breaker(clock) -> No
     inner = _FakeEmbedder()
     client = _client(inner, llm_error=_quota_429)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await _add(client)
 
+    assert client.client.llm_calls == 1
     snaps = client.circuit_breaker_snapshots()
     assert snaps["llm"]["reason"] == QUOTA_REASON_CODE
     assert snaps["embed"]["state"] == "closed"

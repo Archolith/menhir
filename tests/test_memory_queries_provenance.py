@@ -81,7 +81,9 @@ def test_namespace_delete_removes_namespace_keyed_episode_lifecycle_rows():
         operation_id="delete-op",
     )
 
-    assert "(n:Episodic AND n.namespace = $namespace)" in fake_neo4j.last_query
+    assert "(n:Episodic AND" in fake_neo4j.last_query
+    assert "coalesce(n.namespace, n.group_id, '')" in fake_neo4j.last_query
+    assert "$namespace_key" in fake_neo4j.last_query
     assert fake_neo4j.last_params == {
         "group_id": "eval-ns",
         "namespace": "eval-ns",
@@ -92,10 +94,6 @@ def test_namespace_delete_removes_namespace_keyed_episode_lifecycle_rows():
 
 @pytest.mark.unit
 def test_namespace_delete_removes_durable_event_log_and_watermark():
-    # The namespace deletion must cover the durable event log: every :TypedEventAssertion in the
-    # namespace, plus event heads tied ONLY to that namespace. :EventConsolidationWatermark is
-    # namespace-keyed in group_id, so it is caught by the group partition; the explicit clause makes
-    # the contract visible.
     fake_neo4j = FakeNeo4j()
     repo = MemoryQueryRepository(fake_neo4j)
 
@@ -106,18 +104,15 @@ def test_namespace_delete_removes_durable_event_log_and_watermark():
     )
 
     query = fake_neo4j.last_query
-    assert "(n:TypedEventAssertion AND n.namespace = $namespace)" in query
-    assert "(n:EventConsolidationWatermark AND n.group_id = $namespace)" in query
+    assert "(n:TypedEventAssertion AND" in query
+    assert "(n:EventConsolidationWatermark AND" in query
     assert "(n:TypedEventAssertionHead" in query
     assert "EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)" in query
-    assert "ev.namespace = $namespace" in query
+    assert "ev.namespace" in query and "$namespace_key" in query
 
 
 @pytest.mark.unit
 def test_namespace_delete_preserves_shared_event_head():
-    # A head that HAS_VERSION to an assertion in the target namespace AND to any assertion outside it
-    # must NOT be deleted (shared-head preservation guard). Only a head with NO outside-namespace
-    # assertion is a doomed head. The guard must also require at least one in-namespace assertion.
     fake_neo4j = FakeNeo4j()
     repo = MemoryQueryRepository(fake_neo4j)
 
@@ -129,10 +124,9 @@ def test_namespace_delete_preserves_shared_event_head():
 
     query = fake_neo4j.last_query
     assert "AND EXISTS { MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)" in query
-    assert "ev.namespace = $namespace" in query
+    assert "ev.namespace" in query and "$namespace_key" in query
     assert "AND NOT EXISTS { MATCH (n)-[:HAS_VERSION]->(ev2:TypedEventAssertion)" in query
-    assert "ev2.namespace <> $namespace" in query
-    # the scalar repair path is unchanged: receipts still keyed on NAMESPACE_DELETE + namespace.
+    assert "ev2.namespace" in query and "<> $namespace_key" in query
     assert "NAMESPACE_DELETE" in query
     assert "ScalarProjectionRepair" in query
     assert "RETURN size(doomed) AS deleted, repairs" in query

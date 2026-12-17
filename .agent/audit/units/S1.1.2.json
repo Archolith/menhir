@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "S1.1.2",
+  "title": "TurnEvidence capture and episode admission",
+  "responsibility": "Record conversation turns as TurnEvidence, separate from episodic memory, and link or project them into episodes.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/turn_capture.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+    "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+    "src/menhir/infrastructure/turn_evidence_repository.py",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py",
+    "src/menhir/services/evidence_projection.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_ingest.py",
+    "src/menhir/api/routes_support.py",
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/cli/hook.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/domain/secret_scrub.py",
+    "src/menhir/domain/truth/admission_gate.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/base/graph_writes.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/turn_evidence_repository_core.py",
+    "src/menhir/services/ingest_intake.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/turn_evidence_repository_record.py#TurnEvidenceRecordMixin.record_turn_evidence",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py#TurnEvidenceRecordMixin.load_preceding_context",
+    "src/menhir/api/routes_ingest.py#record_turn_evidence",
+    "src/menhir/api/routes_ingest.py#link_episode_admission",
+    "src/menhir/cli/turn_capture.py#run_capture",
+    "src/menhir/domain/turn_role.py#resolve_turn_role"
+  ],
+  "tests": [
+    "tests/test_turn_evidence.py",
+    "tests/test_turn_capture.py",
+    "tests/test_turn_stash.py",
+    "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_backend_record_turn_evidence.py",
+    "tests/test_codex_turn_evidence.py",
+    "tests/test_opencode_turn_evidence.py",
+    "tests/test_agent_quoted_evidence.py",
+    "tests/test_agent_quoted_repeat_evidence.py",
+    "tests/test_evidence_projection.py",
+    "tests/test_evidence_projection_live.py",
+    "tests/test_memory_admission_hook.py",
+    "tests/test_turn_role_extraction_policy.py",
+    "tests/test_turn_role_ingest.py",
+    "tests/test_turn_role_lifecycle_live.py",
+    "tests/test_turn_role_resolution.py",
+    "tests/test_turn_role_wiring.py",
+    "tests/infrastructure/test_falkor_tier3.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Turn text is scrubbed (ensure_scrubbed) and truncated to 8,000 chars before storage, and the turn key is namespace-scoped (derive_turn_key folds in namespace; a supplied turn_key is bound by _namespace_scoped_key). The API model accepts unbounded text (#1274); the repository enforces the 8,000-char truncation."
+    },
+    {
+      "id": "I2",
+      "text": "Recording the same turn twice merges on its namespace-scoped turn_key; a repeat leaves recorded_at/text/role unchanged and only fills a missing occurred_at (coalesce)."
+    },
+    {
+      "id": "I3",
+      "text": "An evidence projection is a non-recallable :Episodic (is_evidence_projection=true, source='user') minted only for role='user' AND declarant='user' turns; it inherits coalesce(t.namespace,'default'), not the caller's namespace, and recall/listing paths exclude is_evidence_projection."
+    },
+    {
+      "id": "I4",
+      "text": "Agent-quoted evidence (source_kind='agent_quoted') is provenance only: create_evidence_projection requires declarant='user', and evaluate_user_tier_claim denies agent-quoted evidence before grounding, so it never upgrades a user/manual claim."
+    },
+    {
+      "id": "I5",
+      "text": "Linking an episode to admission evidence is MATCH-only on both endpoints and, when a namespace is resolved, scopes both MATCHes to that namespace; bad ids draw nothing. None means no filter, so unpinned calls are not namespace-scoped. The admission-gate lookup fetch_by_uuid matches turn_id globally with no namespace parameter (#1273); isolation is applied after fetch by the gate's namespace comparison."
+    },
+    {
+      "id": "I6",
+      "text": "Both preceding-turn loaders take the caller's namespace as a required keyword and pass it to the repository with the turn id, because the turn id is caller-supplied (CF-236); the with-ids form selects exactly the rows of the plain form and returns (turn_id, text) so the publish fence can record the READ_CONTEXT ids (`src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py:22-53`)."
+    },
+    {
+      "id": "I7",
+      "text": "The FalkorDBLite recorder mints a fresh uuid4 turn id and normalizes occurred_at before handing off to the shared writer that merges on the namespace-scoped turn_key, so a repeat records no second node (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:35-50`)."
+    },
+    {
+      "id": "I8",
+      "text": "The user-evidence loader returns only turns with role='user' and declarant='user' and non-empty text, filtered by the tenant key predicate, excluding turns whose turn_id has an ErasureMarker and turns whose namespace fence has an erase in flight, ordered by occurred_at then recorded_at then turn_id and bounded by $limit; a NUL in a string parameter, or in a string item of a list parameter, is replaced with '::nul::' before the C parameter parser sees it (`src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py:58-104`)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/cli/turn_capture.py: harness-injected blocks are stripped from the prompt BEFORE triage and before storage, so machine text is never recorded as declarant='user': `strip_harness_blocks` removes balanced blocks whose close tag must match the opening tag, then removes any opened-but-unclosed block to end of prompt, deliberately dropping a turn rather than storing wrong provenance (64-107); `build_capture_record` returns None for a blank prompt, an empty stripped text or a non-candidate (136-146), and otherwise always stamps role='user' and declarant='user' (156-159)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/cli/turn_capture.py: the capture namespace is the hook's workspace argument, else MENHIR_TURN_NAMESPACE, else None (the default silo), never the cwd folder name (147-154), and a client namespace pin overwrites it at write time in both the local and the remote recorder (181-184, 230-233). `_open_recorder` routes a falkor backend with a backend_url to the owning runtime (212-213) and turns an exclusively-owned embedded store into a RuntimeError naming the fix (219-226); imports stay inside the function so a dropped prompt loads no graph code (194-204)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/cli/turn_capture.py: `run_capture` (295-321) never writes to stdout and is meant never to raise into the user's turn: an interactive stdin returns False (the `isatty()` probe at 297-298 sits outside any try, so an exception from it would propagate), as do unparseable JSON or a non-dict payload (309-316), triage runs before any connection is opened (317-320), and `_record_with_deadline` runs open, record and close on a daemon thread with a CAPTURE_DEADLINE_S=5s join (250, 253-273); a timeout or any BaseException is reported to stderr as a bounded one-line message and returns False (274-291), and a stuck connection is abandoned with the thread (254-256)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/turn_role.py: TURN_ROLES is the five-member set user, assistant, tool, agent, system (13), wider than the four-member EVIDENCE_ROLES the repository accepts (src/menhir/infrastructure/turn_evidence_repository_core.py:154); STORE_ONLY_TURN_ROLES is {'assistant'} (17). `resolve_turn_role` (41-67) trusts the linked turn's role only when exactly one turn is linked (a true int equal to 1), the memory content and the turn text are equal after both are stripped, the turn is not agent_quoted and both namespaces normalise equal (51-60); otherwise it falls back to the normalised declared turn_role and finally to 'unknown' (64-67). It never parses a role prefix out of the text (3). `normalize_turn_role` returns None for a non-string or non-member (33-38) and `is_agent_quoted` accepts any spelling of agent_quoted (23-30)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/turn_evidence_repository.py: a composition facade with no logic of its own: it re-exports the shared constants and helpers from turn_evidence_repository_core (42-44) and composes TurnEvidenceRecordMixin, TurnEvidenceClaimsMixin, TurnEvidenceOccurrencesMixin and TurnEvidencePurgeMixin (45-48, 94-99) into TurnEvidenceRepository under the graph_operations('turn_evidence') decorator (93), whose constructor only stores the Neo4j handle (102-103). __all__ also lists private names and stdlib/domain modules (50-90) purely so existing callers and tests keep importing them from this path (40-41)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (24-110) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (56-61), scrubs the text and the metadata JSON through ensure_scrubbed (59, 101), defaults declarant to the role (62), derives or namespace-scopes the turn_key (65-72), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (84, 98-99), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (73-89). `load_preceding_context` (161-187) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (182-185), returning oldest first (187)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: the read helpers are silo-scoped: `load_user_evidence` (189-218) and `list_dirty_evidence_namespaces` (120-140) both select only role='user' AND declarant='user' rows with non-empty text, but only `load_user_evidence` filters one silo through _silo_query/_silo_params (199-216); `list_dirty_evidence_namespaces` uses _silo_query only to group by silo across all namespaces and passes only `limit` (124-138); `fetch_by_uuid` (142-159) matches turn_id with no namespace filter (consistent with I5), and `evidence_exists` (112-118) is a global count of any role='user' evidence used only by the scalar visibility gate."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/evidence_projection.py: `project_admitted_turn` calls `adapter.create_evidence_projection` with a fresh uuid4 projection uuid and the name `evidence-projection-<turn_evidence_uuid>`, and a truthy return becomes `ProjectionOutcome(str(created_uuid), True)` (37-63). When creation returns a falsy value it looks up `find_pending_evidence_projection_uuid` with `getattr`: an adapter without that method gives `ProjectionOutcome(None, False)`, otherwise the finder's uuid is returned with `created=False`, or None when the finder returns a falsy value (64-68). The function does not enqueue anything and does not check that the admission link landed; both are left to its callers, `src/menhir/api/routes_ingest.py` and `src/menhir/services/ingest_intake.py`, the only importers in src/menhir."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

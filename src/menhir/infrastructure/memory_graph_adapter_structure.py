@@ -78,6 +78,23 @@ class StructureMixin:
     def list_indexed_repositories(self) -> list[dict[str, str]]:
         return self._structure.list_indexed_repositories()
 
+    def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
+        return self._structure.describe_active_writers(project_id)
+
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
+        return self._structure.query_evidence_overview(project_id)
+
+    def query_evidence_files(self, project_id: str) -> list[dict[str, str]]:
+        return self._structure.query_evidence_files(project_id)
+
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, str]]:
+        return self._structure.query_evidence_documents(project_id)
+
+    def get_beacon_evidence_guard(
+        self, project_name: str, root_path: str | None = None
+    ) -> dict[str, Any]:
+        return self._structure.get_beacon_evidence_guard(project_name, root_path)
+
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str, dirty: bool,
         *, claim: Any, scan_generation: int, observation_at: int | None = None,
@@ -104,6 +121,10 @@ class StructureMixin:
 
     def get_project_root_path(self, project_name: str) -> str | None:
         return self._backend.get_project_root_path(project_name)
+
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other names *project_id* is already indexed under; non-empty means a rename."""
+        return self._backend.get_structure_existing_names(project_name, project_id)
 
     def query_structure(self, project: str, query_type: str, **kwargs: Any) -> Any:
         if query_type not in self.STRUCTURE_QUERY_TYPES:

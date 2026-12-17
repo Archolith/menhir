@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "S4.1.5",
+  "title": "get_provenance receipt expansion",
+  "responsibility": "Expand a memory or View node into its receipts: after an ownership check against the caller's namespace, fetch the node's source episodes (uuid, episode_id, source, created_at, clipped content), its SUPPORTED_BY evidence references and its ANCHORED_TO structural paths, and return them as JSON.",
+  "parent": "S4.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/mcp/tools/ops/get_provenance.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/ownership.py",
+    "src/menhir/core/tenancy.py",
+    "src/menhir/core/backend_protocol_ops.py",
+    "src/menhir/core/backend_runtime_data_ops_records.py",
+    "src/menhir/infrastructure/memory_queries_provenance.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/graph_repository_contracts.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/ops/get_provenance.py#GetProvenanceTool",
+    "src/menhir/mcp/tools/ops/get_provenance.py#get_provenance"
+  ],
+  "tests": [
+    "tests/test_issue_92_receipt_to_enriched.py",
+    "tests/mcp/test_error_contract_ops.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The tool is readonly tier and NAMESPACED, with read_only_hint True (get_provenance.py:42-48). The ownership check runs before the receipt read: foreign_object_refusal (from mcp.ownership, which delegates to core.tenancy) uses backend.fetch_memory_by_uuid as the lookup, and a node that exists in another silo is refused with code outside_namespace (:67-75). With an empty namespace no check runs (core/tenancy.py:96-98), and a node absent everywhere passes the check and reaches the not_found path (:101-103, :77-78)."
+    },
+    {
+      "id": "I2",
+      "text": "The receipt read itself is not namespace-scoped: backend.fetch_node_receipts(node_uuid) takes no namespace argument (get_provenance.py:76; core/backend_protocol_ops.py:15), so the isolation is only the pre-check in the tool, made in a separate round trip."
+    },
+    {
+      "id": "I3",
+      "text": "content_chars is coerced with int() and clamped to 0..5000 (get_provenance.py:11-12, :81); a value that is not convertible falls back to 500 (:82-83). _clip appends '…' to any episode content longer than the cap (:85-88), so cap 0 turns every non-empty content into '…'. Only episode content is clipped; evidence and anchor_paths pass through unchanged."
+    },
+    {
+      "id": "I4",
+      "text": "The success body has the keys ok, tool, node_uuid (the row's uuid, else the argument), name, view_kind, episode_count, episodes, evidence and anchor_paths (get_provenance.py:104-115). Each episode has uuid, episode_id, source, created_at and content (:93-102); episode_id is the receipt id the caller received from add_memory, and uuid is the Graphiti episode node, so callers must match their own writes on episode_id (:90-92). A missing row raises McpToolRefusal code not_found (:77-78). The description says episode and other non-entity uuids are not supported (:55-56)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.domain.namespace import namespace_to_group_id
 from menhir.domain.self_identity import (
     declare_self_subject,
     self_context_for_pending_episode,
@@ -444,15 +445,60 @@ async def test_existing_node_is_not_restamped(monkeypatch):
 
     stored = _node(self_uuid_for_namespace("default"), "user")
     stored.attributes = {"is_self": True, "entity_role": "self", "user_flagged": True}
+    ctx = _declared("default", "e")
+    stored.group_id = namespace_to_group_id(ctx.namespace)
 
     async def _found(driver, uuid):
         return stored
 
     monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
 
-    got = await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), None)
+    got = await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), ctx)
     assert got is stored
     assert got.attributes["user_flagged"] is True
+
+
+@pytest.mark.unit
+async def test_legacy_unmarked_node_at_the_canonical_uuid_still_resolves(monkeypatch):
+    """Graphs written before the canonical-node preservation fix can hold the self node with its
+    property map replaced and no markers. It sits at the namespace's canonical uuid, which is the
+    other accepted proof, so it must keep resolving."""
+    from graphiti_core.nodes import EntityNode
+
+    ctx = _declared("proj-a", "e")
+    stored = _node(ctx.self_uuid, "user")
+    stored.group_id = namespace_to_group_id(ctx.namespace)
+    stored.attributes = {}
+
+    async def _found(driver, uuid):
+        return stored
+
+    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
+
+    got = await _existing_canonical_node(SimpleNamespace(driver=object()), _node(ctx.self_uuid, "user"), ctx)
+    assert got is stored
+
+
+@pytest.mark.unit
+async def test_stored_node_without_identity_or_markers_is_refused(monkeypatch):
+    """S1 W42: a stored node is never returned unchecked. Without an identity there is no
+    namespace to verify; without markers (or the canonical uuid) it is not the human."""
+    from graphiti_core.nodes import EntityNode
+
+    ctx = _declared("proj-a", "e")
+    stored = _node("not-the-canonical-uuid", "user")
+    stored.group_id = namespace_to_group_id(ctx.namespace)
+    stored.attributes = {}
+
+    async def _found(driver, uuid):
+        return stored
+
+    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
+
+    with pytest.raises(RuntimeError, match="requires the active self identity"):
+        await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), None)
+    with pytest.raises(RuntimeError, match="no canonical-self marker"):
+        await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), ctx)
 
 
 @pytest.mark.unit

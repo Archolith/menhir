@@ -98,14 +98,16 @@ class ForceReenrichTool(BaseTextTool):
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
 
-        reset_ok = await backend.force_reset_failed_episode(normalized_uuid)
+        # The backend op re-checks the scope itself; an unscoped call passes no kwarg (explicit).
+        scope_kw: dict[str, str] = {"namespace": namespace} if namespace else {}
+        reset_ok = await backend.force_reset_failed_episode(normalized_uuid, **scope_kw)
         if not reset_ok:
             raise McpToolRefusal(
                 f"episode_uuid: {normalized_uuid}\nresult: NOT_FOUND — no FAILED/PENDING episode with that UUID",
                 code="not_found",
             )
 
-        queued = await backend.enqueue_pending_episode(normalized_uuid)
+        queued = await backend.enqueue_pending_episode(normalized_uuid, **scope_kw)
 
         if not wait:
             result = (

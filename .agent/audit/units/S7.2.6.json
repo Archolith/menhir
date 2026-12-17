@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "S7.2.6",
+  "title": "Graphiti LLM adapter, request ceiling and retry policy",
+  "responsibility": "Menhir's policy layer over the fork's OpenAI-compatible generic client: the request-ceiling derivation from a loopback llama.cpp /props, the RequestGuard seam (lifecycle, failure listener, correlation), the provider-extras client proxy, strict-schema structured output, and the concise retry and truncation-escalation loop. Owns src/menhir/infrastructure/graphiti_llm_adapter.py.",
+  "parent": "S7.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_llm_adapter.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/openai_calls.py",
+    "src/menhir/infrastructure/graphiti_helpers.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
+    "src/menhir/infrastructure/model_profiles.py",
+    "src/menhir/infrastructure/openai_rate_limit.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy.py",
+    "src/menhir/infrastructure/observability.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_llm_adapter.py#MenhirOpenAIGenericClient",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py#build_menhir_request_guard",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py#resolve_request_ceiling",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py#_ProviderExtrasAsyncClient"
+  ],
+  "tests": [
+    "tests/test_graphiti_truncation_retry.py",
+    "tests/test_cf181_derived_request_ceiling.py",
+    "tests/infrastructure/test_openai_rate_limit.py",
+    "tests/infrastructure/test_reranker_rate_limit.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: resolve_request_ceiling (198-235) returns the configured ceiling unchanged when it is 0 or the endpoint is not loopback (211-212); a configured 0 means the check is disabled and derivation never re-enables it."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: a derived ceiling only lowers the configured one (min, 235); derived values are cached per endpoint for 600 s (124-128, 216-224) and a failed probe yields None and so the configured value (193-195)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: generate_response allows 3 retries (77, 552). A RateLimitError, GraphitiRequestTooLargeError (579-582), and timeout, connection and 5xx errors (583-589) are re-raised without retry."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: quota exhaustion (590-594) and a transient 402 (595-598) are re-raised without an LLM-level retry; the transient 402 is left to the rate-limit backoff around the call."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: on truncation the first retry doubles max_tokens and later retries double again, both capped at 16384 (618-619, 636-637); a non-truncation failure retries with a concise prompt (654-669)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: every request goes through _ProviderExtrasCompletions.create into acreate_chat_completion (397-408), which shapes it and applies 429 backoff; extras come from the model profile first, and OpenRouter reasoning suppression is opt-in through MENHIR_GRAPHITI_DISABLE_REASONING (411-426). RateLimitedChatClient (376) is a compatibility alias of ResilientChatClient."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: _build_response_format (499-512) requests a strict json_schema unless the mode is json_object or there is no response model; _openai_strict_json_schema (434-465) sets additionalProperties false and requires every property. The JSON normalizer runs only in json_object mode for CombinedExtraction and ExtractedEdges (570-575)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/graphiti_llm_adapter.py: the failure listener attaches diagnostics under a broad except so it cannot mask the real failure (292-310), and the request-log recording helper never raises (84-93)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

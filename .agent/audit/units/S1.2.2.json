@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "id": "S1.2.2",
+  "title": "Enrichment pipeline steps",
+  "responsibility": "Run one episode's steps under the worker deadline: preflight, embed, verbatim skip, Graphiti extraction, stamping and the READY write.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/enrichment_steps.py",
+    "src/menhir/services/enrichment_steps_context.py",
+    "src/menhir/services/enrichment_steps_early.py",
+    "src/menhir/services/enrichment_steps_extraction.py",
+    "src/menhir/services/enrichment_steps_finalize.py",
+    "src/menhir/services/enrichment_steps_helpers.py",
+    "src/menhir/services/enrichment_steps_repair.py",
+    "src/menhir/services/enrichment_steps_stamp.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/enrichment_steps_extraction.py#run_graphiti_extraction",
+    "src/menhir/services/enrichment_steps_extraction.py#embed_episode_content",
+    "src/menhir/services/enrichment_steps_early.py#finalize_from_link",
+    "src/menhir/services/enrichment_steps_early.py#run_preflight_rejection",
+    "src/menhir/services/enrichment_steps_stamp.py#stamp_and_finalize"
+  ],
+  "tests": [
+    "tests/test_issue_876_preflight_budget.py",
+    "tests/test_combined_extraction_shape_483.py",
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_structural_anchoring.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Every step of one episode runs inside a single worker deadline, and an overrun raises the deadline error."
+    },
+    {
+      "id": "I2",
+      "text": "A session-budget refusal requeues the episode as PENDING with a retry delay before extraction starts."
+    },
+    {
+      "id": "I3",
+      "text": "The READY write is conditioned on the worker still owning the claim (owner and claim instant), and the post-publish stamping writes run through the claim fence."
+    },
+    {
+      "id": "I4",
+      "text": "A verbatim skip happens before extraction, only in enforce mode, and spends no extraction call."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/enrichment_steps.py: This facade re-exports the split step modules so existing imports are unchanged, including `EnrichmentContext` and `replay_capture_enabled` from context, early/extraction/repair/finalize/stamp steps, helpers, and `handle_enrichment_failure`/`add_episode_with_timeout` from the failure module (16-68). Its `__all__` also re-exports private names and constants such as `_fenced_write`, `_mark_ready`, `_MAX_REPAIRED_FACT_CHARS` and `MAX_DIFF_CHARS` for compatibility (70-116)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/services/enrichment_steps_context.py: `EnrichmentContext` is a frozen dataclass carrying episode, claim, worker, adapters, gate and config, with `evidence_publication_intents=None` preserving the deployed path and `claim_fence=None` meaning legacy callers run unfenced (51-99). Rollout fields default to `canonical_self_binding_mode='off'` and `inferred_self_mode='off'`, while `source_memories_enabled` defaults to `True` (82-89)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/services/enrichment_steps_context.py: The module logger is kept as `menhir.services.enrichment_steps` after the split (32-33). `CombinedExtractionCollapsedError` must carry the substring `combined_extraction_collapsed` so failure classification routes it retryable rather than as empty success (36-44); only the non-relationless collapse carries that substring, while the relationless case raises with `relationless_extraction` and retryable=false (enrichment_steps_stamp.py:172-175). `replay_capture_enabled` uses the explicit context flag when set and otherwise parses `MENHIR_GRAPHITI_REPLAY_CAPTURE` defaulting to false (88-92)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/services/enrichment_steps_early.py: `finalize_from_link` returns `False` without a `resolved_episode_uuid`, returns `True` with no writes when `linked_twin_artifact` is `None`, and for an uncompleted twin clears the link via `_fenced_write_off_loop`, under a freshly read gate fence when the claim is fenced, returning `not cleared` so a cleared link re-extracts (42-91). For a completed link it rebuilds nodes and edges from the stored artifact details, acquires the namespace gate, re-reads the gate fence when fenced, and calls `stamp_and_finalize(..., from_link=True)` (92-137)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/services/enrichment_steps_early.py: `run_preflight_rejection` builds the rejection from the composed body and token limit, embeds content before marking FAILED so the source-memory lane can recall it, and writes FAILED with `claim_started_at` and a `preflight_rejected` coverage receipt (143-167). If that write reports ownership lost it returns `True` immediately without the failure telemetry, otherwise it records terminal, non-retryable failure events (168-226)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/services/enrichment_steps_extraction.py: `run_graphiti_extraction` requires the keyword `finalize_under_gate`, derives `group_id` from the claimed namespace, and constructs a canonical self endpoint only in `ENFORCE` mode before any dispatch (62-96). Inside the gate it reads the gate fence and calls `check_publish_fence` before the paid extraction when a claim fence exists, and refuses dispatch with `PublicationDispatchSuppressed` when a publication intent is not dispatch-allowed (118-130, 191-207). The inferred self endpoint is assigned only in `ENFORCE`; in `OBSERVE` it merely records `would_offer`/`not_offered` (218-234)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/enrichment_steps_extraction.py: The relationless-repair context loader is scoped to the episode namespace with `limit=2` and reads roles back by turn id, so a caller-supplied turn uuid cannot pull a foreign turn into this extraction (160-184). `add_episode_with_timeout` receives `claim_fence`/`gate_fence` only when a claim fence exists, and `stamp_and_finalize` runs inside the same gate only when `finalize_under_gate` is set (235-257, 323-325). The progress stamp goes through `_stamp_progress` (98-105), which only logs a `False` from `update_episode_processing`, because `False` is ambiguous between lost ownership, a missing node and a no-field call (src/menhir/services/enrichment_steps_finalize.py:62-87)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/enrichment_steps_extraction.py: `embed_episode_content` returns early when source memories are disabled, the episode is an evidence projection, an embedding already exists for the resolved model, or scrubbed content is empty (341-369). Each embed attempt is bounded by `_SOURCE_MEMORY_EMBED_TIMEOUT_S` (10.0s), a `TimeoutError` is retried once locally, and any final failure is logged and swallowed without requeuing enrichment (337-338, 370-398)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/services/enrichment_steps_finalize.py: `_fenced_write` runs `call(None)` unfenced without a claim fence and otherwise `run_publish_fenced` after the claim re-check (in the same write transaction on Neo4j, under the claim lock on FalkorDBLite; src/menhir/infrastructure/publish_fence.py:741-768), raising `FenceLost` that callers must not catch (45-52). `_fenced_write_off_loop` moves that write to a worker thread so its lock wait cannot block the event loop (55-59). `_record_retention_fenced` converts a retention `ValueError` to `FenceLost` only when `_fence_check` also fails, otherwise it propagates the `ValueError` (90-107, 110-118)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/enrichment_steps_finalize.py: `_coverage_receipt` returns `None` on `ValueError`/`AttributeError` so a receipt build failure never blocks the write, truncating the reason identifier to 120 chars (125-141). `_mark_ready` raises a replay divergence when a replay lacks any one of claim fence, gate fence or capture, uses plain `mark_episode_ready` with worker and `claim_started_at` when capture/fences are absent, and otherwise hands a non-migrating replay to `_mark_ready_replayed`, or stages the observation off-loop (only when no capture-unavailable reason exists) before the fenced ready-with-receipt write (144-191, 208-260)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/enrichment_steps_finalize.py: In the capture path a staged observation is deleted best-effort when the ready-with-receipt result is not `'ready'`, and subject indexing after commit is also best-effort (238-275). `_mark_ready_replayed` runs the replay finalize checks and writes a reference receipt with `observation_store_id`/`replayed_from` and no staging (291-342)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/enrichment_steps_helpers.py: `compose_episode_body` truncates an attached diff to `MAX_DIFF_CHARS` and, when a positive token budget is passed, further to the budget minus header and marker, returning content-only when that keep count is `<= 0` (74-108). `_compose_ctx_episode_body` always passes the context token budget, and `_executor_kw` includes `executor=` only for a non-`None` executor (69-71, 116-117)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/enrichment_steps_helpers.py: `coerce_reference_time` converts via `to_native` when present, forces naive datetimes to UTC, warns loudly for a non-`None` non-datetime, marks capture incomplete, and falls back to now UTC (120-156). `estimate_episode_tokens` is a ceiling division by `CHARS_PER_ESTIMATED_TOKEN` with `0` for empty text, and `build_episode_preflight_rejection` is disabled at limit `0` and otherwise rejects only when the estimate exceeds the limit (159-197)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/enrichment_steps_helpers.py: `_compensate_if_erased` checks `episode_erased_by_user` and compensates the twin only when erased, swallowing any exception with a warning (200-214). `link_extraction_outcome` records `LINK_OUTCOME_EXTRACTED` when persisted, `LINK_OUTCOME_POLICY_EMPTY`/`LINK_OUTCOME_COLLAPSED` for a same-episode raw-nonempty receipt without persistence, and `LINK_OUTCOME_EMPTY` otherwise, always carrying `self_bound` (217-255)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/services/enrichment_steps_repair.py: `_repair_synthetic_edge_facts` stamps all edges `original` when none are synthetic, skips the LLM call but still writes the fallback when `ctx.llm is None`, and treats an LLM timeout or exception as all-`None` repairs (43-91). A repaired fact is persisted as `llm_repaired` only when `_is_admissible_repaired_fact` passes, otherwise the stripped synthetic fact is persisted as `synthetic_fallback` (102-139)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/services/enrichment_steps_repair.py: `_is_admissible_repaired_fact` requires a string whose stripped text is non-empty and at most `_MAX_REPAIRED_FACT_CHARS` with a limit of 500 characters, no newline, carriage return, C0 control other than tab, DEL, C1 control or Unicode line or paragraph separator (146-185). `_anchor_to_structural_entities` weights narrative paths `1.0` and diff paths `0.3`, deduplicates by scope and relative path, decrements the `MAX_ANCHOR_EDGES_PER_EPISODE` budget by linked count, re-raises `GraphOperationNotImplemented`, and swallows other exceptions as non-fatal (190-273)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/services/enrichment_steps_stamp.py: `stamp_and_finalize` consumes the extraction receipt exactly once via get-plus-clear regardless of branch, then `_fence_check` before the best-effort self-tier link, which re-raises `FenceLost` but swallows other exceptions (87-120). Its `_compensate` helper is a no-op for `from_link` or any claim-fenced context and otherwise delegates to `_compensate_if_erased` (66-71)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/services/enrichment_steps_stamp.py: With no nodes and no edges, a policy-empty reason takes precedence and falls through to a zero-extraction READY via `_mark_ready(..., nodes_touched=0, edges_touched=0)`, while a raw-nonempty receipt without a policy reason raises `CombinedExtractionCollapsedError`, with `relationless` (entities but zero edges) marked `retryable=false` (122-214). If that zero READY write is not marked, it compensates off-loop and returns without failure telemetry (215-247)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/services/enrichment_steps_stamp.py: For non-empty results it stamps metadata through `_fenced_write_off_loop` over `[resolved]+nodes` and edges plus episodic edges, including `bootstrap_scope` only when claimed, then records retention fenced off-loop (249-269). `_fence_check` sits outside the `try` blocks before repair, anchoring, correlation and conflict writes so `FenceLost` reaches the worker, while those steps themselves are best-effort and correlation skips unnamed/contentless nodes and queues at most one flagged conflict per source (288-389). Rehydration runs only with a lifecycle service and only for `COMPRESSED` freshness, and a failed final `_mark_ready` compensates off-loop and returns (390-436, 445-463)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

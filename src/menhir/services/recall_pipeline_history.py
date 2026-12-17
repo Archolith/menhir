@@ -12,6 +12,7 @@ from typing import Any
 
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import stamped_namespace
+from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
     RecallHistoryResult,
     ScalarAuthorityVerdict,
@@ -178,7 +179,9 @@ async def run_recall_history(
         )
         if note is None:
             raise
-        return RecallHistoryResult(query=stripped, memories=(), note=note)
+        return await asyncio.to_thread(
+            scrub_read_result, RecallHistoryResult(query=stripped, memories=(), note=note)
+        )
     rows = await asyncio.to_thread(
         service.graph_adapter.search_episode_embeddings,
         query_vector,
@@ -206,8 +209,8 @@ async def run_recall_history(
             retired=bool(row.get("memory_retired")),
         ))
     memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
-    return RecallHistoryResult(
+    return await asyncio.to_thread(scrub_read_result, RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),
         note=_RECALL_HISTORY_EMPTY_NOTE if not memories else None,
-    )
+    ))

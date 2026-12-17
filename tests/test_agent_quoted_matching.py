@@ -34,7 +34,7 @@ def test_resolve_turn_role_ignores_non_canonical_agent_quoted_evidence(kind) -> 
 def test_admission_gate_denies_non_canonical_agent_quoted() -> None:
     verdict = evaluate_user_tier_claim(
         requested_source="user",
-        turn_evidence={"turn_id": "t1", "role": "user", "text": TURN, "source_kind": "Agent-Quoted"},
+        turn_evidence={"turn_id": "t1", "role": "user", "declarant": "user", "text": TURN, "source_kind": "Agent-Quoted"},
         claimed_text=TURN,
         session_id=None,
         namespace=None,

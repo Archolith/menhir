@@ -113,9 +113,13 @@ def test_cf147_history_view_read_does_not_coalesce_group_id_to_the_name_default(
     query, params = neo4j.calls[0]
 
     assert "coalesce(n.group_id, 'default')" not in query
-    assert "n.group_id = $namespace" in query
-    # The unspecified namespace must reach the "" group id the write path produces.
-    assert params["namespace"] == ""
+    from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+    assert tenant_scope_cypher("n") in query
+    # The unspecified namespace must reach the "" group id the write path produces (both
+    # default-silo spellings are bound).
+    assert params["tenant_namespaces"] == tenant_scope_params("")["tenant_namespaces"]
+    assert "" in params["tenant_namespaces"]
 
 
 def test_cf147_history_read_matches_its_sibling_convention() -> None:

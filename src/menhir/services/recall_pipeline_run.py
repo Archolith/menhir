@@ -44,6 +44,7 @@ from menhir.domain.count_anchor_hint import count_anchor_hint
 from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import namespace_to_group_ids, stamped_namespace
+from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.recall_provenance import derive_recall_provenance
@@ -112,12 +113,38 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
         # #577: the credential scrub runs on every return path and ignores tuning flags.
         from menhir.domain.recall_secret_guard import scrub_recall_result
 
-        return scrub_recall_result(await _run_recall(service, query, owned_tasks=owned, **kwargs))
+        result = await _run_recall(service, query, owned_tasks=owned, **kwargs)
+        # The detector is synchronous CPU work; keep it off the event loop.
+        return await asyncio.to_thread(scrub_recall_result, result)
     finally:
         for task in owned:
             if not task.done():
                 task.cancel()
 
+
+
+def _empty_candidate_trace(
+    *,
+    enabled: bool,
+    query: str,
+    preset: QueryPreset,
+    started_at: float,
+    phases: dict[str, int],
+    facet_active: FacetShadowTrace | None,
+    rank_shadow_warning: str | None,
+) -> RetrievalTrace | None:
+    if not enabled:
+        return None
+    total_ms = int((perf_counter() - started_at) * 1000)
+    return RetrievalTrace(
+        query=query,
+        preset=preset.value,
+        total_ms=total_ms,
+        phases={**phases, "total": total_ms},
+        candidates=[],
+        facet_active=facet_active,
+        rank_shadow_warning=rank_shadow_warning,
+    )
 
 
 async def _run_recall(
@@ -181,10 +208,12 @@ async def _run_recall(
             )
         except _PROGRAMMING_ERRORS:
             raise
-        except Exception:
-            logger.exception(
-                "Pending-episode wait failed query=%r; continuing with normal recall",
-                query[:60],
+        except Exception as exc:
+            logger.error(
+                "Pending-episode wait failed query=%s; continuing with normal recall: %s",
+                query_ref(query),
+                exc.__class__.__name__,
+                exc_info=withheld_exc_info(exc),
             )
         _t_phases["pending_wait"] = int((perf_counter() - _t) * 1000)
 
@@ -199,6 +228,7 @@ async def _run_recall(
     score_kind_map: dict[str, RetrievalScoreKind] = {}
     rank_shadow: dict[str, dict[str, int]] = {}
     rank_shadow_warning: str | None = None
+    invalid_vector_uuids: set[str] = set()
     search_error: str | None = None
     facet_active_trace: FacetShadowTrace | None = None
     facet_active_warning: str | None = None
@@ -206,6 +236,18 @@ async def _run_recall(
         search_results = await service.graphiti_client.search_scored(
             query, num_results=candidate_k, group_ids=group_ids
         )
+        # Never let corrupt vector similarity become a valid-looking FACET rank.
+        finite_search = []
+        for uuid, name, score in search_results:
+            try:
+                numeric_score = float(score)
+            except (ValueError, TypeError, OverflowError):
+                continue  # bad score affects only this row
+            if math.isfinite(numeric_score):
+                finite_search.append((uuid, name, numeric_score))
+        finite_uuids = {uuid for uuid, _, _ in finite_search}
+        invalid_vector_uuids = {uuid for uuid, _, _ in search_results} - finite_uuids
+        search_results = finite_search
         source_map = {uuid: CandidateSource.VECTOR for uuid, _, _ in search_results}
         contributing_source_map = {
             uuid: frozenset({CandidateSource.VECTOR})
@@ -231,22 +273,20 @@ async def _run_recall(
                     f"rank_method_shadow_unavailable:{exc.__class__.__name__}"
                 )
                 logger.error(
-                    "Rank-method shadow unavailable: %s: %s",
+                    "Rank-method shadow unavailable: %s",
                     exc.__class__.__name__,
-                    exc,
-                    exc_info=True,
+                    exc_info=withheld_exc_info(exc),
                 )
     except Exception as exc:
         search_error = f"graphiti_search_unavailable:{exc.__class__.__name__}"
         logger.error(
-            "Graphiti search unavailable (degraded mode); query=%r preset=%s namespace=%r "
-            "falling back to empty results: %s: %s",
-            query,
+            "Graphiti search unavailable (degraded mode); query=%s preset=%s namespace=%r "
+            "falling back to empty results: %s",
+            query_ref(query),
             preset.value,
             namespace,
             exc.__class__.__name__,
-            exc,
-            exc_info=True,
+            exc_info=withheld_exc_info(exc),
         )
         search_results = []
         source_map = {}
@@ -272,8 +312,6 @@ async def _run_recall(
                 for row in facet_active_trace.rows
                 if row.candidate_id in facet_name_map
             ]
-            for rank, (uuid, _name) in enumerate(facet_hits, start=1):
-                rank_shadow.setdefault(uuid, {})["facet_rank"] = rank
             if facet_hits and tuning.facet_weight > 0.0:
                 previous_sources = dict(source_map)
                 previous_contributors = dict(contributing_source_map)
@@ -317,10 +355,9 @@ async def _run_recall(
         except Exception as exc:
             facet_active_warning = f"active facet unavailable:{exc.__class__.__name__}"
             logger.error(
-                "Active FACET lane unavailable; retaining base ranking: %s: %s",
+                "Active FACET lane unavailable; retaining base ranking: %s",
                 exc.__class__.__name__,
-                exc,
-                exc_info=True,
+                exc_info=withheld_exc_info(exc),
             )
     _t_phases["vector_search"] = int((perf_counter() - _t) * 1000)
 
@@ -343,7 +380,10 @@ async def _run_recall(
     candidate_uuids = list(dict.fromkeys(pending_entity_uuids + [uuid for uuid, _, _ in search_results]))
     similarity_map = {uuid: score for uuid, _, score in search_results}
     for uuid in pending_entity_uuids:
-        similarity_map[uuid] = max(similarity_map.get(uuid, 0.0), PENDING_ENTITY_SIMILARITY)
+        similarity_map[uuid] = (
+            0.0 if uuid in invalid_vector_uuids
+            else max(similarity_map.get(uuid, 0.0), PENDING_ENTITY_SIMILARITY)
+        )
         # Pending entities are injected by provenance; their PENDING source
         # overrides any search attribution and exempts them from the floor.
         source_map[uuid] = CandidateSource.PENDING
@@ -371,7 +411,9 @@ async def _run_recall(
             candidate_uuids = list(dict.fromkeys(candidate_uuids + file_linked_uuids))
             for uuid in file_linked_uuids:
                 if uuid not in similarity_map:
-                    similarity_map[uuid] = FILE_LINKED_BASELINE_SIMILARITY
+                    similarity_map[uuid] = (
+                        0.0 if uuid in invalid_vector_uuids else FILE_LINKED_BASELINE_SIMILARITY
+                    )
                     # Only attribute FILE_LINKED when this uuid is a pure
                     # file-context injection (not already a search/pending
                     # hit), matching the similarity-prior condition above.
@@ -435,8 +477,6 @@ async def _run_recall(
                     ),
                     "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
                     "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
-                    "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
-                    "content_cosine": None,
                     "is_superseded_view": is_superseded_view,
                     "view_kind": meta.get("view_kind"),
                     "status": meta.get("status"),
@@ -612,8 +652,8 @@ async def _run_recall(
                         "contributing_sources": frozenset({CandidateSource.OBSERVATION}),
                         # Raw cosine in [0, 1], like scalar-history; not RRF (#572).
                         "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                        "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                        "content_cosine": None, "is_superseded_view": False, "view_kind": None,
+                        "bm25_rank": None, "cosine_rank": None,
+                        "is_superseded_view": False, "view_kind": None,
                     })
                     # Seed metadata so any oracle/provenance reader (and Phase 4a.4's slot-keyed
                     # View-authority lookup) can resolve the observation's slot + subject.
@@ -633,7 +673,7 @@ async def _run_recall(
                         "Recall skipped malformed observation hit id=%r: %s: %s",
                         hit.get("assertion_id"), exc.__class__.__name__, exc, exc_info=True,
                     )
-            logger.debug("observation injection query=%r added=%d (k=10)", query[:60], obs_added)
+            logger.debug("observation injection query=%s added=%d (k=10)", query_ref(query), obs_added)
             _obs_slots_for_history = obs_slots  # share with scalar_history lane below
             _lane_snapshot = _LaneSnapshot.take(candidate_inputs, metadata_by_uuid, authority_layer)
             _obs_stage_done = True
@@ -877,8 +917,8 @@ async def _run_recall(
                                 "source": CandidateSource.SCALAR_AUTHORITY,
                                 "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                                 "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                                "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                                "content_cosine": None, "is_superseded_view": False,
+                                "bm25_rank": None, "cosine_rank": None,
+                                "is_superseded_view": False,
                                 "view_kind": "scalar_state",
                                 "is_scalar_authority": a_leads,
                             })
@@ -970,8 +1010,8 @@ async def _run_recall(
                                     "source": CandidateSource.SCALAR_AUTHORITY,
                                     "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                                    "content_cosine": None, "is_superseded_view": False,
+                                    "bm25_rank": None, "cosine_rank": None,
+                                    "is_superseded_view": False,
                                     "view_kind": "scalar_state",
                                     "is_scalar_authority": e_leads,
                                 })
@@ -1084,8 +1124,8 @@ async def _run_recall(
                     "conflict_status": None, "source": CandidateSource.SCALAR_AUTHORITY,
                     "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                    "content_cosine": None, "is_superseded_view": False,
+                    "bm25_rank": None, "cosine_rank": None,
+                    "is_superseded_view": False,
                     "view_kind": "scalar_state",
                     # Phase 4b: lead ONLY on a foundation; else injected but advisory.
                     "is_scalar_authority": view_leads,
@@ -1145,7 +1185,7 @@ async def _run_recall(
                              "stale_by": list(view_stale_by),
                              "related_stale_by": view_related_by})
                 auth_added += 1
-            logger.debug("scalar-authority injection query=%r added=%d", query[:60], auth_added)
+            logger.debug("scalar-authority injection query=%s added=%d", query_ref(query), auth_added)
             # Lane summary: how many observations surfaced and how many authority annotations fired,
             # under which intent -- the top-line the MEASURE run reads to confirm the lane ran.
             if service.scalar_view_authority_enabled:
@@ -1153,7 +1193,7 @@ async def _run_recall(
                     "observation_lane", "surfaced", namespace=stamped_namespace(namespace),
                     details={"observations_added": obs_added,
                              "authority_annotations": auth_added,
-                             "intent": _intent.value, "query": query[:120]})
+                             "intent": _intent.value, "query_ref": query_ref(query)})
         except Exception as exc:
             _lane_snapshot.restore(candidate_inputs, metadata_by_uuid, authority_layer)
             if not _obs_stage_done:
@@ -1162,10 +1202,13 @@ async def _run_recall(
                 _occurrence_obs_ids.clear()
             if _circuit_open_cause(exc) is not None:
                 # #642: expected while the embed breaker refuses; recall already carries its note.
-                logger.info("observation injection skipped: embedding unavailable (%s)", exc)
+                logger.info(
+                    "observation injection skipped: embedding unavailable (%s)",
+                    _circuit_open_cause(exc))
             else:
-                logger.exception(
-                    "observation injection failed query=%r; leaving recall unchanged", query[:60]
+                logger.error(
+                    "observation injection failed query=%s; leaving recall unchanged: %s",
+                    query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
                 )
                 observation_lane_note = (
                     "Scalar authority lane failed; current-value verdicts were omitted."
@@ -1174,7 +1217,7 @@ async def _run_recall(
                 if service.scalar_view_authority_enabled:
                     _authority_audit.audit(
                         "observation_lane", "rolled_back", namespace=stamped_namespace(namespace),
-                        details={"error": exc.__class__.__name__, "query": query[:120],
+                        details={"error": exc.__class__.__name__, "query_ref": query_ref(query),
                                  "stage": "authority" if _obs_stage_done else "observation"})
         _t_phases["observation_lane"] = int((perf_counter() - _t) * 1000)
 
@@ -1270,8 +1313,8 @@ async def _run_recall(
                     "source": CandidateSource.OBSERVATION,
                     "contributing_sources": frozenset({CandidateSource.OBSERVATION}),
                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                    "content_cosine": None, "is_superseded_view": False,
+                    "bm25_rank": None, "cosine_rank": None,
+                    "is_superseded_view": False,
                     "view_kind": "scalar_history",
                     "is_scalar_authority": False,  # NEVER authority
                 })
@@ -1315,12 +1358,12 @@ async def _run_recall(
                 ))
                 _sh_added += 1
             logger.debug(
-                "scalar-history advisory lane query=%r added=%d", query[:60], _sh_added)
+                "scalar-history advisory lane query=%s added=%d", query_ref(query), _sh_added)
         except Exception as exc:
             _history_snapshot.restore(candidate_inputs, metadata_by_uuid, authority_layer)
-            logger.exception(
-                "scalar-history advisory lane failed query=%r; leaving recall unchanged",
-                query[:60],
+            logger.error(
+                "scalar-history advisory lane failed query=%s; leaving recall unchanged: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
             if _circuit_open_cause(exc) is None:  # #642: the breaker note already says it
                 history_lane_note = "Scalar history lane failed; history verdicts were omitted."
@@ -1331,9 +1374,11 @@ async def _run_recall(
         try:
             candidate_inputs = _drop_counted_occurrence_observations(
                 candidate_inputs, metadata_by_uuid, authority_layer, _occurrence_obs_ids)
-        except Exception:
-            logger.exception(
-                "counted-occurrence drop failed query=%r; leaving recall unchanged", query[:60])
+        except Exception as exc:
+            logger.error(
+                "counted-occurrence drop failed query=%s; leaving recall unchanged: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+            )
 
     # --- Step 7: current-state View authority suppression (follows the scalar lane) ---
     # When enabled (default on whenever the scalar state lane is enabled; #568), a current
@@ -1350,9 +1395,10 @@ async def _run_recall(
                 candidate_inputs = [
                     c for c in candidate_inputs if str(c["uuid"]) not in suppressed
                 ]
-        except Exception:
-            logger.exception(
-                "View-authority suppression failed query=%r; leaving recall unchanged", query[:60]
+        except Exception as exc:
+            logger.error(
+                "View-authority suppression failed query=%s; leaving recall unchanged: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
         _t_phases["view_authority"] = int((perf_counter() - _t) * 1000)
 
@@ -1399,8 +1445,6 @@ async def _run_recall(
                 bm25_rank=c.get("bm25_rank"),  # type: ignore[arg-type]
                 cosine_rank=c.get("cosine_rank"),  # type: ignore[arg-type]
                 contributing_sources=c.get("contributing_sources") or frozenset(),  # type: ignore[arg-type]
-                content_rank=c.get("content_rank"),  # type: ignore[arg-type]
-                content_cosine=c.get("content_cosine"),  # type: ignore[arg-type]
                 is_scalar_authority=bool(c.get("is_scalar_authority")),
             ))
         except Exception as exc:
@@ -1431,6 +1475,10 @@ async def _run_recall(
     ) if n) or None
 
     if not candidates:
+        empty_trace = _empty_candidate_trace(
+            enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
+            facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
+        )
         if visible_pending_rows:
             pending_note = (
                 "Recall search backend failed; pending results may be incomplete."
@@ -1457,6 +1505,7 @@ async def _run_recall(
                 nodes_touched=0,
                 note=pending_note,
                 search_error=search_error,
+                trace=empty_trace,
                 authority_layer=tuple(authority_layer) or None,
                 source_memories=source_memories,
                 query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
@@ -1482,6 +1531,7 @@ async def _run_recall(
             nodes_touched=0,
             note=empty_note,
             search_error=search_error,
+            trace=empty_trace,
             authority_layer=tuple(authority_layer) or None,
             source_memories=source_memories,
             query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
@@ -1816,8 +1866,8 @@ async def _run_recall(
 
     _t_phases["total"] = int((perf_counter() - _t_total) * 1000)
     logger.info(
-        "recall latency breakdown query=%r preset=%s candidates=%d results=%d phases=%s",
-        query[:60],
+        "recall latency breakdown query=%s preset=%s candidates=%d results=%d phases=%s",
+        query_ref(query),
         preset.value,
         len(candidates),
         len(top_results),
@@ -1852,8 +1902,11 @@ async def _run_recall(
                     duration_ms=int((perf_counter() - _t) * 1000),
                     success=True,
                 )
-            except Exception:  # observe-only: never break recall
-                logger.exception("Assertion shadow pass failed query=%r", query[:60])
+            except Exception as exc:  # observe-only: never break recall
+                logger.error(
+                    "Assertion shadow pass failed query=%s: %s",
+                    query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+                )
                 record_mcp_event(
                     kind="background",
                     operation="assertion_shadow",
@@ -1882,8 +1935,11 @@ async def _run_recall(
                     duration_ms=int((perf_counter() - _t) * 1000),
                     success=True,
                 )
-            except Exception:  # observe-only: never break recall
-                logger.exception("Facet shadow pass failed query=%r", query[:60])
+            except Exception as exc:  # observe-only: never break recall
+                logger.error(
+                    "Facet shadow pass failed query=%s: %s",
+                    query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+                )
                 record_mcp_event(
                     kind="background",
                     operation="facet_shadow",

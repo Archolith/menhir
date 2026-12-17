@@ -2,6 +2,20 @@
 
 Entries moved from `CHANGELOG.md`, newest first. One Windows home path became a workspace-relative path, and private host, provider and repository names were generalized on 2026-11-07; the rest is unchanged.
 
+## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
+
+- `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.
+- Roadmap: both remaining A0 boxes ticked. The M0 audit's timeline-producer row is corrected.
+
+## 2026-12-02 - #576 M0 audit of projection, lifecycle, worker, repair, provenance and erasure paths
+
+- `.agent/reports/menhir-576-m0-projection-paths-audit-2026-12-02.md`: code-grounded audit (main `221622b8`), with load-bearing claims re-checked by hand. Findings: the built-in scalar lifecycle materializer is unwired (live scalar Views come from `ScalarStateService` and repair), there is no repair-handler registry or `EvidenceRef`, erasure discovers dependent Views by hard-coded Cypher and only scalar/timeline are rebuildable, `get_provenance` drops TurnEvidence MENTIONS, and `ErasureVeto` is unused. The scheduler has 19 core jobs, not 14.
+
+## 2026-12-02 - Frozen View baselines (#727 A0, #576 M0)
+
+- `tests/view_baselines/` and `tests/fixtures/view_baselines/` freeze today's exact output of every built-in View path (offline folds, stored Views on Neo4j, namespace erasure, zero-extension parity, unregistered projection work left pending) before A4/A6 move them onto the shared projection lifecycle. `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites and fails by design.
+- Recall and ingested-graph output are not frozen: under the deterministic provider they are stable within one process but not across fresh ingests (RELATES_TO `episodes` order, `build_context` memory order and `token_estimate`). A fixed-graph fixture (`recall_graph.json`, loaded instead of re-ingesting, clock pinned) removes the ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY), fixed by PR #1162 (#1161, which also fixes the uuid tie-breaks). `recall_results.json` is generated with that fix and frozen. `MENHIR_REBUILD_RECALL_GRAPH=1` now rebuilds the graph fixture, separately from `MENHIR_UPDATE_VIEW_BASELINES`; see the fixtures README.
+
 ## 2026-12-02 - Recall tie-breaks no longer depend on random uuids or Neo4j row order (#1161)
 
 - `infrastructure/memory_queries.py`: `search_episode_embeddings` breaks cosine ties on `reference_time` (newest first), then `content`, `session_id`, `source`, then `uuid`; `fetch_temporal_facts` now has an `ORDER BY` (undated edges last) (it had none, so its row order was Neo4j's execution order and changed between loads of the same graph).

@@ -4,6 +4,26 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-15 - S1 decay, rehydrate and consolidation fixes (W1, W2, W35, W36, W8)
+
+- Decay: the SQLite `memory_revisions` archive row is written after the fenced `compress_node`, and only through `record_memory_revision_unless_erased` (one `BEGIN IMMEDIATE` that refuses an `erasure_subjects` or denylist row), so an erase racing a compression leaves no copy of the text.
+- Rehydrate: `fetch_rehydration_state` always returns an integer fence epoch (Neo4j `head(COLLECT{})` was null when no fence node existed, disabling the epoch check); a missing or `rederive_pending` node is never touched; `complete_rehydration` refuses `rederive_pending` on the state-flip and text paths; the oldest-archive and unmasked summary/name fallbacks and the contextless revision row are gone.
+- `bridge_and_delete_falkor` holds the fence lock for the node's fence key (it passed a str to `hold`, which iterates characters). The relationship fingerprint is a multiset on both engines, so a parallel-edge swap is refused.
+- Policy: `MemoryTypePolicy` tolerates missing `edge_count`/`rehydration_count`/`last_accessed_days_ago` and honours a node-level `decay_exempt`; TEMPORAL candidates are selected by `target_date`, not edge count; the compress idle window is the type policy's `compress_days`.
+- Retire: `gather_evidence` scopes receipts and temporal facts by namespace and withholds secrets before clipping; `fetch_node_receipts(namespace=)`; the retention episode-pair match is same-tenant; session consolidation skips memory-retired nodes.
+
+## 2026-12-14 - Client sync functional-test fixes
+
+- Endpoint structure paths are `endpoint:{file}:{route}` (`structure_queries_project.py`, same as `snapshot_structure.py`); the `endpoints` read orders by `n.name, n.structure_path`. Old route-only nodes go with the complete-scan endpoint prune.
+- Symbol reads that sort by `symbol_line` add `name`, then `structure_path` (`graph_structure_reads.query_context`, `neo4j_backend/entity_reads.query_symbols`, `falkor_backend/backend_reads`).
+- `_STRUCTURE_NAME_OWNERSHIP_CYPHER` also gates a rename (`renamed_owners = 0`: no project entity for this `project_id` under another `structure_project`). On a refused statement `raise_if_structure_renamed` raises `StructureNameConflict` (a `StaleStructureScan`); `observation_apply` maps it to `observation.name_conflict`. Used by `lock_structure_project`, `refresh_indexed_binding` (native) and the Falkor publication statement.
+- `scan_and_write_project` pre-checks the rename after `settle_project_identity` and before `begin_structure_scan` and the scan: `get_structure_existing_names(name, project_id)` (new on `GraphBackend`, Neo4j `entity_reads`, Falkor `reads_provenance`, `MemoryGraphAdapter`; wraps `structure_existing_names`) non-empty raises `StructureNameConflict`. The `_do_write` gate is unchanged (race backstop). `routes_handlers.backend_invoke` maps it to 409; `BackendClient._request` re-raises it; `IngestProjectTool.endpoint` turns it into `McpToolRefusal(code="name_conflict")`. Watcher (`scheduler_tasks_structure`) never calls `scan_and_write_project` and writes under the recorded name, so it is unchanged. `ingest_document` writes through `write_document` with no name gate and is not covered.
+- `query_structure` `projects` lines carry ` [last write: by= auth= source=]` from `last_write`.
+## 2026-12-14 - Default namespace in scalar recall suppression (#1277)
+
+- `typed_assertion_write_repository.py` matches both default spellings on stale and current assertions and their scalar view.
+- `test_scalar_view_suppression_provenance_live.py` checks query scope and mixed-spelling suppression.
+
 ## 2026-12-13 - Agent-tier observation tools, held-bytes staging quotas, write attribution (P4)
 
 - `mcp/tools/ingest/observation_staging.py`: `_ObservationTool.required_tier = "agent"`, scope `menhir:write` (all five tools). `api/routes_support_admin.py`: `apply_project_observation` moved to `_OP_TIER_AGENT`. Snapshot staging, `host_repository`, `unhost_repository` stay operator.
@@ -63,18 +83,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.
 - `online-tests` runs three Neo4j services (`neo4j`, `neo4j2`, `neo4j3`, 384m heap, 128m page cache) and `pytest -n 3 --dist loadfile`; `timing` online tests run serially afterwards. `tests/conftest.py` `pytest_configure` points each xdist worker at its own Neo4j from `MENHIR_TEST_NEO4J_URIS` (`tests/_neo4j_worker_uri.py`, tested in `tests/test_neo4j_worker_uri.py`).
-
-## 2026-12-03 - #726 Phase 1 measurement; #727 A0 boxes ticked
-
-- `.agent/reports/menhir-726-phase1-measurement-2026-12-03.md` and the reproducible script `menhir-726-phase1-measure.py`, pinned to `495c9360`. `src` is 619 files and 184,768 physical lines, and the wheel ships all of it. Research and lab code is 24 files and 7,556 lines; 18 files (5,313 lines) are script- or test-only. The repeated-mechanism count includes 11 lease/claim mechanisms, 5 View write paths, 5 repair passes and 3 erasure inventories. The import graph reaches 561 of 619 modules. The timeline fold (`event_fold`/`windowed_fold`) has no production caller, and nothing creates `EVENT_HISTORY_ENTRY`.
-- Roadmap: both remaining A0 boxes ticked. The M0 audit's timeline-producer row is corrected.
-
-## 2026-12-02 - #576 M0 audit of projection, lifecycle, worker, repair, provenance and erasure paths
-
-- `.agent/reports/menhir-576-m0-projection-paths-audit-2026-12-02.md`: code-grounded audit (main `221622b8`), with load-bearing claims re-checked by hand. Findings: the built-in scalar lifecycle materializer is unwired (live scalar Views come from `ScalarStateService` and repair), there is no repair-handler registry or `EvidenceRef`, erasure discovers dependent Views by hard-coded Cypher and only scalar/timeline are rebuildable, `get_provenance` drops TurnEvidence MENTIONS, and `ErasureVeto` is unused. The scheduler has 19 core jobs, not 14.
-
-## 2026-12-02 - Frozen View baselines (#727 A0, #576 M0)
-
-- `tests/view_baselines/` and `tests/fixtures/view_baselines/` freeze today's exact output of every built-in View path (offline folds, stored Views on Neo4j, namespace erasure, zero-extension parity, unregistered projection work left pending) before A4/A6 move them onto the shared projection lifecycle. `MENHIR_UPDATE_VIEW_BASELINES=1` rewrites and fails by design.
-- Recall and ingested-graph output are not frozen: under the deterministic provider they are stable within one process but not across fresh ingests (RELATES_TO `episodes` order, `build_context` memory order and `token_estimate`). A fixed-graph fixture (`recall_graph.json`, loaded instead of re-ingesting, clock pinned) removes the ingest variance, but recall still varies on it (`fetch_temporal_facts` has no ORDER BY), fixed by PR #1162 (#1161, which also fixes the uuid tie-breaks). `recall_results.json` is generated with that fix and frozen. `MENHIR_REBUILD_RECALL_GRAPH=1` now rebuilds the graph fixture, separately from `MENHIR_UPDATE_VIEW_BASELINES`; see the fixtures README.
-

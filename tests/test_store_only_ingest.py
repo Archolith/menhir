@@ -59,7 +59,7 @@ def _session() -> MemorySession:
 def _intake_adapter() -> MagicMock:
     adapter = MagicMock()
     adapter.fetch_turn_evidence.return_value = {
-        "turn_id": "turn-1", "role": "user", "text": "What should I cook in my instant pot?",
+        "turn_id": "turn-1", "role": "user", "declarant": "user", "text": "What should I cook in my instant pot?",
         "session_id": "session-1", "namespace": None,
     }
     adapter.find_episode_by_ingest_key.return_value = None

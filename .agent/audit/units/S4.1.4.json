@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "S4.1.4",
+  "title": "User-tier admission gate and assertion spans",
+  "responsibility": "Decide whether a claim declaring source user or manual earns the apex trust tier: require grounded turn evidence (user role, not agent-quoted, matching session and namespace) and compare the claim by equality against the whole captured turn or against one extracted single-assertion sentence; any failure downgrades the persisted source to agent_inference. The span extractor refuses every sentence it cannot vouch for.",
+  "parent": "S4.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/truth/admission_gate.py",
+    "src/menhir/domain/truth/assertion_spans.py"
+  ],
+  "watches": [
+    "src/menhir/services/ingest_intake.py",
+    "src/menhir/infrastructure/temporal_repository.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/domain/utils.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/truth/admission_gate.py#evaluate_user_tier_claim",
+    "src/menhir/domain/truth/admission_gate.py#AdmissionVerdict",
+    "src/menhir/domain/truth/assertion_spans.py#claim_is_grounded",
+    "src/menhir/domain/truth/assertion_spans.py#extract_assertion_spans",
+    "src/menhir/domain/truth/assertion_spans.py#is_plain_assertion"
+  ],
+  "tests": [
+    "tests/domain/test_admission_gate.py",
+    "tests/domain/test_assertion_spans.py",
+    "tests/test_agent_quoted_evidence.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The gate applies only when requested_source.strip().lower() is 'user' or 'manual'; any other source returns granted=True with the source unchanged and reason 'passthrough (not user/manual)' (admission_gate.py:91-100). Every denial returns granted=False and effective_source='agent_inference' (the 0.5 tier). Denial order: no turn evidence (:103-109); role not exactly 'user' (:117-123); declarant not exactly 'user' (:125-131); is_agent_quoted(source_kind) (:136-142); session mismatch (:151-157); namespace mismatch (:159-165); claim not grounded (:168-174). A grant returns the requested source as given, with reason 'grounded' (:177-182). turn_evidence_uuid is the evidence turn_id or None."
+    },
+    {
+      "id": "I2",
+      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:144-165). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
+    },
+    {
+      "id": "I3",
+      "text": "Grounding is equality, never containment or token overlap (domain/truth/assertion_spans.py:226-262). claim_is_grounded returns False when either text normalises to empty (:248-254); True when the normalised claim equals the whole normalised evidence text (:256); otherwise True when the claim with trailing '.' and '!' removed equals one extracted span (:261-262). The whole-text branch does not strip terminal punctuation, so a claim that differs from the evidence only by a final period grounds only if the sentence is also a plain-assertion span. Paraphrase is a deliberate denial (:244-246). _text_grounded in the gate only delegates (admission_gate.py:42-55)."
+    },
+    {
+      "id": "I4",
+      "text": "is_plain_assertion refuses a sentence when any of these holds (assertion_spans.py:161-202): longer than 200 normalised characters (:45, :176); ends with '?' (:180); first word is an interrogative opener (:117-123, :187); contains any quote mark, backtick, apostrophe or colon (:57, :191) -- an apostrophe is in the set, so any contraction refuses the sentence; or any word is in the attribution, modality or subordinator word sets (:61-114, :194-200). Several of those words are ordinary nouns or verbs (plan, note, state, read, copy, report, want, since, while), so sentences using them yield no span. There is no positive admit rule; negation is deliberately not disqualifying (:170-173). A refusal only falls back to whole-text equality."
+    },
+    {
+      "id": "I5",
+      "text": "extract_assertion_spans splits on '.', '!' or '?' followed by whitespace, and on any newline (:49), rejoins a split between digits so '16.4' survives (:138-154), keeps each plain sentence normalised with trailing '.' and '!' removed, and de-duplicates in order (:205-223). It does not split below the sentence, so a compound sentence grounds only a claim equal to the whole sentence (:31-35). Spans are derived at comparison time from stored text, never supplied by a caller (:24-29). normalize_claim_text (lowercase, whitespace collapsed, None to '') is the single normaliser (:126-135); the gate's _normalize_text alias (admission_gate.py:39) has no use in the module or the tests (possible-issue #1292)."
+    },
+    {
+      "id": "I6",
+      "text": "Callers fail closed on gate errors, and the fallback evaluation is guarded differently in each. services/ingest_intake.py:257-289 and infrastructure/temporal_repository.py:84-116 wrap the evaluation in try/except Exception, set effective_source='agent_inference' and call evaluate_user_tier_claim again with turn_evidence=None; in ingest_intake that second call (:282) sits inside the outer try that starts at :256, so an exception from it reaches the catch-all at :502 and returns a FAILED IngestResult; in temporal_repository the second call (:110) is outside any try, so an exception from it would propagate. ingest_intake persists effective_source and derives the confidence from it with source_confidence_for(effective_source) (:307-308); the TEMPORAL path stores effective_source (temporal_repository.py:172). The claimed text is the whole episode text in ingest_intake (:267-273) and the scrubbed content in the TEMPORAL path (temporal_repository.py:79, :95-101)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

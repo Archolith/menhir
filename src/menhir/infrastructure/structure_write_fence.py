@@ -45,6 +45,8 @@ __all__ = [
     "StaleStructureScan",
     "StaleObservation",
     "StructureNameOwned",
+    "StructureNameConflict",
+    "raise_if_structure_renamed",
     "WriteAttribution",
     "WRITE_AUTH_VERIFIED",
     "WRITE_AUTH_SELF_DECLARED",
@@ -333,6 +335,10 @@ _STRUCTURE_NAME_OWNERSHIP_CYPHER = """
         WHERE rival.project_id IN owner_ids AND coalesce(rival.state, 'bound') = 'bound'
         WITH p, count(rival) AS rival_owners
         WHERE rival_owners = 0
+        OPTIONAL MATCH (own:Entity {structure_project_id: $project_id, structure_path: '.', structure_role: 'project'})
+        WHERE own.structure_project <> $structure_name
+        WITH p, count(own) AS renamed_owners
+        WHERE renamed_owners = 0
 """
 
 
@@ -344,6 +350,44 @@ _STRUCTURE_NAME_LOCK_CYPHER = (
 
 class StructureNameOwned(StaleStructureScan):
     """The structure name is owned by another project identity that is still bound."""
+
+
+class StructureNameConflict(StaleStructureScan):
+    """This checkout identity already owns a structure project under a different name."""
+
+
+def _name_conflict_message(name: str, project_id: str, existing: list[str]) -> str:
+    return (
+        f"Refusing to write structure under the name {name!r} for {project_id}: this checkout "
+        f"is already indexed as {', '.join(repr(e) for e in existing) or '<unknown>'}. "
+        "Renaming an indexed checkout is not supported. Nothing was written. Publish under the "
+        "existing name, or retire that project first."
+    )
+
+
+def structure_existing_names(tx: _Executor, name: str, project_id: str) -> list[str]:
+    """Other structure names the identity *project_id* already owns (rename diagnosis)."""
+    rows = tx.execute(
+        """
+        MATCH (e:Entity {structure_project_id: $project_id, structure_path: '.',
+                         structure_role: 'project'})
+        WHERE e.structure_project <> $structure_name
+        RETURN DISTINCT e.structure_project AS existing_name
+        """,
+        {"structure_name": name, "project_id": project_id},
+    )
+    return [str(r.get("existing_name")) for r in rows or []]
+
+
+def raise_if_structure_renamed(tx: _Executor, name: str, project_id: str) -> None:
+    """Raise :class:`StructureNameConflict` when *project_id* is indexed under another name.
+
+    Diagnosis only, after the guarded statement already refused: the gate itself is
+    ``renamed_owners`` in :data:`_STRUCTURE_NAME_OWNERSHIP_CYPHER`.
+    """
+    existing = structure_existing_names(tx, name, project_id)
+    if existing:
+        raise StructureNameConflict(_name_conflict_message(name, project_id, existing))
 
 
 def _name_owner_message(name: str, project_id: str, owners: list[str]) -> str:
@@ -486,6 +530,7 @@ def lock_structure_project(
                 raise StructureNameOwned(
                     _name_owner_message(structure_name, claim.project_id, owners)
                 )
+            raise_if_structure_renamed(tx, structure_name, claim.project_id)
         if observation_at is not None:
             raise_if_stale_observation(tx, claim.project_id, observation_at)
         raise StaleStructureScan(

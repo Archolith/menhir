@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "S5.3.4",
+  "title": "Git change record value type",
+  "responsibility": "GitChange, the frozen value type for one recorded change to a structural target (path, symbol or dependency) with its commit, branch, ancestry, worktree hash and rename origin, and its rename-aware match test. Despite the module name it defines no staleness logic: the derivation of staleness from changes is in domain/structure_temporal.py and the producers are infrastructure/git_log.py and domain/repo_snapshot.py. Opt-in git staleness substrate moved here from S8.1.",
+  "parent": "S5.3",
+  "risk": "low",
+  "owns": [
+    "src/menhir/domain/git_staleness.py"
+  ],
+  "watches": [
+    "src/menhir/domain/structure_temporal.py",
+    "src/menhir/domain/repo_snapshot.py",
+    "src/menhir/infrastructure/git_log.py",
+    "src/menhir/domain/temporal.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/git_staleness.py#GitChange"
+  ],
+  "tests": [
+    "tests/domain/test_structure_temporal.py",
+    "tests/domain/test_repo_snapshot.py",
+    "tests/test_cf136_parser_copies.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "GitChange is a frozen dataclass value type (git_staleness.py:19-20): target and changed_at are required, kind defaults to 'file', and commit, branch, worktree_hash and renamed_from default to None while descends_from defaults to an empty frozenset (:30-37). The module holds no git or graph access and no staleness logic; it is pure data over ISO timestamps (:1-4), and the derivation lives in structure_temporal.py (which imports it at structure_temporal.py:21)."
+    },
+    {
+      "id": "I2",
+      "text": "matches(anchor_set) is true when the change's target is in the anchor set or its renamed_from is, so a change to renamed code stays visible to an anchor keyed to the old path (:39-44). It reads neither descends_from, commit nor worktree_hash; the ancestry set is filled by the producer (git_log.py:131, :189)."
+    },
+    {
+      "id": "I3",
+      "text": "_parse is parse_iso8601 itself, assigned once (:14-16), with the tolerant fail-safe behavior (None when absent or unparseable, never raises) defined only in domain/temporal.py (CF-136); tests/test_cf136_parser_copies.py:18-28 pins the module's _parse against the shared parser. Nothing else in this module reads _parse."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S5.3.3"
+  ],
+  "exclusions": []
+}

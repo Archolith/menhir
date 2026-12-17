@@ -21,6 +21,7 @@ from menhir.domain.verbatim_skip_status import (
 )
 from menhir.infrastructure.cypher import (
     Cypher,
+    EPISODE_NOT_ERASED,
     MEMORY_RETURN_FIELDS,
     memory_recency_cypher,
 )
@@ -221,14 +222,17 @@ class MemoryOverviewMixin(MemoryQueryBase):
         where = [
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
+            EPISODE_NOT_ERASED,  # S3.5.2/F01 (property-only; ErasureMarker half needs online proof)
             *([] if native else [default_recall_visibility_cypher("n", native=False)]),
             # Legacy raw-capture copies duplicate a source episode's text (#662).
             "NOT coalesce(n['raw_capture'], false)",
         ]
         params: dict[str, Any] = {"limit": safe_limit}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
-            params["namespace"] = str(namespace).strip()
+            # S3.5.2/F02: the shared tenant predicate (group_id-only and legacy default-silo
+            # rows resolve the same way as every other read), not a raw namespace compare.
+            where.append(tenant_scope_cypher("n"))
+            params.update(tenant_scope_params(str(namespace).strip()))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(

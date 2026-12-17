@@ -14,6 +14,10 @@ from menhir.domain.retention import (
     source_retention_protected_cypher,
 )
 from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+from menhir.infrastructure.consolidation_queries_core import (
+    harmful_automatic_mutation_allowed_cypher,
+    lifecycle_mutation_protection_cypher,
+)
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.episode_stamping import EpisodeStampingRepository
 from menhir.services.unmerge_coordinator import UnmergeCoordinator
@@ -43,7 +47,7 @@ class CaptureNeo4j:
                 if query.startswith("MERGE (f:EvidenceNamespaceFence"):
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
-                    return [{"epoch": 0, "erasing_ops": 0, "marked": []}]
+                    return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
                 return outer.execute(query, params)
 
         return work(_Tx())
@@ -271,8 +275,13 @@ def test_only_harmful_lifecycle_paths_inherit_source_retention() -> None:
     ]
     assert "RETENTION_SOURCE" in compress_query
     assert "RETENTION_SOURCE" in ttl_query
-    assert "RETENTION_SOURCE" not in rehydrate_query
-    assert "RETENTION_SOURCE" not in promote_query
+    # Rehydrate/promote embed the memory_retired exclusion (mentions RETENTION_SOURCE only to define derived retirement), not the harmful guard.
+    lifecycle_protection = " ".join(lifecycle_mutation_protection_cypher("n").split())
+    harmful_allowed = " ".join(harmful_automatic_mutation_allowed_cypher("n").split())
+    assert lifecycle_protection in " ".join(rehydrate_query.split())
+    assert lifecycle_protection in " ".join(promote_query.split())
+    assert harmful_allowed not in " ".join(rehydrate_query.split())
+    assert harmful_allowed not in " ".join(promote_query.split())
     assert len(neo4j.calls) == 4
 
 

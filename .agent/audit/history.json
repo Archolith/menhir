@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "retired": [
+    {
+      "id": "S3.5.1",
+      "last_parent": "S3.5",
+      "reason": "S3.5 split (section-map revision 2026-12-14): scalar authority and suppression moved to the new S3.6 Scalar Authority & Suppression subsection.",
+      "successors": [
+        "S3.6.1"
+      ]
+    },
+    {
+      "id": "S8.1.1",
+      "last_parent": "S8.1",
+      "reason": "S8.1 dissolved (section-map revision 2026-12-14): verifier sync moved to S2.3 Anchored Time & Experience Counters, which owns the counter Views it refreshes.",
+      "successors": [
+        "S2.3.1"
+      ]
+    }
+  ]
+}

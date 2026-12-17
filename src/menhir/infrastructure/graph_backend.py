@@ -390,6 +390,10 @@ class GraphBackend(ABC):
         """Read the last scanned root. A cross-project reference alone has no root."""
         raise GraphOperationNotImplemented(self.name, "get_project_root_path")
 
+    def get_structure_existing_names(self, project_name: str, project_id: str) -> list[str]:
+        """Other structure names the identity *project_id* already owns (rename pre-check)."""
+        raise GraphOperationNotImplemented(self.name, "get_structure_existing_names")
+
     def list_structure_projects(self) -> list[dict[str, Any]]:
         """Return all ingested structural project entities."""
         raise GraphOperationNotImplemented(self.name, "list_structure_projects")
@@ -510,7 +514,9 @@ class GraphBackend(ABC):
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
         raise GraphOperationNotImplemented(self.name, "list_pending_derived_rederive")
 
-    def load_derived_rederive_item(self, item_kind: str, item_uuid: str) -> dict[str, Any] | None:
+    def load_derived_rederive_item(
+        self, item_kind: str, item_uuid: str, namespace: str | None = None
+    ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.load_derived_rederive_item")
 
     def fetch_result_provenance(
@@ -518,7 +524,9 @@ class GraphBackend(ABC):
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_result_provenance")
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
         raise GraphOperationNotImplemented(self.name, "fetch_node_receipts")
 

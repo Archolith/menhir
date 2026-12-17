@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "S1.1.5",
+  "title": "Snapshot receive and staging",
+  "responsibility": "Stage uploaded snapshot chunks per principal behind the receive mode, through begin, put-chunk, status and abort.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/config/snapshot_mode.py",
+    "src/menhir/mcp/tools/ingest/observation_staging.py",
+    "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+    "src/menhir/snapshot/observation_envelope.py",
+    "src/menhir/snapshot/receive.py",
+    "src/menhir/snapshot/receive_records.py"
+  ],
+  "watches": [
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/snapshot/protocol.py"
+  ],
+  "entry_points": [
+    "src/menhir/snapshot/receive.py#StagingReceiver.begin",
+    "src/menhir/snapshot/receive.py#StagingReceiver.put_chunk",
+    "src/menhir/snapshot/receive.py#StagingReceiver.status",
+    "src/menhir/snapshot/receive.py#StagingReceiver.abort",
+    "src/menhir/snapshot/receive.py#StagingReceiver.sweep",
+    "src/menhir/config/snapshot_mode.py#resolve_snapshot_receive_mode"
+  ],
+  "tests": [
+    "tests/snapshot/test_snapshot_receive.py",
+    "tests/snapshot/test_receiver_and_bundler_guards.py",
+    "tests/snapshot/test_root_sweep_online.py",
+    "tests/snapshot/test_snapshot_provenance.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Upload ownership is bound at creation and re-checked at every load: the upload id is server-minted hex, and `status`, `put_chunk` and `abort` load the record through `_load_live`, which raises `snapshot.upload.not_found` when the record is missing, its `principal` does not match the caller, or a pinned caller's namespace differs from the record's, so a foreign id is not found rather than forbidden; the same load expires a RECEIVING upload past its inactivity TTL (`src/menhir/snapshot/receive.py:187-213`, `src/menhir/snapshot/receive.py:439-451`, `src/menhir/snapshot/receive.py:493-501`, `src/menhir/snapshot/receive.py:568-591`)."
+    },
+    {
+      "id": "I2",
+      "text": "Receive is off by default and the mode is re-checked per call: `resolve_snapshot_receive_mode` returns `OFF` for unset or unrecognised `MENHIR_SNAPSHOT_RECEIVE_MODE` values, `staging_enabled()` is false while off, the snapshot and observation staging tools are not registered unless the mode accepts uploads, and each snapshot staging tool endpoint calls `_guard()` before acting (`src/menhir/config/snapshot_mode.py:70-94`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:68-75`, `src/menhir/mcp/tools/ingest/snapshot_staging.py:170-172`, `src/menhir/mcp/tools/__init__.py:30-39`)."
+    },
+    {
+      "id": "I3",
+      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes`, `chunk_bytes` outside `1..max_chunk_bytes` and a plan of more than MAX_UPLOAD_CHUNKS (4096) chunks; `put_chunk` checks the index range first, then, before base64 decode, the declared length against the hard ceiling, the negotiated size and the exact planned size of that chunk and the encoded length, and after decode the decoded length and digest (`src/menhir/snapshot/receive.py:259-274`, `src/menhir/snapshot/receive.py:453-502`, `src/menhir/snapshot/receive_records.py:60`)."
+    },
+    {
+      "id": "I4",
+      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED` and drops its blob, and returns an ABORTED, EXPIRED or FAILED upload unchanged; `sweep` re-reads each record under its lock, expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes other records after the one-hour terminal retention window unless an apply started under an hour ago is still marked applying, and reclaims directories with no readable record once their newest mtime is older than ORPHAN_GRACE_S (60 seconds) (`src/menhir/snapshot/receive.py:574-591`, `src/menhir/snapshot/receive.py:593-642`, `src/menhir/snapshot/receive.py:644-666`, `src/menhir/snapshot/receive_records.py:103-106`)."
+    },
+    {
+      "id": "I5",
+      "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:343-378`, `src/menhir/snapshot/receive_records.py:90-109`)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/mcp/tools/ingest/observation_staging.py: the five observation tools require the agent tier and `menhir:write` and are listed in `OBSERVATION_STAGING_TOOLS` (279-284, 665-671). `begin_project_observation` refuses a schema, scanner, policy or languages digest that differs from `observation_contract()`, an envelope `validate_envelope` rejects, and a project key outside `[A-Za-z0-9_-]{1,128}`, declared bytes outside 1..MAX_OBSERVATION_BYTES, chunk size outside 1..max_chunk_bytes or more than MAX_OBSERVATION_CHUNKS chunks, before reserving anything (356-398). `_stage` runs under the module `_LOCK` with a `StagingReceiver` rooted at `state_dir() / 'observation-staging'`; a SEALED record is decoded by `_validate_sealed_payload` outside the lock, which checks the blob length and every chunk digest and calls `decode_observation` unless the persisted `validated` marker is already true (93-100, 150-172, 212-250). A validation failure rewrites a record that is still SEALED as FAILED with `observation.invalid` and drops its blob; a pass writes `validated` and the payload digest only if the record is still SEALED and unmarked, and a SEALED record is reported as state VALIDATED (252-276). `ApplyProjectObservationTool` claims an upload in `_apply_begin` (475-543): it returns a stored `applied` or `refused` verdict without applying again, refuses one that is `applying`, and otherwise requires a SEALED record with the four envelope keys, a readable blob and a validated marker whose digest equals the blob's sha256, then writes apply status `applying`. The endpoint decodes the blob again, calls `apply_project_observation` on the backend, clears the claim and re-raises on any backend exception, and on return stores `applied` or `refused` by `result['applied']` and drops the blob (545-583, 613-662). An undecodable blob at apply time fails the record (584-593, 637-644)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/snapshot/observation_envelope.py: `validate_envelope` requires `remote_host(host_label)` to accept the label, which matches `[a-z0-9][a-z0-9.-]{0,63}` (`src/menhir/domain/remote_host.py` 15, 25), else `observation.host_label`; root_path must be a non-empty `str` of at most 1024 characters with no character below 32 or equal to 127, else `observation.root_path`; a None or empty name defaults to the last path component after stripping trailing `/` and backslash (so a root of `/` gives an empty default that then fails the name rule), and the name must be a `str` matching `[A-Za-z0-9._-]{1,128}` and not `.` or `..`, else `observation.name`; scan_started_at must be an exact `int`, not a bool, and positive, else `observation.scan_started_at` (66-94). It returns a frozen `ObservationEnvelope` holding the label as given, with no case folding (96-101). `default_host_label` lowercases the hostname, replaces characters outside `[a-z0-9.-]` with `-`, strips leading `-` and `.`, cuts to 64 characters and falls back to `client` (46-58). The module does no filesystem access. Importers in src/menhir are `observation_staging.py` (35), `src/menhir/cli/sync.py` (25) and `src/menhir/snapshot/upload_client.py` (423)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

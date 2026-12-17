@@ -1,0 +1,290 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "dcca5958884bde40b7de65ad7ab4e36a28107afc",
+        "path": "src/menhir/infrastructure/consolidation_queries.py"
+      },
+      {
+        "blob": "531c80b9acb88619d173591351d4941e3d98e210",
+        "path": "src/menhir/infrastructure/consolidation_queries_conflict_status.py"
+      },
+      {
+        "blob": "983c8280649b45d0365d85659b1c3328c9507ea7",
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+      },
+      {
+        "blob": "ae340a99af780deb7542b1d0936a7772e49f0b13",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+      },
+      {
+        "blob": "00cd45164a434236f0a10ec5c277d7939c779a23",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py"
+      },
+      {
+        "blob": "be844bb4983b9b4cbaca1de37acd80c092a52b30",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+      },
+      {
+        "blob": "0473e7fe4d59403c6663e1ae8636963c987c3130",
+        "path": "src/menhir/infrastructure/falkor_backend/consolidation.py"
+      },
+      {
+        "blob": "c63e9b853430d512b8c38743a51563c4f446a62b",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_conflicts.py"
+      },
+      {
+        "blob": "737ea846594b243dc00554a6de6cedf5d39552c0",
+        "path": "src/menhir/infrastructure/memory_queries_overview.py"
+      },
+      {
+        "blob": "98ea5f6ffda71a68fcdb91e7ad55776c8e118b4f",
+        "path": "src/menhir/mcp/tools/ops/get_memory_stats.py"
+      },
+      {
+        "blob": "d7837fb316dbc6cd173d6c9611755a3b97c53e5d",
+        "path": "src/menhir/services/correlation_service.py"
+      },
+      {
+        "blob": "5e3f52fc3fb5f3a6dcaccea00717a44d9dedc143",
+        "path": "src/menhir/services/lifecycle_conflicts.py"
+      },
+      {
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "82455f05f2c9a17e94d5ea075bbbe47a6a87fc57",
+        "path": "tests/test_cf120_stale_conflict_starvation.py"
+      },
+      {
+        "blob": "47f56a6f3e373a81aeb5ea5d4449b438651778b9",
+        "path": "tests/test_cf120b_conflict_created_at_live.py"
+      },
+      {
+        "blob": "e374086761b3754f3e9092cd54f6c45adeb1086e",
+        "path": "tests/test_conflict_history.py"
+      },
+      {
+        "blob": "769013ae9f9cd376a4d36464017404c44b9a1bc9",
+        "path": "tests/test_conflict_lifecycle_654_655.py"
+      },
+      {
+        "blob": "0e4b8b9f38399444d308d1e92d5d7bf33bfb4c05",
+        "path": "tests/test_conflict_namespace_scope.py"
+      },
+      {
+        "blob": "228a2b7b606b129afa2455263b9a22cfba0aa174",
+        "path": "tests/test_conflict_operator_warning.py"
+      },
+      {
+        "blob": "99985f2a21a310d463b394fe88b5e6d9f0ffc2ea",
+        "path": "tests/test_conflict_resolve_tx.py"
+      },
+      {
+        "blob": "870c84c4cca85f9ac3d2ae1702a8418f06f871af",
+        "path": "tests/test_conflict_resolve_tx_online.py"
+      },
+      {
+        "blob": "86e48a7fe8b1f4e63b8be0ffa5dbb6988655c221",
+        "path": "tests/test_regression_conflicts.py"
+      },
+      {
+        "blob": "d80662254b379fd5c85d1a9eb88d370df1e2c02f",
+        "path": "tests/test_scoped_fact_fetch_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_conflict_lifecycle_654_655.py tests/test_conflict_resolve_tx.py tests/test_conflict_resolve_tx_online.py tests/test_conflict_namespace_scope.py tests/test_conflict_history.py tests/test_conflict_operator_warning.py tests/test_regression_conflicts.py tests/test_scoped_fact_fetch_live.py tests/test_cf120b_conflict_created_at_live.py tests/test_cf120_stale_conflict_starvation.py [116 passed, 50 skipped, 1 warning in 4.63s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "dc297e4233babbea09172caf4a9a1ac5c9c1e5e8e4fd484a3e3b8443e4a9798f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F01",
+      "status": "open",
+      "summary": "conflict-status writes do not exclude retired/erased members (consolidation_queries_conflict_status.py guards use only automatic_lifecycle_protection_cypher) (src/menhir/infrastructure/consolidation_queries_conflict_status.py:54-55,165,196,246,351,389,395; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:30-31,116,145,186,249,272) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F02",
+      "status": "open",
+      "summary": "remove_conflict_member returns remaining_uuids over all members (incl. foreign tenant) and leaves a foreign remainder as a singleton (:255-276,320-325) (src/menhir/infrastructure/consolidation_queries_conflict_status.py:255-276,320-325; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:190-198,241-258) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F03",
+      "status": "open",
+      "summary": "set_conflict_group_status/auto_resolve_settled_conflict_group take no namespace; auto_resolve counts protected members then skips them in the write (:327-360) (src/menhir/infrastructure/consolidation_queries_conflict_status.py:159-171,327-360; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:111-125,261-284) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F04",
+      "status": "open",
+      "summary": "bulk set_conflict_group_status has no caller and no timestamp maintenance (src/menhir/infrastructure/consolidation_queries_conflict_status.py:159-171,173-210; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:111-125,128-163) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F05",
+      "status": "open",
+      "summary": "Falkor remove+dissolve are two statements, requeue two statements (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:178-258; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py:31-65) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F06",
+      "status": "open",
+      "summary": "not-found/protected/skipped collapse to (gid,0)/[] (src/menhir/infrastructure/consolidation_queries_conflict_status.py:152-157,358-360; src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:106-108,282-284) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "5c034a13-6336-40b2-a0e4-0d316c88cc25/F07",
+      "status": "open",
+      "summary": "Falkor captures `now` before the fence; no group size bound (src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py:25-26,159; src/menhir/infrastructure/consolidation_queries_conflict_status.py:88-103) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "5c034a13-6336-40b2-a0e4-0d316c88cc25",
+  "reviewed_at": "2026-12-16T07:49:24Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.2.2 at c49df407. Lanes (S4.2.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.2.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 50 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Partial dissolve/auto-resolve leaves misattributed singleton membership; findings #2, #3",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Both adapters wire through to these functions (consolidation.py:290-354, memory_graph_adapter_consolidation.py:202-237) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. No direct Falkor member-operation tests; finding #8",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Hand-mirrored Neo4j/Falkor policy and hardcoded lock token vs constant; findings #4, #8",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Writes stamp server/client now; age bound is caller's (lifecycle_conflicts.py:341,365), no future-dated value consumed here No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

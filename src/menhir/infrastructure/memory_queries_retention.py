@@ -12,7 +12,7 @@ from menhir.domain.bootstrap_scope import (
     normalize_pin_priority,
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
-from menhir.domain.retention import destructive_retention_allowed_cypher
+from menhir.domain.retention import destructive_retention_allowed_cypher, same_tenant_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
@@ -74,51 +74,73 @@ class MemoryRetentionMixin(MemoryQueryBase):
         Rejects structural graph nodes (project-scan entities) because they
         are not semantic memories and waste bootstrap tokens. ``pin_priority``
         (0-100) orders startup pins; ``None`` keeps the stored value.
-        """
 
+        Acts on the whole episode pair (queue node and resolved twin): the
+        probe reports a refusal for any node of the pair, and the single
+        write re-checks every node before setting the flag on every node.
+        """
         normalized_priority = normalize_pin_priority(pin_priority)
         native = self._dialect.native
-        # Guard query: a structural entity, or a retired memory (either half of an episode pair),
-        # cannot be flagged. Retire refuses flagged memories, so flag must refuse retired ones or
-        # flag-after-retire yields a hidden pin. Rows come back only when a guard fires.
-        # FalkorDB does not evaluate the native retired predicate's pattern comprehension inside a
-        # list-predicate lambda over ``nodes``, so a native probe projects it per node first.
+        # Erasure guard, per engine exactly as retire_memory: FalkorDB aggregates
+        # ErasureMarker nodes into _em_cnt (no NOT EXISTS{MATCH ...: x.uuid} in a
+        # lambda); Neo4j uses marker_absent_cypher inside the per-node predicate.
+        # The erased_at / deleted_by_user terms are EPISODE_NOT_ERASED over ``x``.
         if native:
-            retired_prefix = (
-                f"UNWIND nodes AS x WITH n, x, ({memory_retired_cypher('x', native=True)}) AS _r "
-                "WITH n, collect(_r) AS _rs"
+            marker_match = (
+                "OPTIONAL MATCH (_em:ErasureMarker) "
+                "WHERE _em.subject_uuid IN [x IN nodes | x.uuid] "
+                "WITH n, nodes, count(_em) AS _em_cnt "
             )
-            retired_expr = "any(r IN _rs WHERE r)"
+            not_erased_x = (
+                "(x['erased_at'] IS NULL "
+                "AND coalesce(x.processing_substage, '') <> 'deleted_by_user')"
+            )
+            erased_probe_expr = f"(_em_cnt > 0 OR any(x IN nodes WHERE NOT {not_erased_x}))"
+            erased_write_guard = f"_em_cnt = 0 AND all(x IN nodes WHERE {not_erased_x})"
         else:
-            retired_prefix = ""
-            retired_expr = f"any(x IN nodes WHERE {memory_retired_cypher('x', native=False)})"
-        guard = self.neo4j.execute(
+            marker_match = ""
+            not_erased_x = (
+                "(x['erased_at'] IS NULL "
+                "AND coalesce(x.processing_substage, '') <> 'deleted_by_user' "
+                f"AND {marker_absent_cypher('x')})"
+            )
+            erased_probe_expr = f"any(x IN nodes WHERE NOT {not_erased_x})"
+            erased_write_guard = f"all(x IN nodes WHERE {not_erased_x})"
+        # Not-retired guard over the pair, folded per node exactly as retire folds
+        # its retention guard: on FalkorDB the retired predicate's pattern
+        # comprehensions cannot bind the lambda variable, so it is projected per
+        # node first and the collected list is folded after aggregation.
+        not_retired_x = f"NOT ({memory_retired_cypher('x', native=native)})"
+        retired_project, not_retired_all = self._pair_retention_fold(
+            not_retired_x, native=native
+        )
+        # Probe: boolean predicates over every node of the pair, so a node with
+        # structure_role='' (legacy) is refused on the boolean, not on the
+        # truthiness of its role string. The role is only a label for the message.
+        probe = self.neo4j.execute(
             f"""
             {self._MEMORY_BY_UUID}
             {self._EPISODE_PAIR_MATCH}
-            {retired_prefix}
-            WITH n, (n:Entity AND NOT ({non_structural_memory_cypher("n")})) AS structural,
-                 {retired_expr} AS retired
-            WHERE structural OR retired
-            RETURN CASE WHEN structural
-                        THEN coalesce(n.structure_role, 'legacy_project_scan') END AS role,
-                   retired
+            {marker_match}
+            {retired_project}
+            RETURN any(x IN nodes WHERE NOT ({non_structural_memory_cypher("x")}))
+                       AS structural,
+                   any(x IN nodes WHERE NOT ({non_derived_view_cypher("x")}))
+                       AS is_view,
+                   any(x IN nodes WHERE coalesce(x.is_evidence_projection, false))
+                       AS evidence_projection,
+                   {erased_probe_expr} AS erased,
+                   NOT ({not_retired_all}) AS retired,
+                   CASE WHEN n.structure_role IS NULL THEN 'legacy_project_scan'
+                        WHEN n.structure_role = '' THEN 'unknown'
+                        ELSE n.structure_role END AS role
             LIMIT 1
             """,
             params={"node_uuid": node_uuid},
         )
-        if guard and guard[0].get("role"):
-            role = guard[0].get("role", "unknown")
-            raise ValueError(
-                f"Cannot flag structural graph node (role={role}). "
-                "Flag semantic memories only."
-            )
-        if guard and guard[0].get("retired"):
-            raise ValueError(
-                "Cannot flag a retired memory. Restore it first (restore_memory); an entity hidden "
-                "because every memory mentioning it is retired comes back when one of those is "
-                "restored."
-            )
+        if not probe:
+            return False
+        self._refuse_unflaggable(probe[0])
 
         normalized_scope = (
             normalize_bootstrap_scope(bootstrap_scope)
@@ -126,58 +148,84 @@ class MemoryRetentionMixin(MemoryQueryBase):
             else None
         )
         scope_set = (
-            "n.bootstrap_scope = $bootstrap_scope"
+            ", x.bootstrap_scope = $bootstrap_scope"
             if bootstrap_scope is not None
-            else "n.bootstrap_scope = n.bootstrap_scope"
+            else ""
         )
         params: dict[str, Any] = {"node_uuid": node_uuid}
         if bootstrap_scope is not None:
             params["bootstrap_scope"] = normalized_scope
         priority_set = ""
         if normalized_priority is not None:
-            priority_set = ",\n                n.pin_priority = $pin_priority"
+            priority_set = ", x.pin_priority = $pin_priority"
             params["pin_priority"] = normalized_priority
-        # FalkorDB cannot compile the native retired predicate (pattern comprehensions) inside
-        # WHERE, so it is projected first and filtered on the result.
-        if native:
-            retired_filter = (
-                f"WITH n, ({memory_retired_cypher('n', native=True)}) AS _retired "
-                "WHERE NOT _retired"
-            )
-        else:
-            retired_filter = f"AND NOT {memory_retired_cypher('n', native=False)}"
+        write_with = (
+            "WITH n, nodes, _em_cnt, _x_rets" if native else "WITH n, nodes"
+        )
         rows = self.neo4j.execute(
             f"""
-            MATCH (n)
-            WHERE (n:Entity OR n:Episodic) AND n.uuid = $node_uuid
-              {retired_filter}
-            SET n.user_flagged = true,
-                {scope_set}{priority_set}
-            RETURN count(n) AS nodes_updated
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            {marker_match}
+            {retired_project}
+            {write_with}
+            WHERE all(x IN nodes WHERE {non_structural_memory_cypher("x")})
+              AND all(x IN nodes WHERE {non_derived_view_cypher("x")})
+              AND {erased_write_guard}
+              AND {not_retired_all}
+            FOREACH (x IN nodes |
+                SET x.user_flagged = true{scope_set}{priority_set})
+            RETURN size(nodes) AS nodes_updated
             """,
             params=params,
         )
-        return bool(rows and int(rows[0].get("nodes_updated", 0)) > 0)
+        if not rows or int(rows[0].get("nodes_updated", 0) or 0) == 0:
+            raise ValueError(
+                "Cannot flag memory: it changed concurrently; retry."
+            )
+        return True
+
+    @staticmethod
+    def _refuse_unflaggable(row: dict[str, Any]) -> None:
+        """Raise the ValueError for the first guard the flag probe row reports."""
+        if row.get("erased"):
+            raise ValueError("Cannot flag an erased memory. The memory is erased or being erased.")
+        if row.get("evidence_projection"):
+            raise ValueError("Cannot flag an evidence projection. Flag semantic memories only.")
+        if row.get("structural"):
+            role = row.get("role") or "unknown"
+            raise ValueError(
+                f"Cannot flag structural graph node (role={role}). Flag semantic memories only."
+            )
+        if row.get("is_view"):
+            raise ValueError("Cannot flag a derived View. Flag semantic memories only.")
+        if row.get("retired"):
+            raise ValueError(
+                "Cannot flag a retired memory. Restore it first (restore_memory); an entity hidden "
+                "because every memory mentioning it is retired comes back when one of those is "
+                "restored."
+            )
 
     def unflag_memory(self, node_uuid: str) -> bool:
         """Remove the explicit user retention override from a memory node.
 
         Unlike flag_memory, this does NOT check for structural nodes —
-        removing a flag from any node type is safe and idempotent.
+        removing a flag from any node type is safe and idempotent. Acts on
+        the whole episode pair in a single statement.
         """
-
         rows = self.neo4j.execute(
-            """
-            MATCH (n)
-            WHERE (n:Entity OR n:Episodic) AND n.uuid = $node_uuid
-            SET n.user_flagged = false,
-                n.bootstrap_scope = null,
-                n.pin_priority = null
-            RETURN count(n) AS nodes_updated
+            f"""
+            {self._MEMORY_BY_UUID}
+            {self._EPISODE_PAIR_MATCH}
+            FOREACH (x IN nodes |
+                SET x.user_flagged = false,
+                    x.bootstrap_scope = null,
+                    x.pin_priority = null)
+            RETURN size(nodes) AS nodes_updated
             """,
             params={"node_uuid": node_uuid},
         )
-        return bool(rows and int(rows[0].get("nodes_updated", 0)) > 0)
+        return bool(rows and int(rows[0].get("nodes_updated", 0) or 0) > 0)
 
     def promote_memory(self, node_uuid: str) -> bool:
         """Promote a PERSISTENT memory to PROMOTED: operator-curated, verified ground truth (SSOT-08).
@@ -223,9 +271,9 @@ class MemoryRetentionMixin(MemoryQueryBase):
     #: as two index-backed matches (an OR between them would defeat both indexes).
     _EPISODE_PAIR_MATCH = (
         "OPTIONAL MATCH (pa:Episodic {uuid: n.resolved_episode_uuid}) "
-        "WHERE n:Episodic AND pa.uuid <> n.uuid "
+        f"WHERE n:Episodic AND pa.uuid <> n.uuid AND {same_tenant_cypher('pa', 'n')} "
         "OPTIONAL MATCH (pb:Episodic) "
-        "WHERE n:Episodic AND pb.resolved_episode_uuid = n.uuid AND pb.uuid <> n.uuid "
+        f"WHERE n:Episodic AND pb.resolved_episode_uuid = n.uuid AND pb.uuid <> n.uuid AND {same_tenant_cypher('pb', 'n')} "
         "WITH n, pa, collect(pb) AS pbs "
         "WITH n, [n] + CASE WHEN pa IS NULL THEN [] ELSE [pa] END + pbs AS nodes "
     )

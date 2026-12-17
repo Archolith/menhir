@@ -317,7 +317,7 @@ class Neo4jExplorerRepository:
                 created_at: toString(e.created_at),
                 session_id: e.session_id
             })[0..10] AS episodes
-            """ + skip_projection_lookup_cypher("n", "p") + """
+            """ + skip_projection_lookup_cypher("n", "p", carry=", neighbors, episodes") + """
             RETURN {
                 uuid: n.uuid,
                 name: coalesce(n.name, n.uuid),

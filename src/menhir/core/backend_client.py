@@ -43,6 +43,31 @@ def client_user_agent() -> str:
     return f"menhir/{__version__}"
 
 
+def _raise_backend_refusal(response: httpx.Response) -> None:
+    """Re-raise a backend refusal as the exception type the in-process backend raised."""
+    if response.status_code not in (400, 403, 409, 422):
+        return
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        detail = None
+    if not isinstance(detail, str):
+        return
+    if response.status_code in (400, 403, 422) and detail.startswith("Invalid preset "):
+        raise InvalidQueryPresetError(detail)
+    # #132. backend_invoke maps a backend ValueError to 400 and PermissionError to 403 with the
+    # message as `detail`, so a tool's `except ValueError` sees the refusal in HTTP mode too.
+    if response.status_code == 400:
+        raise ValueError(detail)
+    if response.status_code == 403:
+        raise PermissionError(detail)
+    if response.status_code == 409:
+        # A structure rename refusal: restore the type the in-process backend raises.
+        from menhir.infrastructure.structure_write_fence import StructureNameConflict
+
+        raise StructureNameConflict(detail)
+
+
 class BackendClient(BackendClientOpsMixin, MemoryBackend):
     """HTTP-backed backend adapter."""
 
@@ -111,21 +136,7 @@ class BackendClient(BackendClientOpsMixin, MemoryBackend):
             json=payload or {},
             headers=self._default_headers(),
         )
-        if response.status_code in (400, 403, 422):
-            try:
-                detail = response.json().get("detail")
-            except Exception:
-                detail = None
-            if isinstance(detail, str) and detail.startswith("Invalid preset "):
-                raise InvalidQueryPresetError(detail)
-            # #132. backend_invoke maps a backend ValueError to 400 and PermissionError to
-            # 403 with the message as `detail`. Re-raise them as the same exception types the
-            # in-process backend would have raised, so a tool's `except ValueError` sees the
-            # refusal in HTTP mode too instead of an opaque HTTPStatusError.
-            if isinstance(detail, str) and response.status_code == 400:
-                raise ValueError(detail)
-            if isinstance(detail, str) and response.status_code == 403:
-                raise PermissionError(detail)
+        _raise_backend_refusal(response)
         response.raise_for_status()
         # x-yawn-bg-warnings is the deprecated spelling, still read so a new client
         # keeps working against a server that has not been upgraded yet.

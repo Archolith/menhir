@@ -1,3 +1,409 @@
+## 2026-12-14 - Section audits P5: S7.2 ownership mapping
+
+- Section-audit registry: new units S7.2.1 (circuit breaker and provider-refusal classification: `circuit_breaker.py`, `openai_rate_limit.py`), S7.2.2 (OpenAI-compatible call seam, request shaping and model profiles), S7.2.3 (Graphiti fork pin guards and client construction), S7.2.4 (breaker-guarded embedder and reranker, embedding cache), S7.2.5 (Graphiti `add_episode` wrapper), S7.2.6 (Graphiti LLM adapter, request ceiling and retry policy), S7.2.7 (outbound DNS cache transport), S7.2.8 (synchronous chat seam) and S7.2.9 (`LLMAdapter` lifecycle chat, providers and `ProviderConfig`). 16 paths moved out of `baseline.json` (266 to 250). Mapping only: no source behaviour changed.
+- Deviations from the spec: S7.2.5 is kept as its own unit because tests exercise the wrapper (`tests/test_graphiti_client.py` calls `GraphitiClient.add_episode`, `tests/test_entity_kinds.py` patches `graphiti_client_add_episode` and `tests/services/test_add_episode_timeout_cancels_before_retry.py` patches its telemetry call); `tests/infrastructure/test_falkor_native_publication.py` does not import it and is not listed. The spec's `pyproject.toml` pin watch for S7.2.3 is not possible because watches must be tracked `.py` source paths, so the pin (`archolith-graphiti-core==0.32.1.post5`, `pyproject.toml:17`) is cited in the S7.2.3 responsibility and I4. The spec's `telemetry/` watch is the single file `telemetry/__init__.py`. Several spec line cites were corrected against current code (for example the provider refusals in `graphiti_client_construction.py` are at 107-119, the temperature pin is at 160, and the S7.2.6 retry loop sits at 552-669). The spec's stale-name note about `RateLimitedChatClient` was dropped: the alias exists at `graphiti_llm_adapter.py:376`. `graphiti_resolution_policy.py` is named in the S7.2 code anchor but is mixed resolution policy, so it stays in the baseline and is only watched.
+- Left in the baseline: `graphiti_resolution_policy.py`, `observability.py`, `graphiti_helpers.py`, the replay and observation evidence files, `embedding_dimensions.py` and `core/runtime_preflight_providers.py`. Files owned elsewhere were not touched: `graphiti_client_search.py` (S3.1.1), `view_embedder.py` (S2.2.6), `graphiti_extraction_policy*.py` and `graphiti_edge_invalidation.py`.
+- Known gaps are recorded under possible-issue #1315, not fixed. Also noted while reading: `graphiti_client.py:30` re-exports `_ENTITY_TYPES_UNSUPPORTED_WARNED` by value, but `graphiti_client_add_episode.py:291` rebinds the module global, so the facade copy goes stale (tests patch the `add_episode` module attribute); the error messages at `graphiti_client_core.py:208` and `:234` name older minimum fork versions than the pin (both say "or later").
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S7.1 ownership mapping
+
+- Section-audit registry: new units S7.1.1 (graph drivers: `neo4j.py`, `falkor.py`, `falkor_atomic.py`), S7.1.2 (Cypher dialect and query builder), S7.1.3 (schema, constraints and readiness), S7.1.4 (vector indexes and Graphiti vector search), S7.1.5 (graph backend port and repository contracts), S7.1.6 (backend facades and factories), S7.1.7 (`MemoryGraphAdapter` facade) and S7.1.8 (runtime assembly in `core/bootstrap.py`). 18 paths moved out of `baseline.json` (284 to 266). Mapping only: no source behaviour changed.
+- Deviations from the spec: invariants were re-read against current code and several citations corrected (the `falkor_atomic.py` refusal of reads, CALL and UNION is at 240-256, not only 84-99; a failed vector query invalidates the catalog only for vector-query errors; `keep_only_keys` on Falkor renders `SET x = {}` where `remove_keys` renders `SET x += {}`); the spec's "only path that creates the scalar-state indexes" claim was reworded to the `activate_scalar_state` docstring because it was not verified across the codebase; the structure-publication code at the end of `falkor.py` is mixed content and S7.1.1 makes no claim about it; `config/graph_backend_config.py` is watched only. The spec's "Backfill for already-committed units" section was already done in commit 71908833 and is skipped.
+- Left in the baseline: the mixed and responsibility-owned backend modules (`falkor_backend/*` and `neo4j_backend/*` other than the four facade files, `memory_graph_adapter_*.py` mixins, `graph_telemetry.py`, `graph_write_plan.py`) and `config/graph_backend_config.py`.
+- Known gaps are recorded under possible-issue #1319, not fixed: `open_graph_store()` with no settings reaches `neo4j_connection_options` (`graph_backend.py:808-822`), which dereferences `settings` when it is None; `vector_indexes.py:179` and `:235` detect Falkor through `execute.__self__`; `falkor_schema.py:142-158` counts RANGE indexes by property presence rather than by name; `neo4j_backend/schema_structure.py:81` imports `PhaseOneSchemaResult` through the `memory_graph_adapter` facade although it is defined in `schema.py`; the structure-publication code at the end of `falkor.py` sits in the driver module.
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S6.4 ownership mapping
+
+- Section-audit registry: new units S6.4.1 (scheduler runtime, startup, state, stop and force takeover, plus the `pause_scheduler`, `resume_scheduler` and `force_scheduler_takeover` MCP tools), S6.4.2 (scheduler run loop and job execution), S6.4.3 (scheduler lease store), S6.4.4 (scheduler job tasks and dependency protocols), S6.4.5 (saga journal store), S6.4.6 (operation ownership, process liveness, writer heartbeat and outcomes), S6.4.7 (saga reconcile dispatcher, routing and outcomes) and S6.4.8 (reconciliation gate, preflight, startup recovery and operator tooling). 33 paths moved out of `baseline.json` (317 to 284). Mapping only: no source behaviour changed.
+- Deviations from the spec: S6.4.4 does not own `services/scheduler_tasks_structure.py` (S5.1.3 already owns it); S6.4.4 and S6.4.2 watch it, and the structure-refresh invariants stay with S5.1.3. The invalid `services/maintenance_startup.py` entry point was replaced by `services/maintenance_scheduler_startup.py#MaintenanceStartupMixin.stop`. `cli/saga_ops.py` (S6.3.5) is watched by S6.4.8, never claimed; the coordinators, `scheduler_tasks_conflicts/core/queue` (S1.2.3) and `scheduler_tasks_consolidate` (S2.2.4) are watched only.
+- Left in the baseline: `core/runtime_preflight*.py`, `services/artifact_reconciliation_service.py`, `domain/artifact_reconciliation*.py` and `infrastructure/consolidation_queries_maintenance.py` (outside S6.4 per the spec).
+- Known gaps are recorded, not fixed: possible-issue #1312 (S6.4.2: four of the six `_run_*` helpers at `services/maintenance_scheduler_jobs.py:146-162` have no caller; S6.4.7: `saga_reconcile_outcomes.py` comments still say "reachable in CF-20a" and "reserved for CF-20b", and `saga_reconcile_dispatcher.py:443` says nothing enforces readiness until CF-20c although `core/runtime_saga.py:219-224` does; S6.4.8: `core/runtime_saga.py:170` logs "recovery is not active until CF-20c" on observe mode).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S6.3 ownership mapping
+
+- Section-audit registry: new units S6.3.1 (CLI entry point, serve ops, console and operator diagnostics), S6.3.2 (CLI setup and up flow), S6.3.3 (hook CLI, output and bootstrap), S6.3.4 (ingest CLI: plan, apply, replay, reextract, bolt URI and replay endpoint), S6.3.5 (saga CLI), S6.3.6 (Explorer app, router, taxonomy and the Neo4j/Falkor explorer read repositories), S6.3.7 (bench-run inspection, bench-inspection/v1, and `bench_graph_reads.py`), S6.3.8 (Recall Lab and the typed recall packet prototype), S6.3.9 (served Extraction Lab) and S6.3.10 (tool-usage CLI). 55 paths moved out of `baseline.json` (372 to 317). Mapping only: no source behaviour changed.
+- Deviations from the spec: S6.3.5 lists `tests/test_saga_operator.py`, which reaches `saga_ops` only through `test_cli_help_lists_five_commands` (it invokes `saga --help`); S6.3.10 watches `api/mcp_remote.py` (where `production_tool_catalog` is imported from) instead of `api/contracts`; S6.3.2 has an extra invariant I11 for `cli_setup_command.py` and `cli_setup_env.py`; S6.3.9 was written from the code because the spec had no invariants for it.
+- Left in the baseline: the 12 unwired extraction/shadow lab experiment files; `services/ingest_apply.py`, `services/ingest_stage_contracts.py`, `infrastructure/ingest_apply_runs.py` and `domain/ingest_manifest.py` (watched by S6.3.4); `infrastructure/telemetry/*` (watched only, S7.3); `env_file.py` and `privacy.py`.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1309 (S6.3.3: `cli/hook.py:324` emits `event="Stop"` for the gated UserPromptSubmit path; S6.3.1: the `serve_ops.py:323,403` watchdog backoff never resets and `console.py:59-74` `_tail_lines` may return a partial first line, unverified; S6.3.7: an empty `MENHIR_BENCH_ACTIVE_RUN_ID` stays `""` in `bench_runs_outcomes.py:96-98`; S6.3.6: `_scope_badge`, `_node_kind` and `_graph_node_class` are duplicated in `explorer_app_helpers.py` and both backend explorer repositories).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S6.1 ownership mapping
+
+- Section-audit registry: new units S6.1.1 (runtime lifecycle), S6.1.2 (startup preflight), S6.1.3 (backend protocol seam), S6.1.4 (BackendClient HTTP adapter), S6.1.5 (RuntimeProvider adapter), S6.1.6 (REST app composition), S6.1.7 (REST route handlers and shared support), S6.1.8 (MCP remote transport), S6.1.9 (MCP contracts and tool base), S6.1.10 (MCP server, profiles and resources). 75 paths moved out of `baseline.json` (447 to 372). Mapping only: no source behaviour changes.
+- Deviations from the spec: `api/routes_handlers.py` goes to S6.1.7 and its client-admin mint/list/revoke handlers are named as S6.2 strays; not owned and left in the baseline are `mcp/service_access.py`, the formatters, `core/bootstrap.py`, `core/ingest_guard.py`, `core/reader_identity.py`, `core/__init__.py`, `api/__init__.py`, `mcp/telemetry/*`, `core/runtime_saga.py` and `core/runtime_scheduler.py`. `backend_runtime_data_ops_ingest.py` and `_structure.py` stay with S5.1.3. `routes_bootstrap`, `routes_ingest`, `routes_tool_events`, `routes_support_admin`, `routes_support_tool_events`, `contracts_query_auth.py` and `tools/conflict/__init__.py` are owned elsewhere.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1306 (S6.1.7: `_require_tier` passes a request with no tier and an unknown backend operation raises RuntimeError, a 500; S6.1.8: the always-visible tool list and the tier map are duplicated; S6.1.9: stale `mcp/server.py:63` reference and `FastMCP` in `contracts.py` `__all__` bound only under TYPE_CHECKING), possible-issue #1282 (S6.1.7: `RecallRequest.query` unbounded) and possible-issue #1274 (S6.1.7: `TurnEvidenceRequest.text` unbounded). Also recorded: namespace-less todo and artifact ops in S6.1.3 and S6.1.5, unfiltered dataclass construction in `backend_shared.py`.
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S5.3 ownership mapping
+
+- Section-audit registry: new units S5.3.1 (anchor extraction and linking), S5.3.2 (Hook Center tool events and stale detection), S5.3.3 (stale-anchor advisory constants and labeling helper) and S5.3.4 (git change record value type). 7 paths moved out of `baseline.json` (454 to 447): `infrastructure/structural_anchoring.py`, `infrastructure/tool_event_repository.py`, `api/routes_tool_events.py`, `api/routes_support_tool_events.py`, `infrastructure/memory_graph_adapter_tool_events.py`, `services/stale_labeling.py`, `domain/git_staleness.py`. Mapping only: no source behaviour changes.
+- Deviations from the parent scope: the routes and the adapter mixin go to S5.3.2 because the scope names `POST /api/tool-events`; `tests/test_diff_attachment.py` is not listed because it exercises no S5.3 module. `domain/git_staleness.py` is the S8.1 opt-in slice and S5.3.4 says in its responsibility that the module defines no staleness logic despite its name.
+- Left in the baseline: mixed `infrastructure/falkor_backend/misc.py` (Falkor anchoring twins plus the personal-memory and consolidation watermarks, watched by S5.3.1) and `cli/hook.py`.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1304 (S5.3.1: the anchor edge uuid is dashed on Neo4j and `.hex` on Falkor; S5.3.2: `ToolEventRequest` fields that no route reads and a `clear_file_dirty` with no `src` caller; S5.3.3: the duplicated `ALLOWED_VERIFICATION_OUTCOMES` and the hard-coded stale reason) and possible-issue #1286 (S5.3.3: `label_stale_anchors` has no production caller and recall inlines the label).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S5.2 ownership mapping
+
+- Section-audit registry: new units S5.2.1 (query_structure MCP tool), S5.2.2 (query path normalization) and S5.2.3 (structure read engine and coverage-aware impact). 4 paths moved out of `baseline.json` (458 to 454): `mcp/tools/recall/query_structure.py`, `domain/structure_paths.py`, `infrastructure/graph_structure_reads.py`, `infrastructure/structure_queries_reads.py`. Mapping only: no source behaviour changes.
+- Deviation from the parent scope (`structure_queries*.py`): the structure graph writer (`structure_queries.py`, `_core`, `_project`, `_index`, `_cleanup`, `_writes`) is owned by S5.1.5, because the S5.2 scope covers the 13 query modes only. S5.2 units watch those files; `structure_queries_reads.py` is the one `structure_queries*` file S5.2 owns. `domain/structure_paths.py` is not in the S5.2 Code list but is the query-time path normalizer, so S5.2.2 owns it (anchoring-time path handling stays with S5.3).
+- Left in the baseline: mixed modules `memory_graph_adapter_structure.py`, `core/backend_protocol_structure.py`, `core/backend_runtime_data_ops_structure.py`, `falkor_backend/coverage_structure.py`, `neo4j_backend/entity_reads.py`, `falkor_backend/backend_reads.py`, `falkor_backend/reads_provenance.py` (S7.1 rule); unwired `domain/structure_temporal.py` and `domain/structural_expansion.py`. The two live structure tests are not listed because they import only the writer facade.
+- Known gaps are recorded in the invariants under possible-issue #1301: the tool's `documents` mode never passes `doc_type` and `_root_status` checks the server filesystem (S5.2.1); a single-letter first directory is read as a drive path (S5.2.2); a stale comment at `graph_structure_reads.py:304-308`, the routing split where documents, dependencies and cross_refs bypass `structure_reads()`, a stale `:1096` reference, and the unfiltered importer and test side in `query_imports`, `query_tests` and the blast-radius TESTS query (S5.2.3).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S5.1 ownership mapping
+
+- Section-audit registry: new units S5.1.1 (deterministic project scanner), S5.1.2 (polyglot Tree-sitter extraction), S5.1.3 (project ingest orchestration, MCP tool and structure watcher), S5.1.4 (project identity, root topology and structure write fence) and S5.1.5 (structure graph writer). 34 paths left `baseline.json` (492 to 458). S5.1.5 is a deviation from the S5.2 anchor `structure_queries*.py`: S5.2's scope covers only the 13 query modes, so the writer facade and its mixins (`structure_queries.py`, `_core`, `_project`, `_index`, `_cleanup`, `_writes`) and `falkor_backend/structure_writes.py` go to S5.1.5, while `structure_queries_reads.py` goes to S5.2. `path_containment.py` and `text_io.py` go to S5.1.1. The ingest and structure runtime-ops files go to S5.1.3 with their strays named (`ingest_document` and the `query_structure` routing, the latter an S5.2 stray). `memory_graph_adapter_structure.py` (mixed), `core/ingest_guard.py`, `structure_queries_reads.py` and the other S5.2 files, `domain/structure_temporal.py`, `infrastructure/structural_anchoring.py`, the backend factories and the `schema_structure` adapters stay in the baseline.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1299 (S5.1.1: polyglot reads skip the 2 MB cap, gitignore negation is unsupported, a dead `.env` and port block; S5.1.2: the polyglot size cap; S5.1.3: the scan generation is bumped on every watcher cycle even when the scan is skipped, and the project name is taken from the raw path; S5.1.4: `raise_fence`, `lower_fence`, `clear_conflict` and `read_binding` have no caller in `src`) and possible-issue #1301 (S5.1.5: heat, `symbols_truncated` and the edge writes match on display name only, and some writer wrappers have no production caller).
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S4.3 ownership mapping
+
+- Section-audit registry: new units S4.3.1 (work-artifact domain and shape contract), S4.3.2 (work-artifact persistence mixins and read/link/transition tools), S4.3.3 (pure reconciliation planner), S4.3.4 (reconciliation service, corpus scanner, source snapshots and relocation), S4.3.5 (todo persistence, lifecycle and tools on Neo4j and Falkor), S4.3.6 (todo location domain) and S4.3.7 (L4 institutional artifacts). 63 paths left `baseline.json` (555 to 492). `services/artifact_service.py`, the backend todo ops and protocol, and `services/saga_reconcile_*` stay in the baseline; the service is watched by S4.3.7 because nothing in `src` calls it.
+- Known gaps are recorded in the invariants, not fixed: possible-issue #1294 (Falkor todo link whitelist and scan caps diverge from Neo4j in S4.3.5; the domain whitelist reaches Neo4j and the MCP tool only in S4.3.6) and possible-issue #1295 (locator lookup and `apply` carry no namespace in S4.3.4; `CREATED_FROM` ignores the namespace in S4.3.5; L4 artifacts have no namespace and the L4 adapter delegates have no production caller in S4.3.7). None of these paths is claimed tenant-scoped.
+- Test change is unit-ID additions only to the live ID sets in `tests/section_audit/test_registry.py` and `test_evidence.py`.
+
+## 2026-12-14 - Section audits P5: S4.2 ownership mapping
+
+- Section-audit registry: new units S4.2.1 (conflict scan, LLM confirmation and stale auto-resolve), S4.2.2 (conflict group state persistence), S4.2.3 (conflict listing and resolution tools), S4.2.4 (resolution transaction, listing queries and bridges), S4.2.5 (review inbox) and S4.2.6 (operator warning acknowledgement and the warnings store). 16 paths left `baseline.json` (571 to 555). Mapping only: no source behaviour changes. The `_consolidation_cypher_*` Falkor modules go to the unit of their responsibility under the S7.1 ownership rule; `operator_warnings_store.py` goes to S4.2.6 as part of the ack lifecycle.
+- Known gaps are recorded in the invariants under possible-issue #1293: `lifecycle_conflicts.py` carries 35 unused imports (S4.2.1); `resolve_conflict` asks for 5000 groups but listing clamps to the newest 200 in both backends, so older groups report "not found" (S4.2.3, S4.2.4); two lock property names guard the same member nodes and the Falkor member operations have no direct test (S4.2.2); `list_conflict_pairs` and `bridge_edges_for_node` have no production caller (S4.2.4).
+- Left in the baseline: `mcp/formatters_warnings.py`, `core/backend_client_ops_conflicts.py`, `core/backend_runtime_admin_ops.py`, `infrastructure/memory_graph_adapter_conflicts.py` (S7.1 composition facade), `services/correlation_service.py`, `services/lifecycle_consolidation.py`, `infrastructure/consolidation_queries.py`, `infrastructure/consolidation_queries_core.py`, `falkor_backend/consolidation.py`, `falkor_backend/_consolidation_cypher.py`, `memory_queries_overview.py` and `mcp/tools/ops/get_memory_stats.py`; each serves more than one unit (the S4.2 units watch them).
+
+## 2026-12-14 - Section audits P5: backend adapter backfill
+
+- Section-audit registry: five single-responsibility backend adapter files moved from `baseline.json` (576 to 571) into the unit that owns their responsibility, under the S7.1 ownership rule. Mapping only: no source behaviour changes, no new unit ids, no test changes.
+- S1.1.2 (TurnEvidence capture and episode admission) now owns `infrastructure/memory_graph_adapter_turn_evidence.py` and `infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py` (invariants I6 to I8; `tests/infrastructure/test_falkor_tier3.py` added to its tests). S1.2.1 (enrichment queue, claims, leases) now owns `infrastructure/memory_graph_adapter_episode_pending.py` and `infrastructure/memory_graph_adapter_episode_reset.py` (I6 to I9). S2.2.5 (counting consolidation) now owns `infrastructure/memory_graph_adapter_counting.py` (I6, I7). Each file left the owning unit's `watches`.
+- Left in the baseline because they mix units: `falkor_backend/turn_evidence.py` (turn evidence, counting, scalar lanes, build report, receipts), `falkor_backend/_turn_evidence_cypher.py` (re-export facade over S1.1.2, S1.3.3, S2.2.5 and ingest-receipt builders), `falkor_backend/_turn_evidence_cypher_core.py` (shared time and cursor helpers), `falkor_backend/_turn_evidence_cypher_receipts.py` (ingest receipt inventory and build-report integrity, not snapshot staging), `turn_evidence_repository_core.py`, `memory_graph_adapter_episode_links.py`, `episode_lifecycle_embedding.py` and `memory_graph_adapter_views.py`. No Neo4j-side counterpart was single-responsibility for these units.
+
+## 2026-12-14 - Section audits P5: S4.1 ownership mapping
+
+- Section-audit registry: new units S4.1.1 (candidate staging store and review transitions), S4.1.2 (PROMOTED ground-truth authority tool), S4.1.3 (truth vocabulary SSOT), S4.1.4 (user-tier admission gate and assertion spans), S4.1.5 (`get_provenance` receipt expansion), S4.1.6 (recall result provenance) and S4.1.7 (belief domain substrate). 15 paths left `baseline.json` (591 to 576). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants under possible-issue #1292: `source_confidence` on a staged candidate is unbounded and survives approval (S4.1.1); the `promote_memory` write matches on uuid and scope only, and namespace safety rests on a separate pre-check and the backend pin check (S4.1.2); the `domain/truth/kinds.py` docstring is stale and `TruthAttestation`, `ReviewState` and the registry extension API have no production caller (S4.1.3); the gate's `_normalize_text` alias is unused (S4.1.4); `BeliefScorer` and the currentness policy are test-only (S4.1.7).
+- Anchor drift: `domain/truth/assertion_spans.py` is named in the S2.1 code anchor, but S2.1's scope is scalar perception and the module's only production importer is the user-tier admission gate (`domain/truth/admission_gate.py`), so it is owned by S4.1.4. `domain/belief.py` moved to S4.1.7 as the S4.1 opt-in slice; only `QueryIntent`, `RecallBucket` and `EvidenceSignal` are live.
+- Left in the baseline as unwired: `domain/admission.py`, `infrastructure/admission_source.py` and `services/typed_scalar_proposer_reviewer.py`; unwired code placement is deferred until after P5. Left in the baseline because each serves more than one unit (the S4.1 units watch them): `core/backend_client_ops_candidates.py`, `infrastructure/memory_graph_adapter_temporal_candidates.py`, `infrastructure/memory_queries_provenance.py`, `infrastructure/falkor_backend/reads_provenance.py`, `infrastructure/falkor_backend/lifecycle_and_repairs.py`, `infrastructure/graph_repository_contracts.py` and `infrastructure/memory_queries_retention.py`. `mcp/tools/ops/review_inbox.py` and `mcp/tools/conflict/` belong to S4.2, `infrastructure/memory_queries_candidate.py` to S3.1, and `infrastructure/graphiti_candidate_capture.py` is not the CANDIDATE tier.
+
+## 2026-12-14 - Section audits P5: S3.5 ownership mapping
+
+- Section-audit registry: new units S3.5.2 (startup bootstrap handshake), S3.5.3 (recall_history tool), S3.5.4 (recall_timeline), S3.5.5 (RecallService facade), S3.5.6 (Beacon evidence), S3.5.7 (Beacon subprocess and publication), S3.5.8 (Beacon generation and CLI), S3.5.9 (recall usefulness feedback) and S3.5.10 (token-budgeted context packing). The id S3.5.1 is retired in `history.json` (scalar authority moved to S3.6.1) and cannot be reused, so context packing takes S3.5.10. 19 paths left `baseline.json` (610 to 591). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1290 (the MCP `build_context` `max_tokens` is unbounded, an authority block that does not fit drops all later blocks, `decode_cursor`, `dump_evidence` and `RATABLE_OPERATIONS` have no production caller, and `_index_backed` is filed in the timeline module although candidate and episode search use it).
+- `services/recall_service.py` moved from the baseline to S3.5.5, because the S3.5 parent names it. The S3.2 entry left it in the baseline. `api/routes_bootstrap.py` is owned by S3.5.2; its `POST /context` wrapper is the S3.5.10 operation and is named there as a stray. `infrastructure/memory_queries_timeline.py` is owned by S3.5.4.
+- Left in the baseline: `services/recall_pipeline_history.py`, `infrastructure/memory_queries_flagged.py`, `infrastructure/falkor_backend/timeline.py`, `api/routes_support_context.py`, `mcp/lifecycle.py` and `core/runtime_support.py`, because each serves more than one unit; the S3.5 units watch them.
+
+## 2026-12-14 - Section audits P5: S3.4 ownership mapping
+
+- Section-audit registry: new units S3.4.1 (warden verdict model and chain), S3.4.2 (memory scope identity and conflict check) and S3.4.3 (assertion pipeline). 3 paths left `baseline.json` (613 to 610). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1289 (`AssertionPipeline` falls back to the default chain on an empty `wardens` list, the `unsettled_conflict` flag does not check `conflict_group_id`, `ExhaustionWarden` is not wired, its 0.4 attenuation is duplicated in `domain/exhaustion.py`, and the `domain/warden.py` module docstring still names it as the only warden).
+- Left in the baseline: `domain/exhaustion.py`, because it is unwired in production (only `domain/warden.py` imports it and `ExhaustionWarden` is never instantiated in `src`); unwired code placement is deferred until after P5. S3.4.1 watches it. `services/recall_support_frontier.py` stays with S3.3.6 and `services/recall_support_adjacency.py` with S3.2.3; the S3.4 units watch them.
+
+## 2026-12-14 - Section audits P5: S3.3 ownership mapping
+
+- Section-audit registry: new units S3.3.1 (oracle contract and bounded executor), S3.3.2 (per-candidate oracle set), S3.3.3 (bitemporal fact producer), S3.3.4 (task intent, content role and affinity), S3.3.5 (log-space oracle combiner), S3.3.6 (recall oracle frontier) and S3.3.7 (evidence-kind mapping). 11 paths left `baseline.json` (624 to 613). Mapping only: no source behaviour changes. Known gap recorded in the invariants: #1288 (`OracleTarget.SAFETY` is unused, and comments cite an `EvidenceAnchorWarden` that does not exist, so no warden enforces provenance trust).
+- `services/recall_support_frontier.py` moved from the baseline to S3.3.6, because about 64% of it is oracle frontier work. The S3.2 entry left it in the baseline; S3.2 units still watch it. Its facet pass and view-authority suppression planning are named in S3.3.6 as strays.
+- Left in the baseline: `domain/structure_temporal.py`, because it has no production importer (unwired code placement is deferred until after P5). `services/recall_support_adjacency.py`, `services/rerank_oracle.py` and `services/cross_encoder_rerank.py` stay with S3.2; `services/assertion_pipeline.py`, `domain/warden.py`, `domain/exhaustion.py` and `domain/scope.py` stay for S3.4. S3.3 units watch them where relevant.
+
+## 2026-12-14 - Section audits P5: S3.2 ownership mapping
+
+- Section-audit registry: new units S3.2.1 (relevance scoring and retrieval trace record), S3.2.2 (pinned cross-encoder rerank), S3.2.3 (graph adjacency signal and recall reinforcement) and S3.2.4 (stale count-lead attribute relation). 7 paths left `baseline.json` (631 to 624). Mapping only: no source behaviour changes. Known gaps are recorded in the invariants: #1285 (the trace marks every candidate as surviving the floor under rerank) and #1286 (dead `_DEFAULT_RECENCY_LAMBDA`, `context_node_ids` supplied by no caller).
+- Left in the baseline with the units watching them where relevant: the mixed recall coordinators (`recall_pipeline_run.py`, `recall_pipeline_core.py`, `recall_support_frontier.py`, `recall_policies.py`, `recall_service.py`, `recall_support.py`), `domain/recall.py`, `domain/retrieval_tuning.py` and `infrastructure/memory_queries_provenance.py`. `services/stale_labeling.py` and `domain/git_staleness.py` stay for S5.3 and `domain/oracles.py` for S3.3. `tests/infrastructure/test_reranker_rate_limit.py` is not listed: it tests the Graphiti LLM reranker, not the cross-encoder.
+
+## 2026-12-14 - Section audits P5: S3.1 ownership mapping
+
+- Section-audit registry: new units S3.1.1 (entity hybrid search, BM25 plus cosine), S3.1.2 (opt-in facet candidate lane and rank fusion), S3.1.4 (source-memory episode lane and `recall_memories` compact bounding) and S3.1.5 (pending-episode injection and observation dedup). 10 paths left `baseline.json` (641 to 631). Mapping only: no source behaviour changes. S3.1.3 (file_context structural-neighbor injection) is not created: its only planned file, `services/recall_support_rehydration.py`, is already owned by S1.3.1, and a unit must own at least one file.
+- Left in the baseline with the units watching them where relevant: the mixed recall modules (`recall_pipeline_run.py`, `recall_pipeline_core.py`, `recall_pipeline_history.py`, `recall_pipeline_notes.py`, `recall_pipeline.py`, `recall_support_frontier.py`, `recall_service.py`, `recall_support.py`, `recall_policies.py`, `api/routes_recall.py`, `retrieval_tuning.py`, `memory_queries_candidate.py`, the Falkor and Neo4j `memory_reads.py`, `recall_visibility.py`, `structural_memory.py`), `structural_expansion.py`, `structure_temporal.py`, `structural_anchoring.py` (S5.3) and `count_anchor_hint.py` (S3.5). `facet_derivation.py` stays with S3.6.1. Known gaps are recorded in the invariants: #1281 (isolated-lane fallback maps the default silo to all groups; the facet query has no namespace filter).
+
+## 2026-12-14 - Section audits P5: S2.1 ownership mapping
+
+- Section-audit registry: new units S2.1.1 (row extraction, parsing, prompt and canonicalization), S2.1.2 (source-grounding guards, hedged/approximate abstention, temporal disposition), S2.1.3 (K-sample gate), S2.1.4 (perception coordinator and public facades), S2.1.5 (subject binding and assertion construction) and S2.1.6 (compositional scalar identity, unwired). 20 paths left `baseline.json` (661 to 641). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them where relevant: `domain/truth/assertion_spans.py` (admission-gate splitter, S4.1), `services/assertion_pipeline.py` (S3.4), `domain/count_anchor_hint.py` (S3.1), `services/occurrence_event_time.py` and `services/grounded_event_time.py` (S3.6) and `services/seam_types.py` (cross-cutting). `typed_scalar_persistence.py` stays with S2.2.3. S2.1.6 is research code with no production caller and records the grep. The other unwired research modules (`research_scalar_*`, `scalar_dependency_evidence*`, `typed_scalar_proposer_reviewer.py`) stay in the baseline until placement of unwired code is decided.
+
+## 2026-12-14 - Section audits P5: S2.2 ownership mapping
+
+- Section-audit registry: new units S2.2.1 (typed assertion model and store), S2.2.2 (scalar fold, history and fold algebra), S2.2.3 (ScalarState/History rebuild, reconcile and repair service), S2.2.4 (consolidation pass), S2.2.5 (counting consolidation), S2.2.6 (View write core and evidence provenance), S2.2.7 (scalar View write and read), S2.2.8 (View projection repair), S2.2.9 (generic projection framework and lifecycle) and S2.2.10 (projection and realization coverage, scalar projection adapter). 84 paths left `baseline.json` (745 to 661). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them: `infrastructure/consolidation_audit.py`, `extensions.py`, `cli/ingest_apply.py`, `turn_evidence_repository_core.py`, the mixed Falkor modules (`repairs_and_bindings.py`, `lifecycle_and_repairs.py`, `publication_and_counting.py`, `turn_evidence.py`, `fences_factories.py`, `factories.py`), `neo4j_backend/projections.py`, the `memory_graph_adapter_*` facades and the typed-scalar perception, timeline and snapshot modules. Known gaps are recorded in the invariants: #1276 (stale view-projection-repair header), #1277 (`suppressible_provenance` namespace spelling) and #1278 (fold-algebra, coverage and projection-evaluation code with no production caller).
+
+## 2026-12-14 - Section audits P5: S1.1 ownership mapping
+
+- Section-audit registry: new units S1.1.1 (episode and document write intake with size bounds), S1.1.2 (TurnEvidence capture and episode admission), S1.1.3 (secret scrubbing, scanning and blocking), S1.1.4 (snapshot sync client), S1.1.5 (snapshot receive and staging) and S1.1.6 (snapshot extraction and promotion). 43 paths left `baseline.json` (788 to 745). Mapping only: no source behaviour changes.
+- Left in the baseline with the units watching them: `core/ingest_guard.py` and `core/backend_runtime_data_ops_ingest.py` (generic filesystem containment, S5.1), `api/routes_support_context.py` (mixed models, S6.1), `cli/hook.py`, the mixed S7.1 evidence and graph-write modules, the admission-gate modules and the ADR 0011 offline migration tooling. Known gaps are recorded in the invariants: #1273 (turn evidence fetch ignores namespace), #1274 (`TurnEvidenceRequest` unbounded) and #1275 (`_belief_commit_context` has no production caller).
+
+## 2026-12-14 - Section audits P5: S6.2 ownership mapping
+
+- Section-audit registry: new units S6.2.1 (request authentication and credential tiers), S6.2.2 (client policy and per-client restrictions), S6.2.3 (embedded OAuth 2.1 authorization-server flows), S6.2.4 (OAuth token verification, keys and stores) and S6.2.5 (namespace pin and isolation). 45 paths left `baseline.json` (833 to 788). Mapping only: no source behaviour changes.
+- `mcp/service_access.py`, `api/routes_handlers.py` and `operator_diagnostics.py` stay in the baseline (mixed identity/backend-URL content, S6.1 and S6.3); the units watch them. Known gaps are recorded in the invariants: #1268 (REST mint lacks the declared-client rule) and #1269 (unlisted backend operations default to readonly).
+
+## 2026-12-14 - Section audits P5: S1.2 ownership mapping
+
+- Section-audit registry: new units S1.2.1 (enrichment queue, claims, leases, operator tools), S1.2.2 (pipeline steps), S1.2.3 (failure classification, retry, budgets), S1.2.4 (combined-extraction policy), S1.2.5 (edge invalidation guard), S1.2.6 (canonical self binding) and S1.2.7 (protocol-2 publish fence). 49 paths left `baseline.json` (882 to 833). Mapping only: no source behaviour changes.
+- `enrichment_steps_failure.py` and `episode_lifecycle_evidence.py` stay in the baseline: their dominant content (Graphiti dispatch with receipt; evidence-projection minting) does not match the planned unit.
+
+## 2026-12-14 - Section audits P5: S2.3 ownership mapping
+
+- Section-audit registry: S2.3.1 additionally owns `verifier_repository.py`; new units S2.3.2 (anchored-time resolution and placement), S2.3.3 (blind attach check), S2.3.4 (contract persistence and world-end stamp), S2.3.5 (experience counters and Metric write saga) and S2.3.6 (view-reachability probe). 25 paths left `baseline.json` (907 to 882). Mapping only: no source behaviour changes.
+- Ownership rule recorded under S6.4 in `work-sections.md`: S6.4 owns the generic saga framework; a saga's domain-specific write and reconcile modules belong to the unit whose data they write.
+
+## 2026-12-14 - Section audits P5: S3.6 ownership mapping
+
+- Section-audit registry: S3.6.1 now owns `scalar_view_suppression.py`, `temporal_intent.py` and `temporal_lexicon.py` (invariants I8-I11, three more tests); new units S3.6.2 (authority lane gating and freshness demotion) and S3.6.3 (scalar View contributor drill-down). 7 paths left `baseline.json` (914 to 907). Mapping only: no source behaviour changes.
+- Ownership decision order gains rule 6: a parent's Scope text in `work-sections.md` prevails over rule 1, and its Code anchors never assign ownership.
+
+## 2026-12-14 - Section audits P5: S1.3 ownership mapping
+
+- Section-audit registry: new units S1.3.1 (decay, compression, rehydration), S1.3.2 (retention flags, bootstrap pins, retire/restore), S1.3.3 (erasure coordination, namespace erase) and S1.3.4 (erasure fences, subjects, read veto). S1.3.5 additionally owns `memory_queries_rederive.py` and `memory_queries_derived.py`, and `tests/test_erasure_veto.py` moved to S1.3.4. 38 paths left `baseline.json` (952 to 914). Mapping only: no source behaviour changes.
+- MCP tool modules are owned by the unit of the operation they expose (recorded in `work-sections.md` under S6.1 and as rule 5 of the plan's ownership decision order).
+
+## 2026-12-11 - Permanent section audits P0/P1: registry, inventory and three pilot units
+
+- `scripts/section_audit/` (new): offline Git inventory, strict registry validation, `scope` lookup and `baseline-proposal` (`python -m scripts.section_audit ...`), with pinned `--ref` reads, deterministic JSON and 0/1/2 exit codes. No Menhir code is imported.
+- `.agent/audit/taxonomy.json`, `.agent/audit/units/S1.3.5.json`, `.agent/audit/units/S8.1.1.json`, `.agent/audit/units/S3.5.1.json`, `.agent/audit/history.json`: permanent review-unit registry seeded at base `e1c3cfea` (derived reconstruction, verifier sync, current scalar authority).
+- `.agent/audit/baseline.json`: seeded baseline of unassigned tracked source paths (658 of 661 at the audited base; 3 owned, zero overlap).
+- `.agent/audit/README.md`, `.agent/README.md`, `.agent/scripts-index.md`, `.agent/work-sections.md`, `.agent/plans/README.md`: operating contract, routing and script index for the registry. P2 evidence/staleness, pilot reviews and any blocking CI gate are explicitly not included.
+- `tests/section_audit/` (new): synthetic-Git-repository inventory/registry contract tests and real-registry checks (expected 27 parents, denominator, taxonomy, scopes).
+
+## 2026-12-15 - Snapshot bundles stay inside the repository and inside the limits
+
+- `menhir sync` no longer follows a symlink or Windows junction at a tracked path (or in a parent
+  directory) out of the repository; such paths are omitted, and `write_bundle` re-checks containment.
+- The archive planner enforces `SnapshotLimits.max_expansion_ratio` (now 100, the value it already
+  used), refuses entries claiming bytes from zero compressed bytes, and checks the raw entry name so
+  a backslash is refused on Windows too.
+- The file-count limit counts only files that would be bundled, so a late `.env` refusal is not hidden.
+- `prod.env`-style names are refused as secret risks. Manifest parsing refuses malformed omissions
+  and bool/float/negative counts instead of crashing or coercing. A failed `git status` stops the sync.
+- Upload client: broken replies, empty MCP content and bad chunk plans become upload errors and abort
+  the reservation. Keyless loopback now hides the snapshot staging tools; staging endpoints run their
+  file work off the event loop.
+- Snapshot staging receiver: uploads record their namespace and a pinned caller reaches only its own;
+  every chunk must match the declared plan exactly (zero chunk size and plans over 4096 chunks are
+  refused); record changes are serialised per upload so a sweep, abort and chunk cannot overwrite
+  each other; idle uploads cannot be revived, EXPIRED/FAILED stay final, zero-byte uploads seal at
+  begin, and a non-upload directory under the staging root no longer crashes begin or sweep.
+
+## 2026-12-14 - Client sync functional-test fixes
+
+- Endpoint entities are keyed per file, `endpoint:{file}:{route}` (the snapshot path already did this),
+  so a route defined in several files is one node per file instead of one node whose content names
+  whichever file wrote last. `name` stays the route (`GET /`). Local ingest and client sync now agree.
+  Old `endpoint:{route}` nodes are removed by the existing complete-scan endpoint prune; a truncated
+  scan leaves them until the next complete one. The `endpoints` read orders by name then path.
+- Structure reads that sort by line (`context`, `symbols` per file, directory and whole project, on
+  Neo4j and Falkor) now break ties by name, then structure path, so two symbols on one line come back
+  in the same order after every re-ingest.
+- Publishing a checkout under a new name (`menhir sync <path> --name B`, or `ingest_project` with a
+  new name) when its identity already owns a structure project under name A is refused before any
+  write, instead of failing on the unique `(structure_project_id, structure_path)` constraint. The
+  guard is part of the publication statement on both backends. Local ingest raises
+  `StructureNameConflict`; observation apply returns `observation.name_conflict` (not `internal`) and
+  does not retry. Renaming an indexed checkout is not supported.
+- A local `ingest_project` of a folder that is already indexed, under a new name and without an
+  identity action, is now refused before the scan. Before, it reported "Scanned <new name> ... Graph
+  write running in background" and the background write then failed on the name check, so nothing was
+  written and only the server log said so. The MCP tool now returns an error with code
+  `name_conflict` and the same message as the publication check; over HTTP the backend answers 409
+  and the client re-raises it. A same-name re-ingest and `identity_action="new"` are unaffected. The
+  background check stays as the backstop for a race.
+- `query_structure(query_type="projects")` shows each project's last write, e.g.
+  `[last write: by=alice auth=verified source=observation:<id>]`, when one is recorded.
+
+## 2026-12-14 - FalkorDB projection queue and certification parity (#1284)
+
+- `projection_queue_reads.py` shares scoped pending scans and receipt validation across both backends. Malformed generations are quarantined while workers continue to valid work.
+- `projection_lifecycle_pending.py` and `falkor.py` apply one commit deadline to fence acquisition, reads and the final atomic command. A slow Python callback must return before the deadline can be checked again.
+- Added offline and embedded FalkorDB tests for corrupt work, stale receipts, review holds and timeouts.
+
+## 2026-12-14 - Preserve default namespace in isolated search lanes (#1281)
+
+- `graphiti_client_search.py` keeps explicit default searches scoped during fallback and rank tracing.
+- `test_cf175_concurrent_lanes.py` checks default, named and unrestricted searches in both paths.
+
+## 2026-12-13 - Observation tools move to agent tier; held-bytes quotas; write attribution (P4)
+
+- The five observation tools (`begin_project_observation`, `put_project_observation_chunk`,
+  `get_project_observation_status`, `abort_project_observation`, `apply_project_observation`) are
+  now agent tier (OAuth scope `menhir:write`). The snapshot staging tools, `host_repository` and
+  `unhost_repository` stay operator tier; `list_hosted_repositories` stays readonly. The receive-mode
+  gate still applies.
+- Staging quotas count held bytes: a RECEIVING upload counts its declared size, any other staged
+  upload counts the bytes still on disk (zero once dropped). New `max_staged_bytes_per_principal`
+  (default 512 MiB, never above `disk_budget_bytes`; an explicit larger value is refused at
+  construction) and the instance `disk_budget_bytes` are both enforced at begin and re-checked after
+  the reservation is written, so concurrent begins cannot both be admitted. The refusal code is
+  `snapshot.upload.staged_bytes_for_principal`. Sealed-but-unapplied uploads no longer escape the
+  caps.
+- Concurrent begins can no longer both be admitted over a cap: the orphan sweep leaves a
+  recordless upload directory alone until it has been idle for 60 seconds (it may be a reservation
+  still being written), and a quota check that cannot read an existing record refuses the begin
+  (retriable `snapshot.upload.disk_budget`) instead of counting it as zero.
+- Every structure publication records who wrote it on the project identity, in the same statement
+  as the publication check (`last_write_by`, `last_write_source`, `last_write_auth`,
+  `last_write_at`). A refused write leaves the previous attribution untouched.
+  `query_structure(query_type="projects")` rows carry a `last_write` object (null if never
+  attributed). Source is `observation:<upload_id>` for remote applies, the session id for local
+  ingest, and `system:watcher` / `system:rescan` for background writes.
+- Under the shared static key the principal is the self-declared `x-menhir-user-id`, so the
+  per-principal cap is fairness, not isolation, and attribution reports `auth: self_declared`.
+  Registered client tokens and OAuth report `verified`; background writes report `system`.
+- `menhir sync --send-observation` and the standalone `menhir-scanner --send-observation` now accept
+  an agent key: `MENHIR_AGENT_KEY`, then (CLI only) `MENHIR_API_KEY`, then `MENHIR_OPERATOR_KEY`.
+  Plain `menhir sync` (source-archive upload) still requires `MENHIR_OPERATOR_KEY`.
+- `menhir-scanner --send-observation` now prints the same success line as `menhir sync`:
+  `Applied observation: <outcome> (project <id>, scan generation <n>)`.
+- `pip install -e scanner` now stops with a message to use `pip install ./scanner` (the build
+  vendors menhir modules into the wheel, so an editable install could not import them).
+
+## 2026-12-13 - Apply client observations to remote projects (P3b)
+
+- `begin_project_observation` now requires `host_label`, `root_path` and `scan_started_at`
+  (positive integer, Unix nanoseconds) and takes optional `name`, defaulting to the last
+  component of `root_path`. The envelope is validated before anything is reserved
+  (`snapshot/observation_envelope.py`); invalid fields are refused with
+  `observation.host_label`, `observation.root_path`, `observation.name` or
+  `observation.scan_started_at`.
+- New operator-tier tool `apply_project_observation`, taking `upload_id`: it applies a
+  validated, sealed observation to the structure graph without reading the client
+  checkout (`services/observation_apply.py` settles the remote identity from the envelope
+  and the observation's repository, then writes the supplied scan). It is idempotent per
+  upload — repeating the call returns the stored outcome without applying again. Refusals
+  carry `observation.unhosted`, `observation.stale_order`, `observation.name_owned`,
+  `observation.stale_scan`, `observation.frozen`, `observation.invalid`,
+  `observation.not_validated` or `observation.apply_in_progress`.
+- `menhir sync --send-observation PROJECT_KEY` now sends that envelope, accepts `--name`
+  and `--host-label` (default: sanitized hostname), and applies the observation after
+  validation. It no longer leaves the graph unchanged: a validated send publishes the
+  project structure. It still never falls back to a source archive.
+- Ordering is never-backwards: an applied observation records its `scan_started_at` as
+  the identity's `last_observation_at`, and a later apply whose start is not after the
+  stored value is refused (`StaleObservation`, surfaced as `observation.stale_order`).
+  Local ingest passes no observation time and is unaffected.
+- The standalone scanner (`python -m menhir_scanner PATH --send-observation KEY`) sends the same
+  envelope, accepts `--name` and `--host-label`, and applies after validation, like `menhir sync`.
+- FalkorDB: the name-ownership check in the publication guard collects owner ids before matching
+  rival identities. The previous form failed with "No record was given to locate a value with
+  alias owner" when no project entity matched the name yet.
+- An apply whose scan generation is superseded by a concurrent write is retried, up to three
+  attempts in all; the result reports `attempts`.
+- The remote-project lookup fails closed: when the graph cannot answer it, local ingest and
+  the symbol rescan refuse, and the watcher reports every project as
+  `remote_check_unavailable` and scans none.
+- Remote projects — identity host `remote:<host_label>` — are skipped by the structure
+  watcher (status `remote`), the background symbol rescan and Beacon evidence capture,
+  and are refused by local ingest; they are updated only by observation upload
+  (`services/remote_projects.py`).
+- Tests: `tests/test_observation_apply.py`, `tests/test_remote_project_guards.py`,
+  `tests/infrastructure/test_p3b_observation_order.py` and
+  `tests/mcp/test_observation_apply_tool.py`.
+- Staging fixes: the staging sweep now actually protects an in-flight apply (a terminal
+  record whose apply is `applying`, started under an hour ago, keeps its record and bytes
+  past `terminal_retention_s`); and `apply_project_observation` decodes the staged
+  observation on a worker thread instead of blocking the event loop.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - Hosted repositories, remote binding hosts and one identity per structure name
+
+- Operators can register a repository the server hosts: `host_repository(remote_url)` and
+  `unhost_repository(remote_url)` (operator tier) and `list_hosted_repositories`. The registry is
+  the Part 1 repository subset in the graph on both backends: `(:Repository {hosted})` with a
+  `(:RepositoryAlias {kind:'remote', key})` keyed by `remote_key`, uniquely constrained. Hosting is
+  idempotent; unhosting leaves existing projects alone.
+- Identity bindings can now live on a remote host: `remote_host(label)` returns `remote:<label>`
+  (label `[a-z0-9][a-z0-9.-]{0,63}`), which can never equal a server hostname. The host is threaded
+  through `bind_project_identity`, `lookup_project_root_binding`, `active_project_id_for_root` and
+  the backends' `write_project_structure`; every existing caller keeps the server host.
+- `settle_remote_checkout` binds a client checkout without reading the filesystem or running git:
+  only a hosted repository, a new `(host, root)` is minted, a binding naming another repository is
+  refused and never rebound. Nothing calls it yet; applying observations is the next phase.
+- Behaviour change for every structure write, local included: a structure name belongs to one
+  active identity. A write is refused with `StructureNameOwned` when another project id whose
+  binding is still `bound` already owns the name; a superseded owner (after `identity_action=new`)
+  may be replaced.
+- Concurrency fix: on Neo4j two different identities publishing the same unclaimed structure name
+  at once could both commit a project entity (each locked only its own identity). A name-bearing
+  write now first takes an exclusive `(:StructureNameLock {name})` (unique constraint
+  `structure_name_lock_unique`, created by the schema bootstrap), then the identity guard, so the
+  loser is refused with `StructureNameOwned`. Lock order is name, then identity.
+- Tests: `test_p3a_remote_identity.py` (offline) and `test_p3a_remote_identity_online.py` (CI
+  online job), `test_hosted_repository_registry*.py`; tool inventory lists gained the three tools.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - A linked Git worktree can be ingested as its own project
+
+- `ingest_project` (and the structure watcher) now accept a live linked worktree as a project of its
+  own. The first ingest returns `needs_decision`, like any new directory; an operator
+  `identity_action=new` gives it its own identity bound to that directory. Nothing adopts or touches
+  the primary checkout's project, and a worktree whose folder name matches an already-recorded
+  project still needs a distinct `name`.
+- Submodules, stale or unresolvable worktrees and directories missing on the host are still refused.
+  A write whose directory changed kind since the scan started is refused.
+- `normalize_repository` moved to `domain/repository_identity.py` as `remote_key` (same behaviour;
+  the old name remains an alias).
+
+## 2026-12-13 - One file-selection ruleset for local ingest and client scans
+
+- `ProjectScanner.scan` now selects files exactly as the client observation scan does, so
+  `ingest_project` and `menhir sync --observation` index the same files and report the same
+  `omitted_files`. Inside a Git work tree that does not ignore the directory (linked worktrees
+  included) the candidates are tracked files plus untracked files Git does not ignore
+  (`git ls-files`); elsewhere the walk applies the root's own `.gitignore`. Both modes omit
+  secret-named files (`.env`, keys), symlinks and junctions, reserved, `:` and case-colliding
+  names, and files over 2 MB, and count them. Git mode needs the git executable; without it
+  the scan uses the walk with the root `.gitignore`. Other git failures (timeout, non-zero
+  exit, unreadable index, unmerged entries) refuse the scan. Behaviour change for local ingest: secret-named and oversize files and
+  in-root file symlinks are no longer indexed, untracked files in a repository now are, and a
+  parent repository's ignore rules apply to a subdirectory scanned on its own.
+- `scan_observation` is the shared scan plus client-only refusals (transfer limits, missing
+  parser). `snapshot/observation_scan._Selector`, the tracked-files helper and the "no tracked
+  files" refusal are gone. A `go.mod` is read through the scan reader and only when selected.
+  Scanner schema version 14 invalidates stored fingerprints so projects re-scan.
+- `tests/test_scan_selection_parity.py` asserts both paths produce equal results; it replaces
+  `test_local_scanning_is_untouched_by_this_work`.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
+## 2026-12-13 - Preview and stage project structure from a local scanner
+
+- Added a standalone scanner and `menhir sync . --check --observation` for offline review.
+  Use `--send-observation PROJECT_KEY` to send structural metadata to an enabled MCP receiver.
+  A validation receipt leaves the graph unchanged. Plain sync still uploads source archives.
+- The observation is lossless for the scan: it carries signatures, first docstring lines,
+  descriptions, decorators, overloads, every edge and all coverage lists, and
+  `observation_to_scan` rebuilds the `ProjectScanResult` so remote and local ingest write the
+  same graph. Validation enforces safety bounds and refuses the whole observation instead of
+  dropping rows. No file contents or source bodies are sent. A signature ends where the
+  declaration's body begins (tree-sitter languages cut at the body node, whitespace collapsed,
+  160 characters at most); a declaration with no body keeps its first source line. Scanner
+  schema version 13 invalidates stored fingerprints so projects re-scan.
+- Local `ingest_project` continues to use the shared scanner directly.
+
+
+## 2026-12-13 - Test suite speedups: shared source corpus, timing lane by file, shared Neo4j driver
+
+- `tests/_census_corpus.py`: `src/menhir/**/*.py` is read and parsed once per
+  process (once per xdist worker, no on-disk cache) and shared by the census
+  tests that used to re-walk and re-parse it. Assertions unchanged.
+- The `timing` lane collects only the files in `tests/timing_files.txt`
+  instead of the whole suite (`pytest -m timing $(cat ...)` in the offline,
+  platform and online jobs of both workflows);
+  `tests/test_timing_lane_files.py` fails if a `timing` test exists outside
+  that list.
+- `tests/conftest.py`: one Neo4j driver per worker (`_session_neo4j_repo`);
+  the per-test `DETACH DELETE` is unchanged.
+- Load flakes: `test_telemetry_stats::test_respects_since_hours` waits for the
+  off-loop telemetry writer, the 402 breaker test's `add_episode_with_timeout`
+  bound is 60 s instead of 5 s, and `test_large_prose_scans_quickly` (1 s wall
+  bound) moved to the timing lane. No assertion changed.
+
+## 2026-12-13 - CI: merge_group trigger and e2e_only dispatch
+
+- `.github/workflows/tests.yml` (and the synced `.forgejo` copy) gains a
+  `merge_group` trigger: every job that runs on a pull request runs on a
+  merge-queue entry (`pr_scope.sh` already treats any non-PR event as a
+  full run; `stdio-e2e` stays skipped as on a PR). merge_group runs are
+  never cancelled (`cancel-in-progress` stays PR/push only).
+- `workflow_dispatch` input `e2e_only` (boolean, default false): true runs
+  only `stdio-e2e`; lint, quality-ratchet, offline-tests,
+  offline-tests-platforms and online-tests are skipped. Empty on every
+  other event, so push, pull_request, merge_group and schedule behave as
+  before. `online-tests` has no `needs:`. `test_ci_pr_scope.py` covers
+  merge_group.
+- `CHANGELOG-archive.md` — oldest entry moved out of the active changelog.
+
 ## 2026-12-13 - Split recall_pipeline into core and topic modules
 
 - `src/menhir/services/recall_pipeline.py` (2,549 lines) is now a

@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "id": "S7.2.4",
+  "title": "Breaker-guarded embedder and reranker, and the embedding cache",
+  "responsibility": "The embedder and cross-encoder wrappers that route Graphiti's embed and rank calls through the embed and reranker breakers, serve cached, replayed and migrate-held vectors, and record embeddings; the sync-client breaker lookup; and the in-process LRU embedding cache. Owns src/menhir/infrastructure/graphiti_client_breakers.py and embedding_cache.py.",
+  "parent": "S7.2",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/infrastructure/graphiti_client_breakers.py",
+    "src/menhir/infrastructure/embedding_cache.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/circuit_breaker.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
+    "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_client.py",
+    "src/menhir/infrastructure/providers.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graphiti_client_breakers.py#BreakerGuardedEmbedder",
+    "src/menhir/infrastructure/graphiti_client_breakers.py#BreakerGuardedCrossEncoder",
+    "src/menhir/infrastructure/graphiti_client_breakers.py#sync_client_breakers",
+    "src/menhir/infrastructure/embedding_cache.py#EmbeddingCache",
+    "src/menhir/infrastructure/embedding_cache.py#get_embedding_cache"
+  ],
+  "tests": [
+    "tests/test_embedding_cache.py",
+    "tests/infrastructure/test_cf182_embedding_cache.py",
+    "tests/infrastructure/test_breaker_gaps_639_642.py",
+    "tests/infrastructure/test_billing_breakers.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: cached vectors are served before the breaker (create 148-151, create_batch 168-171), so a cache hit neither is refused by an open breaker nor counts as a probe; _cached (112-125) never reads the cache during replay (114-115) and returns None on any miss."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: create_batch passes wait_for_probe_s=EMBED_PROBE_WAIT_S to the breaker (176-180) so one of two concurrent ingest batches waits for the probe; create() uses the default of 0 and refuses at once (153) so recall falls back without waiting."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: while no breaker is bound, _guarded and BreakerGuardedCrossEncoder.rank pass calls straight through (61-64, 268-271); GraphitiClient.__post_init__ binds the breakers."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: in migrate mode the batch path serves the held vectors and sends only the gap, charged first with charge_embedding_texts (81-101), while `create()` returns the first vector when held and otherwise charges and sends every input (136); input that is not a non-empty list of strings is refused as a replay miss (75-76)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/graphiti_client_breakers.py: sync_client_breakers (230-249) returns (None, None) without a settings object, a breaker_for callable or when lookup fails, and returns a breaker only when its endpoint matches; _record_embeds and _record_embed_failure (197-227) do nothing without an active request log."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/embedding_cache.py: the cache key is SHA256 of the model, a NUL byte and the text (63-64); set evicts the oldest entry past max_size (95-96) and get and get_all move hits to the end (72, 84-85)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/embedding_cache.py: get_all is all-or-nothing and changes no hit or miss counter when any text is absent (77-87); all access is under one lock (61)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/embedding_cache.py: a missing or empty MENHIR_EMBEDDING_CACHE_MAX_SIZE falls back to 512 silently (28-29), and a non-integer or non-positive one falls back to 512 with a warning (20-48); get_embedding_cache returns one process-wide singleton (104-109)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

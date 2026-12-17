@@ -154,6 +154,21 @@ def publish_root(
     it would read back belongs to the winner, and publishing against it would overwrite a
     promotion that legitimately happened.
     """
+    # `MERGE` only when the caller expects a never-promoted view. With any other expectation a
+    # missing view can never satisfy the CAS, and MERGE would have committed an empty
+    # :CanonicalView (generation 0, no root) as a side effect of the refusal.
+    #
+    # Either way `SET v.cas_probe` takes the view's write lock BEFORE the generation is read. A
+    # plain MERGE/MATCH takes none under read-committed, so two publishers that both read
+    # generation G would both pass the WHERE and the loser would overwrite the winner. With the
+    # lock held first, the loser blocks until the winner commits and then sees G+1.
+    if expected_generation == 0:
+        view_clause = (
+            "MERGE (v:CanonicalView {project_id: $pid, view_key: $vk}) "
+            "ON CREATE SET v.generation = 0, v.degraded = false "
+        )
+    else:
+        view_clause = "MATCH (v:CanonicalView {project_id: $pid, view_key: $vk}) "
     rows = list(
         neo4j.execute(
             "MATCH (r:ViewRoot {root_id: $root}) "
@@ -162,8 +177,8 @@ def publish_root(
             "WHERE r.project_id = $pid AND r.view_key = $vk "
             "  AND r.state = $complete "
             "  AND coalesce(r.lease_expires_at, 0) > timestamp() "
-            "MERGE (v:CanonicalView {project_id: $pid, view_key: $vk}) "
-            "ON CREATE SET v.generation = 0, v.degraded = false "
+            f"{view_clause}"
+            "SET v.cas_probe = timestamp() "
             "WITH v, r WHERE coalesce(v.generation, 0) = $expected "
             "AND coalesce(v.degraded, false) = false "
             "AND coalesce(v.current_root, '') <> r.root_id "
@@ -232,6 +247,8 @@ def restore_previous(
     rows = list(
         neo4j.execute(
             "MATCH (v:CanonicalView {project_id: $pid, view_key: $vk}) "
+            "SET v.cas_probe = timestamp() "
+            "WITH v "
             "WHERE coalesce(v.generation, 0) = $expected AND v.previous_root IS NOT NULL "
             "SET v.current_root = v.previous_root, "
             "    v.previous_root = NULL, "

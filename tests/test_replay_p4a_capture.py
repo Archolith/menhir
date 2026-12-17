@@ -131,7 +131,7 @@ class _Tx:
             return []
         if query == RECHECK_CYPHER:
             return [{
-                "q_found": True, "state": "ENRICHING", "owner": "w", "instant_ok": True,
+                "q_found": True, "node_key": "ns", "state": "ENRICHING", "owner": "w", "instant_ok": True,
                 "no_marker": True, "epoch": 3, "erasing_ops": 0,
             }]
         if query == READY_TWIN_READ_CYPHER:
@@ -551,6 +551,55 @@ async def test_capture_on_fenced_ready_deletes_the_staged_row_and_propagates(
     with pytest.raises(FenceLost):
         await _run_ready(adapter)
     assert calls["delete"] == [D]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["ready", "not_owner"])
+async def test_cancel_during_the_ready_write_settles_the_staged_row_by_its_outcome(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    """Shutdown cancels the worker while its READY thread runs on. The row must survive a commit."""
+    calls = _patch_staging(monkeypatch)
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    settle = "add_subjects" if outcome == "ready" else "delete"
+    recorded = getattr(store, settle)
+
+    def settled(*args: Any, **kw: Any) -> Any:
+        try:
+            return recorded(*args, **kw)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(store, settle, settled)
+
+    def ready(*_a: Any, **_kw: Any) -> str:
+        started.set()
+        assert release.wait(10)
+        return outcome
+
+    adapter = MagicMock()
+    adapter.mark_episode_ready_with_receipt.side_effect = ready
+    task = asyncio.create_task(_run_ready(adapter))
+    assert await asyncio.to_thread(started.wait, 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    release.set()
+    assert await asyncio.to_thread(finished.wait, 10)
+
+    assert bool(calls["delete"]) is (outcome == "not_owner")
+    assert bool(calls["subjects"]) is (outcome == "ready")
+
+
+@pytest.mark.asyncio
+async def test_unknown_ready_outcome_keeps_the_staged_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A connection lost around the commit may have committed, so nothing is deleted."""
+    calls = _patch_staging(monkeypatch)
+    adapter = MagicMock()
+    adapter.mark_episode_ready_with_receipt.side_effect = ConnectionError("lost")
+    with pytest.raises(ConnectionError):
+        await _run_ready(adapter)
+    assert not calls["delete"] and not calls["subjects"]
 
 
 @pytest.mark.asyncio

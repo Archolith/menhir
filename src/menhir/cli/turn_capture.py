@@ -134,11 +134,11 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     ``namespace`` is the hook's ``--workspace``. A client pin replaces it when the record is written
     (``_open_recorder``), as it does for the recall hook's reads."""
     prompt = hook_input.get("prompt")
-    if not prompt or not str(prompt).strip():
+    if not isinstance(prompt, str) or not prompt.strip():
         return None
     # Strip BEFORE triage, and store the stripped text: the record is stamped `declarant='user'`,
     # so whatever survives here is what Menhir will assert the user said.
-    text = strip_harness_blocks(str(prompt))
+    text = strip_harness_blocks(prompt)
     if not text:
         return None
     is_candidate, reasons = triage_user_prompt(text)
@@ -255,12 +255,13 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
 
     A stuck connection is abandoned with the thread when the hook process exits."""
     outcome: dict[str, BaseException | None] = {}
+    result: dict[str, object] = {}
 
     def work() -> None:
         try:
             record, close = opener()
             try:
-                record(**kwargs)
+                result["value"] = record(**kwargs)
             finally:
                 close()
             outcome["error"] = None
@@ -278,6 +279,15 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
         detail = " ".join(str(err).split())[:240]
         suffix = f"{type(err).__name__}: {detail}" if detail else type(err).__name__
         print(f"menhir capture: not recorded ({suffix})", file=sys.stderr)
+        return False
+    value = result.get("value")
+    turn_id = value.get("turn_id") if isinstance(value, dict) else None
+    if not str(turn_id or "").strip():
+        print(
+            "menhir capture: not recorded (empty turn id: an erase is in progress "
+            "or the turn was erased)",
+            file=sys.stderr,
+        )
         return False
     return True
 

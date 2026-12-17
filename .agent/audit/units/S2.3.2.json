@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "id": "S2.3.2",
+  "title": "Anchored-time resolution and placement",
+  "responsibility": "On a time-cued turn, ask the resolver model for each fact's time expression, validate it with deterministic guards, and plan which edge valid_at values may be overridden.",
+  "parent": "S2.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/anchored_time.py",
+    "src/menhir/infrastructure/anchored_time_calendar.py",
+    "src/menhir/infrastructure/anchored_time_clause.py",
+    "src/menhir/infrastructure/anchored_time_core.py",
+    "src/menhir/infrastructure/anchored_time_items.py",
+    "src/menhir/infrastructure/anchored_time_placement.py",
+    "src/menhir/infrastructure/anchored_time_planning.py",
+    "src/menhir/infrastructure/anchored_time_prompt.py",
+    "src/menhir/infrastructure/anchored_time_resolver.py",
+    "src/menhir/infrastructure/anchored_time_since.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+  ],
+  "watches": [
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/config/settings_model_env.py",
+    "src/menhir/config/settings_model_validation.py",
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/services/graphiti_replay.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/anchored_time_resolver.py#AnchoredTimeResolver.resolve",
+    "src/menhir/infrastructure/anchored_time_planning.py#plan_overlay",
+    "src/menhir/infrastructure/anchored_time_clause.py#clause_guard",
+    "src/menhir/infrastructure/anchored_time_since.py#state_start_guard",
+    "src/menhir/infrastructure/anchored_time_prompt.py#detect"
+  ],
+  "tests": [
+    "tests/infrastructure/test_nested_backoff_deadline.py",
+    "tests/test_anchored_time_calendar.py",
+    "tests/test_anchored_time_calendar_review.py",
+    "tests/test_anchored_time_calendar_review_r2.py",
+    "tests/test_anchored_time_detect_parse.py",
+    "tests/test_anchored_time_edge_copies.py",
+    "tests/test_anchored_time_expiry.py",
+    "tests/test_anchored_time_flag_off.py",
+    "tests/test_anchored_time_guard.py",
+    "tests/test_anchored_time_holidays.py",
+    "tests/test_anchored_time_hook.py",
+    "tests/test_anchored_time_item_isolation.py",
+    "tests/test_anchored_time_overflow.py",
+    "tests/test_anchored_time_overlay.py",
+    "tests/test_anchored_time_replay.py",
+    "tests/test_anchored_time_request_fingerprints.py",
+    "tests/test_anchored_time_state_start.py",
+    "tests/test_eval_anchored_time_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A resolver timeout, error, exhausted budget, empty or unparseable answer becomes a status and never raises (cancellation excepted); Graphiti's own times are kept."
+    },
+    {
+      "id": "I2",
+      "text": "A date Graphiti resolved itself is never overridden; valid_at is written only for a dated basis with a closed window, a non-plan fact and a later invalid_at."
+    },
+    {
+      "id": "I3",
+      "text": "A state whose window ends after the speech date, or whose time dates another event, is never written."
+    },
+    {
+      "id": "I4",
+      "text": "A planning failure for one item marks only that item as a planning error."
+    },
+    {
+      "id": "I5",
+      "text": "With the resolver flag off no resolver is constructed and extraction is unchanged."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/anchored_time.py: pure re-export facade over anchored_time_core, _prompt, _calendar, _placement, _clause, _since, _items and _planning (28-163). It defines nothing itself; `__all__` (165-308) lists the re-exported names, private helpers included, plus stdlib and holidays names that older callers and tests imported from this module. It has no logic to guard, so a behaviour change belongs in the sibling module that defines the name."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/anchored_time_core.py: constants only, no functions. `PROMPT_VERSION` is a7797891 (14) and is part of the resolver cache key (anchored_time_resolver.py 93-96); the frozen prompt text is `SYSTEM` and `INSTRUCTIONS` (54-107), so a wording change needs a new dev/held-out round. `CUES` holds five cue regexes: explicit, speech_relative, event_anchored, duration and vague (33-51). Tolerances are `_TOL` day 0, week 3, month 10, year 60 and `_TOL_APPROX` day 1, week 7, month 30, year 365 (116-119); `_MAX_AMOUNT` and `_MAX_COUNT` bound offsets to 10,000 years (122-128). `DATED_BASES` is explicit_date, speech_relative and event_anchored (270). The attach outcome strings are agree, attach_rejected, attach_unverified, and the item-failure reasons are planning_error and guard_error (286-298). `_MAX_OCCURRENCES` is 8 (264)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/anchored_time_prompt.py: `detect` returns the names of every CUES regex that matches, treating None as empty text (30-31). `build_messages` takes the first 10 characters of speech_date through date.fromisoformat, so a malformed date raises ValueError, and returns exactly a system message and one user message with the frozen INSTRUCTIONS, the weekday-labelled speech time, the turn and the numbered facts (34-39). `_clean_str` replaces lone surrogates (encode utf-8 with replace, then decode) because the Neo4j packer cannot encode them (25-27). `_frames` and `_swallowed` log only exception class and file:line:function frames at debug level, never the message, since messages can carry fact text (13-22)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/anchored_time_calendar.py: `_shift` and `_calendar` convert OverflowError and ValueError from the unsafe variants into None, so an unrepresentable date is unplaceable instead of an exception (24-30, 85-91). `_shift_unsafe` moves by days or weeks directly, and by months through `_add_months`, which clamps the day to the month end (14-17); a fractional month or year amount is shifted by round(months * 30.4375) days, and any other unit raises ValueError (33-44). `_calendar_unsafe` returns None for non-string which or unit or a non-string truthy name (a missing or falsy name is coerced to an empty string), an unknown which, a bool or non-integer float count, an unparseable or infinite count, and a count above `_MAX_COUNT` only for units that multiply by the count (95-116). A bare weekday with which past or upcoming resolves by tense to a single day (117-121). `last Fri` said on Saturday or Sunday (back <= 2) returns a seven-day window ending on that Friday, and `next Fri` returns a seven-day span (143-154)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/anchored_time_calendar.py: `_season` builds candidate windows over ref.year-6 to ref.year+1, with winter spanning the year boundary (47-55), and for which=last returns None, not a window, when count exceeds the available past seasons (56-58). `this` outside the season picks the upcoming window for a plan and the latest past window otherwise (64-68). `_this_season` returns the current window with no ambiguity, and otherwise the kind's choice flagged year_ambiguous unless that choice is the only window touching the speech year (71-82). `_explicit` accepts YYYY-MM-DD, YYYY-MM, YYYY, --MM, ---DD and a dash-prefixed month-day; yearless forms look forward for a plan and backward otherwise; the month-day branch skips years lacking the day for up to 9 years and stops at MINYEAR/MAXYEAR, while `--MM` tries only the current and the adjacent year (165-209). Any ValueError, such as month 13, returns None (210-211)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/anchored_time_clause.py: `clause_guard` mutates `items` and returns the sorted dropped indices (67-106). It considers only items with a non-empty expression found in the lower-cased turn, a basis other than None or none and a fact index inside `facts` (73-80), and groups them by expression position. A group is skipped when it has fewer than two members or the expression is sentence-initial (83-84), or when no member's distinguishing words appear in the expression's own clause (94-95). A member is kept when its own fact text contains the expression, shares a word with the expression's non-time words, or its distinguishing words appear in the forward text or not in the text before the clause (96-102). Otherwise its basis becomes none, offset, calendar, date and anchor become None and guard becomes `clause` (103-104). `_sentence_ends` is cached for 16 turns and treats abbreviations through `_ABBR` as non-boundaries (31-33)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/infrastructure/anchored_time_since.py: `state_start_guard` mutates `items` and returns the sorted indices it marked (173-211). A per-item exception is logged with class and frames only, and that item becomes basis none with guard `guard_error`, which `plan_overlay` reports as planning_error, while the other items proceed (195-203). Reason `causal_since` clears basis, offset, calendar, date and anchor and sets the guard (204-206); reason `state_start` keeps the basis so facts anchored on it still place and only sets the guard (207-208). `_item_start_reason` ignores items with no expression, a non-string or non-dated basis, or an index outside `facts` (156-161); with more than 8 occurrences of the expression it drops as causal_since if any occurrence follows a since, else reports state_start only for a state (163-166). Each occurrence is judged and the strictest by rank wins, where causal_since beats state_start (167-170, 193)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/anchored_time_since.py: `_start_reason` returns causal_since when a since operator is present that is neither `ever since` nor followed by a perfect right after the clause subject (133-137), and state_start when the main clause the since clause attaches to shares no content word with the fact (138-139). Without a since, a non-state item returns None (140-141), a state with a duration or a runs-to-now expression that is not `from now` returns None, and any other state needs a start/begin word in its own coordinate clause that also shares a word with the fact, else state_start (142-152). `_since_operator` returns an empty operator for a `since I/we/...` clause unless the basis is event_anchored (62-63). `_fold` keeps one character per character so positions stay valid (39-41). `_occurrences` falls back from whole-word to substring matching (118-128)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/anchored_time_items.py: `parse_items` raises ValueError when the model output is not a JSON object (80-82), skips non-dict items and items whose index is not usable, and drops both items when an index appears twice, so neither duplicate is trusted (83-95). `missing_events` is returned only when it is a list, else an empty list (96-97). `_fact_index` rejects bool, negative ints, floats and strings that are not decimal digits, and returns None for digit strings beyond the interpreter's int-string limit (20-31). `_clean_item` enforces field types: a mistyped string field, or a non-empty non-dict offset/calendar/anchor, makes `_malformed` return the undated item with guard `malformed` (43-75, 34-40); a numeric date is read as its digits and nested non-scalars become `_NON_SCALAR` (54-55, 69-74). `granularity_of` returns None for no item, year for a four-digit date, month for YYYY-MM or --MM, and for relative bases maps the calendar unit, else the offset unit when its amount is not None (100-118)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/anchored_time_items.py: `_graphiti_dates` returns Graphiti's value as a date in its own offset, in UTC, and in the speech timezone when given, and an out-of-range conversion is swallowed leaving the dates gathered so far (131-143). `_utc_date` returns a naive datetime's own date and converts an aware one to its UTC date (121-124), and `_aware` attaches UTC to a naive datetime (127-128)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/anchored_time_placement.py: `_place` converts OverflowError and ValueError from `_place_unsafe` into (None, None) (117-123). `_place_unsafe` returns (None, None) for an index outside 0..n_facts-1, a missing item or depth over 3 (130-134). An explicit_date uses `_checked_date`, which rejects a date whose month contradicts the single month named in the expression, restores a dropped month, and returns the value as given when zero or several months are named (37-56); it is flagged year_ambiguous when the other kind's occurrence is nearer and within 31 days (103-114, 138-143). A relative offset needs a finite, non-negative amount no larger than `_MAX_AMOUNT`, a before/after direction and a unit in `_TOL`, else (None, None) (151-153, 188-207), with a tolerance window around the shifted date (154-161)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/anchored_time_placement.py: an event_anchored item with a fact anchor is unplaceable when the anchor is a bool or non-int, points at itself, or itself resolves to a missing or open window (170-174). `_from_anchor` uses a calendar relative to the anchor start, and for `later` returns only the days after the anchor end, or None when none are left (211-219); an offset with no amount gives an open interval (225-226), and hours or any unit outside `_TOL` is None (228-229). An exact day offset from a two-options anchor stays two_options, and any other derivation from an ambiguous anchor is ambiguous_anchor (178-184). With no anchor fact, `_holiday_anchored` resolves an alias or named US holiday over the previous, current and next year and picks last, next, this or the year-named occurrence (259-287); unknown events return None (247-248). `parse_output` strips code fences then json.loads, so bad JSON raises (290-293). `window_midpoint` returns the known bound of an open window (296-305)."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/anchored_time_planning.py: `plan_overlay` returns one result per edge, in order (135-147). An item whose guard is guard_error, or whose planning raises, gets `_planning_error`, reason planning_error with nothing written, and only the exception class and frames are logged when log_errors is true (137-146, 150-158). `_plan_item` computes reasons in this order: no_item, guard or undated for a non-dated basis, open_or_unplaceable for a missing or half-open window, plan (187-194); then for a point event or state, state_start or state_future for a state_start guard or a state window ending after the speech date, graphiti_inside_window, graphiti_resolved, the placement ambiguity, would_invert_interval, and the attach decision (199-215). Only the last branch writes, giving the window midpoint at 00:00 UTC (216-218). State_future is used only when an attach map is given and the guard is not state_start (202-203)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/anchored_time_planning.py: with `attach` None the behaviour is the same as without the blind check; with a map, an index that is missing or not ATTACH_AGREE yields attach_rejected when the decision is that value and attach_unverified otherwise (213-215). `anchor_ref` is the anchor edge's uuid only for an in-range index other than the item itself, else the cleaned event text (176-183). `planned_window` is set only for a plan with a window (231). `AnchoredTimeReport` is a mutable per-episode record whose status starts pending and which carries `owner` so only the originating add_episode may persist it (60-105, 87-89); `EdgeTimeInput` and `AnchoredTimeResult` are frozen dataclasses (25-57)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/anchored_time_resolver.py: `AnchoredTimeResolver.resolve` returns a `ResolverOutcome` status instead of raising, except that cancellation propagates (99-152). A cache hit is skipped whenever replay candidate capture is active, so every captured call is recorded (101-102); a hit is copied and returned ok with cached True (103-107). The key hashes PROMPT_VERSION, model, speech date, turn and facts (92-97). A TimeoutError gives timeout, LlmUsageControlSignal gives budget, and any other exception gives error, each marking the capture incomplete (126-138). A blank response gives empty, and a ValueError, TypeError, AttributeError or RecursionError from `parse_items` gives parse_error (141-147). Only an ok result is cached, with the items copied, and the cache is trimmed oldest-first to cache_size, where 0 disables it (148-152, 155-157). The request uses max_tokens 3000 and a JSON response format, with provider extras overridden by the explicit extra_body (53-60, 109-111)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py: `MenhirEdgeExpiryHook.decide_edge_expiry` answers EXPIRE when the resolved edge has no invalid_at (44-45) and on any exception (63-65). It answers WORLD_END when this call's own report (owner-checked, status ok, expiry on) holds a result for the extracted edge, or else the resolved edge, whose reason is not no_item and whose kind is in WORLD_END_KINDS, incrementing world_end_kept (46-57, 104-109). Otherwise a stored world-end stamp on a resolved duplicate equal to its invalid_at also answers WORLD_END, and a moved invalid_at, a non-duplicate or the same uuid does not (58-61, 68-101). `MenhirExtractionHook.extract_single_episode` returns None with no active receipt (138-139) and ExtractionRoute.SEPARATE when custom edge types are given (140-141); otherwise it starts resolution telemetry and runs the combined extraction with the resolver, expiry and attach settings (142-159)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

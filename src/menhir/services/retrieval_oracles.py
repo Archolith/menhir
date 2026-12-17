@@ -29,9 +29,9 @@ from menhir.domain.oracles import (
     RetrievalOracle,
 )
 from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
-from menhir.domain.scope import MemoryScope, scope_conflict
+from menhir.domain.scope import SCOPE_DIMENSIONS, MemoryScope, scope_conflict
 from menhir.domain.temporal import FactTemporal, TemporalRole, temporal_role
-from menhir.domain.self_reinforcement import ANCHOR_KINDS, SELF_SOURCE_KINDS
+from menhir.domain.truth.kinds import DEFAULT_EVIDENCE_KIND_REGISTRY
 
 
 def _tokens(text: str) -> set[str]:
@@ -133,7 +133,7 @@ class ScopeOracle:
                 source_family=self.source_family, note=f"scope_conflict={','.join(dims)}",
             )
         # no conflict: SUPPORT if any scope dimension was shared, else MISSING.
-        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in ("repo", "project", "branch", "namespace"))
+        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in SCOPE_DIMENSIONS)
         return OracleResult(
             oracle=self.name, probability=1.0 if shared else 0.0,
             confidence=1.0 if shared else 0.5,
@@ -217,30 +217,48 @@ class TemporalOracle:
                             directness=directness, source_family=meta, note="no_temporal_anchor")
 
 
+def _normalise_kind(value: object) -> str | None:
+    """Normalize a candidate evidence kind; non-strings and blanks are dropped."""
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    return normalized or None
+
+
 class EvidenceOracle:
     """Diagnostic provenance strength — consumes the self_reinforcement vocabulary.
 
-    A non-self anchor (git/test/user/log/...) is strong; agent-only (agent_inference/
-    llm_summary) is weak. This oracle is intentionally excluded from ``default_oracles``:
-    provenance governs admission/trust through EvidenceAnchorWarden and must not act as
-    query relevance. Missing evidence raises uncertainty (MISSING), never contradiction.
-    Kept outside default_oracles pending #566/#579/#659."""
+    A non-self anchor (git/test/user/log/...) is strong; anything without an external anchor
+    (agent_inference, llm_summary, graphiti, unknown kinds) is weak. This oracle is
+    intentionally excluded from ``default_oracles``: admission trust lives in
+    domain/truth/admission_gate.py and no EvidenceAnchorWarden exists yet, so provenance must
+    not act as query relevance. Missing evidence raises uncertainty (MISSING), never
+    contradiction. Kept outside default_oracles pending #566/#579/#659."""
 
     name = "evidence"
     source_family = "evidence"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
-        kinds = set(candidate.metadata.get("evidence_kinds", ()))
+        raw_kinds = candidate.metadata.get("evidence_kinds", ())
+        if isinstance(raw_kinds, str):
+            raw_kinds = (raw_kinds,)
+        kinds = {
+            normalized
+            for raw_kind in raw_kinds
+            if (normalized := _normalise_kind(raw_kind)) is not None
+        }
         if not kinds:
             return OracleResult(oracle=self.name, probability=0.0, confidence=0.3,
                                 polarity=OraclePolarity.MISSING, target=OracleTarget.RELEVANCE,
                                 directness=0.3, source_family=self.source_family, note="no_evidence")
-        strong = bool(kinds & ANCHOR_KINDS)
-        only_self = kinds <= SELF_SOURCE_KINDS
-        directness = 1.0 if strong else (0.4 if only_self else 0.7)
-        confidence = 1.0 if strong else (0.5 if only_self else 0.7)
+        strong = DEFAULT_EVIDENCE_KIND_REGISTRY.has_external_anchor(kinds)
+        if strong:
+            directness, confidence, probability = 1.0, 1.0, 1.0
+        else:
+            # No external anchor: only_self values, even for unknown/non-anchor kinds.
+            directness, confidence, probability = 0.4, 0.5, 0.5
         return OracleResult(
-            oracle=self.name, probability=1.0 if strong else 0.5, confidence=confidence,
+            oracle=self.name, probability=probability, confidence=confidence,
             polarity=OraclePolarity.SUPPORT, target=OracleTarget.RELEVANCE,
             directness=directness, source_family=self.source_family,
             note=f"evidence={','.join(sorted(kinds))}",

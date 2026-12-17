@@ -1,0 +1,304 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "805798401db4d7f9b2be9dc2ad3611ee8aaf62c7",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "1ab29c45ec6accce92dd42f2d8d43824f6b29aba",
+        "path": "src/menhir/services/failure_counter_bridge.py"
+      },
+      {
+        "blob": "65652d4f6a9c483123662178292d0742de6ceacb",
+        "path": "src/menhir/services/instability_counter_bridge.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "c2f5faf5cedd1908d06deec13ced372c1e7fae77",
+        "path": "src/menhir/services/metric_write_coordinator.py"
+      },
+      {
+        "blob": "dd893287a84c5a4c1a9aee325e21aaf69a415b85",
+        "path": "src/menhir/services/metric_write_coordinator_common.py"
+      },
+      {
+        "blob": "9afa7664e0c60a58396d716251dc3bdd1ec1f909",
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py"
+      },
+      {
+        "blob": "03b7e48aaa20c0bd98f20fff8ad31faae7079128",
+        "path": "src/menhir/services/metric_write_coordinator_saga.py"
+      },
+      {
+        "blob": "da755f97816481e9cb08336cd4f5f99756d92271",
+        "path": "src/menhir/services/project_identity_service.py"
+      },
+      {
+        "blob": "afcaa72376e3e490943eb6d2bea77a706103824c",
+        "path": "src/menhir/services/scheduler_protocols.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "b2fd27c3dfa7ca61ae68840a6a4ce12a5b7d8398",
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py"
+      },
+      {
+        "blob": "6f7f23d6b2ae224d277c3014eb8234cbd1c350cc",
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py"
+      },
+      {
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4",
+        "path": "src/menhir/services/scheduler_tasks_core.py"
+      },
+      {
+        "blob": "41d5898c4c420d79f23e8ef7421dd776175b07a9",
+        "path": "src/menhir/services/scheduler_tasks_counters.py"
+      },
+      {
+        "blob": "69f8cfb6dde2c47c7cd9ed7007ed95c998858f97",
+        "path": "src/menhir/services/scheduler_tasks_queue.py"
+      },
+      {
+        "blob": "1767c9284eda5a3fad38c3c6bba77db68f1ecf8d",
+        "path": "src/menhir/services/scheduler_tasks_structure.py"
+      },
+      {
+        "blob": "94451f651f2ced37d4c50d706a09bdb91aace0e4",
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py"
+      },
+      {
+        "blob": "ab60133bb5a13f3bcdfbbc7ac84332a657c56065",
+        "path": "tests/services/test_cf62_project_index_write_is_threaded.py"
+      },
+      {
+        "blob": "c5a7cd1f73a8ba831965424c4e4feb10bc0991b9",
+        "path": "tests/test_erasure_r0_online.py"
+      },
+      {
+        "blob": "d05d072b21f2c1dffceb74f561afbb913eec0754",
+        "path": "tests/test_experience_counters_task.py"
+      },
+      {
+        "blob": "10c5e7275b62e15e804b912282934a2b5c2accbb",
+        "path": "tests/test_high_wave11_telemetry_retention.py"
+      },
+      {
+        "blob": "8ee6b6f7c083736c796a014e417d4dcb0e143bf2",
+        "path": "tests/test_project_index_isolation.py"
+      },
+      {
+        "blob": "41716137c29fe82c452fcb5d4e80c2be552fe931",
+        "path": "tests/test_structure_watcher.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_jobs.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/scheduler_tasks_queue.py",
+      "src/menhir/services/scheduler_tasks_structure.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_structure_watcher.py tests/test_project_index_isolation.py tests/services/test_cf62_project_index_write_is_threaded.py tests/test_high_wave11_telemetry_retention.py tests/test_erasure_r0_online.py [27 passed, 7 skipped, 1 warning in 2.20s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "f6e9debc71a4c048b2624c700ccfa2b676c4fe0052573ec3fc77b53b556563db"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F01",
+      "status": "open",
+      "summary": "project-index write is truncate-in-place (scheduler_tasks_telemetry.py:49-61) (src/menhir/services/scheduler_tasks_telemetry.py:49-61) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F02",
+      "status": "open",
+      "summary": "`max(1, retention_days)` turns 0 into 1-day deletion (:154) (src/menhir/services/scheduler_tasks_telemetry.py:139-162 (line 154)) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F03",
+      "status": "open",
+      "summary": "facade re-export of `_PROJECT_INDEX_PATH` is a patch-target trap (scheduler_tasks.py:63-65) (src/menhir/services/scheduler_tasks.py:63-65,85-88; src/menhir/services/scheduler_tasks_telemetry.py:17,45; src/menhir/services/scheduler_tasks_structure.py:14,172) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F04",
+      "status": "open",
+      "summary": "sync_experience_counters/sync_verifiers namespace not configurable via scheduler (jobs.py:60-69) (src/menhir/services/scheduler_tasks_counters.py:14-19,65-72; src/menhir/services/maintenance_scheduler_jobs.py:60-69) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F05",
+      "status": "open",
+      "summary": "facade `__all__` includes stdlib names and docstring says functions (scheduler_tasks.py:1-6,95-127) (src/menhir/services/scheduler_tasks.py:1-6,10-47,95-127) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "3fabfc58-aa15-42b8-81ac-22a89c025f05/F06",
+      "status": "open",
+      "summary": "project-index write failure logged at debug only (:60-61) (src/menhir/services/scheduler_tasks_telemetry.py:42-43,60-61) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3fabfc58-aa15-42b8-81ac-22a89c025f05",
+  "reviewed_at": "2026-12-16T14:27:23Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.4 at c49df407. Lanes (S6.4.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 7 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "All owned jobs are registered in MaintenanceScheduler.__post_init__ (sync_experience_counters, prune_telemetry_revisions/tables, erasure_fence_orphans) and dispatched in the runloop No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Pytest real-index refusal (I2) and terminal-only orphan release (I5) prevent the forbidden states; no bypass found in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 5",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 2",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Project index writes only project name/root_path (telemetry:51-55); no memory text or secrets in owned-file logs No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lease protocol matches implementation signatures exactly; `object`-typed adapters in telemetry jobs noted in finding 7 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Pruning and counter folds are bounded by retention windows and cutoff-bound folds; lifetime-fold growth is finding 2's correctness issue, not unbounded work per run No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Owned jobs produce instrumentation counters and index/prune results, not belief memories with subject/time/confidence claims",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "erasure_fence_orphans releases only terminal/absent journal rows via the coordinator (erasure_coordinator.py:360-363); derived_rederive passthrough keeps flagged text hidden until rederived No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Namespace is threaded to coordinator and both bridges (counters:41-58) and to sync_verifiers (line 81); erasure sweeps are intentionally global fence operations No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Pruning compares against `datetime('now', ...)` in the store, so future-dated rows survive (pinned by test_high_wave11_telemetry_retention.py:83-102) No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

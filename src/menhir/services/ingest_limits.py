@@ -10,11 +10,16 @@ CHARS_PER_ESTIMATED_TOKEN = 4
 #: 12,000 estimated tokens.
 MAX_EPISODE_CHARS = 48_000
 
+#: Same hard character bound for the agent-supplied verbatim user statement as for an episode.
+MAX_USER_STATEMENT_CHARS = MAX_EPISODE_CHARS
+
 #: Matches the compose path's existing diff truncation boundary.
 MAX_DIFF_CHARS = 50_000
 
 
-def validate_memory_payload(text: str, diff: str | None = None) -> None:
+def validate_memory_payload(
+    text: str, diff: str | None = None, *, user_statement: str | None = None
+) -> None:
     """Reject oversized memory input before any write-side effect."""
 
     if len(text) > MAX_EPISODE_CHARS:
@@ -23,6 +28,10 @@ def validate_memory_payload(text: str, diff: str | None = None) -> None:
         )
     if diff is not None and len(diff) > MAX_DIFF_CHARS:
         raise ValueError(f"Memory diff exceeds the {MAX_DIFF_CHARS}-character limit.")
+    if user_statement is not None and len(user_statement) > MAX_USER_STATEMENT_CHARS:
+        raise ValueError(
+            f"user_statement exceeds the {MAX_USER_STATEMENT_CHARS}-character limit."
+        )
 
 
 def validate_redacted_memory_payload(

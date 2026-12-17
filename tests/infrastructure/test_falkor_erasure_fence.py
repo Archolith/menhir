@@ -35,10 +35,13 @@ def test_falkor_erasure_and_publish_fence_offline_dispatch(tmp_path, monkeypatch
             return [{"key": "tenant-a"}]
         if "COPY_RECHECK" in query or "AS marked" in query:
             return [{"epoch": 2, "erasing_ops": 0, "marked": []}]
+        if "AS node_key" in query and "AS q_found" not in query:
+            return [{"node_key": "tenant-a"}]
         if "AS q_found" in query:
             return [
                 {
                     "q_found": True,
+                    "node_key": "tenant-a",
                     "state": "ENRICHING",
                     "owner": "w1",
                     "instant_ok": True,
@@ -336,7 +339,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
         # 6. 0-marker orphan seal recovery (crash between _lock_and_bump and _marker_cypher).
         await asyncio.to_thread(ef.seal_namespace, repo, "op-zero-marker", "tenant-a")
         repo.execute(
-            "MATCH (f:EvidenceNamespaceFence {namespace_key: 'tenant-a'}) SET f.locked_at = $t",
+            "MATCH (f:EvidenceNamespaceFence {namespace_key: 'tenant-a'}) SET f.last_seal_at = $t",
             {"t": old_time},
         )
         assert await asyncio.to_thread(

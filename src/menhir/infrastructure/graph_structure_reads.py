@@ -161,6 +161,101 @@ class GraphStructureReads:
             "contains_repos": self.query_contained_repos(project),
         }
 
+    # Evidence reads are keyed by ``structure_project_id``, never by display name: two checkouts
+    # or forks can share a name, and evidence for one must not carry the other's content.
+    # An ``ingest_document`` node (``source = 'document-ingest'``) is written outside any scan,
+    # so it is excluded from the entity tally (the Cypher is shared by Neo4j and FalkorDB).
+
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
+        """Summary of the project with this id: entity/edge counts, stack, indexed description."""
+        rows = self._store.execute(
+            """
+            CALL {
+                MATCH (n:Entity {structure_project_id: $pid})
+                WHERE NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
+                WITH n.structure_role AS role, count(n) AS cnt
+                RETURN collect({role: role, cnt: cnt}) AS raw_entities
+            }
+            CALL {
+                MATCH (a:Entity {structure_project_id: $pid})-[r]->(b:Entity)
+                WITH type(r) AS rel, count(r) AS cnt
+                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
+            }
+            CALL {
+                OPTIONAL MATCH (n:Entity {structure_project_id: $pid, structure_role: 'project'})
+                RETURN n.content AS description, n.stack AS stack,
+                       n.indexed_description AS indexed_description
+                LIMIT 1
+            }
+            RETURN raw_entities, raw_edges, description, stack, indexed_description
+            """,
+            {"pid": project_id},
+        )
+        row = rows[0] if rows else {}
+
+        def _tally(items: list[dict[str, Any]] | None, key: str) -> dict[str, int]:
+            counts: dict[str, int] = {}
+            for item in items or []:
+                name = item.get(key)
+                if name is None:
+                    continue
+                counts[str(name)] = counts.get(str(name), 0) + int(item.get("cnt") or 0)
+            return counts
+
+        indexed_description = row.get("indexed_description")
+        return {
+            "project_id": project_id,
+            "description": row.get("description") or "",
+            "indexed_description": (
+                None if indexed_description is None else str(indexed_description)
+            ),
+            "stack": row.get("stack") or "",
+            "entities": _tally(row.get("raw_entities"), "role"),
+            "edges": _tally(row.get("raw_edges"), "rel"),
+        }
+
+    def query_evidence_files(self, project_id: str) -> list[dict[str, str]]:
+        """File entities of the project with this id."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $pid})
+            WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+            RETURN n.structure_path AS path, n.structure_role AS role,
+                   n.content AS description
+            ORDER BY n.structure_path
+            """,
+            {"pid": project_id},
+        )
+        return [
+            {
+                "path": str(r["path"]),
+                "role": str(r["role"]),
+                "description": str(r.get("description") or ""),
+            }
+            for r in rows
+        ]
+
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, str]]:
+        """Document entities of the project with this id (``source`` kept so callers can filter)."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $pid, structure_role: 'document'})
+            RETURN n.name AS name, n.structure_path AS path,
+                   n.document_type AS doc_type, n.source AS source
+            ORDER BY n.name
+            """,
+            {"pid": project_id},
+        )
+        return [
+            {
+                "name": str(r.get("name") or ""),
+                "path": str(r.get("path") or ""),
+                "doc_type": r.get("doc_type"),
+                "source": str(r.get("source") or ""),
+            }
+            for r in rows
+        ]
+
     def query_contained_repos(self, project: str) -> list[dict[str, str]]:
         """Nested repositories this project contains, via CONTAINS_REPO."""
         rows = self._store.execute(
@@ -269,7 +364,7 @@ class GraphStructureReads:
             """
             MATCH (n:Entity {structure_project: $p, structure_role: 'endpoint'})
             RETURN n.name AS name, n.content AS description, n.structure_path AS path
-            ORDER BY n.name
+            ORDER BY n.name, n.structure_path
             """,
             {"p": project},
         )
@@ -313,7 +408,7 @@ class GraphStructureReads:
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)
                 WHERE sym.structure_role = 'symbol' AND sym.structure_project = $p
-                WITH sym ORDER BY sym.symbol_line
+                WITH sym ORDER BY sym.symbol_line, sym.name, sym.structure_path
                 RETURN collect(CASE WHEN sym IS NULL THEN null ELSE {
                     name: sym.name, kind: sym.symbol_kind, sig: sym.symbol_signature,
                     doc: sym.content, line: sym.symbol_line, parent: sym.symbol_parent,

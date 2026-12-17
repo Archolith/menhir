@@ -60,10 +60,16 @@ def test_writer_scrubs_signatures_that_did_not_come_from_the_scanner(monkeypatch
     assert "REDACTED" in out
 
 
-def test_writer_skips_the_detector_when_no_literal_is_left(monkeypatch) -> None:
-    def _boom(text: str):  # pragma: no cover - must not be called
-        raise AssertionError("detector called for a signature with no string literal")
+def test_writer_redacts_unquoted_credentials_but_skips_empty_signatures(monkeypatch) -> None:
+    monkeypatch.delenv("MENHIR_SECRET_POLICY", raising=False)
+    token = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGhIj"
+    out = structure_queries._scrub_signature(f"def f(token={token})")
+    assert token not in out
+    assert "REDACTED" in out
 
-    monkeypatch.setattr("menhir.infrastructure.structure_queries_core.redact", _boom)
-    sig = "def f(password: str = ..., limit: int = 20)"
-    assert structure_queries._scrub_signature(sig) == sig
+    def _boom(text: str):  # pragma: no cover - must not be called
+        raise AssertionError("detector called for an empty signature")
+
+    monkeypatch.setattr("menhir.infrastructure.structure_queries_core.ensure_scrubbed", _boom)
+    assert structure_queries._scrub_signature("") == ""
+    assert structure_queries._scrub_signature(None) is None

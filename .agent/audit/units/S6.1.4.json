@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "S6.1.4",
+  "title": "BackendClient HTTP transport",
+  "responsibility": "HTTP transport for the MemoryBackend seam: BackendClient POSTs every operation as JSON to POST /api/internal/backend/{op} on the server, with bearer auth resolved by backend_config.py and identity/session headers from settings. The seven ops mixins composed by backend_client_ops.py are thin delegates: each method shapes a payload dict (namespace and optional fields included only where the mixin declares them) and decodes the JSON result with bool/int/str/dict/list coercions where declared, so op-name, payload-key or namespace drift in a mixin silently becomes a server-side refusal or an unscoped call. The in-process RuntimeProvider is the twin implementer behind backend_protocol.py (S6.1.3); this unit owns only the HTTP client side, not the server dispatch or the protocol declarations.",
+  "parent": "S6.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/core/backend_client.py",
+    "src/menhir/core/backend_client_ops.py",
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_client_ops_recall.py",
+    "src/menhir/core/backend_client_ops_records.py",
+    "src/menhir/core/backend_client_ops_conflicts.py",
+    "src/menhir/core/backend_client_ops_operator.py",
+    "src/menhir/core/backend_client_ops_todos.py",
+    "src/menhir/core/backend_client_ops_candidates.py",
+    "src/menhir/core/backend_config.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/core/backend_protocol.py",
+    "src/menhir/core/backend_protocol_ops.py",
+    "src/menhir/core/backend_protocol_recall.py",
+    "src/menhir/core/backend_protocol_todos.py",
+    "src/menhir/core/backend_protocol_temporal.py",
+    "src/menhir/core/backend_shared.py",
+    "src/menhir/core/backend_impl.py",
+    "src/menhir/config/__init__.py",
+    "src/menhir/domain/recall.py"
+  ],
+  "entry_points": [
+    "src/menhir/core/backend_client.py#BackendClient",
+    "src/menhir/core/backend_client.py#client_user_agent",
+    "src/menhir/core/backend_client_ops.py#BackendClientOpsMixin",
+    "src/menhir/core/backend_client_ops_queue.py#BackendQueueMemoryMixin",
+    "src/menhir/core/backend_client_ops_recall.py#BackendRecallMixin",
+    "src/menhir/core/backend_client_ops_records.py#BackendRecordReadsMixin",
+    "src/menhir/core/backend_client_ops_conflicts.py#BackendConflictQueueMixin",
+    "src/menhir/core/backend_config.py#resolve_backend_auth_key"
+  ],
+  "tests": [
+    "tests/test_backend_mcp_boundaries.py",
+    "tests/test_backend_record_turn_evidence.py",
+    "tests/test_backend_roundtrip.py",
+    "tests/test_explicit_recall_limit_661.py",
+    "tests/test_operator_warnings.py",
+    "tests/test_counted_verdict_limit.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Transport and lifecycle: src/menhir/core/backend_client.py defines BackendClient(BackendClientOpsMixin, MemoryBackend) (:71); __init__ strips trailing '/' from base_url (:83), defaults timeout_s to 30.0 (:78), marks the httpx client owned only when none was injected (:85-86), and defaults settings to MemorySettings.from_env() when none is given (:88). _get_client lazily creates one AsyncClient(base_url, timeout) under a lock with a double-check (:91-99) and returns an injected client unchanged (:92-93); aclose closes only an owned client and clears it first (:121-126). client_user_agent is lru_cached (maxsize=1, :21-22) and returns 'menhir/{__version__}' with the version import inside the function (:41-43)."
+    },
+    {
+      "id": "I2",
+      "text": "Headers and auth key: src/menhir/core/backend_client.py _default_headers always sets User-Agent from client_user_agent() (:101-104), sets x-menhir-session-id only when caller_session has a session_id (:105-106), sets Authorization: Bearer <key> only when resolve_backend_auth_key returns a truthy key (:107-109), and sets stripped x-menhir-user-id / x-menhir-client-id / x-menhir-client-name only when the corresponding settings value is non-empty after stripping (:110-118). src/menhir/core/backend_config.py resolve_backend_auth_key uses the passed settings or MemorySettings.from_env() (:15), strips agent_key and api_key (:16-17), and returns agent or api (:18), so a non-whitespace agent_key wins over api_key and whitespace-only values are treated as absent."
+    },
+    {
+      "id": "I3",
+      "text": "Request/response mapping: src/menhir/core/backend_client.py _request POSTs JSON to /api/internal/backend/{operation} with payload or {} and _default_headers (:128-138), then calls _raise_backend_refusal (:139). For status 400, 403, 409 or 422 that helper tries to read a string detail (:48-55); a detail starting 'Invalid preset ' raises InvalidQueryPresetError at 400, 403 or 422 (:56-57), otherwise a string detail raises ValueError on 400 (:60-61), PermissionError on 403 (:62-63) and StructureNameConflict on 409 (:64-68), while any other case (including a non-preset 422) falls through to raise_for_status() (:140). On success it parses x-menhir-bg-warnings, falling back to x-yawn-bg-warnings, as JSON and pushes each entry as str(w) via _push_client_warning, swallowing parse errors (:141-151); an empty body returns None and a non-empty body returns response.json() (:152-154)."
+    },
+    {
+      "id": "I4",
+      "text": "Composition: src/menhir/core/backend_client_ops.py imports the seven topic mixins (:14-20) and BackendClientOpsMixin inherits BackendQueueMemoryMixin, BackendRecallMixin, BackendRecordReadsMixin, BackendConflictQueueMixin, BackendOperatorMixin, BackendTodoArtifactMixin and BackendTemporalCandidateMixin in that order (:31-39), with no methods of its own beyond the docstring (:40); the comment states the bodies were moved verbatim from this module (:11-13). Every delegate in those mixins therefore reaches the wire only as self._request(op, payload) on BackendClient."
+    },
+    {
+      "id": "I5",
+      "text": "Queue/memory delegates: src/menhir/core/backend_client_ops_queue.py sends op names identical to method names via _request, e.g. queue_episode (:52), record_turn_evidence (:75-96), flag_memory/unflag_memory/promote_memory/retire_memory/restore_memory/delete_memory/erase_memory (:108-131) and the namespace/queue ops delete_namespace, fetch_namespace_build_counts, list_failed_evidence_projections, promote_namespace_scope, reset_namespace, enqueue_pending_episode (:141-183). queue_episode always sends the core fields including None values (:31-42) but sends user_statement only when non-blank after stripping (:44-45), role and idempotency_key only when not None (:46-49), and store_only only when True (:50-51). Results are coerced where declared: bool(...) for flag/unflag/promote/delete/enqueue (:108, :111, :114, :125, :183), dict(... or {}) for retire/restore/erase (:117-122, :131) and list(... or []) for list_failed_evidence_projections (:167-169); erase_memory sends namespace whenever it is not None, including a blank one (:129-130)."
+    },
+    {
+      "id": "I6",
+      "text": "Recall delegates: src/menhir/core/backend_client_ops_recall.py recall sends op 'recall' with the core params (:35-47), adds limit_is_explicit/include_warden_status only when True (:48-51), int(source_memory_limit)/int(counted_verdict_limit) only when not None (:52-55), and list(normalize_source_memory_sources(...)) only when source_memory_sources is not None (:56-57). Without an explicit limit it returns the first response directly (:58-59); with one, a 500 HTTPStatusError is retried once without limit_is_explicit and a skew note is appended to a dict result's note, while a non-500 error re-raises (:60-76). recall_history/get_scalar_view_items/recall_timeline coerce limit/offset/history_limit with int() and facts with bool() (:85-92, :102-110, :131-148); build_context adds include_warden_status only when True and exclude_todo_uuids as sorted str(...) only when truthy (:189-194); fetch_memory_by_uuid sends node_uuid+namespace to 'fetch_memory_by_uuid' (:198-203)."
+    },
+    {
+      "id": "I7",
+      "text": "Record/structure delegates: src/menhir/core/backend_client_ops_records.py sends list_namespace_records, get_namespace_status, fetch_node_receipts, fetch_recent_memories, fetch_flagged_memories, fetch_memories_by_scope, fetch_memories_by_type, get_scan_fingerprint, ingest_document, scan_and_write_project, write_project_structure and query_structure as same-named ops (:22-162), passing namespace (often None) through in the payload where declared (e.g. :25-30, :43, :55, :88, :96). Decoding is mostly pass-through of the _request result, except fetch_flagged_memory_bootstrap_version wraps it in str(...) (:64-69) and fetch_flagged_pin_counts converts dict(counts or {}) to {str(scope): int(pins)} (:77-81); query_structure sends params or {} (:159-162)."
+    },
+    {
+      "id": "I8",
+      "text": "Conflict/queue-processing delegates: src/menhir/core/backend_client_ops_conflicts.py sends list_conflict_groups/resolve_conflict_group/estimate_bridges_for_nodes (with list(node_uuids), :51)/requeue_conflicts_for_llm_review/scan_for_conflicts/confirm_pending_conflicts and the episode-processing ops fetch_episode_processing/list_episode_processing (:17-100), including namespace in the payload where declared (fetch_episode_processing, force_reset_failed_episode and force_release_episode_lease send it only when it is not None). Counters decode with int(await _request(op)) and no payload argument for get_queue_depth/get_failed_enrichment_count/get_max_enrichment_attempts (:102-106, :133-134), requeue_conflicts_for_llm_review likewise int(...) (:58-63); force_reset_failed_episode/force_release_episode_lease decode bool(...) (:108-123), and recover_orphans/fetch_session_entities/fetch_stale_enriching_episodes/recover_stale_enrichment_leases pass their result through (:125-145)."
+    },
+    {
+      "id": "I9",
+      "text": "Operator/scheduler delegates: src/menhir/core/backend_client_ops_operator.py sends scheduler_force_takeover/scheduler_pause/scheduler_resume as bool(await _request(op, ...)) (:13-23) and scheduler_status_snapshot with no payload (:16-17); fetch_operation_stats/fetch_failure_summary/fetch_enrichment_rate/fetch_lifecycle_summary send since_hours (default 24 in the signatures, :25-45) and fetch_episode_task_events/fetch_recent_failures/fetch_recent_lifecycle_events send episode_uuid/limit filters (:47-67). record_conflict_resolution awaits 'record_conflict_resolution' with uuid_a/uuid_b/status/group_id/action/reviewed_by and discards the result, returning None (:69-89); fetch_memory_overview sends namespace to 'fetch_memory_overview' (:91-92)."
+    },
+    {
+      "id": "I10",
+      "text": "Todo/artifact delegates: src/menhir/core/backend_client_ops_todos.py sends the no-payload operator reads get_operator_warnings/circuit_breaker_snapshots/embedding_cache_stats/get_provider_config (:13-31) and acknowledge_operator_warning with kind/subject/actor (subject and actor default '') (:16-22), then create_todo/list_todos/get_todo and the artifact ops get_artifact/list_artifacts/list_artifact_questions/get_artifact_relationships/link_artifacts/supersede_artifact/transition_artifact_status/fetch_artifact_corpus_audit/relocate_artifact_source (:33-182) plus the todo mutators close_todo/supersede_todo/resolve_todo/reopen_todo/link_memory_to_todo/delete_todo/close_stale_todos (:184-219), each op name matching its method. namespace is sent only on create_todo/list_todos/get_todo, get_artifact/list_artifacts/list_artifact_questions, transition_artifact_status, fetch_artifact_corpus_audit and close_stale_todos; the artifact link/supersede/relocate ops and the todo closers/linkers send no namespace (:112-126, :160-182, :184-211). close_todo/delete_todo decode bool(...) (:184-185, :210-211)."
+    },
+    {
+      "id": "I11",
+      "text": "Temporal/candidate delegates: src/menhir/core/backend_client_ops_candidates.py sends create_temporal/list_temporal_in_window/complete_temporal (:25-52), with list_temporal_in_window adding limit only when not None (:46-49) and complete_temporal decoding bool(...) (:51-52); create_candidate sends every declared field including the 'type' parameter as payload key 'type' (:63, :74-89). list_candidates sends namespace only when truthy (:97-100), and the _candidate_payload helper builds {uuid} plus namespace only when truthy (:145-151) for fetch_candidate/promote_candidate/reject_candidate/approve_candidate (:153-171), with promote/reject decoding bool(...) (:158-166)."
+    },
+    {
+      "id": "I12",
+      "text": "Compatibility surface: src/menhir/core/backend_client_ops.py __all__ lists 'BackendClientOpsMixin' alongside the imported names 'annotations', 'Any', 'httpx' and 'normalize_source_memory_sources' (:22-28), so the module re-exports its imports as part of the surface a split-from-one-file refactor had to keep (comment at :11-13); removing an import from this file can break callers that import those names from it."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S6.1.3",
+    "S6.2.1",
+    "S6.2.5"
+  ],
+  "exclusions": []
+}

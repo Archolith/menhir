@@ -1,0 +1,332 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "46ef25d8aac21a4770f9f79595249104fed41f48",
+        "path": "src/menhir/domain/facet_candidate_source.py"
+      },
+      {
+        "blob": "b37dfd61c881425c13d9aae79f6c900c9ab5c549",
+        "path": "src/menhir/domain/facet_derivation.py"
+      },
+      {
+        "blob": "6d579d58fa5e28760f134822a26b535648633655",
+        "path": "src/menhir/domain/facets.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "50cf8e5e3563840202c7ef883df6b9c4eba4d0e6",
+        "path": "src/menhir/domain/retrieval_trace_models.py"
+      },
+      {
+        "blob": "e737a3d45d2c0d8bed42a28ea671e09191271214",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "61b79fe69d9003eaa16eb60431a8c70892c02cd2",
+        "path": "src/menhir/domain/temporal_lexicon.py"
+      },
+      {
+        "blob": "bd4bfaa1feee0e9206205346182a9f6a4c3dce80",
+        "path": "src/menhir/infrastructure/facet_graph_reader.py"
+      },
+      {
+        "blob": "d9dc4755a1ef603cbc780b0bd63aaf6c56456ae9",
+        "path": "src/menhir/infrastructure/falkor_backend/backend_reads.py"
+      },
+      {
+        "blob": "5f26e82c75f8972b3629b5d691f0e8f33dfbb7a9",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "a70e52495da1ef8b72e834c8907cd9b9f9e6483d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "f4485f87a0478d98dbfbc8802a762d4448114692",
+        "path": "src/menhir/services/hybrid_retrieval.py"
+      },
+      {
+        "blob": "d492329f1ff6cedf9d87a43d8317e39a0cee8f7e",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "dd372e6cc6866407894df0e676ad86a43557111f",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "a9478beda38eef08665dbef5c17ed59bc36d0c68",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "689321e489fdf2bf083d464fc116b881e13b7235",
+        "path": "tests/test_facet_candidate_source.py"
+      },
+      {
+        "blob": "155bc6b1bf7b34748a386710d2c3836ed2813db7",
+        "path": "tests/test_facet_derivation.py"
+      },
+      {
+        "blob": "86d866b20d7e211c0d6199281aae42ce0b7f7f0e",
+        "path": "tests/test_facet_graph_reader.py"
+      },
+      {
+        "blob": "b021d058ea5826f685a95974c29fd9c63cefaf70",
+        "path": "tests/test_facets.py"
+      },
+      {
+        "blob": "10c64914dc5319f2f6b9b9310ab11173586a313e",
+        "path": "tests/test_hybrid_retrieval.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facet_derivation.py",
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_facets.py tests/test_facet_candidate_source.py tests/test_facet_graph_reader.py tests/test_hybrid_retrieval.py tests/test_facet_derivation.py [37 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "aa95214231462d291c3e1c97d08ddc1c0c6c50efe7bca46c0a8f37e45042feb6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F01",
+      "status": "open",
+      "summary": "namespace and project in MemoryFacetSet.discrete_pairs() match 100% of same-namespace candidates with 0 topical overlap (reproduced offline: 2/2 matched), sorting ties alphabetically by UUID and violating I4 (facets.py:32,70-73,192-196, recall_support_frontier.py:43)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F02",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader lacks erasure fences (rederive_pending, ErasureMarker, erasing_ops), and active FACET runs before _memory_admitted so un-admitted CANDIDATE/GONE/retired/SESSION nodes shift RRF ranks (facet_graph_reader.py:22-35, recall_pipeline_run.py:260-325)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F03",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader projects coalesce(n.namespace, 'default') ignoring n.group_id, misattributing Graphiti group_id-only entities as 'default' (facet_graph_reader.py:28,66)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F04",
+      "status": "open",
+      "summary": "Neo4jFacetGraphReader conflates belief time n.created_at with valid_time, ignores invalid_at/expired_at, and _time_compatible compares ISO strings lexicographically with no now upper bound (facets.py:249-253, facet_graph_reader.py:30,69)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F05",
+      "status": "open",
+      "summary": "_run_facet_pass never passes anchored_files/file_context to derive_facets, leaving q_facets.file always empty so ANCHORED_TO file anchors never converge with queries (recall_support_frontier.py:43, facet_derivation.py:99,127)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F06",
+      "status": "open",
+      "summary": "weighted_rrf_multi rescaling by 2.0/(1.0+facet_weight) inflates low-rank single-method VECTOR scores (ranks 7-11) above MIN_SIMILARITY_THRESHOLD=0.15 even with zero FACET overlap (hybrid_retrieval.py:93-110, recall_pipeline_run.py:280-294)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F07",
+      "status": "open",
+      "summary": "weighted_rrf_multi fails on duplicate UUIDs in one lane, negative/NaN weights, k<=0 (reproduced offline: ZeroDivisionError), and negative limit slicing from tail (hybrid_retrieval.py:57-118)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F08",
+      "status": "open",
+      "summary": "enable_facet_shadow, enable_facet_candidates, and facet_weight are unwired from MemorySettings/env/REST/MCP; rank_shadow['facet_rank'] is write-only (retrieval_tuning.py:220-226, recall_pipeline_run.py:276,436-439)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F09",
+      "status": "open",
+      "summary": "Missing Neo4j reader (backend is None) is misreported as 'active facet found no overlaps'; active FACET swallows _PROGRAMMING_ERRORS and emits no telemetry (recall_support_frontier.py:45-55, recall_pipeline_run.py:269-324)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F10",
+      "status": "open",
+      "summary": "pending_entity_uuids overwrites contributing_source_map[uuid], erasing FACET/VECTOR provenance (recall_pipeline_run.py:301-307,345-351); stale conflict_status values (superseded/historical/outdated) are dropped by defer_discipline_to_wardens=True and ignored by wardens."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F11",
+      "status": "open",
+      "summary": "Chained OPTIONAL MATCH (n)-[:ANCHORED_TO]->(f)-[:DEFINES]->(s) creates O(|F|*|S|) cartesian fan-out without timeout_s; combined active+shadow FACET runs the Cypher query twice (facet_graph_reader.py:22-34, recall_pipeline_run.py:262,1886)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "95db00ee-1d97-4703-a692-22ae39b6b1dc/F12",
+      "status": "open",
+      "summary": "Tests pass namespace=None/file_context_project=None (missing namespace-only 100% match), omit weight=0.0/k<=0/duplicate-UUID RRF tests, omit _time_compatible tests, and omit active-FACET exception/backend=None tests."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "95db00ee-1d97-4703-a692-22ae39b6b1dc",
+  "reviewed_at": "2026-12-15T16:48:42Z",
+  "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.1.2 at 3fa38201. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.1.2",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}

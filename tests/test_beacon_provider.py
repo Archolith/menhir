@@ -340,19 +340,18 @@ class Reader:
     def get_beacon_evidence_guard_by_id(self, project_id: str) -> dict[str, Any]:
         return self.guards.pop(0) if len(self.guards) > 1 else self.guards[0]
 
-    def query_structure(self, project: str, query_type: str, **_kwargs: Any) -> Any:
-        if query_type == "overview":
-            return {
-                "indexed_description": "A small shop.",
-                "stack": "python",
-                "entities": {"file": 2},
-                "edges": {"IMPORTS": 1},
-            }
-        if query_type == "files":
-            return [{"path": "src/app.py", "role": "entrypoint", "description": ""}]
-        raise AssertionError(query_type)
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
+        return {
+            "indexed_description": "A small shop.",
+            "stack": "python",
+            "entities": {"file": 2},
+            "edges": {"IMPORTS": 1},
+        }
 
-    def query_documents(self, project: str, **_kwargs: Any) -> list[dict[str, Any]]:
+    def query_evidence_files(self, project_id: str) -> list[dict[str, Any]]:
+        return [{"path": "src/app.py", "role": "entrypoint", "description": ""}]
+
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, Any]]:
         return [
             {"structure_path": "README.md", "title": "Shop", "doc_type": None},
             # Written by ingest_document, outside any scan: never served under the binding.

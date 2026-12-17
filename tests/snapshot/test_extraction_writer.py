@@ -36,7 +36,7 @@ from menhir.snapshot.extraction_writer import (
     ExtractionError,
     materialize,
 )
-from menhir.snapshot.protocol import PROVISIONAL_LIMITS
+from menhir.snapshot.protocol import ERR_LIMIT_FILE_COUNT, PROVISIONAL_LIMITS
 
 pytestmark = pytest.mark.unit
 
@@ -143,6 +143,42 @@ def test_an_existing_root_is_never_adopted(tmp_path: Path, leases: LeaseStore) -
     assert (root / "leftover.py").exists(), (
         "the refusal destroyed evidence it did not own"
     )
+
+
+def test_an_entry_that_resolves_to_the_root_is_refused(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """`path == "."` cannot resolve to the root itself."""
+    blob = _archive(_SAMPLE)
+    forged = [PlannedEntry(path=".", raw_name="src/main.py", declared_size=12)]
+    root = tmp_path / "roots" / "snap-1"
+
+    with pytest.raises(ExtractionError) as excinfo:
+        materialize(blob, forged, root, lease=_lease(leases), leases=leases)
+
+    assert excinfo.value.code == ERR_ROOT_ESCAPE
+    assert not root.exists(), "a refused extraction left its root behind"
+
+
+def test_the_writer_refuses_a_plan_over_the_file_count_limit(
+    tmp_path: Path, leases: LeaseStore
+) -> None:
+    """Refused before any disk is touched, so no root is left behind."""
+    blob = _archive(_SAMPLE)
+    limits = replace(PROVISIONAL_LIMITS, max_file_count=1)
+    forged = [
+        PlannedEntry(path="src/main.py", raw_name="src/main.py", declared_size=12),
+        PlannedEntry(path="README.md", raw_name="README.md", declared_size=9),
+    ]
+    root = tmp_path / "roots" / "snap-1"
+
+    with pytest.raises(ExtractionError) as excinfo:
+        materialize(
+            blob, forged, root, lease=_lease(leases), leases=leases, limits=limits
+        )
+
+    assert excinfo.value.code == ERR_LIMIT_FILE_COUNT
+    assert not root.exists(), "a refused plan left a root behind"
 
 
 # --- 2. the header is a claim, the count is the fact ---------------------------------------------

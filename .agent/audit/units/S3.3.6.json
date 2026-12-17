@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "S3.3.6",
+  "title": "Recall oracle frontier",
+  "responsibility": "Apply the active oracle frontier to post-floor recall survivors: build CandidateMemory inputs with a normalized oracle similarity, run the AssertionPipeline with the log-space combiner (plus a precomputed rerank batch oracle when rerank_results is given), reorder by the combined or blended oracle order, optionally drop refused and label flagged candidates, record the warden receipt and explain packets, and degrade to the input order on any failure; and merge derived provenance metadata (evidence_kinds, project, files/anchors, work-artifact and edge-temporal fields) into candidate metadata before that pass. Strays sharing this file and mixin, not oracle-frontier ordering, are _run_facet_pass (the FACET candidate-generation pass, observe-only by default and active only when the caller fuses its trace) and _plan_view_authority_suppression (current-state scalar View authority suppression planning).",
+  "parent": "S3.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/recall_support_frontier.py"
+  ],
+  "watches": [
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/retrieval_oracles.py",
+    "src/menhir/domain/oracle_combiner.py",
+    "src/menhir/services/oracle_executor.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/assertion_pipeline.py",
+    "src/menhir/services/rerank_oracle.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._apply_frontier",
+    "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._attach_frontier_metadata"
+  ],
+  "tests": [
+    "tests/test_oracle_wiring_p1_p2.py",
+    "tests/test_recall_service.py",
+    "tests/test_warden_execution_status.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "_apply_frontier copies metadata_by_uuid.get(s.uuid, {}) for each scored candidate, overwrites md['similarity'] with _oracle_similarity(s.breakdown.semantic_similarity, s.retrieval_score_kind) from the watched recall_policies (RRF kinds are halved and clamped to [0, 1]; SOURCE_PRIOR passes through), and uses content str(s.content or s.name or ''). It builds QueryContext(text=query, namespace=namespace, project=query_project, files=query_files, as_of_time=classify_temporal_intent(query).as_of, as_of_world_only=bool(as_of_time) and not is_belief_time_query(query)), then unconditionally runs AssertionPipeline(LogSpaceOracleCombiner(tuning.oracle_role_weights), executor=OracleExecutor(default_oracles(), batch_oracles=[PrecomputedBatchOracle(RERANK_ORACLE_NAME, rerank_results)]) if rerank_results is not None else None, auto_intent=tuning.enable_intent_lens, contradiction_interrupt=tuning.enable_contradiction_interrupt).run(qctx, cmems); the tuning flags only decide below whether its order or gate is applied. When explain is given it receives explain['packets']=outcome.packets and explain['decisions']={r.candidate_id: r for r in outcome.ranked}. Watched RetrievalTuningConfig defaults are enable_oracle_ranking=True, oracle_rank_weight=0.25, enable_intent_lens=True, enable_warden_gate=True and enable_contradiction_interrupt=True."
+    },
+    {
+      "id": "I2",
+      "text": "Ordering: combined is rerank_results is not None (an empty dict counts as combined). If combined, scored_ids are the rerank_results keys whose value has log_odds not None, and result is sorted by (uuid not in scored_ids, rank_of.get(uuid, len(rank_of)), incoming index), so rerank-scored candidates come before the rest whatever the weights, combiner rank orders within each partition, and incoming ScoringService order breaks ties, with no residual blend. Elif tuning.enable_oracle_ranking, result is _blend_oracle_order(result, rank_of, oracle_weight=tuning.oracle_rank_weight), a bounded reciprocal-rank residual in the watched recall_policies that preserves the input order when the weight is <= 0. If neither applies, result keeps the input order before the gate below."
+    },
+    {
+      "id": "I3",
+      "text": "Gate, note and receipt: if tuning.enable_warden_gate, candidates whose uuid is in outcome.refused are dropped and flagged candidates are replaced with replace(s, warden_label=label_of[s.uuid]) in the post-ordering sequence. portions are listed in the order oracle_combined (combined), oracle_ranking (enable_oracle_ranking and not combined), warden_gate (enable_warden_gate) and intent_lens (enable_intent_lens), and note is 'frontier: ' + ','.join(portions) or None when empty, so intent_lens alone produces a note even though the docstring states it has no effect on its own beyond selecting the lens fed to the pipeline. If warden_status is given, state is 'applied' when len(outcome.ranked)==len(scored) else 'partial' under the gate, otherwise 'computed_not_applied'; evaluated=len(outcome.ranked) and unassessed=max(0, len(scored)-len(outcome.ranked)) are always set, while applied_guards (tuple of pipeline warden names when outcome.ranked else ()), refused and flagged counts are set only under the gate, and outcome.oracle_failures > 0 adds the 'oracle_failed' gap regardless of the gate."
+    },
+    {
+      "id": "I4",
+      "text": "_apply_frontier fails safe: any exception in the try block logs with logger.exception, records record_mcp_event(kind='background', operation='frontier_apply', payload={'query': query[:60]}, result={'error': 'frontier_apply_failed'}, success=False), sets warden_status.state='failed' when a status was given (without adding a gap in this method), and returns the original (scored, None) unchanged, so a frontier failure degrades to the ScoringService order and never breaks recall. When _frontier_trace_enabled() from the watched recall_policies is true, it first logs a warning-level FRONTIER_TRACE line with namespace, query[:60], candidate/admitted/flagged/refused counts and a Counter of f'{r.decision.value}:{r.reason}' over outcome.ranked."
+    },
+    {
+      "id": "I5",
+      "text": "_attach_frontier_metadata fetches rows with asyncio.to_thread(self.graph_adapter.fetch_candidate_provenance, uuids). If that fetch raises, it adds the 'provenance_unavailable' gap when warden_status is given, logs the exception, and returns leaving metadata_by_uuid unchanged (derived keys stay absent unless already present). Each row is processed in its own try: a blank uuid raises ValueError, is caught per row, adds 'provenance_malformed_row', logs uuid/keys/exception class and message, and the remaining rows still run. After the loop, if warden_status is given and set(uuids) - seen is non-empty, it adds 'provenance_missing_rows', where seen contains only uuids that were present in metadata_by_uuid; a uuid is added before its metadata is merged, so a row that raises during the merge still counts as seen. This method only merges metadata and records gaps; it makes no admission decision itself."
+    },
+    {
+      "id": "I6",
+      "text": "Merging in _attach_frontier_metadata: kinds are the truthy evidence_node_kinds plus 'file' when anchor_projects or anchor_paths is non-empty plus evidence_kind_for_source(str(src)) for each non-None episode_sources entry, stored as meta['evidence_kinds']=tuple(sorted(kinds)). meta['project'] is set only when exactly one anchor project is present (a multi-project row does not set it and does not clear a pre-existing value). Normalized anchor paths (str(raw or '').strip().replace('\\\\', '/') with leading './' stripped repeatedly) become meta['files']=tuple(sorted(...)) when non-empty and are unioned into meta['anchors']. artifact_status, superseded_by and artifact_type from derive_work_artifact_projection(row.get('work_artifacts') or ()) and valid_at/invalid_at from derive_edge_temporal_projection(row.get('fact_temporal')) are filled only when the existing meta value is falsy, artifact_types is overwritten whenever the projection provides it, and all_facts_expired is set to True only when the projection reports it."
+    },
+    {
+      "id": "I7",
+      "text": "Strays in the same file: _run_facet_pass derives facets with derive_facets(content=query, project=query_project, namespace=namespace), returns an empty FacetShadowTrace(pool=len(eligible_uuids), candidates=0, rows=[], query_facets=sorted 'facet=value' pairs) with an active-vs-observe-only note when graph_adapter.backend is None, and otherwise runs FacetCandidateSource(backend.facet_graph_reader()).contribute(FacetedQuery(facets=q_facets), list(eligible_uuids)) in a worker thread and returns rows of candidate_id/rank/score/convergence/matched_required, changing no results itself (active=True only signals the caller to fuse the order). _plan_view_authority_suppression begins a RECALL audit trail on every call, returns frozenset() when authority_query_intent(query) is not CURRENT_STATE, when backend is None, or when backend.suppressible_provenance(namespace=namespace, candidate_uuids=uuids) returns no rows, and otherwise delegates to plan_view_suppression(query, rows, uuids), audits each gate decision, and returns plan.suppressed_uuids; it performs no graph write itself."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

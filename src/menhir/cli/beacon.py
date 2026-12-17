@@ -7,8 +7,11 @@ the agent-facing MCP surface while the MVP contract is being frozen.
 
 from __future__ import annotations
 
+import logging
+import os
+import shutil
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import typer
 
@@ -45,6 +48,37 @@ def _reader() -> Any:
         raise
 
 
+def _refuse(exc: BaseException) -> NoReturn:
+    """Format and echo one refusal line, then exit with EXIT_REFUSED."""
+    message = " ".join(str(exc).split()) or exc.__class__.__name__
+    if len(message) > _MAX_MESSAGE_CHARS:
+        message = message[:_MAX_MESSAGE_CHARS] + " [truncated]"
+    typer.echo(f"beacon generate refused: {message}", err=True)
+    raise typer.Exit(EXIT_REFUSED) from None
+
+
+def _resolve_beacon_python(beacon_python: str) -> str:
+    """Resolve a path against the cwd or a bare name on PATH; refuse a name not found."""
+    if (
+        "/" in beacon_python
+        or "\\" in beacon_python
+        or os.sep in beacon_python
+        or Path(beacon_python).is_absolute()
+    ):
+        p = Path(beacon_python)
+        if not p.is_absolute():
+            p = Path.cwd() / p
+        return str(p)
+    found = shutil.which(beacon_python)
+    if found is None:
+        typer.echo(
+            f"beacon generate refused: beacon python not found: {beacon_python}",
+            err=True,
+        )
+        raise typer.Exit(EXIT_REFUSED) from None
+    return str(Path(found).absolute())
+
+
 @beacon_app.command()
 def generate(
     project: Annotated[
@@ -63,36 +97,61 @@ def generate(
         bool, typer.Option("--refresh", help="Refresh an existing generated manifest.")
     ] = False,
     expected_sha256: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--expected-sha256",
             help="Digest of the existing generated manifest (refresh only).",
         ),
-    ] = "",
+    ] = None,
 ) -> None:
     """Generate or refresh beacon.generated.yaml from Menhir-held project knowledge."""
+    from menhir.infrastructure.graph_backend import graph_driver_errors, is_store_busy_error
+    from menhir.infrastructure.logging_config import configure_logging
+    from menhir.infrastructure.project_scanner_core import ScanReadError
     from menhir.services.beacon_compat import BeaconCompatError
     from menhir.services.beacon_generation import BeaconGenerationError, generate_beacon
 
-    repo_root = Path(repo).resolve()
-    reader, neo4j = _reader()
+    configure_logging()
+
+    if not repo.strip():
+        typer.echo("beacon generate refused: --repo must not be empty", err=True)
+        raise typer.Exit(EXIT_REFUSED) from None
+    repo_root = Path(repo)
+    if not repo_root.is_absolute():
+        repo_root = Path.cwd() / repo_root
+
+    beacon_python = _resolve_beacon_python(beacon_python)
+
+    neo4j = None
     try:
+        reader, neo4j = _reader()
         outcome = generate_beacon(
             reader,
             project,
             repo_root,
             beacon_python=beacon_python,
             refresh=refresh,
-            expected_sha256=expected_sha256 or None,
+            expected_sha256=expected_sha256,
         )
-    except (BeaconGenerationError, BeaconCompatError, OSError) as exc:
-        message = " ".join(str(exc).split()) or exc.__class__.__name__
-        if len(message) > _MAX_MESSAGE_CHARS:
-            message = message[:_MAX_MESSAGE_CHARS] + " [truncated]"
-        typer.echo(f"beacon generate refused: {message}", err=True)
-        raise typer.Exit(EXIT_REFUSED) from None
+    except (
+        BeaconGenerationError,
+        BeaconCompatError,
+        OSError,
+        ValueError,
+        ScanReadError,
+        *graph_driver_errors(),
+    ) as exc:
+        _refuse(exc)
+    except RuntimeError as exc:
+        if not is_store_busy_error(exc):
+            raise
+        _refuse(exc)
     finally:
-        neo4j.close()
+        if neo4j is not None:
+            try:
+                neo4j.close()
+            except Exception:
+                logging.getLogger(__name__).warning("failed to close graph store", exc_info=True)
 
     verb = "created" if outcome.created else "refreshed"
     typer.echo(f"{verb} {outcome.output_path}")

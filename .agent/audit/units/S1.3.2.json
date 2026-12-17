@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "id": "S1.3.2",
+  "title": "Retention flags, bootstrap pins & retire/restore",
+  "responsibility": "Protect memories from destructive automation through user flags and retention sources, choose bootstrap scope and pin priority for flagged pins, hide and unhide memories by retire and restore, and nominate retire candidates report-only.",
+  "parent": "S1.3",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/cli/retire_cmd.py",
+    "src/menhir/domain/bootstrap_scope.py",
+    "src/menhir/domain/retention.py",
+    "src/menhir/domain/retire_judge.py",
+    "src/menhir/infrastructure/memory_queries_retention.py",
+    "src/menhir/mcp/tools/ingest/flag_memory.py",
+    "src/menhir/mcp/tools/ingest/restore_memory.py",
+    "src/menhir/mcp/tools/ingest/retire_memory.py",
+    "src/menhir/mcp/tools/ingest/unflag_memory.py",
+    "src/menhir/services/retire_judge.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_bootstrap.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+    "src/menhir/infrastructure/falkor_backend/timeline.py",
+    "src/menhir/infrastructure/memory_queries_flagged.py",
+    "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+    "src/menhir/mcp/tools/ingest/add_memory.py",
+    "src/menhir/services/auto_mutation_policy.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.flag_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.unflag_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.retire_memory",
+    "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.restore_memory",
+    "src/menhir/domain/bootstrap_scope.py#normalize_bootstrap_scope_for_flag",
+    "src/menhir/services/retire_judge.py#nominate"
+  ],
+  "tests": [
+    "tests/test_backfill_legacy_retention.py",
+    "tests/test_bootstrap_scope.py",
+    "tests/test_cf238_bootstrap_receipt_identity.py",
+    "tests/test_cf53_bootstrap_pin_requires_flagged.py",
+    "tests/test_cypher_helper_rendering_stable.py",
+    "tests/test_high_wave4_pin_scope.py",
+    "tests/test_issue674_pin_priority.py",
+    "tests/test_issue_1048_retire_judge_stale_window.py",
+    "tests/test_live_source_retention.py",
+    "tests/test_live_source_retention_live.py",
+    "tests/test_memory_retire_census.py",
+    "tests/test_memory_retire_live.py",
+    "tests/test_memory_retired_reads.py",
+    "tests/test_merge_retention_live.py",
+    "tests/test_merge_retention_rule1.py",
+    "tests/test_migrate_flagged_bootstrap_scope.py",
+    "tests/test_retire_judge.py",
+    "tests/test_retire_judge_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A bootstrap pin scope or priority is stored only on a flagged memory; pin priority is an integer from 0 to 100 and a boolean is rejected."
+    },
+    {
+      "id": "I2",
+      "text": "Flagging refuses structural and retired memories, and retiring refuses flagged and retention-protected memories."
+    },
+    {
+      "id": "I3",
+      "text": "Unflagging clears the flag together with its bootstrap scope and pin priority."
+    },
+    {
+      "id": "I4",
+      "text": "Destructive automation is allowed only when the memory is not user-flagged and no flagged retention source exists in the same tenant."
+    },
+    {
+      "id": "I5",
+      "text": "Retire nomination is report-only and never retires a memory by itself."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/cli/retire_cmd.py: `menhir retire judge` (18-65) is report-only: it loads env and settings, then inside the graph store context builds the backend, calls `nominate` and, unless --nominate-only, `gather_evidence` (42-50). The chat model is created and `run_judge` called only after the store closes and only when --nominate-only is absent, so with --nominate-only no LLM call is made and judged stays None (51-54). The only file write is the optional --out report (57-58); the full JSON payload is echoed when --json is set or no --out is given, otherwise a one-line summary (59-65). Defaults are limit 20, call-budget 30, k 3, idle-days 90, max-edge-count 3 (21-27)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/bootstrap_scope.py: `normalize_workspace_key` NFKC-normalizes, strips and casefolds, returns \"\" for blank input and raises ValueError when any character's Unicode category starts with \"C\" (control, format, surrogate, private use or unassigned) (18-26). `normalize_bootstrap_scope` maps blank or `none` to None, `general` to `general`, `workspace:<key>` to the canonical `workspace:<key>` (ValueError on an empty key) and raises ValueError for anything else (29-48). `normalize_pin_priority` passes None through, rejects bool and non-int values and enforces an inclusive 0-100 range (51-67). `normalize_bootstrap_scope_for_flag` raises ValueError('bootstrap_scope requires flagged=true') when a normalized pin is present and flagged is false (70-82). `bootstrap_selection` returns only `general` for a blank workspace and `general` plus `workspace:<key>` otherwise (85-92)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/domain/retention.py: every Cypher builder validates its variable with `_validate_variable`, which raises ValueError for an empty or non-identifier name (9-11, 21, 38, 58; `same_tenant_cypher` validates through `canonical_tenant_cypher`, 26-32). `canonical_tenant_cypher` coalesces namespace, then group_id, then '' and maps '' and 'default' to 'default' (14-23). `source_retention_protected_cypher` is true only for a flagged Episodic source linked by RETENTION_SOURCE in the same canonical namespace, in a native pattern-comprehension form or a non-native EXISTS form (35-52). `destructive_retention_allowed_cypher` requires the node itself not user_flagged and no such protecting source (55-62)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/domain/retire_judge.py: the module is pure prompt, parse and vote with no I/O; judge prompts carry short E-handles instead of uuids and HTML-escape memory and evidence text (1-12, 64-85). `parse_judge_response` returns None (abstains) for missing braces, invalid JSON, a non-object, an unknown category or kind, or an evidence-required category (every category except irrelevant and keep) with no valid cited handle; citations are filtered to unique valid handles and reason is cut to 300 characters (88-119, 27). `vote` returns keep with reason no_valid_samples when no sample is valid (141-143) and keep with reason split on a tie, below ceil(2/3*k) votes or, for irrelevant, below k votes, with abstentions counting against the threshold (144-149). A winning irrelevant is vetoed to keep when any valid sample kind is decision, preference or incident, or when the memory type is PREFERENCE or IDENTITY (155-159, 29-31)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/memory_queries_retention.py: `touch_retrieved_nodes` returns 0 without a query for an empty list and otherwise sets last_accessed on Entity nodes matching the uuids (25-42); `unflag_structural_nodes` clears user_flagged, bootstrap_scope and pin_priority only on flagged nodes that are not non-structural (44-62). `flag_memory` normalizes pin priority first (82), probes the node and its episode pair and raises ValueError when any of them is erased or marked for erasure, an evidence projection, structural, a derived View or retired (83-143, 189-207), and returns False when the node does not exist. Its single write re-checks the structural, View, erasure and retired guards on every pair node, sets user_flagged true on each, keeps the stored scope when bootstrap_scope is None and the stored priority when pin_priority is None, and raises ValueError when no row survives the re-check (165-186). `unflag_memory` performs no such check and idempotently clears flag, scope and priority on the whole pair (209-228). `promote_memory` updates only Entity nodes whose scope is PERSISTENT or PROMOTED, pins source_confidence at 1.0 and keeps the first promoted_at (230-260)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/memory_queries_retention.py: `retire_memory` (295-431) first probes the label-anchored node and its episode pair (`_MEMORY_BY_UUID`, `_EPISODE_PAIR_MATCH`, 265-279, 340-361) and returns not_found when nothing resolves (362-363). It refuses in this precedence: erased (an erase marker, erased_at or deleted_by_user on any pair node), structural, is_view, candidate_scope, episode_in_flight, user_flagged, retention_protected (366-384). The write repeats every guard on every pair node in the same statement (398-423), marks only not-yet-retired nodes with memory_retired, time, reason and by (411-418), returns already_retired and keeps the first retired_at when every node was already retired (427-430), and returns a refusal with code `changed` when no row survives the re-check (424-426). `restore_memory` (433-462) clears memory_retired only on retired pair nodes, stamps memory_restored_at, removes reason and by, keeps memory_retired_at, and reports restored, not_retired or not_found."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/mcp/tools/ingest/flag_memory.py: the module-level `flag_memory` only delegates to `FlagMemoryTool().execute` (11-35). `FlagMemoryTool` is NAMESPACED with oauth scope `menhir:write` and declares no required_tier (38-46). The ownership guard runs before any write: with a namespace, a uuid absent in that namespace but present unscoped is refused with code outside_namespace, while a uuid absent everywhere falls through to the not_found refusal (76-84, 109). Pin priority is normalized before the write so an invalid rank refuses with nothing changed, the priority argument is omitted from the backend call when None, a ValueError from the write becomes a refusal, and a successful flag re-reads the node to report its effective bootstrap_scope (85-108)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/mcp/tools/ingest/restore_memory.py: the module-level `restore_memory` only delegates to `RestoreMemoryTool().execute` (12-24). The tool is NAMESPACED, required_tier operator, oauth scope `menhir:admin` (27-36). Its endpoint applies the same two-lookup ownership guard before calling the backend: a uuid present unscoped but absent in the supplied namespace is refused as outside_namespace and a uuid absent everywhere falls through (52-60). Only backend statuses restored and not_retired return JSON success, so restoring a non-retired memory is idempotent; any other status becomes a not_found refusal (61-65)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/mcp/tools/ingest/retire_memory.py: the module-level `retire_memory` only delegates to `RetireMemoryTool().execute` (12-33). The tool is NAMESPACED, required_tier operator, oauth scope `menhir:admin` (36-45). The ownership guard runs before the backend call and refuses only a uuid that exists unscoped but not in the supplied namespace, so a wholly absent uuid stays a plain not_found (64-72, 85). Backend statuses retired and already_retired return JSON with retired_at, a refused status becomes a refusal carrying the backend code and detail, and anything else becomes not_found (73-85). The call passes only reason to the backend, never retired_by (73)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/mcp/tools/ingest/unflag_memory.py: the module-level `unflag_memory` only delegates to `UnflagMemoryTool().execute` (10-22). The tool is NAMESPACED with oauth scope `menhir:write` and declares no required_tier (25-33). The ownership guard (two lookups) runs before the backend write and refuses only when the uuid exists unscoped but is absent from the supplied namespace, keeping a plain not_found for a uuid absent everywhere (53-61). A ValueError from the backend becomes a refusal, a true result returns confirmation and a false result becomes a not_found refusal (62-68)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/services/retire_judge.py: the module is report-only and writes nothing to the graph or pending actions (1-7). `nominate` (80-160) normalizes the namespace, reads the guarded universe once with SCAN_CAP 5000 (89-100, 35), skips a row whose episode pair was already seen (106-109), attaches idle, target_date_passed and secret_hit signals (112-122), adds scalar_replaced (Entity candidates only, when stale and view values differ) and stale_anchor in chunks of 200 (136-155), and keeps only signalled candidates sorted by signal count then original order, cut to limit (157-160). `gather_evidence` (167-216) resets evidence and refs, skips secret_hit candidates entirely so they are never sent to a model (178-179), numbers handles E1..En with a refs map, and adds source episodes (max 5) and temporal facts (max 5) only for Entity candidates (204-216)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/retire_judge.py: `judge` (228-277) gives a secret_hit candidate the must_not_keep verdict with no LLM call (242-245) and otherwise returns keep for not_judged (after a stop), no_llm and budget (246-254); a candidate is judged only when all k calls fit the remaining budget, so it is never partially judged (252). Before prompting it replaces any content or evidence text holding a recognised credential with a whole-text withheld marker (45-51, 255-259). Every attempted call is counted; a raising call becomes an abstaining sample, and if the provider reports chat quota exhaustion the run stops with stop_reason provider_quota_exhausted and the current and later candidates stay keep, except that a secret_hit candidate is still classified must_not_keep after the stop because it is checked before stop_reason (242-245, 263-275, 223-225). `build_report` (280-316) emits a namespace-normalized report with previews and reasons passed through the withhold function, previews cut to 160 characters, evidence handles mapped back through refs, totals by category, llm_calls and stop_reason."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

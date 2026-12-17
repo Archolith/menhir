@@ -1,0 +1,295 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "47a93b85312c1aac010e818804175545c45196ab",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "32340350c4db7047efe5834003f042101ce0994b",
+        "path": "src/menhir/infrastructure/graphiti_client_breakers.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "8129d3c84a4c90e3fc508aa536bf75a1c56fe27d",
+        "path": "src/menhir/infrastructure/graphiti_client_search.py"
+      },
+      {
+        "blob": "59e4bf4594ff00c778c3e2a2ec06448b6b028f84",
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py"
+      },
+      {
+        "blob": "48ef902259e6cf458bfd185c4fee45a18e28a8b8",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py"
+      },
+      {
+        "blob": "1ad21e6ce58a12972bdfaf71ab1cc061de6575fb",
+        "path": "src/menhir/infrastructure/graphiti_llm_adapter.py"
+      },
+      {
+        "blob": "3aa3d2f6fd6513e5221ce10c03557f9bf1c6eeaf",
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py"
+      },
+      {
+        "blob": "53bffdd3b2e086a4606ab9317b53cba745c1eb64",
+        "path": "src/menhir/infrastructure/providers.py"
+      },
+      {
+        "blob": "46415b62e7c7cd22a362d61962dcbfcdc6fdbb49",
+        "path": "tests/infrastructure/test_provider_402_billing.py"
+      },
+      {
+        "blob": "8087eb36e83536956770f628b5f804b7bb9da2fa",
+        "path": "tests/test_graphiti_client.py"
+      },
+      {
+        "blob": "1f1dc8870235aa69033222e41275bcf694d75c44",
+        "path": "tests/test_graphiti_fork_contract.py"
+      },
+      {
+        "blob": "c94f4d2cf89049a33a65a0f21a789493de42a415",
+        "path": "tests/test_graphiti_fork_hook_check.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/explorer/extraction_lab.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_breakers.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/correlation_service_checks.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py",
+      "src/menhir/services/recall_pipeline_notes.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_graphiti_fork_contract.py tests/test_graphiti_fork_hook_check.py tests/test_graphiti_client.py tests/infrastructure/test_provider_402_billing.py [1 failed (env: installed fork 0.31.2.post3 != the pinned fork version), 66 passed, 1 warning; failing test: tests/test_graphiti_fork_contract.py::test_installed_fork_and_lock_match_the_immutable_dependency; environment mismatch of the shared venv, not a defect]",
+        "result": "fail"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d2f2082024e3f80de174ab31bb91ac115bfb45ceac2b5e4454b1e67f24689909"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F01",
+      "status": "open",
+      "summary": "_schedule_close_replaced/_reset_and_close_cached_chat_clients have no caller; sibling identity check compares wrapper to raw client (graphiti_client.py:160-199) (src/menhir/infrastructure/graphiti_client.py:160-199; src/menhir/infrastructure/graphiti_client_construction.py:162,248,295-297) [P3]; see also S7.2.4 F01 (same dead path (the rebind-close helpers and the embedding-cache eviction on rebind have no production caller))"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F02",
+      "status": "open",
+      "summary": "`except ModuleNotFoundError` at graphiti_client_core.py:31 masks a missing submodule as absence and loses the pin diagnostic (src/menhir/infrastructure/graphiti_client_core.py:24-39) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F03",
+      "status": "open",
+      "summary": "require_graphiti_fork_hooks skips the add_episode publish-fence check when add_episode takes **kwargs (graphiti_client_core.py:155-182) (src/menhir/infrastructure/graphiti_client_core.py:155-182) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F04",
+      "status": "open",
+      "summary": "blank endpoint namespace reserves default silo self uuids (graphiti_client_core.py:88-94) (src/menhir/infrastructure/graphiti_client_core.py:88-94; src/menhir/domain/namespace.py:73-74) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F05",
+      "status": "open",
+      "summary": "provider-contract gate runs before the llm_enabled/reranker_enabled branches (construction.py:107-119) (src/menhir/infrastructure/graphiti_client_construction.py:107-119,133,241) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F06",
+      "status": "open",
+      "summary": "exact-string base-URL reuse and credential mismatch on reuse (construction.py:211-239) (src/menhir/infrastructure/graphiti_client_construction.py:211-220,231-239) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F07",
+      "status": "open",
+      "summary": "fork-hook refusal after async clients built (construction.py:123-128,261-263) (src/menhir/infrastructure/graphiti_client_construction.py:123-128,261-263) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F08",
+      "status": "open",
+      "summary": "preserved_edge_attributes_kwargs error names MENHIR_ANCHORED_TIME_RESOLVER when only expiry triggered (src/menhir/infrastructure/graphiti_client_core.py:232-238) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F09",
+      "status": "open",
+      "summary": "no tests for the rebind-close helpers (src/menhir/infrastructure/graphiti_client.py:171-199; src/menhir/infrastructure/graphiti_client_core.py:118-140) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7950693f-d79d-4c26-8799-ca0b300ecacb/F10",
+      "status": "open",
+      "summary": "breaker name uses raw URL while breaker_for normalizes (graphiti_client.py:127-129,156) (src/menhir/infrastructure/graphiti_client.py:127-129,156) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "7950693f-d79d-4c26-8799-ca0b300ecacb",
+  "reviewed_at": "2026-12-16T14:51:18Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.3 at c49df407. Lanes (S7.2.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution.",
+    "One offline test failed because the shared venv has archolith-graphiti-core 0.31.2.post3 installed while the base commit pins a newer fork version; this is an environment mismatch, not a defect, so the fork-contract test was not exercised against the pinned fork."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "_self_bind_reserved_uuids reserves only canonical/inferred uuids of declared/inferred endpoints (core.py:89-94), subject to finding #4 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Provider log at construction.py:101-106 logs kind/base/model only, never api keys; telemetry defaults off (260) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F01, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "This lane constructs clients and guards fork hooks; it produces no memory evidence whose subject/time/scope/confidence could be judged",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "edge_expiry_hook_kwargs and preserved_edge_attributes_kwargs fail closed when expiry is on (core.py:206-211, 231-238) No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

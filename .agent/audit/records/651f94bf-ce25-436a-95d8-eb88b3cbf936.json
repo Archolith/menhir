@@ -1,0 +1,309 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "fca6f543c496f2c2fd3db148069dddf3940665c0",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "983c8280649b45d0365d85659b1c3328c9507ea7",
+        "path": "src/menhir/infrastructure/consolidation_queries_core.py"
+      },
+      {
+        "blob": "9be641e9bfc76c9a782759248446708892ce2a6a",
+        "path": "src/menhir/infrastructure/cypher.py"
+      },
+      {
+        "blob": "7554c05af6441e41228f662c60bff87d2ab4c062",
+        "path": "src/menhir/infrastructure/cypher_dialect.py"
+      },
+      {
+        "blob": "fce0d50f1e358d41bbe6c0db0cf905e2dfe55c50",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "3b3d1c498cd4a8f8ae17add3e6112e8778e12802",
+        "path": "src/menhir/infrastructure/falkor.py"
+      },
+      {
+        "blob": "f62a873a4df68cf7c8018e1789915d2ace154a4e",
+        "path": "tests/infrastructure/test_cypher_dialect.py"
+      },
+      {
+        "blob": "662480b4bb06a8677f36890794166163182f3e09",
+        "path": "tests/infrastructure/test_cypher_dialect_live.py"
+      },
+      {
+        "blob": "5e206a1c3a259cfe7f90393fd157be3cea226536",
+        "path": "tests/test_cypher.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/recall_visibility.py",
+      "src/menhir/infrastructure/consolidation_queries_core.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/consolidation_queries_session.py",
+      "src/menhir/infrastructure/correlation_queries.py",
+      "src/menhir/infrastructure/correlation_queries_core.py",
+      "src/menhir/infrastructure/correlation_queries_eligibility.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/episode_lifecycle_claim.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/hosted_repository_registry.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_queries_candidate.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/memory_queries_provenance.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/memory_queries_retention.py",
+      "src/menhir/infrastructure/namespace_rebuild_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/projections.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/infrastructure/structure_write_fence.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/typed_assertion_models.py",
+      "src/menhir/infrastructure/verifier_repository.py",
+      "src/menhir/infrastructure/view_projection_repair.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/lifecycle_models.py",
+      "src/menhir/services/lifecycle_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_cypher_dialect.py tests/infrastructure/test_cypher_dialect_live.py tests/test_cypher.py [157 passed, 16 skipped, 1 warning in 2.43s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "203affcacbe97344f95de89f5085c911fd62d2796b8ba814bbd25caf97284acc"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F01",
+      "status": "open",
+      "summary": "Cypher.where joins conditions with AND without parenthesizing (cypher.py:242-245) (src/menhir/infrastructure/cypher.py:242-245) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F02",
+      "status": "open",
+      "summary": "comment at cypher.py:639-641 says FORCE_RESET_SET is shared with force_reset_failed_episode; it is not (src/menhir/infrastructure/cypher.py:639-654; src/menhir/infrastructure/episode_maintenance.py:135-160) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F03",
+      "status": "open",
+      "summary": "Neo4j-only fragments in shared cypher.py (src/menhir/infrastructure/cypher.py:65, 369, 443, 459, 485-487, 596, 650) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F04",
+      "status": "open",
+      "summary": "keep_only_keys differs by engine for unlisted rederive_* keys (cypher_dialect.py:169-194) (src/menhir/infrastructure/cypher_dialect.py:169-194) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F05",
+      "status": "open",
+      "summary": "missing tests (FORCE_RESET_SET contents, erasure gates in reset template, OR parenthesization, junk timestamps) (tests/test_cypher.py (whole file); tests/test_memory_timestamp_ordering.py:198-222) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F06",
+      "status": "open",
+      "summary": "__all__ omits used names (src/menhir/infrastructure/cypher.py:12-29) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F07",
+      "status": "open",
+      "summary": "timestamp expression size (src/menhir/infrastructure/cypher.py:32-78) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "651f94bf-ce25-436a-95d8-eb88b3cbf936/F08",
+      "status": "open",
+      "summary": "dialect_for defaults to NEO4J for unmarked objects (src/menhir/infrastructure/cypher_dialect.py:201-208) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "651f94bf-ce25-436a-95d8-eb88b3cbf936",
+  "reviewed_at": "2026-12-16T14:46:57Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.2 at c49df407. Lanes (S7.1.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 16 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points are wired: `dialect_for` used across repositories (e.g. episode_lifecycle_core `_dialect`/`_clock_expression`), `build_reset_or_fail_query` called by episode_maintenance, field constants consumed by memory/episode queries. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1–I8 all verified against current code at the stated lines; identifier validation, dialect dispatch, reset gating present as claimed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "`build_reset_or_fail_query` computes `exhausted` and writes in one statement (WITH…SET), so the reset/fail bifurcation is atomic per row; builder itself is pure string assembly. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Reset-or-fail terminates exhausted rows as FAILED with completed_at set and non-exhausted as PENDING with owner/lease cleared (cypher.py:614-633); no partial multi-statement sequence in this lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "`remove_keys`/`keep_only_keys` validate every interpolated name; no record creation/duplication logic in owned files (label-divergence risk is cross-engine, finding #5). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "`EPISODE_NOT_MARKED`/`EPISODE_NOT_ERASED` gate resets (cypher.py:609), and MEMORY/ENTITY field sets null content/summary when `rederive_pending` (cypher.py:332-334, 414-416); no logging of text in owned files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03, F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`dialect_for(self.neo4j)` drives `_clock_expression` (episode_lifecycle_core.py:288-294) and maintenance passes it as `now_expression`, so the setting reaches observable query text. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "`memory_timestamp_cypher` validates calendar dates (leap years, month lengths, offsets) and returns null for unsupported values rather than fabricating a date (subject to finding #1). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Owned files emit no logs and contain no secrets; failures surface as Cypher errors/ValueError at the caller, distinguishable from legitimate empty results. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Reset template adds EPISODE_NOT_MARKED (marker_absent_cypher('n'), cypher.py:369, 609) beside EPISODE_NOT_ERASED; field sets withhold rederive_pending content. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Owned fragments carry no namespace predicate themselves; fencing is the caller's WHERE (e.g. maintenance queries match by uuid/state), so not decidable in this lane.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "Owned helpers do not bound future-dated values by now; recency/decay callers compare against `datetime() - duration(...)`, which is outside this lane.",
+      "verdict": "not_run"
+    }
+  ]
+}

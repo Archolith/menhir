@@ -1,0 +1,422 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3663210b9b858b7ab931fabc92b6321bc37c33c3",
+        "path": "src/menhir/api/mcp_remote.py"
+      },
+      {
+        "blob": "9a4039d4de44fdeba19f33512f0e89316a3e06c9",
+        "path": "src/menhir/core/runtime.py"
+      },
+      {
+        "blob": "570ce4ffced5ccf9ade48b7ece85ca2874bf64e8",
+        "path": "src/menhir/domain/payload_scrub.py"
+      },
+      {
+        "blob": "38041d7a71b479795aa420664a84c0b023088f03",
+        "path": "src/menhir/mcp/__init__.py"
+      },
+      {
+        "blob": "fc0c195682002fff8506e4db565cd245ce0fc24f",
+        "path": "src/menhir/mcp/contracts.py"
+      },
+      {
+        "blob": "d207a5087deea8d4951657cedb95c2ecfba76281",
+        "path": "src/menhir/mcp/contracts_resource.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "ae739b46721a265cbc25a8610dcbee9d5558eab2",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "1f7bf618d5fe99be64f53fb7ae71d8ee4fb3ab6d",
+        "path": "src/menhir/mcp/instructions.py"
+      },
+      {
+        "blob": "47cb73517058658b3d53e138647a52617f3c2c71",
+        "path": "src/menhir/mcp/lifecycle.py"
+      },
+      {
+        "blob": "c6f1c2c993ff22ee70e09955451291a09bfe552e",
+        "path": "src/menhir/mcp/local_profile.py"
+      },
+      {
+        "blob": "d084394c4c90a6ddf928c104c6ec2ea979390d92",
+        "path": "src/menhir/mcp/namespace_note.py"
+      },
+      {
+        "blob": "e707e015551a68cb12898bb46c047fe996e81ff9",
+        "path": "src/menhir/mcp/resources.py"
+      },
+      {
+        "blob": "29962f640fd586c27fbfdedd93aa64cbd6d6b898",
+        "path": "src/menhir/mcp/server.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "4c0181b2723b6507311e8c4624660a774e434d7d",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "c31d90d1f4e5995bc68e269c46cfa5b6d31b7338",
+        "path": "tests/mcp/test_namespace_contract.py"
+      },
+      {
+        "blob": "c394fa76bd9217a108f9bdfe0726612936d5b0e5",
+        "path": "tests/test_loopback_tool_profile.py"
+      },
+      {
+        "blob": "6d9716e7804c8f86739b43d9534f7620f31f1b2b",
+        "path": "tests/test_mcp_agent_guidance.py"
+      },
+      {
+        "blob": "a1ee71e86c44858ebcbc49f79753d4d9021c6cff",
+        "path": "tests/test_mcp_server.py"
+      },
+      {
+        "blob": "60fa4997153778f765fea3779112ecd9f799e3b3",
+        "path": "tests/test_resource_governing_tool.py"
+      },
+      {
+        "blob": "901f4b5a6d27e3f3ad25d64e964232ee072a363f",
+        "path": "tests/test_resource_namespace_pin.py"
+      },
+      {
+        "blob": "91291b561453196272b297d5f591f864fdf99ed3",
+        "path": "tests/test_tool_profiles.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/auth.py",
+      "src/menhir/api/auth_client_token.py",
+      "src/menhir/api/auth_dispatch.py",
+      "src/menhir/api/auth_oauth.py",
+      "src/menhir/api/client_policy.py",
+      "src/menhir/api/mcp_remote.py",
+      "src/menhir/api/production_routes.py",
+      "src/menhir/api/route_tools.py",
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_admin.py",
+      "src/menhir/api/routes_bootstrap.py",
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_admin.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/explorer_app_helpers.py",
+      "src/menhir/explorer/explorer_app_router.py",
+      "src/menhir/infrastructure/telemetry/tool_usage_query.py",
+      "src/menhir/mcp/contracts.py",
+      "src/menhir/mcp/contracts_query_auth.py",
+      "src/menhir/mcp/contracts_resource.py",
+      "src/menhir/mcp/contracts_scope.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/feedback.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_episode.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/formatters_queue.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/local_profile.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/telemetry/__init__.py",
+      "src/menhir/mcp/telemetry/tracker.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/mcp/tools/base.py",
+      "src/menhir/mcp/tools/conflict/__init__.py",
+      "src/menhir/mcp/tools/conflict/list_conflicts.py",
+      "src/menhir/mcp/tools/conflict/requeue_for_review.py",
+      "src/menhir/mcp/tools/conflict/resolve_conflict.py",
+      "src/menhir/mcp/tools/conflict/run_llm_review.py",
+      "src/menhir/mcp/tools/conflict/scan_conflicts.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/mcp/tools/ingest/close_memory.py",
+      "src/menhir/mcp/tools/ingest/delete_memories.py",
+      "src/menhir/mcp/tools/ingest/delete_memory.py",
+      "src/menhir/mcp/tools/ingest/flag_memory.py",
+      "src/menhir/mcp/tools/ingest/ingest_document.py",
+      "src/menhir/mcp/tools/ingest/ingest_project.py",
+      "src/menhir/mcp/tools/ingest/list_candidates.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/mcp/tools/ingest/promote_memory.py",
+      "src/menhir/mcp/tools/ingest/restore_memory.py",
+      "src/menhir/mcp/tools/ingest/retire_memory.py",
+      "src/menhir/mcp/tools/ingest/review_candidate.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+      "src/menhir/mcp/tools/ingest/unflag_memory.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/mcp/tools/ops/acknowledge_warning.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/mcp/tools/ops/audit_artifact_corpus.py",
+      "src/menhir/mcp/tools/ops/close_stale_todos.py",
+      "src/menhir/mcp/tools/ops/close_todo.py",
+      "src/menhir/mcp/tools/ops/delete_namespace.py",
+      "src/menhir/mcp/tools/ops/force_reenrich.py",
+      "src/menhir/mcp/tools/ops/force_release_lease.py",
+      "src/menhir/mcp/tools/ops/force_scheduler_takeover.py",
+      "src/menhir/mcp/tools/ops/get_artifact.py",
+      "src/menhir/mcp/tools/ops/get_artifact_relationships.py",
+      "src/menhir/mcp/tools/ops/get_beacon_evidence.py",
+      "src/menhir/mcp/tools/ops/get_client_context.py",
+      "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/mcp/tools/ops/get_memory_stats.py",
+      "src/menhir/mcp/tools/ops/get_provenance.py",
+      "src/menhir/mcp/tools/ops/get_todo.py",
+      "src/menhir/mcp/tools/ops/link_artifacts.py",
+      "src/menhir/mcp/tools/ops/link_memory_to_todo.py",
+      "src/menhir/mcp/tools/ops/list_artifact_questions.py",
+      "src/menhir/mcp/tools/ops/list_artifacts.py",
+      "src/menhir/mcp/tools/ops/list_clients.py",
+      "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+      "src/menhir/mcp/tools/ops/list_namespace_memories.py",
+      "src/menhir/mcp/tools/ops/list_todos.py",
+      "src/menhir/mcp/tools/ops/mint_client.py",
+      "src/menhir/mcp/tools/ops/pause_scheduler.py",
+      "src/menhir/mcp/tools/ops/rate_recall.py",
+      "src/menhir/mcp/tools/ops/recover_orphans.py",
+      "src/menhir/mcp/tools/ops/relocate_artifact_source.py",
+      "src/menhir/mcp/tools/ops/reopen_todo.py",
+      "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+      "src/menhir/mcp/tools/ops/resolve_todo.py",
+      "src/menhir/mcp/tools/ops/resume_scheduler.py",
+      "src/menhir/mcp/tools/ops/review_inbox.py",
+      "src/menhir/mcp/tools/ops/revoke_client.py",
+      "src/menhir/mcp/tools/ops/supersede_artifact.py",
+      "src/menhir/mcp/tools/ops/supersede_todo.py",
+      "src/menhir/mcp/tools/ops/transition_artifact.py",
+      "src/menhir/mcp/tools/ops/view_entropy.py",
+      "src/menhir/mcp/tools/ops/watch_enrichment.py",
+      "src/menhir/mcp/tools/recall/__init__.py",
+      "src/menhir/mcp/tools/recall/build_context.py",
+      "src/menhir/mcp/tools/recall/get_scalar_view_items.py",
+      "src/menhir/mcp/tools/recall/query_structure.py",
+      "src/menhir/mcp/tools/recall/read_flagged_memories.py",
+      "src/menhir/mcp/tools/recall/recall_context_memories.py",
+      "src/menhir/mcp/tools/recall/recall_history.py",
+      "src/menhir/mcp/tools/recall/recall_memories.py",
+      "src/menhir/mcp/tools/recall/recall_timeline.py",
+      "src/menhir/operator_diagnostics.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_loopback_tool_profile.py tests/test_mcp_server.py tests/test_tool_profiles.py tests/test_resource_governing_tool.py tests/test_resource_namespace_pin.py tests/test_mcp_agent_guidance.py tests/mcp/test_namespace_contract.py [157 passed, 39 warnings in 9.38s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "800d08651a839d62045d216df7af22b328f1390abd27a54673d67b8d952280c0"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F01",
+      "status": "open",
+      "summary": "memory://system/metadata gives a pinned operator-tier client deployment-wide queue depth, failure count, scheduler state (resources.py:321-349) (src/menhir/mcp/resources.py:321-322, 347-349) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F02",
+      "status": "open",
+      "summary": "memory://node/{uuid} at readonly tier returns full content while governing tool get_enrichment_status serves state only (resources.py:443-465) (src/menhir/mcp/resources.py:443-465) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F03",
+      "status": "open",
+      "summary": "SystemMetadataResource passes neo4j_uri raw, relying on backend redaction (resources.py:333; backend_runtime_admin_ops.py:560 redacts today) (src/menhir/mcp/resources.py:333) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F04",
+      "status": "open",
+      "summary": "tool_profiles.py:1 docstring says \"version 3\" while CATALOG_VERSION = 5 (src/menhir/mcp/tool_profiles.py:1) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F05",
+      "status": "open",
+      "summary": "`placement()` raises bare KeyError for unknown tool (src/menhir/mcp/tool_profiles.py:129-131) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F06",
+      "status": "open",
+      "summary": "namespace_note iterates a string `similar` char by char (src/menhir/mcp/namespace_note.py:35-37) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F07",
+      "status": "open",
+      "summary": "sync subprocess (git, 2s) and socket (1.5s) on async resource paths; transient git failure caches dev-<mtime> build id for the process (src/menhir/mcp/resources.py:32-58, 227-253, 300-304, 318-323) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F08",
+      "status": "open",
+      "summary": "missing tests for get_client_context earlier-placement, lean profile via apply_loopback_profile, URI redaction (tests/test_tool_profiles.py (whole file); tests/test_loopback_tool_profile.py:59-67; tests/test_mcp_server.py:617-634) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F09",
+      "status": "open",
+      "summary": "stale CF-16 comment (resources.py:242-244) says resources carry no tier requirement; both now operator (src/menhir/mcp/resources.py:242-244) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "c0eaa5ad-f173-45e6-9681-ace9781cb875/F10",
+      "status": "open",
+      "summary": "resource reads memory://node/{uuid}, scope/{scope}, type/{type} have no EPISODE_NOT_ERASED / EPISODE_NOT_MARKED predicate (src/menhir/mcp/resources.py:457-459, 483-485, 540-542) [P1]; duplicate of #884"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c0eaa5ad-f173-45e6-9681-ace9781cb875",
+  "reviewed_at": "2026-12-16T14:17:50Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.10 at c49df407. Lanes (S6.1.10; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.10",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Gateway built at import with 9 always_visible tools and registers tools+resources (server.py:34-54); remote registers same resources (mcp_remote.py:340,372). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Loopback removal plus bound allowlist, refuse_when_pinned, and resolve() fail-closed checks present (server.py:57-75, tool_profiles.py:177-227, contracts_resource.py:118-122). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No competing-write surface in owns; _BUILD_ID_CACHE race is benign single-process caching (resources.py:29-58). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 8: transient git failure is cached as dev-<mtime> build id for process life.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "resolve() intersects profile selection with runtime tiers and deduplicates via _names (tool_profiles.py:149-157,216). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Resources delegate to MemoryBackend protocol; pinned-namespace tests bind against protocol signatures (test_resource_governing_tool.py:62-73). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "main() binds stdio trust, then profile from resolve_backend_auth_key()/MENHIR_LOOPBACK_PROFILE, then run_server (server.py:89-95). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Single SERVER_INSTRUCTIONS constant shared by both transports (instructions.py:13, mcp_remote.py:30-35); no duplicated policy found in owns. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Resources pass lifecycle fields through _memory_lifecycle_fields (resources.py:85,144); no confidence claim made in owns. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lifespan distinguishes missing URL vs unreachable backend with distinct diagnostics (lifecycle.py:58-77); namespace_note logs probe failure at debug (namespace_note.py:25). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 3, 4: un-namespaced deployment-wide reads and un-namespaced joined processing read.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current-value assertion in owns; lifecycle/status fields are passed through with notes (resources.py:85,144). No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

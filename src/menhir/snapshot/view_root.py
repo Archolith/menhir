@@ -232,7 +232,9 @@ def renew_root(neo4j: Any, *, root_id: str, lease_seconds: int = DEFAULT_ROOT_LE
     rows = list(
         neo4j.execute(
             "MATCH (r:ViewRoot {root_id: $root}) "
-            "WHERE r.state = $building "
+            "SET r.renew_probe = timestamp() "
+            "WITH r "
+            "WHERE r.state = $building AND coalesce(r.lease_expires_at, 0) > timestamp() "
             "SET r.lease_expires_at = timestamp() + $lease_ms "
             f"{_RETURN}",
             {
@@ -257,6 +259,8 @@ def complete_root(neo4j: Any, *, root_id: str) -> RootRecord:
     rows = list(
         neo4j.execute(
             "MATCH (r:ViewRoot {root_id: $root}) "
+            "SET r.complete_probe = timestamp() "
+            "WITH r "
             "WHERE r.state = $building AND coalesce(r.lease_expires_at, 0) > timestamp() "
             "SET r.state = $complete, r.completed_at = timestamp() "
             f"{_RETURN}",
@@ -334,9 +338,9 @@ def retire_root(neo4j: Any, *, root_id: str) -> bool:
     rows = list(
         neo4j.execute(
             "MATCH (r:ViewRoot {root_id: $root}) "
-            "WHERE r.state <> $abandoned AND coalesce(r.lease_expires_at, 0) <= timestamp() "
             "SET r.retire_probe = timestamp() "
             "WITH r "
+            "WHERE r.state <> $abandoned AND coalesce(r.lease_expires_at, 0) <= timestamp() "
             "OPTIONAL MATCH (v:CanonicalView {project_id: r.project_id, view_key: r.view_key}) "
             "WITH r, v "
             "WHERE v IS NULL "
@@ -383,6 +387,13 @@ def purge_root(neo4j: Any, *, root_id: str, batch: int = PURGE_BATCH) -> int:
         deleted = int(rows[0].get("deleted") or 0) if rows else 0
         removed += deleted
         if deleted == 0:
+            # Durable "nothing left to reclaim": without it an empty ABANDONED root is a sweep
+            # candidate forever, and enough of them starve every root behind them.
+            neo4j.execute(
+                "MATCH (r:ViewRoot {root_id: $root}) WHERE r.state = $abandoned "
+                "SET r.purged_at = coalesce(r.purged_at, timestamp())",
+                {"root": root_id, "abandoned": ROOT_ABANDONED},
+            )
             return removed
 
 
@@ -417,10 +428,19 @@ def sweep_view_roots(
     Bounded by `limit`: a sweep is maintenance, and one that tries to delete every orphan in a
     single pass holds locks for as long as that takes.
     """
+    # Roots that can make no progress are excluded here, or they occupy the LIMIT forever and
+    # starve everything behind them: purged tombstones, and the view's own current/previous roots
+    # (published roots have expired build leases by design, and `retire_root` always refuses them).
     rows = neo4j.execute(
         "MATCH (r:ViewRoot) "
         "WHERE ($pid IS NULL OR r.project_id = $pid) "
+        "  AND r.purged_at IS NULL "
         "  AND (r.state = $abandoned OR coalesce(r.lease_expires_at, 0) <= timestamp()) "
+        "OPTIONAL MATCH (v:CanonicalView {project_id: r.project_id, view_key: r.view_key}) "
+        "WITH r, v "
+        "WHERE v IS NULL "
+        "   OR (coalesce(v.current_root, '') <> r.root_id "
+        "       AND coalesce(v.previous_root, '') <> r.root_id) "
         "RETURN r.root_id AS root_id "
         "ORDER BY coalesce(r.retired_at, r.lease_expires_at, 0) "
         "LIMIT $limit",
@@ -428,7 +448,7 @@ def sweep_view_roots(
     )
 
     examined = retired = purged_roots = purged_nodes = 0
-    for row in rows:
+    for row in list(rows):
         root_id = str(row.get("root_id"))
         examined += 1
         record = read_root(neo4j, root_id=root_id)
@@ -452,7 +472,8 @@ def sweep_view_roots(
         except RootError:
             # Raced another sweeper between the read and the purge. Its pass will finish the work.
             continue
-        purged_roots += 1
+        if removed:
+            purged_roots += 1
         purged_nodes += removed
 
     return SweepReport(

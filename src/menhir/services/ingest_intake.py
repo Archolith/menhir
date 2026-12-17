@@ -22,6 +22,7 @@ from menhir.domain.ingest import (
     episode_ingest_key,
     episode_request_digest,
     is_constraint_violation,
+    normalize_idempotency_key,
 )
 from menhir.domain.models import ProcessingState
 from menhir.domain.secret_scrub import ScrubbedText, prepare_memory_text
@@ -57,6 +58,7 @@ from menhir.services.enrichment_steps import (
     run_preflight_rejection,
     stamp_and_finalize,
 )
+from menhir.services.evidence_projection import project_admitted_turn
 from menhir.services.ingest_gate import IngestGate
 from menhir.services.ingest_limits import (
     validate_memory_payload,
@@ -164,7 +166,7 @@ class IngestIntakeMixin:
         episode uuid and the evidence projection uuid (or None) to enqueue.
         """
 
-        validate_memory_payload(episode, diff)
+        validate_memory_payload(episode, diff, user_statement=user_statement)
 
         # #577: scrub before the digest, evidence, or the episode sees the text. Under policy
         # 'refuse' this raises SecretRefused (a ValueError) before anything is persisted.
@@ -176,6 +178,9 @@ class IngestIntakeMixin:
             episode, diff, getattr(self, "_graphiti_episode_max_estimated_tokens", None)
         )
         user_statement = prepare_memory_text(user_statement) if user_statement else user_statement
+        if user_statement is not None:
+            # The stored statement is the redacted text; re-check the same bound on it (#876).
+            validate_redacted_memory_payload(user_statement)
         redacted_kinds = tuple(dict.fromkeys(
             kind
             for scrubbed in (episode, diff, user_statement)
@@ -203,28 +208,47 @@ class IngestIntakeMixin:
         episode_name = f"episode-{session.session_id}-{episode_uuid}"
         reference_time = _parse_occurred_at(occurred_at)
         normalized_bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, flagged)
+        normalized_user_statement = (user_statement or "").strip() or None
 
         # Idempotent submit: a repeat of the same key + content returns the existing anchor and
         # does nothing else. Outside the try below so a conflict propagates instead of FAILED.
+        # A blank key is treated as absent: no lookup, no anchor.
         ingest_key: str | None = None
         ingest_digest: str | None = None
         if idempotency_key is not None:
-            ingest_key = episode_ingest_key(idempotency_key, normalize_namespace(namespace))
-            ingest_digest = episode_request_digest(
-                content=episode,
-                diff=diff,
-                source=source,
-                flagged=flagged,
-                bootstrap_scope=bootstrap_scope,
-                occurred_at=occurred_at,
-                role=role,
-                turn_evidence_uuid=turn_evidence_uuid,
-                user_statement=user_statement,
-                store_only=store_only,
-            )
-            existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
-            if existing is not None:
-                return self._idempotent_replay_result(existing, ingest_digest)
+            key = normalize_idempotency_key(idempotency_key)
+            if key is not None:
+                ingest_key = episode_ingest_key(key, normalize_namespace(namespace))
+                ingest_digest = episode_request_digest(
+                    content=episode,
+                    diff=diff,
+                    source=source,
+                    flagged=flagged,
+                    bootstrap_scope=normalized_bootstrap_scope,
+                    occurred_at=occurred_at,
+                    role=role,
+                    turn_evidence_uuid=turn_evidence_uuid,
+                    user_statement=normalized_user_statement,
+                    store_only=store_only,
+                )
+                try:
+                    existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+                except Exception as lookup_exc:  # a driver error must not reach the caller verbatim
+                    logger.exception(
+                        "Idempotency lookup failed for session_id=%s", session.session_id
+                    )
+                    return IngestResult(
+                        episode_id="",
+                        status=IngestStatus.FAILED,
+                        nodes_touched=0,
+                        edges_touched=0,
+                        error=(
+                            f"the episode could not be recorded ({type(lookup_exc).__name__}); "
+                            "see the server log"
+                        ),
+                    )
+                if existing is not None:
+                    return self._idempotent_replay_result(existing, ingest_digest)
 
         agent_quoted_turn_id: str | None = None
         statement_text = (user_statement or "").strip()
@@ -319,6 +343,12 @@ class IngestIntakeMixin:
                         prompt_id=ingest_key or episode_uuid,
                     )
                     agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
+                    if agent_quoted_turn_id is None:
+                        logger.warning(
+                            "agent_quoted turn evidence was not recorded for session=%s "
+                            "(erase in progress or turn erased); memory proceeds without it",
+                            session.session_id,
+                        )
                 except Exception:
                     logger.warning(
                         "Failed to record agent_quoted turn evidence for session=%s; "
@@ -372,8 +402,9 @@ class IngestIntakeMixin:
                 admitted_on_uuid = (turn_evidence_uuid or "").strip() or agent_quoted_turn_id
                 admission_is_load_bearing = False
             if admitted_on_uuid:
+                linked = False
                 try:
-                    self.graph_adapter.link_episode_admission(
+                    linked = bool(self.graph_adapter.link_episode_admission(
                         episode_uuid=episode_uuid,
                         turn_evidence_uuid=admitted_on_uuid,
                         # Scoped, and it was NOT before. `link_episode_admission` filters its two
@@ -387,7 +418,7 @@ class IngestIntakeMixin:
                         # passed it: one normalisation, so the edge and the projection cannot
                         # disagree about which silo this write belongs to.
                         namespace=stamped_namespace(namespace),
-                    )
+                    ))
                 except Exception:
                     if admission_is_load_bearing:
                         logger.warning(
@@ -414,16 +445,20 @@ class IngestIntakeMixin:
                 #
                 # Never for store-only: the projection is an extraction of the same text, which is
                 # exactly what store-only declines.
-                if not store_only:
+                #
+                # Never after a failed link (False return or exception): a projection for a turn no
+                # memory references, or one in another silo, is exactly the enrichment the link
+                # refused. Recovery of an already-created PENDING projection is shared with the REST
+                # route, and the queue uuid is enqueued by the caller after this returns.
+                if linked and not store_only:
                     try:
-                        evidence_projection_uuid = self.graph_adapter.create_evidence_projection(
+                        evidence_projection_uuid = project_admitted_turn(
+                            self.graph_adapter,
                             turn_evidence_uuid=admitted_on_uuid,
-                            projection_uuid=str(uuid4()),
-                            name=f"evidence-projection-{admitted_on_uuid}",
                             session_id=session.session_id,
                             user_id=session.user_id,
                             namespace=stamped_namespace(namespace),
-                        )
+                        ).queue_uuid
                     except Exception:
                         logger.debug(
                             "Failed to project turn evidence=%s; entities will come only from "
@@ -513,14 +548,14 @@ class IngestIntakeMixin:
                 await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, episode_uuid))
             if row is None:
                 return None
-            # ProcessingState is a (str, Enum) mixin. str(ProcessingState.READY) returns
+            # ProcessingState was a (str, Enum) mixin, whose str(ProcessingState.READY) was
             # the qualified repr "ProcessingState.READY", not the value "READY" -- so
             # wrapping in str() here (as this used to) made the membership check below
             # never match, and this method would always poll for the full timeout_s
             # regardless of the row's actual state. Compare the raw value directly:
             # this matches whether the row holds the enum member itself or a plain
             # string "READY"/"FAILED" (e.g. round-tripped through a real Neo4j driver),
-            # since str-mixin enums compare equal to their string value either way.
+            # since StrEnum members compare equal to their string value either way.
             if row.get("processing_state") in (ProcessingState.READY, ProcessingState.FAILED):
                 return row
             await asyncio.sleep(poll_interval_s)
@@ -606,8 +641,8 @@ class IngestIntakeMixin:
                     error="the queued episode was not found while waiting for enrichment",
                 )
 
-            # Same fix as wait_for_episode_processing above: ProcessingState is a
-            # (str, Enum) mixin, and str(ProcessingState.READY) returns the qualified
+            # Same fix as wait_for_episode_processing above: ProcessingState was a
+            # (str, Enum) mixin, and str(ProcessingState.READY) gave the qualified
             # repr "ProcessingState.READY", not the value "READY" -- so comparing that
             # wrapped string against the enum members below could never match, and
             # ingest_episode always fell through to reporting QUEUED even when the
@@ -620,8 +655,8 @@ class IngestIntakeMixin:
                 return IngestResult(
                     episode_id=episode_uuid,
                     status=IngestStatus.INGESTED,
-                    nodes_touched=int(processing_row.get("enriched_nodes_touched", 0)),
-                    edges_touched=int(processing_row.get("enriched_edges_touched", 0)),
+                    nodes_touched=int(processing_row.get("enriched_nodes_touched", 0) or 0),
+                    edges_touched=int(processing_row.get("enriched_edges_touched", 0) or 0),
                 )
             elif processing_state == ProcessingState.FAILED:
                 # Enrichment failed

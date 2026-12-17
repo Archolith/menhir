@@ -1,0 +1,272 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "77f1a868ad831aa4515145dd8b522cf4a40ccd71",
+        "path": "src/menhir/infrastructure/erasure_subjects.py"
+      },
+      {
+        "blob": "5d03d29d0169197c5297e7df7011a2b4931bdfaa",
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py"
+      },
+      {
+        "blob": "b4132e87bb01f00c9ef8d821d26c202c6498a7da",
+        "path": "src/menhir/infrastructure/pending_actions.py"
+      },
+      {
+        "blob": "dba565b421d93242bd6f7bc235d443813e5212b5",
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py"
+      },
+      {
+        "blob": "a47fdb4f316907735e1d69454a9aa9f2c1b40c10",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "ce4b86f9de3479666de1ced54834b23a57627a50",
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py"
+      },
+      {
+        "blob": "b2dccf11164088dd9df938d374a92a93ed27846b",
+        "path": "src/menhir/infrastructure/telemetry/schema_migrations.py"
+      },
+      {
+        "blob": "3df5cc09c147b0d6b95c806c173e7025a3705a73",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "31361451f658cf85e01a00730204da1996084bb4",
+        "path": "src/menhir/services/subject_export.py"
+      },
+      {
+        "blob": "1f2bbf99eba7ad0522a149977f6f7e9a0fe8cf72",
+        "path": "tests/test_cf179_lab_table_erasure.py"
+      },
+      {
+        "blob": "ae511edb3ce191fb415d5bc5b945b35d60dba73b",
+        "path": "tests/test_erasure_purge.py"
+      },
+      {
+        "blob": "740b29f3338df60d537d9373b16a50d7be47e6a8",
+        "path": "tests/test_erasure_purge_indexed_subject.py"
+      },
+      {
+        "blob": "56870543ac300c38dafe734caaa978149a34fa9e",
+        "path": "tests/test_erasure_text_writer_lint.py"
+      },
+      {
+        "blob": "2d6d6f39ae625292f93307547d3d9d6d0a87872b",
+        "path": "tests/test_sidecar_erasure_inventory.py"
+      },
+      {
+        "blob": "2552a5398bb94a79bf132b53f45f9811aa01a79e",
+        "path": "tests/test_sidecar_inventory_coverage.py"
+      },
+      {
+        "blob": "08f90a68a16d0423b8068cdf6b86ec31c348a337",
+        "path": "tests/test_sidecar_physical_erasure.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/erasure_subjects.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/pending_actions.py",
+      "src/menhir/infrastructure/telemetry/schema_migrations.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/subject_export.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_erasure_purge.py tests/test_erasure_purge_indexed_subject.py tests/test_sidecar_erasure_inventory.py tests/test_sidecar_inventory_coverage.py tests/test_sidecar_physical_erasure.py tests/test_cf179_lab_table_erasure.py tests/test_erasure_text_writer_lint.py [68 passed, 1 warning in 15.86s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "624b2fb207a431769cdacd1b35b49c52083973791f2593168a5cbb45ac2e98c3"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A10",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F01",
+      "status": "open",
+      "summary": "erasure_purge.py:169-172 in-memory subject sets have no chunking; coordinator dry-run (erasure_coordinator.py:286, purge built by _subjects_for_uuids at :250) uses (src/menhir/infrastructure/telemetry/erasure_purge.py:169-172 (caller: src/menhir/services/erasure_coordinator.py:284-288)) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F02",
+      "status": "open",
+      "summary": "erasure_denylist.py:88-98 BEFORE UPDATE OF content-column trigger does not fire on a subject-only UPDATE (src/menhir/infrastructure/telemetry/erasure_denylist.py:88-98) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F03",
+      "status": "open",
+      "summary": "replay triggers: re-stage of an existing digest / add_subjects after denylist (src/menhir/infrastructure/telemetry/erasure_denylist.py:109-137 (watched caller: src/menhir/infrastructure/graphiti_observation_store.py:249-274, 206-226)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F04",
+      "status": "open",
+      "summary": "erasure_purge.py:333-343 `_integer_pk` does not require AUTOINCREMENT (src/menhir/infrastructure/telemetry/erasure_purge.py:333-343, 365-374, 459-465) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F05",
+      "status": "open",
+      "summary": "erasure_denylist.py CREATE TRIGGER IF NOT EXISTS never converges stale triggers (src/menhir/infrastructure/telemetry/erasure_denylist.py:84, 93, 122, 132, 140-160) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F06",
+      "status": "open",
+      "summary": "erasure_purge.py:409-410 waiver ceiling uses table-wide MAX (src/menhir/infrastructure/telemetry/erasure_purge.py:409-410) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F07",
+      "status": "open",
+      "summary": "waiver refusal path for non-integer-PK tables untested, operator sees no explanation (tests/test_erasure_coordinator.py:791-862 (waiver tests); src/menhir/infrastructure/telemetry/erasure_purge.py:402-408) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce/F08",
+      "status": "open",
+      "summary": "erasure_purge.py:15-20 docstring promises skipped_unaddressable but no entry uses it (src/menhir/infrastructure/telemetry/erasure_purge.py:15-20 (contradicted at 429-433)) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "40acafaf-0ba7-46de-87cc-d267ce8dc1ce",
+  "reviewed_at": "2026-12-16T14:56:06Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.3.4 at c49df407. Lanes (S7.3.4; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.3.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired: coordinator calls purge/residual/unaddressable, schema_migrations.py:386 and pending_actions.py:154 install denylist, scripts/accept_erasure_residue.py drives waiver No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No forbidden state found beyond findings 3/5; purge never commits, blanking writes pass the UPDATE trigger No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings 1, 2",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "purge_content never commits (erasure_purge.py:509-510); re-purge is idempotent because blanking writes are allowed through (erasure_denylist.py:94-95) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Rows preserved not deleted; residual counts content column, not key match (erasure_purge.py:318-326) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "SQLite-only lane; no Neo4j/FalkorDB surface in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Bucket policy duplicated between _OP_BUCKET_TYPES and _subject_set_for but consistent today; no finding raised No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory-quality evidence in owned files; subjects are uuids/namespaces captured by coordinator (S1.3.3)",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "skipped_no_subjects, residual and unaddressable counts surface gaps without logging content; waiver refusal logs only the column key (erasure_purge.py:404-407) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Namespace-keyed purge scoped by bound namespace values; positive-control test in test_cf179_lab_table_erasure.py:109-115 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 7",
+      "verdict": "pass"
+    }
+  ]
+}

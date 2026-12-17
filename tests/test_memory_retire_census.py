@@ -46,6 +46,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
     (_ELP, "EpisodeProcessingMixin.fetch_episode_processing", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
+    (_FLAG, "_flagged_twin_exclusion_cypher", VISIBILITY): "DEFAULT",
     (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "_fetch_flagged_memories_impl", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "_fetch_flagged_memory_bootstrap_version_impl", VISIBILITY): "DEFAULT",

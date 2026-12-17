@@ -106,7 +106,7 @@ class TemporalQuery(str, Enum):
 
 def is_current_belief(fact: FactTemporal) -> bool:
     """A fact menhir still believes: its belief has not expired."""
-    return fact.expired_at is None
+    return not fact.expired_at  # "" counts as absent, as in was_known_at (S3.3.3/F05)
 
 
 def is_valid_at(fact: FactTemporal, as_of: str) -> bool:
@@ -165,7 +165,7 @@ def temporal_role(
     after ``as_of`` are flagged as ``NOT_YET_KNOWN`` (temporal leakage). World-time
     queries ("what was true as of <date>") pass ``check_known_at=False`` so a fact valid
     at ``as_of`` but learned later is not dropped."""
-    if fact.expired_at is not None:
+    if fact.expired_at:
         return TemporalRole.HISTORICAL
     if as_of is not None:
         pivot = _parse(as_of)
@@ -220,13 +220,13 @@ def format_temporal_provenance(fact: FactTemporal, *, as_of: str | None = None) 
         "happened 2026-01-07, learned 2026-01-07, no longer believed since 2026-01-08".
     """
     parts: list[str] = []
-    if fact.valid_at is not None:
+    if fact.valid_at:
         parts.append(f"happened {fact.valid_at}")
-    if fact.created_at is not None:
+    if fact.created_at:
         parts.append(f"learned {fact.created_at}")
-    if fact.invalid_at is not None:
+    if fact.invalid_at:
         parts.append(f"stopped being true {fact.invalid_at}")
-    if fact.expired_at is not None:
+    if fact.expired_at:
         parts.append(f"no longer believed since {fact.expired_at}")
     if not parts:
         return "no temporal information"
@@ -251,9 +251,12 @@ def derive_edge_temporal_projection(
     """
     if not fact_temporal:
         return {}
-    total = int(fact_temporal.get("total") or 0)
-    active = int(fact_temporal.get("active") or 0)
-    expired = int(fact_temporal.get("expired") or 0)
+    try:
+        total = int(fact_temporal.get("total") or 0)
+        active = int(fact_temporal.get("active") or 0)
+        expired = int(fact_temporal.get("expired") or 0)
+    except (TypeError, ValueError):
+        return {}  # malformed counts: fall back to node timestamps (S3.3.3/F07)
     if total <= 0:
         return {}
     if active == 0 and expired > 0:

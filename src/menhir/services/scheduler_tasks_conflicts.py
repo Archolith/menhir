@@ -149,7 +149,10 @@ async def retry_process_candidate(
     # (#79/#70), so the genuine-failure ceiling above cannot see them. Termination for a
     # permanently dead provider rides this separate, much larger counter instead.
     transient_retries = int(row.get("transient_retries") or 0)
-    if classification == "retryable" and transient_retries >= TRANSIENT_RETRY_CAP:
+    # Every classification that gets this far is bound by the cap: a completed link and a
+    # context-window mismatch skip the terminal gate above, and a transient from-link failure
+    # refunds its attempt, so without the cap they requeue and fail forever.
+    if transient_retries >= TRANSIENT_RETRY_CAP:
         record_failure_event(
             operation="scheduler_retry_failed_enrichments",
             episode_uuid=episode_uuid,
@@ -203,7 +206,7 @@ async def retry_failed_enrichments(
     failed_retry_limit: int = 50,
 ) -> dict[str, object]:
     now = datetime.now(timezone.utc)
-    counts: dict[str, int] = dict(requeued=0, terminal=0, waiting=0, exhausted=0)
+    counts: dict[str, int] = dict(requeued=0, terminal=0, waiting=0, exhausted=0, errors=0)
     candidates = await asyncio.to_thread(
         graph_adapter.fetch_failed_episode_retry_candidates, limit=failed_retry_limit
     )
@@ -211,7 +214,12 @@ async def retry_failed_enrichments(
     # Adapters without the method (older fakes) keep the pre-#925 behaviour.
     park = getattr(graph_adapter, "park_failed_episode_retry", None)
     for row in candidates:
-        action = await retry_process_candidate(graph_adapter, ingest_service, row, max_attempts, now)
+        try:
+            action = await retry_process_candidate(graph_adapter, ingest_service, row, max_attempts, now)
+        except Exception:  # one bad row must not stop the rest of the pass
+            logger.warning("Retry candidate %s failed", row.get("uuid"), exc_info=True)
+            counts["errors"] += 1
+            continue
         if action in counts:
             counts[action] += 1
         # #925: park a row judged not retryable so it stops filling the candidate window and

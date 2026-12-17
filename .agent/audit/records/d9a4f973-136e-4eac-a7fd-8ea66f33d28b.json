@@ -1,0 +1,318 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.3 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "f5711615ece683d6cf993308215b9c6874fc871b",
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py"
+      },
+      {
+        "blob": "b0a452e398c0c3bec9ab1e1e3451f96b6548ae98",
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py"
+      },
+      {
+        "blob": "f7c69404ff88b7a44ff9da0c94dbcb814b130fa5",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "8724fd4f96c6f5a355b4fe2ad1fe10176b1819b0",
+        "path": "src/menhir/services/enrichment_failures.py"
+      },
+      {
+        "blob": "7e010bca610875fd312521070cf7d377f55e005e",
+        "path": "src/menhir/services/enrichment_steps_failure.py"
+      },
+      {
+        "blob": "9c6e28a529c317bc04290695031b1902cc3ec6ef",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "e61631401f4c3f70a1d04ef785fd5c39eb7c2ba5",
+        "path": "src/menhir/services/scheduler_protocols.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "afb179ccb241bd11b73984a8245112740b151329",
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py"
+      },
+      {
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4",
+        "path": "src/menhir/services/scheduler_tasks_core.py"
+      },
+      {
+        "blob": "d50c30854dfed7497f8427ebcda3c0710db54ceb",
+        "path": "src/menhir/services/scheduler_tasks_queue.py"
+      },
+      {
+        "blob": "46415b62e7c7cd22a362d61962dcbfcdc6fdbb49",
+        "path": "tests/infrastructure/test_provider_402_billing.py"
+      },
+      {
+        "blob": "0d15569f84bcbc019d934d525154ae3c3f0b340f",
+        "path": "tests/infrastructure/test_provider_402_transient.py"
+      },
+      {
+        "blob": "51178ca32d2cd57aec95d4cf59ab0c7a0594f9af",
+        "path": "tests/infrastructure/test_provider_quota_exhaustion.py"
+      },
+      {
+        "blob": "226450dcf6ae51477384c23cfb41257a906c4c1a",
+        "path": "tests/test_1007_retry_parking_recheck.py"
+      },
+      {
+        "blob": "6c2511cee1630934f87077f40091971b685f281a",
+        "path": "tests/test_925_failed_retry_parking.py"
+      },
+      {
+        "blob": "76d98378448900ae4c42aec62525a5cdcbd72c07",
+        "path": "tests/test_budget_refusal_disposition.py"
+      },
+      {
+        "blob": "87d715c37a1ebf0d0652ada58a04d61a2778ed36",
+        "path": "tests/test_cf251_session_budget_refusal_is_retryable.py"
+      },
+      {
+        "blob": "13b19453b07237634c6f708fa8235f3a396b3016",
+        "path": "tests/test_cf307_wrapped_rate_limit_retryable.py"
+      },
+      {
+        "blob": "f8d0e39dbd8e613aa723c5b1c708ec19b2c59421",
+        "path": "tests/test_enrichment_failures.py"
+      },
+      {
+        "blob": "074607141b26e2cc9a949a71c038a6bbdfbbc474",
+        "path": "tests/test_queue_health_surfacing.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/scheduler_tasks_structure.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_provider_402_billing.py tests/infrastructure/test_provider_402_transient.py tests/infrastructure/test_provider_quota_exhaustion.py tests/test_1007_retry_parking_recheck.py tests/test_925_failed_retry_parking.py tests/test_budget_refusal_disposition.py tests/test_cf251_session_budget_refusal_is_retryable.py tests/test_cf307_wrapped_rate_limit_retryable.py tests/test_enrichment_failures.py tests/test_queue_health_surfacing.py (113 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repros: classify_enrichment_failure(None, error_type='EnrichmentDeadlineExceeded')=='retryable'; classify('429 billing_hard_limit_reached')=='retryable'",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "77c7e426854aa8b4d25b256f0177d8a715385353c39a24ba047a73d8c6ec3219"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A15",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F01",
+      "status": "open",
+      "summary": "observe_queue_health truncates at 25 distinct raw processing_error strings before classification (fetch_failed_error_signatures limit=25), silently undercounting budget/deadline backlogs and suppressing STUCK ENRICHMENT BACKLOG warnings (scheduler_tasks_queue.py:97-143, episode_lifecycle_evidence.py:427-436)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F02",
+      "status": "open",
+      "summary": "fetch_failed_error_signatures omits BOTH EPISODE_NOT_ERASED and EPISODE_NOT_MARKED, counting erased/marked episodes in health metrics and logging up to 200 chars of their error text (episode_lifecycle_evidence.py:427-436)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F03",
+      "status": "open",
+      "summary": "retry_process_candidate only enforces TRANSIENT_RETRY_CAP when classification == 'retryable', bypassing the cap for completed_link and context_window_mismatch rows and enabling an infinite requeue/fail loop (scheduler_tasks_conflicts.py:85-87,151-169)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F04",
+      "status": "open",
+      "summary": "retry_failed_enrichments skips parking when row.get('processing_completed_at') is None (even though _FAILED_AT coalesces started/queued/created_at), leaving NULL-timestamp rows in tier 0 forever; also lacks per-candidate exception isolation (scheduler_tasks_conflicts.py:213-227)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F05",
+      "status": "open",
+      "summary": "classify_enrichment_failure(None, error_type=...) short-circuits to 'retryable' before checking error_type (reproduced offline for EnrichmentDeadlineExceeded and LlmBudgetExceeded, violating I1/I5) (enrichment_failures.py:176-177)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F06",
+      "status": "open",
+      "summary": "Per-job LlmBudgetExceeded with a transient 402 in __context__ is misclassified as 'retryable' (find_transient_payment_refusal precedes is_budget_refusal) (enrichment_failures.py:208-227)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F07",
+      "status": "open",
+      "summary": "Persisted billing-state errors ('billing_hard_limit_reached', 'credit_balance_*') without QUOTA_REASON_CODE/insufficient_quota fall through to 'retryable' (reproduced offline: '429 billing_hard_limit_reached' -> 'retryable', violating I2) (enrichment_failures.py:198-204)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F08",
+      "status": "open",
+      "summary": "Split-brain classification for processing_error=NULL ('retryable' in retry poller vs 'manual_review' via '(no error recorded)' in observe_queue_health); observe_queue_health also misreports recoverable context-window errors as permanent and exhausted retryables as healthy."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F09",
+      "status": "open",
+      "summary": "Sync mark_episode_failed and SQLite telemetry calls on async event-loop paths (enrichment_steps_failure.py:86-152, scheduler_tasks_conflicts.py:114-180; #1271); openai_rate_limit.py:514 call_soon_threadsafe can raise RuntimeError on closed loop and retry_after_seconds accepts float('inf')."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F10",
+      "status": "open",
+      "summary": "compute_failed_retry_delay_s (scheduler_tasks_queue.py:33-35) has no upper cap on exponential backoff; broad 'refused'/'connection' substrings in _RETRYABLE_ERROR_MARKERS can burn 20 retries on deterministic errors."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b/F11",
+      "status": "open",
+      "summary": "Zero unit tests in S1.2.3 for I5 (EnrichmentDeadlineExceeded), I3 (handle_enrichment_failure), SelfSubjectEndpointCollisionError, compute_failed_retry_delay_s, recover_stale_leases, or >25 error signatures."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.3 at 71908833.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.3",
+  "unknowns": [
+    "EPISODE_RETRY_FIELDS DateTime vs string formatting parity in cypher.py (outside S1.2.3)."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "classify_enrichment_failure(None, error_type=...) short-circuit; transient 402 precedence over LlmBudgetExceeded; persisted billing markers; TRANSIENT_RETRY_CAP bypass; NULL processing_completed_at unparkable.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I4/I5 violated on edge cases (reproduced offline).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Sync graph/SQLite I/O on async paths (#1271); RateLimitBackoffClock shutdown race; unlocked _job_llm_call_counts.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Infinite requeue/fail loop at TRANSIENT_RETRY_CAP; NULL processing_completed_at starvation; no per-candidate try/except in retry_failed_enrichments.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Erased/marked episode processing_error logged by observe_queue_health; raw top_error logged globally without redaction.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "_FAILED_AT vs processing_completed_at mismatch; scheduler_tasks.__all__ exports 'annotations' and stdlib modules.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Bare assert runtime guards in maintenance_scheduler_jobs.py.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Unbounded exponential backoff in compute_failed_retry_delay_s; overly broad 'refused'/'connection' retryable markers.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero tests for I5 deadline, I3 handle_enrichment_failure, compute_failed_retry_delay_s, recover_stale_leases, >25 error signatures.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Hardcoded ('terminal', 'manual_review') instead of _NEVER_RETRIED_CLASSIFICATIONS; polluted __all__.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Contradictory comments in enrichment_failures.py:60-73 and scheduler_tasks_conflicts.py:85-87.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Stuck FAILED episodes go unreported when >25 distinct errors exist or retryables exhaust caps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "observe_queue_health >25 truncation, NULL split-brain, dropped 'skipped' count, 'OpenAI 429' log on 402.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "fetch_failed_error_signatures omits EPISODE_NOT_ERASED and EPISODE_NOT_MARKED.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Global failed_retry_limit=50 / limit=25 allows single-tenant starvation; raw error text logged globally.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

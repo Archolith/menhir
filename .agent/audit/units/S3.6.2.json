@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "id": "S3.6.2",
+  "title": "Authority lane gating and freshness demotion",
+  "responsibility": "Decide when a scalar View verdict is served in recall and whether it leads or stays advisory: the lane switch, same-slot freshness demotion, and the lead/advisory flags on each verdict.",
+  "parent": "S3.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/config/authority_gates.py",
+    "src/menhir/domain/scalar_view_freshness.py"
+  ],
+  "watches": [
+    "src/menhir/cli/bootstrap.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/domain/scalar_view_authority.py",
+    "src/menhir/domain/stale_lead.py",
+    "src/menhir/infrastructure/scalar_view_repository.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/services/recall_pipeline_core.py",
+    "src/menhir/services/recall_pipeline_notes.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/scalar_state_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/config/authority_gates.py#scalar_view_authority_effective",
+    "src/menhir/domain/scalar_view_freshness.py#newer_unfolded_evidence",
+    "src/menhir/services/recall_pipeline_run.py#_run_recall"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_18_opt_out.py",
+    "tests/test_approximate_recall_listing.py",
+    "tests/test_assertion_operations_fail_closed.py",
+    "tests/test_authority_requires_lane.py",
+    "tests/test_counting_recall_authority_only.py",
+    "tests/test_issue_923_922_recall_degradation.py",
+    "tests/test_scalar_view_freshness.py",
+    "tests/test_stale_lead_demotion.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Authority is served only while the scalar-state lane is enabled, so a frozen View never leads."
+    },
+    {
+      "id": "I2",
+      "text": "Only a same-slot occurrence strictly newer than the verdict's valid_at demotes it; a missing or unparseable time never demotes."
+    },
+    {
+      "id": "I3",
+      "text": "A counted View never leads, and a previous-value intent never lets the current View lead."
+    },
+    {
+      "id": "I4",
+      "text": "The lane commits in two stages: a failure restores the pre-lane candidates and authority layer, leaves recall otherwise unchanged and adds a note."
+    },
+    {
+      "id": "I5",
+      "text": "Scalar-history verdicts are never authority."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

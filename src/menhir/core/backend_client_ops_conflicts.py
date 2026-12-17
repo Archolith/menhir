@@ -81,11 +81,14 @@ class BackendConflictQueueMixin:
         )
 
     async def fetch_episode_processing(
-        self, episode_uuid: str
+        self, episode_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
-        return await self._request(
-            "fetch_episode_processing", {"episode_uuid": episode_uuid}
-        )
+        # ``namespace`` is sent only when set: absent means the explicit unscoped call, and the
+        # server forces a pinned client's own namespace over whatever is sent.
+        body: dict[str, Any] = {"episode_uuid": episode_uuid}
+        if namespace is not None:
+            body["namespace"] = namespace
+        return await self._request("fetch_episode_processing", body)
 
     async def list_episode_processing(
         self, *, states: list[str] | None = None, limit: int = 25,
@@ -102,22 +105,22 @@ class BackendConflictQueueMixin:
     async def get_failed_enrichment_count(self) -> int:
         return int(await self._request("get_failed_enrichment_count"))
 
-    async def force_reset_failed_episode(self, episode_uuid: str) -> bool:
-        return bool(
-            await self._request(
-                "force_reset_failed_episode", {"episode_uuid": episode_uuid}
-            )
-        )
+    async def force_reset_failed_episode(
+        self, episode_uuid: str, *, namespace: str | None = None
+    ) -> bool:
+        body: dict[str, Any] = {"episode_uuid": episode_uuid}
+        if namespace is not None:
+            body["namespace"] = namespace
+        return bool(await self._request("force_reset_failed_episode", body))
 
     async def force_release_episode_lease(
-        self, episode_uuid: str, *, max_attempts: int | None = None
+        self, episode_uuid: str, *, max_attempts: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
-        return bool(
-            await self._request(
-                "force_release_episode_lease",
-                {"episode_uuid": episode_uuid, "max_attempts": max_attempts},
-            )
-        )
+        body: dict[str, Any] = {"episode_uuid": episode_uuid, "max_attempts": max_attempts}
+        if namespace is not None:
+            body["namespace"] = namespace
+        return bool(await self._request("force_release_episode_lease", body))
 
     async def fetch_stale_enriching_episodes(
         self, limit: int = 25

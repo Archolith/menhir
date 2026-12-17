@@ -211,7 +211,7 @@ def test_non_base64_is_refused(receiver: StagingReceiver) -> None:
     with pytest.raises(ReceiveError) as excinfo:
         receiver.put_chunk(
             upload_id=record.upload_id, principal="alice", index=0,
-            data_b64="not base64 !!", declared_len=8, digest=sha256_hex(b"x"),
+            data_b64="not base64!!", declared_len=8, digest=sha256_hex(b"x"),
         )
 
     assert excinfo.value.code == ERR_CHUNK_ENCODING

@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "id": "S3.6.1",
+  "title": "Current scalar authority",
+  "responsibility": "Decide whether a current scalar_state View may suppress an older overlapping fact for a current-state query, failing advisory when any gate is unproven.",
+  "parent": "S3.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/scalar_view_authority.py",
+    "src/menhir/domain/scalar_view_suppression.py",
+    "src/menhir/domain/temporal_intent.py",
+    "src/menhir/domain/temporal_lexicon.py"
+  ],
+  "watches": [
+    "src/menhir/cli/bootstrap.py",
+    "src/menhir/config/feature_flags.py",
+    "src/menhir/config/settings_model.py",
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/domain/facet_derivation.py",
+    "src/menhir/domain/scalar_state_fold.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/typed_assertion_models.py",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/recall_support_adjacency.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/scalar_state_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scalar_view_authority.py#decide_view_authority",
+    "src/menhir/domain/scalar_view_suppression.py#plan_view_suppression",
+    "src/menhir/domain/scalar_view_suppression.py#authority_query_intent",
+    "src/menhir/domain/temporal_intent.py#classify_temporal_intent",
+    "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._plan_view_authority_suppression",
+    "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance"
+  ],
+  "tests": [
+    "tests/domain/test_cf58_shared_temporal_lexicon.py",
+    "tests/domain/test_temporal_intent.py",
+    "tests/infrastructure/test_falkor_operation_matrix_parity.py",
+    "tests/test_authority_requires_lane.py",
+    "tests/test_counting_recall_authority_only.py",
+    "tests/test_history_intent_current_advisory.py",
+    "tests/test_scalar_view_authority.py",
+    "tests/test_scalar_view_authority_phase_d.py",
+    "tests/test_scalar_view_suppression.py",
+    "tests/test_scalar_view_suppression_provenance_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only a current-state query can suppress a fact; historical, previous-value, comparison and ambiguous intents stay advisory."
+    },
+    {
+      "id": "I2",
+      "text": "Suppression requires the same resolved subject, an exact slot match, a grounded evidence tier, exactly one view_current View, and a strictly older fact with a different value."
+    },
+    {
+      "id": "I3",
+      "text": "Any unproven gate yields an advisory outcome and recall behaviour is unchanged."
+    },
+    {
+      "id": "I4",
+      "text": "The authority decision is pure and side-effect-free: it computes a decision from materialised inputs and does not touch recall or storage."
+    },
+    {
+      "id": "I5",
+      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value."
+    },
+    {
+      "id": "I6",
+      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:99-120). Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
+    },
+    {
+      "id": "I7",
+      "text": "Suppression reads are scoped to the recall namespace. The planner takes the query's subject from the provenance row itself, so the subject gate in decide_view_authority only refuses a row with no subject; it does not compare the row with a subject resolved from the query text (src/menhir/domain/scalar_view_suppression.py:117-121, src/menhir/domain/scalar_view_authority.py:154-159)."
+    },
+    {
+      "id": "I8",
+      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:35-48)."
+    },
+    {
+      "id": "I9",
+      "text": "Suppression is provenance-linked only: a candidate is dropped solely when it is the source episode of a superseded predecessor whose slot has a current View; rows for absent candidates are ignored."
+    },
+    {
+      "id": "I10",
+      "text": "The shared temporal lexicon core feeds both classifiers; a change to one classifier's extras must not alter the other's."
+    },
+    {
+      "id": "I11",
+      "text": "A suppression-planning failure never breaks recall: candidates are left unchanged."
+    }
+  ],
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": [
+    {
+      "audit": "A01",
+      "reason": "Deferred beyond the pilot assignment; reachability of the authority gate through the recall_pipeline watch belongs to a later assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Pure function with no shared state in the owned module; concurrency belongs to the recall_pipeline watch."
+    },
+    {
+      "audit": "A05",
+      "reason": "The owned module is pure and side-effect-free; recovery belongs to callers and materialisation outside this unit."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of Views and assertions is upstream of the owned decision and belongs to a later assignment."
+    },
+    {
+      "audit": "A07",
+      "reason": "Subject and scope discrimination is checked as memory quality (A14) in the pilot; disclosure boundaries are revisited later."
+    },
+    {
+      "audit": "A08",
+      "reason": "Adapter and backend agreement is upstream materialisation, not the owned decision."
+    },
+    {
+      "audit": "A09",
+      "reason": "Setting-to-runtime wiring of the authority gate is a watch surface for a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for authority decisions inside recall exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Coupled recall surfaces stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented authority promises are checked through invariants (A03) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of advisory versus authoritative outcomes is revisited beyond the pilot."
+    }
+  ]
+}

@@ -1,0 +1,386 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a86236c355de73442a5d5d397143a6d0d3b01631",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "1698ea6327090353660e6043be6c058df417839f",
+        "path": "src/menhir/config/settings_model_env.py"
+      },
+      {
+        "blob": "8900cf7be264d4746550b2aa29576fa27bb97f63",
+        "path": "src/menhir/config/settings_model_validation.py"
+      },
+      {
+        "blob": "6fdec1d425ac615469b59f447ef26871d74ff764",
+        "path": "src/menhir/infrastructure/anchored_time.py"
+      },
+      {
+        "blob": "f910c0c57831bfee8a4b7560144f8370a561a870",
+        "path": "src/menhir/infrastructure/anchored_time_calendar.py"
+      },
+      {
+        "blob": "7bbea8c4cfeefbfceb8e1ae3bad256e8c0ec86c9",
+        "path": "src/menhir/infrastructure/anchored_time_clause.py"
+      },
+      {
+        "blob": "83f040d5ca26753d5b3ae95741790ca9db04b7cb",
+        "path": "src/menhir/infrastructure/anchored_time_core.py"
+      },
+      {
+        "blob": "211541c623925b933421703d3b585bcca2279efa",
+        "path": "src/menhir/infrastructure/anchored_time_items.py"
+      },
+      {
+        "blob": "2c567bc25bfd6a768b98f57fce7009e45e231125",
+        "path": "src/menhir/infrastructure/anchored_time_placement.py"
+      },
+      {
+        "blob": "b4c4c165ca6d68cc52cc166cd9140edb269fc1cd",
+        "path": "src/menhir/infrastructure/anchored_time_planning.py"
+      },
+      {
+        "blob": "cf9873944f0610d8849d35b7dbdadd03149de678",
+        "path": "src/menhir/infrastructure/anchored_time_prompt.py"
+      },
+      {
+        "blob": "396fbc1f3dbb44b3472bbf88b9354415c864175d",
+        "path": "src/menhir/infrastructure/anchored_time_resolver.py"
+      },
+      {
+        "blob": "a464948273b09f26f2d9b2dd952bf5b14ae295b9",
+        "path": "src/menhir/infrastructure/anchored_time_since.py"
+      },
+      {
+        "blob": "c2ba697f498c804059f998ae15547e7c9012c67e",
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py"
+      },
+      {
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+      },
+      {
+        "blob": "53fe8736e84ab8f675a87fe6a492d89975f9775d",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py"
+      },
+      {
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py"
+      },
+      {
+        "blob": "2a5e5fdb2291adf2073a8e5266a65a1f1f26800b",
+        "path": "src/menhir/infrastructure/graphiti_prompt_fingerprints.py"
+      },
+      {
+        "blob": "dddb705b92c5c7ee659fb75ad501b26a9f1304ba",
+        "path": "src/menhir/services/graphiti_replay.py"
+      },
+      {
+        "blob": "9c88be965c2b85616237cfb23e9fee240bb25032",
+        "path": "tests/infrastructure/test_nested_backoff_deadline.py"
+      },
+      {
+        "blob": "58fd922cff9b8b7546fa3e358bb8f1ea864f1577",
+        "path": "tests/test_anchored_time_calendar.py"
+      },
+      {
+        "blob": "55a03595c89de80aabf6078f74f78507c106ae16",
+        "path": "tests/test_anchored_time_calendar_review.py"
+      },
+      {
+        "blob": "c5b1fd72317a8d3ff94b6f63447025cd820c8761",
+        "path": "tests/test_anchored_time_calendar_review_r2.py"
+      },
+      {
+        "blob": "e51eeb5a5837b5ac2b60217caa22356c26fb3334",
+        "path": "tests/test_anchored_time_detect_parse.py"
+      },
+      {
+        "blob": "705349bd2caec6b1f2fe3bb51abdc60cd083df7c",
+        "path": "tests/test_anchored_time_edge_copies.py"
+      },
+      {
+        "blob": "be7e80618d89bc4a7a94edefcc46d3ae782db1b5",
+        "path": "tests/test_anchored_time_expiry.py"
+      },
+      {
+        "blob": "5f7a828c0d86ad3637c1ecb1f4a9a562553a2e8e",
+        "path": "tests/test_anchored_time_flag_off.py"
+      },
+      {
+        "blob": "17b0b621e3910fd7ef8a28ead8abae89d346158f",
+        "path": "tests/test_anchored_time_guard.py"
+      },
+      {
+        "blob": "3f6489448cb51bd77615c4aad2de362a3433e327",
+        "path": "tests/test_anchored_time_holidays.py"
+      },
+      {
+        "blob": "3b2cc0eff8650f1c5f00342356921e9b9aa8cfcc",
+        "path": "tests/test_anchored_time_hook.py"
+      },
+      {
+        "blob": "9f5260c767c13e63bfa13380e61df18a7b81303a",
+        "path": "tests/test_anchored_time_item_isolation.py"
+      },
+      {
+        "blob": "c5c86d56f80df3350befeae32a22c30cef93f66d",
+        "path": "tests/test_anchored_time_overflow.py"
+      },
+      {
+        "blob": "8b2f1264d033f70e8e95b903ad279dcd6e57dfd5",
+        "path": "tests/test_anchored_time_overlay.py"
+      },
+      {
+        "blob": "b77ce0cea86374129e53330110462bc8bb0e4a87",
+        "path": "tests/test_anchored_time_replay.py"
+      },
+      {
+        "blob": "62296551452d6fc5e1b244c8a6a0631a667e5f9e",
+        "path": "tests/test_anchored_time_request_fingerprints.py"
+      },
+      {
+        "blob": "46f0c6b2287250c2625ee3638e2a07bbdac6d47b",
+        "path": "tests/test_anchored_time_state_start.py"
+      },
+      {
+        "blob": "a031effe5a9976b1e2d4130a6083f3ed8756c777",
+        "path": "tests/test_eval_anchored_time_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/anchored_time_attach.py",
+      "src/menhir/infrastructure/anchored_time_attach_client.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+      "src/menhir/services/occurrence_event_time.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_nested_backoff_deadline.py tests/test_anchored_time_calendar.py tests/test_anchored_time_calendar_review.py tests/test_anchored_time_calendar_review_r2.py tests/test_anchored_time_detect_parse.py tests/test_anchored_time_edge_copies.py tests/test_anchored_time_expiry.py tests/test_anchored_time_flag_off.py tests/test_anchored_time_guard.py tests/test_anchored_time_holidays.py tests/test_anchored_time_hook.py tests/test_anchored_time_item_isolation.py tests/test_anchored_time_overflow.py tests/test_anchored_time_overlay.py tests/test_anchored_time_replay.py tests/test_anchored_time_request_fingerprints.py tests/test_anchored_time_state_start.py tests/test_eval_anchored_time_live.py [520 passed, 5 skipped, 1 warning in 11.52s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "37ffcbd640fb10c17c4dc91238a82c76acefefe573903be558a84570139af399"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F01",
+      "status": "open",
+      "summary": "_season window covers only ref.year-6..+1, so count 8..10000 returns None (anchored_time_calendar.py:47-58,127-128) (src/menhir/infrastructure/anchored_time_calendar.py:47-58,127-128) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F02",
+      "status": "open",
+      "summary": "shared _NON_SCALAR placeholder list (anchored_time_core.py:283; items.py:72) (src/menhir/infrastructure/anchored_time_core.py:283) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F03",
+      "status": "open",
+      "summary": "documented surrogate cleaning skips unknown fields and missing_events (anchored_time_items.py:43-97) (src/menhir/infrastructure/anchored_time_items.py:43-47,48-75,96-97) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F04",
+      "status": "open",
+      "summary": "float date 2019.0 becomes \"2019.0\" (items.py:54-55) (src/menhir/infrastructure/anchored_time_items.py:54-55) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F05",
+      "status": "open",
+      "summary": "calendar count 0/negative coerced to 1 (calendar.py:102-116) (src/menhir/infrastructure/anchored_time_calendar.py:102-116) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F06",
+      "status": "open",
+      "summary": "plan \"this Christmas\" after the holiday returns the past date (placement.py:276-287) (src/menhir/infrastructure/anchored_time_placement.py:276-287) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F07",
+      "status": "open",
+      "summary": "anchored_time_planning.py:179-183 bool anchor passes isinstance(int) and yields anchor_ref (src/menhir/infrastructure/anchored_time_planning.py:179-183) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F08",
+      "status": "open",
+      "summary": "graphiti_extraction_policy_anchored_time.py:63-65 logger.exception logs traceback and message, against the lane's frames-only policy (src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py:63-65) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F09",
+      "status": "open",
+      "summary": "anchored_time_resolver.py:106,139,141 calls outside try can raise (src/menhir/infrastructure/anchored_time_resolver.py:100-111,139,141-147) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F10",
+      "status": "open",
+      "summary": "anchored_time_resolver.py:148-157 shallow _copy_items shares nested dicts with the cache (src/menhir/infrastructure/anchored_time_resolver.py:148-152,155-157) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F11",
+      "status": "open",
+      "summary": "graphiti_extraction_policy_anchored_time.py:85-97 duplicate _aware helper (src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py:85-97) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a27b7cff-772b-4116-8445-6a55125f72e2/F12",
+      "status": "open",
+      "summary": "anchored_time_planning.py:128-133 vs 209-210 docstring omits year_ambiguous (src/menhir/infrastructure/anchored_time_planning.py:128-133) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "a27b7cff-772b-4116-8445-6a55125f72e2",
+  "reviewed_at": "2026-12-16T06:37:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.3.2 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.3.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Pure functions in these files are re-exported by anchored_time.py:28-163 and consumed via compute/_place/parse_items/clause_guard; resolver/planning entry points are in other lanes' files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F04, F05, F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "_graphiti_dates returns date set in own/UTC/speech offsets and swallows out-of-range conversion (anchored_time_items.py:131-143); placement returns (window, ambiguity) consistently. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No settings construction in these files; constants such as PROMPT_VERSION (anchored_time_core.py:14) are consumed by the resolver in another lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is bounded: _MAX_AMOUNT/_MAX_COUNT (anchored_time_core.py:122-128), depth>3 (anchored_time_placement.py:133), 9-year explicit search (anchored_time_calendar.py:201), caches capped at 16/64. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.3.2-L1/L5, S2.3.2-L2/L3. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No erasure-marker reads in these pure files; reads feeding the model are in anchored_time_prompt.py/resolver (other lane).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace reads/writes in these pure files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "Future windows are only produced for plan kind via _explicit/_season/_holiday_anchored direction checks (anchored_time_calendar.py:66-68,178-181,200-209; anchored_time_placement.py:285-287); no \"current\" value is asserted here; lane claims dropped on verification: S2.3.2-L2/L3. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

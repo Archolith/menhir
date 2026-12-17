@@ -56,7 +56,27 @@ class PendingReadMixin:
             return []
         query = """
             MATCH (n:Entity) WHERE n.uuid IN $uuids
+            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+            OPTIONAL MATCH (q:Episodic)
+              WHERE q.resolved_episode_uuid = epi.uuid
+                AND q.evidence_projection_of IS NOT NULL
+                AND (
+                  (coalesce(q.namespace, q.group_id, '') IN ['', 'default']
+                   AND coalesce(epi.namespace, epi.group_id, '') IN ['', 'default'])
+                  OR coalesce(q.namespace, q.group_id, '') = coalesce(epi.namespace, epi.group_id, '')
+                )
+            WITH n, epi,
+                 coalesce(epi.evidence_projection_of, q.evidence_projection_of) AS projection_turn_id
+            OPTIONAL MATCH (t:TurnEvidence {turn_id: projection_turn_id})
             WITH n,
+                 collect(CASE
+                   WHEN projection_turn_id IS NOT NULL
+                        AND (t IS NULL
+                             OR replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted')
+                   THEN 'agent_quoted'
+                   ELSE epi.source
+                 END) AS episode_sources
+            WITH n, episode_sources,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -71,7 +91,8 @@ class PendingReadMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            WITH n, _fe, episode_sources,
+                 [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
@@ -80,7 +101,7 @@ class PendingReadMixin:
                      WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type
                        AND $wa_label IN labels(wa)
@@ -185,18 +206,25 @@ class PendingReadMixin:
         )
         return [dict(row) for row in rows]
 
-    def fetch_node_receipts(self, node_uuid: str) -> dict[str, object] | None:
+    def fetch_node_receipts(
+        self, node_uuid: str, namespace: str | None = None
+    ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        query = """
-            MATCH (n:Entity {uuid: $uuid})
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        query = f"""
+            MATCH (n:Entity {{uuid: $uuid}})
+            WHERE {tenant_scope_cypher("n")}
             OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+              WHERE {tenant_scope_cypher("epi")}
             OPTIONAL MATCH (receipt:Episodic)
               WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
+                AND {tenant_scope_cypher("receipt")}
             WITH n,
                  [ e IN collect(
                      CASE WHEN epi IS NULL THEN null ELSE
-                       {uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}
+                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
+                        created_at: epi.created_at, episode_id: receipt.uuid}}
                      END
                    ) WHERE e IS NOT NULL ] AS episodes
             RETURN n.uuid AS uuid,
@@ -205,7 +233,7 @@ class PendingReadMixin:
                    episodes,
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
-                     | {kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]} ] AS evidence,
+                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
         """
@@ -216,6 +244,7 @@ class PendingReadMixin:
                 "supported_by_type": "SUPPORTED_BY",
                 "evidence_kind_key": "kind",
                 "evidence_ref_key": "ref",
+                **tenant_scope_params(namespace),
             },
         )
         return dict(rows[0]) if rows else None

@@ -1,0 +1,233 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3663210b9b858b7ab931fabc92b6321bc37c33c3",
+        "path": "src/menhir/api/mcp_remote.py"
+      },
+      {
+        "blob": "ae01742f8e860d352f0493f9db41c954d526267f",
+        "path": "src/menhir/cli/__init__.py"
+      },
+      {
+        "blob": "caec0d1210293b69cc9cb7bd5df549b57faaf3ed",
+        "path": "src/menhir/cli/tool_usage.py"
+      },
+      {
+        "blob": "5c94d4a82a2c4caa1f2b61748b7bd182521903bd",
+        "path": "src/menhir/infrastructure/telemetry/tool_usage_query.py"
+      },
+      {
+        "blob": "cfec1f3b2fc9808acc0ca8a86c27a04e931790c1",
+        "path": "tests/test_cli_tool_usage.py"
+      },
+      {
+        "blob": "44e4e3c7873835aa79f25625af3b64647949f945",
+        "path": "tests/test_cli_tool_usage_followups.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cli_tool_usage.py tests/test_cli_tool_usage_followups.py [38 passed, 1 skipped, 1 warning in 4.37s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1ebe95955c352131eca917fd8ce24da8db6657e2a8ec48712ef9395f6b0e7c42"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F01",
+      "status": "open",
+      "summary": "window filter has no upper bound and compares strings (tool_usage_query.py:70) (src/menhir/infrastructure/telemetry/tool_usage_query.py:70) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F02",
+      "status": "open",
+      "summary": "whole window fetched, per-group latency lists (tool_usage_query.py:60-91) (src/menhir/infrastructure/telemetry/tool_usage_query.py:44,60-91) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F03",
+      "status": "open",
+      "summary": "non-numeric duration_ms / NULL operation give a traceback (query:91, tool_usage.py:151) (src/menhir/cli/tool_usage.py:151-154; src/menhir/infrastructure/telemetry/tool_usage_query.py:91; src/menhir/cli/tool_usage.py:180-184) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F04",
+      "status": "open",
+      "summary": "unparseable/offset oldest silently drops caveat; docstring \"as UTC\" inaccurate (tool_usage.py:47-67) (src/menhir/cli/tool_usage.py:47-67; src/menhir/infrastructure/telemetry/tool_usage_query.py:33) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F05",
+      "status": "open",
+      "summary": "test gaps (invalid --by, p50 value, future rows) (tests/test_cli_tool_usage.py; tests/test_cli_tool_usage_followups.py (whole files)) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F06",
+      "status": "open",
+      "summary": "uses another module's private _percentile (query:104) (src/menhir/infrastructure/telemetry/tool_usage_query.py:104) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F07",
+      "status": "open",
+      "summary": "two connections, no single snapshot (src/menhir/cli/tool_usage.py:149-150) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F08",
+      "status": "open",
+      "summary": "success=1 with denied/timeout stage counts as ok; docstring says otherwise (query:82-89) (src/menhir/infrastructure/telemetry/tool_usage_query.py:50-53,82-89) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "b611bb09-99d3-4bd3-be0a-bcc0234376a2/F09",
+      "status": "open",
+      "summary": "client_name key present only under --by client (src/menhir/infrastructure/telemetry/tool_usage_query.py:96-97; src/menhir/cli/tool_usage.py:70-81,179) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b611bb09-99d3-4bd3-be0a-bcc0234376a2",
+  "reviewed_at": "2026-12-16T14:25:20Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.10 at c49df407. Lanes (S6.3.10; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.10",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Registered as `tool-usage` in `src/menhir/cli/__init__.py:66`; catalog from `production_tool_catalog()` (`mcp_remote.py:50-52`) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Kind+registration gate at `tool_usage.py:161-162` prevents non-tool rows named like tools from counting; tested in followups No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Read-only `mode=ro` opens (`tool_usage_query.py:21,31,58`); missing/locked/corrupt DB exits 1 with no writes attempted No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Query selects only operation/kind/client_name/stage/duration/started_at (`tool_usage_query.py:62-68`); no payload_preview or memory text read No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F08, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`telemetry_db_path()` env wiring and catalog exercised end-to-end via CliRunner tests against a real store No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory text, payload preview, or recall/export path is read; only aggregate counts leave the DB No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Local operator CLI over the single telemetry sidecar; query reads no namespace-scoped memory nodes and writes nothing No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
+}

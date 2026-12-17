@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter, PolicyStampResult
 
@@ -34,7 +35,7 @@ class _StubNeo4jRepository:
                 if query.startswith("MERGE (f:EvidenceNamespaceFence"):
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
-                    return [{"epoch": 0, "erasing_ops": 0, "marked": []}]
+                    return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
                 return stub.execute(query, params)
 
         return work(_Tx())
@@ -104,57 +105,70 @@ def test_stamp_ingest_metadata_skips_empty_batches() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.unit
 def test_count_namespace_includes_namespace_keyed_episode_lifecycle_rows() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"total": 3}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.count_namespace("eval-ns", namespace="eval-ns") == 3
     query = neo4j.calls[0]["query"]
-    assert "(n:Episodic AND n.namespace = $namespace)" in query
+    assert "(n:Episodic AND" in query
+    assert "coalesce(n.namespace, n.group_id, '')" in query
+    assert "$namespace_key" in query
     assert neo4j.calls[0]["params"] == {
         "group_id": "eval-ns",
         "namespace": "eval-ns",
+        "namespace_key": "eval-ns",
     }
 
 
 @pytest.mark.unit
 def test_count_namespace_counts_durable_event_log_in_namespace() -> None:
-    # The namespace blast radius must include the durable event log: every :TypedEventAssertion in
-    # the namespace and every :TypedEventAssertionHead that HAS_VERSION to an event assertion in the
-    # namespace. :EventConsolidationWatermark is already caught by group_id (namespace == group_id).
     neo4j = _StubNeo4jRepository(responses=[[{"total": 5}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.count_namespace("eval-ns", namespace="eval-ns") == 5
     query = neo4j.calls[0]["query"]
-    assert "(n:TypedEventAssertion AND n.namespace = $namespace)" in query
+    assert "(n:TypedEventAssertion AND" in query
     assert "(n:TypedEventAssertionHead AND EXISTS {" in query
-    assert "MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion) WHERE ev.namespace = $namespace" in query
+    assert "MATCH (n)-[:HAS_VERSION]->(ev:TypedEventAssertion)" in query
+    assert "ev.namespace" in query and "$namespace_key" in query
+    assert "ev2.namespace" in query and "<> $namespace_key" in query
+
+
+_CLEAN_PROBE: dict[str, object] = {
+    "structural": False,
+    "is_view": False,
+    "evidence_projection": False,
+    "erased": False,
+    "retired": False,
+    "role": "unknown",
+}
 
 
 @pytest.mark.unit
 def test_flag_memory_returns_true_when_a_node_is_updated() -> None:
-    # Step 4 added a structural-guard query before the flag query.
-    # First response = empty (not a structural node), second = flag result.
-    neo4j = _StubNeo4jRepository(responses=[[], [{"nodes_updated": 1}]])
+    # The flag is a read-only probe over the episode pair, then one guarded write.
+    neo4j = _StubNeo4jRepository(responses=[[dict(_CLEAN_PROBE)], [{"nodes_updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     result = adapter.flag_memory("entity-123")
 
     assert result is True
-    # First call is the structural guard; second is the flag SET.
     assert neo4j.calls[0]["params"] == {"node_uuid": "entity-123"}
     assert "structure_role" in neo4j.calls[0]["query"]
     assert "'directory:'" in neo4j.calls[0]["query"]
     assert neo4j.calls[1]["params"] == {"node_uuid": "entity-123"}
-    assert "SET n.user_flagged = true" in neo4j.calls[1]["query"]
-    assert "n.bootstrap_scope = n.bootstrap_scope" in neo4j.calls[1]["query"]
+    # Same property as before, against the pair write (x iterates the twins): the flag is set
+    # and an unspecified scope leaves the stored bootstrap_scope untouched.
+    assert "SET x.user_flagged = true" in neo4j.calls[1]["query"]
+    assert "bootstrap_scope" not in neo4j.calls[1]["query"]
 
 
 @pytest.mark.unit
 def test_flag_memory_rejects_unmarked_legacy_structural_node() -> None:
     neo4j = _StubNeo4jRepository(
-        responses=[[{"role": "legacy_project_scan"}]]
+        responses=[[{**_CLEAN_PROBE, "structural": True, "role": "legacy_project_scan"}]]
     )
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
@@ -174,13 +188,14 @@ def test_unflag_memory_returns_true_when_a_node_is_updated() -> None:
 
     assert result is True
     assert neo4j.calls[0]["params"] == {"node_uuid": "entity-123"}
-    assert "SET n.user_flagged = false" in neo4j.calls[0]["query"]
-    assert "n.bootstrap_scope = null" in neo4j.calls[0]["query"]
+    # Same property against the pair write: every twin (x) is unflagged and its scope cleared.
+    assert "SET x.user_flagged = false" in neo4j.calls[0]["query"]
+    assert "x.bootstrap_scope = null" in neo4j.calls[0]["query"]
 
 
 @pytest.mark.unit
 def test_flag_memory_sets_explicit_workspace_bootstrap_scope() -> None:
-    neo4j = _StubNeo4jRepository(responses=[[], [{"nodes_updated": 1}]])
+    neo4j = _StubNeo4jRepository(responses=[[dict(_CLEAN_PROBE)], [{"nodes_updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.flag_memory(
@@ -190,7 +205,7 @@ def test_flag_memory_sets_explicit_workspace_bootstrap_scope() -> None:
         "node_uuid": "entity-123",
         "bootstrap_scope": "workspace:archolith",
     }
-    assert "n.bootstrap_scope = $bootstrap_scope" in neo4j.calls[1]["query"]
+    assert "x.bootstrap_scope = $bootstrap_scope" in neo4j.calls[1]["query"]
 
 
 @pytest.mark.unit
@@ -401,10 +416,10 @@ def test_fetch_recent_memories_excludes_structure_and_scopes_namespace() -> None
     assert "'directory:'" in query
     assert "'file:'" in query
     assert "'project:'" in query
-    assert "coalesce(n.namespace, 'default') = $namespace" in query
+    assert tenant_scope_cypher("n") in query
     assert neo4j.calls[0]["params"] == {
         "limit": 4,
-        "namespace": "archolith",
+        **tenant_scope_params("archolith"),
     }
 
 
@@ -636,6 +651,7 @@ def test_linked_twin_artifact_returns_the_linked_twin_set() -> None:
         "resolved_episode_uuid": "episode-existing-1",
         "entity_uuids": ["entity-1", "entity-2"],
         "edge_uuids": ["edge-1"],
+        "episodic_edge_uuids": [],
         "namespace": "ns-1",
         "fence_namespace_key": "ns-1",
         "extraction_outcome": "extracted",

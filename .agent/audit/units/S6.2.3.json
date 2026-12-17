@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "id": "S6.2.3",
+  "title": "Embedded OAuth 2.1 authorization-server flows",
+  "responsibility": "Run registration, consent, code issuance, token exchange and AS metadata for public PKCE clients.",
+  "parent": "S6.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/oauth_as_metadata.py",
+    "src/menhir/api/oauth_as_register.py",
+    "src/menhir/api/oauth_authorize.py",
+    "src/menhir/api/oauth_authorize_clients.py",
+    "src/menhir/api/oauth_authorize_http.py",
+    "src/menhir/api/oauth_authorize_issuance.py",
+    "src/menhir/api/oauth_authorize_pages.py",
+    "src/menhir/api/oauth_authorize_session.py",
+    "src/menhir/api/oauth_authorize_settings.py",
+    "src/menhir/api/oauth_authorize_tokens.py",
+    "src/menhir/api/oauth_metadata.py",
+    "src/menhir/api/oauth_rate_limit.py",
+    "src/menhir/api/oauth_token.py"
+  ],
+  "watches": [
+    "src/menhir/api/auth_code_store.py",
+    "src/menhir/api/client_policy.py",
+    "src/menhir/api/oauth_client_store.py",
+    "src/menhir/api/oauth_keys.py",
+    "src/menhir/api/oauth_refresh_store.py",
+    "src/menhir/api/server_support.py",
+    "src/menhir/config/oauth.py",
+    "src/menhir/config/settings_model_validation.py",
+    "src/menhir/infrastructure/paths.py"
+  ],
+  "entry_points": [
+    "src/menhir/api/oauth_authorize.py#authorize_get",
+    "src/menhir/api/oauth_authorize.py#authorize_post",
+    "src/menhir/api/oauth_as_register.py#register_client",
+    "src/menhir/api/oauth_token.py#token",
+    "src/menhir/api/oauth_as_metadata.py#oauth_authorization_server_metadata",
+    "src/menhir/api/oauth_metadata.py#oauth_protected_resource_metadata",
+    "src/menhir/api/oauth_rate_limit.py#FixedWindowLimiter.allow"
+  ],
+  "tests": [
+    "tests/test_oauth_authorize.py",
+    "tests/test_oauth_consent_session.py",
+    "tests/test_oauth_as_consent_secret.py",
+    "tests/test_oauth_as_register.py",
+    "tests/test_oauth_token.py",
+    "tests/test_oauth_token_refusal_logging.py",
+    "tests/test_oauth_as_metadata.py",
+    "tests/test_oauth_metadata.py",
+    "tests/test_oauth_cimd.py",
+    "tests/test_oauth_rate_limit.py",
+    "tests/test_oauth_as_e2e.py",
+    "tests/test_oauth_as_self_wiring.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An unknown client or a redirect URI that does not exactly match a registered one never redirects; the client gets a direct error page."
+    },
+    {
+      "id": "I2",
+      "text": "Consent approval requires the operator key compared in constant time and a signed consent token with a single-use jti, bound to the exact request parameters."
+    },
+    {
+      "id": "I3",
+      "text": "Registered and imported clients are public: no client secret is stored (empty secret hash), and PKCE S256 is required at authorize and the verifier is required at token exchange."
+    },
+    {
+      "id": "I4",
+      "text": "Under production policy, authorization and token exchange check the client and scopes against the client policy before a code or token is issued."
+    },
+    {
+      "id": "I5",
+      "text": "Token-refusal logging redacts code, refresh token and code_verifier values."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

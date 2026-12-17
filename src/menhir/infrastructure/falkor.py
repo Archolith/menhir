@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
+from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
@@ -113,12 +114,15 @@ class NamespaceFenceLocks:
             return [self._locks.setdefault(key, Lock()) for key in ordered_keys]
 
     @contextmanager
-    def hold(self, keys: Iterable[str | None]) -> Iterator[tuple[str, ...]]:
+    def hold(self, keys: Iterable[str | None], *, deadline: float | None = None) -> Iterator[tuple[str, ...]]:
         ordered = self.normalize_keys(keys)
         acquired: list[Lock] = []
         try:
             for lock in self._locks_for(ordered):
-                lock.acquire()
+                if deadline is None:
+                    lock.acquire()
+                elif not lock.acquire(timeout=max(0.0, deadline - monotonic())):
+                    raise TimeoutError("Falkor fence deadline expired")
                 acquired.append(lock)
             yield ordered
         finally:
@@ -242,8 +246,10 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
             if fence is None:
                 return await func(self, *args, **kwargs)
             claim = fence.claim
-            namespace_key = str(getattr(claim, "namespace_key", "") or "").strip() or "default"
             episode_uuid = _extract_fence_episode_uuid(fence, kwargs)
+            from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
+
+            namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
             async with repo.fence_locks.hold_async([namespace_key]):
                 try:
                     return await func(self, *args, **kwargs)
@@ -619,6 +625,7 @@ class FalkorLiteRepository:
             StructureNameOwned,
             _name_owner_message,
             raise_if_stale_observation,
+            raise_if_structure_renamed,
             structure_name_owners,
         )
 
@@ -633,6 +640,7 @@ class FalkorLiteRepository:
                 raise StructureNameOwned(
                     _name_owner_message(str(scan.name), claim.project_id, owners)
                 )
+            raise_if_structure_renamed(self, str(scan.name), claim.project_id)
             if observation_at is not None:
                 raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")

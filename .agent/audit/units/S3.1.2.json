@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "S3.1.2",
+  "title": "Facet candidate lane and rank fusion (opt-in shadow slice)",
+  "responsibility": "Own the opt-in FACET candidate lane and its rank fusion: facet-overlap generation plus meet-point convergence over the recall pool, one bulk facet prefetch, weighted RRF fusion with VECTOR admission, and fail-safe retention of base ranking. Facet derivation and the graph-reader contract are watched, not owned.",
+  "parent": "S3.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/facets.py",
+    "src/menhir/domain/facet_candidate_source.py",
+    "src/menhir/infrastructure/facet_graph_reader.py",
+    "src/menhir/services/hybrid_retrieval.py"
+  ],
+  "watches": [
+    "src/menhir/domain/facet_derivation.py",
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/domain/retrieval_trace_models.py",
+    "src/menhir/domain/temporal_lexicon.py",
+    "src/menhir/domain/temporal_lens.py",
+    "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+    "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/scoring_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/facet_candidate_source.py#FacetCandidateSource.contribute",
+    "src/menhir/infrastructure/facet_graph_reader.py#Neo4jFacetGraphReader.fetch_facet_inputs",
+    "src/menhir/services/hybrid_retrieval.py#weighted_rrf_multi"
+  ],
+  "tests": [
+    "tests/test_facet_candidate_source.py",
+    "tests/test_facet_derivation.py",
+    "tests/test_facet_graph_reader.py",
+    "tests/test_facets.py",
+    "tests/test_hybrid_retrieval.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "FACET never expands the recall pool: FacetCandidateSource.contribute indexes only facet inputs returned for pool_uuids, and active fusion only reorders pool members, dropping facet hits absent from the original search results."
+    },
+    {
+      "id": "I2",
+      "text": "weighted_rrf_multi admits every fused hit as the single rank-affecting source VECTOR, while contributing_sources records the full set of lanes that produced the candidate. In recall active fusion, a pre-existing admission source (for example PENDING) is retained and FACET is added only to contributing_sources, which grants no floor exemption because scoring tests the admission source (src/menhir/services/scoring_service.py:97). A candidate whose admission source is FACET is floor-exempt (src/menhir/domain/retrieval_tuning.py:154-164)."
+    },
+    {
+      "id": "I3",
+      "text": "Fused score normalisation is sum(weight * 1/(k + rank)) per candidate, then scaled by GRAPHITI_RRF_DUAL_METHOD_MAX / sum(active weights), pinning the equal-weight two-lane ceiling at 2.0 so a third lane cannot raise the ceiling merely by existing. Ordering is fused-score descending with stable first-appearance tie-breaks; the meet-point reranker orders by (-score, memory_id). Zero-weight lanes still contribute membership with fused score 0.0."
+    },
+    {
+      "id": "I4",
+      "text": "In recall integration, active-facet failure, zero facet weight, or no facet overlaps leaves the base ranking unchanged; exceptions are caught and base ranking is retained."
+    },
+    {
+      "id": "I5",
+      "text": "Scope and stale penalties are off in recall: FacetCandidateSource builds MeetPointReranker with defer_discipline_to_wardens=True, so the reranker emits no wrong_scope or stale penalties and leaves that discipline to the warden chain."
+    },
+    {
+      "id": "I6",
+      "text": "The facet reader runs one bounded Cypher over the whole pool and sets project only when all anchors agree (one distinct project); otherwise project is None. The query has no namespace filter (MATCH (n:Entity) WHERE n.uuid IN $uuids), so it relies on upstream admission of candidates (#1281)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

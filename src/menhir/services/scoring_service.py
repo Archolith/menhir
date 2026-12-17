@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from numbers import Real
 
 from menhir.domain.memory_types import get_policy
 from menhir.domain.recall import (
@@ -13,6 +14,7 @@ from menhir.domain.recall import (
     ScoredMemory,
 )
 from menhir.domain.retrieval_tuning import (
+    CandidateSource,
     FLOOR_EXEMPT_SOURCES,
     GRAPHITI_RRF_DUAL_METHOD_MAX as GRAPHITI_RRF_DUAL_METHOD_MAX,
     MIN_SIMILARITY_THRESHOLD,
@@ -22,9 +24,6 @@ from menhir.domain.retrieval_trace_models import (
     RelevanceBreakdown,
     ScoringTrace,
 )
-
-
-_DEFAULT_RECENCY_LAMBDA = 0.1
 
 
 def _record_floored(trace: ScoringTrace, floored: list[CandidateData]) -> None:
@@ -38,7 +37,7 @@ def _record_floored(trace: ScoringTrace, floored: list[CandidateData]) -> None:
             CandidateTrace(
                 uuid=c.uuid,
                 source=c.source,
-                similarity=_safe_float(c.similarity),
+                similarity=_neutral_similarity(c.similarity),
                 survived_floor=False,
                 bm25_rank=c.bm25_rank,
                 cosine_rank=c.cosine_rank,
@@ -73,6 +72,75 @@ def _safe_float(value: float, fallback: float = 0.0) -> float:
     return value
 
 
+def _finite_similarity(value: object) -> float | None:
+    """Only finite numeric similarities are meaningful at the scoring boundary."""
+    if not isinstance(value, Real):
+        return None
+    try:
+        numeric = float(value)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return numeric if math.isfinite(numeric) else None
+
+
+def _neutral_similarity(value: object) -> float:
+    numeric = _finite_similarity(value)
+    return 0.0 if numeric is None else numeric
+
+
+def _conflict_signal(candidate: CandidateData) -> float:
+    if not candidate.has_conflict:
+        return 0.0
+    status = candidate.conflict_status
+    return 1.0 if isinstance(status, str) and status.casefold() == "unresolved" else 0.5
+
+
+def _scoring_pools(
+    candidates: list[CandidateData], min_similarity: float, reranked_uuids: frozenset[str] | None,
+    *, collect_rejected: bool,
+) -> tuple[list[CandidateData], list[CandidateData], list[CandidateData]]:
+    # Negative infinity remains an explicit advanced caller floor override.
+    if not math.isfinite(min_similarity) and min_similarity != -math.inf:
+        raise ValueError("min_similarity must be finite or negative infinity")
+    # Filter out vector candidates with negligible similarity before scoring.
+    # This prevents "best of bad options" results for off-topic queries.
+    # Floor-exempt sources (BM25/pending/file-linked/...) survive regardless:
+    # their relevance is provenance, not cosine similarity.
+    def _has_independent_support(candidate: CandidateData) -> bool:
+        # FACET attached to a VECTOR row only reranks that vector hit. It is
+        # not an independent retrieval source. A rerank logit is not either.
+        independent_sources = FLOOR_EXEMPT_SOURCES - {CandidateSource.FACET}
+        return candidate.source in independent_sources or bool(
+            candidate.contributing_sources & independent_sources
+        )
+
+    def _passes_floor(candidate: CandidateData) -> bool:
+        similarity = _finite_similarity(candidate.similarity)
+        if similarity is None:
+            return _has_independent_support(candidate)
+        return (
+            (reranked_uuids is not None and candidate.uuid in reranked_uuids)
+            or candidate.source in FLOOR_EXEMPT_SOURCES
+            or similarity >= min_similarity
+        )
+
+    # R0 trace (opt-in): record floored candidates before they are dropped.
+    # When trace is None this list is empty and the path is unchanged.
+    # Reranked calls historically normalized prominence over the entire pool,
+    # including dropped tails. Preserve that scale even when the head is empty.
+    full_pool = [
+        c for c in candidates if _finite_similarity(c.similarity) is not None or _has_independent_support(c)
+    ] if reranked_uuids is not None else candidates
+    kept: list[CandidateData] = []
+    rejected: list[CandidateData] = []
+    for candidate in candidates:
+        if _passes_floor(candidate):
+            kept.append(candidate)
+        elif collect_rejected:
+            rejected.append(candidate)
+    return kept, rejected, full_pool if reranked_uuids is not None else kept
+
+
 @dataclass
 class ScoringService:
     """Applies the relevance formula to candidate metadata and returns ranked results."""
@@ -86,28 +154,9 @@ class ScoringService:
         trace: ScoringTrace | None = None,
         reranked_uuids: frozenset[str] | None = None,
     ) -> list[ScoredMemory]:
-        if not candidates:
-            return []
-
-        # Filter out vector candidates with negligible similarity before scoring.
-        # This prevents "best of bad options" results for off-topic queries.
-        # Floor-exempt sources (BM25/pending/file-linked/...) survive regardless:
-        # their relevance is provenance, not cosine similarity.
-        def _passes_floor(candidate: CandidateData) -> bool:
-            return (
-                (reranked_uuids is not None and candidate.uuid in reranked_uuids)
-                or candidate.source in FLOOR_EXEMPT_SOURCES
-                or not math.isfinite(candidate.similarity)  # NaN/Inf: let _safe_float coerce in scoring
-                or candidate.similarity >= min_similarity
-            )
-
-        # R0 trace (opt-in): record floored candidates before they are dropped.
-        # When trace is None this list is empty and the path is unchanged.
-        # Reranked calls historically normalized prominence over the entire pool,
-        # including dropped tails. Preserve that scale even when the head is empty.
-        full_pool = candidates
-        floored = [c for c in candidates if trace is not None and not _passes_floor(c)]
-        candidates = [c for c in candidates if _passes_floor(c)]
+        candidates, floored, edge_pool = _scoring_pools(
+            candidates, min_similarity, reranked_uuids, collect_rejected=trace is not None,
+        )
         if not candidates:
             if trace is not None:
                 _record_floored(trace, floored)
@@ -115,21 +164,21 @@ class ScoringService:
 
         alpha, beta, gamma, delta = PRESET_WEIGHTS[preset]
 
-        edge_pool = full_pool if reranked_uuids is not None else candidates
         max_log_edge = max(
             (math.log(1 + max(0, c.edge_count)) for c in edge_pool),
             default=0.0,
         )
         max_log_edge = _safe_float(max_log_edge)
 
-        scored: list[ScoredMemory] = []
+        scored_rows: list[tuple[ScoredMemory, CandidateData]] = []
         for c in candidates:
             policy = get_policy(c.memory_type)
             recency_lambda = policy.scoring_recency_lambda
             type_boost = policy.scoring_boost
 
-            similarity = _safe_float(c.similarity)
-            days_ago = _safe_float(c.last_accessed_days_ago)
+            similarity = _neutral_similarity(c.similarity)
+            # A future timestamp has full recency, but cannot exponentiate a negative age.
+            days_ago = max(0.0, _safe_float(c.last_accessed_days_ago))
             adj_raw = _safe_float(c.adjacency_score)
 
             recency = math.exp(-recency_lambda * days_ago)
@@ -143,12 +192,7 @@ class ScoringService:
 
             # Conflict boost: 1.0 if this node is actively in an unresolved conflict,
             # 0.5 if conflict exists but resolved/auto-resolved, 0.0 otherwise.
-            if c.has_conflict and c.conflict_status == "unresolved":
-                conflict_signal = 1.0
-            elif c.has_conflict:
-                conflict_signal = 0.5
-            else:
-                conflict_signal = 0.0
+            conflict_signal = _conflict_signal(c)
 
             relevance = (
                 similarity
@@ -173,47 +217,45 @@ class ScoringService:
                 delta=delta,
             )
 
-            scored.append(
-                ScoredMemory(
-                    uuid=c.uuid,
-                    name=c.name,
-                    content=c.content,
-                    scope=c.scope,
-                    memory_type=c.memory_type,
-                    final_score=relevance,
-                    breakdown=breakdown,
-                    retrieval_score=(
-                        _safe_float(c.retrieval_score)
-                        if c.retrieval_score is not None
-                        else similarity
-                    ),
-                    retrieval_score_kind=c.retrieval_score_kind,
-                    is_superseded_view=c.is_superseded_view,
-                    view_kind=c.view_kind,
-                    status=c.status,
-                    artifact_status=c.artifact_status,
-                    superseded_by=c.superseded_by,
-                    needs_review=c.needs_review,
-                    review_reason=c.review_reason,
-                    review_flagged_at=c.review_flagged_at,
-                    verifier_evidence=c.verifier_evidence,
-                    is_scalar_authority=c.is_scalar_authority,
-                )
+            result = ScoredMemory(
+                uuid=c.uuid,
+                name=c.name,
+                content=c.content,
+                scope=c.scope,
+                memory_type=c.memory_type,
+                final_score=relevance,
+                breakdown=breakdown,
+                retrieval_score=(
+                    _safe_float(c.retrieval_score)
+                    if c.retrieval_score is not None
+                    else similarity
+                ),
+                retrieval_score_kind=c.retrieval_score_kind,
+                is_superseded_view=c.is_superseded_view,
+                view_kind=c.view_kind,
+                status=c.status,
+                artifact_status=c.artifact_status,
+                superseded_by=c.superseded_by,
+                needs_review=c.needs_review,
+                review_reason=c.review_reason,
+                review_flagged_at=c.review_flagged_at,
+                verifier_evidence=c.verifier_evidence,
+                is_scalar_authority=c.is_scalar_authority,
             )
+            scored_rows.append((result, c))
 
         # #1161: equal final scores fall back to the retrieval score, then to content-stable keys,
         # so the order never depends on upstream arrival order or a random uuid.
-        scored.sort(key=_score_order_key)
+        scored_rows.sort(key=lambda row: _score_order_key(row[0]))
 
         if trace is not None:
-            survivor_by_uuid = {c.uuid: c for c in candidates}
-            for rank, s in enumerate(scored):
-                c = survivor_by_uuid[s.uuid]
+            # The same UUID can appear in multiple rows; keep each row's metadata attached.
+            for rank, (s, c) in enumerate(scored_rows):
                 trace.candidates.append(
                     CandidateTrace(
                         uuid=s.uuid,
                         source=c.source,
-                        similarity=_safe_float(c.similarity),
+                        similarity=_neutral_similarity(c.similarity),
                         survived_floor=True,
                         score_parts=s.breakdown,
                         final_score=s.final_score,
@@ -227,4 +269,4 @@ class ScoringService:
                 )
             _record_floored(trace, floored)
 
-        return scored
+        return [result for result, _candidate in scored_rows]

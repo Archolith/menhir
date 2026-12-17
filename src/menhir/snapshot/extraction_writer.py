@@ -37,6 +37,7 @@ from menhir.snapshot.archive_plan import PlannedEntry, _as_buffer
 from menhir.snapshot.extraction_lease import ExtractionLease, LeaseStore
 from menhir.snapshot.protocol import (
     ERR_LIMIT_FILE_BYTES,
+    ERR_LIMIT_FILE_COUNT,
     ERR_LIMIT_TOTAL_BYTES,
     PROVISIONAL_LIMITS,
     SnapshotLimits,
@@ -98,6 +99,12 @@ def _safe_target(root: Path, relative: str) -> Path:
         raise ExtractionError(
             ERR_ROOT_ESCAPE, "an entry resolved to a path outside the extraction root"
         ) from exc
+    if candidate == resolved_root:
+        # `path == "."` resolves to the root itself, which is not an entry location. Refuse it
+        # rather than writing into (or through) the root directory.
+        raise ExtractionError(
+            ERR_ROOT_ESCAPE, "an entry resolved to the extraction root itself"
+        )
     return candidate
 
 
@@ -118,19 +125,28 @@ def materialize(
     before or after the call is not testing the window that matters.
     """
     root = Path(root)
-    if root.exists():
-        # Refused, not reused and not deleted. A root left by a crash holds bytes nobody verified,
-        # attributed to nobody; adopting it merges two extractions, and deleting it here would
-        # destroy evidence this function does not own. Reclaiming it is the sweep's job.
-        raise ExtractionError(ERR_ROOT_EXISTS, "the extraction root already exists")
+    if len(plan) > limits.max_file_count:
+        # Before touching disk: a plan over the count limit never earns a root to clean up.
+        raise ExtractionError(
+            ERR_LIMIT_FILE_COUNT,
+            f"the plan holds more than {limits.max_file_count} files",
+        )
 
-    leases.check(lease)
+    # Created outside the cleanup block below, so a refusal here can never delete a root this
+    # call did not create. `mkdir()` without exist_ok makes the existence check and the creation
+    # one atomic step -- the old exists()-then-mkdir pair let a racer's root appear in between
+    # and be adopted.
+    root.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        root.mkdir()
+    except FileExistsError as exc:
+        raise ExtractionError(ERR_ROOT_EXISTS, "the extraction root already exists") from exc
 
     written = 0
     total = 0
     digests: dict[str, str] = {}
     try:
-        root.mkdir(parents=True)
+        leases.check(lease)
         archive = zipfile.ZipFile(
             source if isinstance(source, Path) else _as_buffer(source)
         )
