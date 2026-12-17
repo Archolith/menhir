@@ -1503,6 +1503,10 @@ def test_r1_bounded_search_admission_and_assertion_visibility_parity(
         assert [(row["uuid"], row["name"]) for row in search_rows] == [(ids[0], "checked")]
         assert list(backend.facet_graph_reader(namespace=own).fetch_facet_inputs(ids)) == [ids[0]]
         assertion_rows = backend.search_assertion_embeddings([1.0, 0.0], namespaces=[own, sealed])
-        assert [row["assertion_id"] for row in assertion_rows] == [f"{tag}-assertion-past"]
+        # Future-dated assertions are kept (labelled `future` downstream); equal cosine ties
+        # break on assertion_id. Pending, erased-source and sealed-namespace rows stay out.
+        assert [row["assertion_id"] for row in assertion_rows] == [
+            f"{tag}-assertion-future", f"{tag}-assertion-past",
+        ]
     finally:
         matrix_store.execute("MATCH (n {test_tag: $tag}) DETACH DELETE n", {"tag": tag})
