@@ -8,6 +8,7 @@ from __future__ import annotations
 from menhir.services.recall_pipeline_notes import _embedding_model_kwargs, embed_refusal_note
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 from menhir.domain.models import FreshnessState, NodeScope
@@ -18,6 +19,8 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     SourceMemory,
 )
+
+from menhir.domain.temporal import search_valid_at_allows
 
 from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
@@ -59,6 +62,10 @@ def _memory_admitted(
     # A raw-capture copy of a failed episode (written before #662) duplicates the episode, which
     # the source-memory lane now returns, and was never retired when the episode later succeeded.
     if meta.get("raw_capture") is True:
+        return False
+    if meta.get("rederive_pending") or meta.get("activation_pending"):
+        return False
+    if not search_valid_at_allows(meta.get("valid_at"), now=datetime.now(UTC)):
         return False
     scope = str(meta.get("scope") or NodeScope.SESSION)
     freshness = str(meta.get("freshness") or FreshnessState.ACTIVE)

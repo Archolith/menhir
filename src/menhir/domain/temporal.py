@@ -75,6 +75,14 @@ def parse_iso8601(value: Any) -> datetime | None:
 _parse = parse_iso8601
 
 
+def search_valid_at_allows(value: object, *, now: datetime) -> bool:
+    """An absent legacy bound is unknown; a present bound must be usable and not future."""
+    if value is None:
+        return True
+    bound = parse_iso8601(value)
+    return bound is not None and bound <= now
+
+
 @dataclass(frozen=True)
 class FactTemporal:
     """The four bitemporal stamps on a fact (any may be absent)."""

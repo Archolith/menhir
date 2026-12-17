@@ -173,7 +173,7 @@ class GraphBackend(ABC):
     def erasure_fence(self) -> ErasureFenceRepository:
         raise GraphOperationNotImplemented(self.name, "erasure_fence")
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         raise GraphOperationNotImplemented(self.name, "facet_graph_reader")
 
     def suppressible_provenance(
@@ -692,7 +692,9 @@ class GraphBackend(ABC):
         """Names of structure projects whose identity is bound to a remote host (any state)."""
         raise GraphOperationNotImplemented(self.name, "remote_structure_project_names")
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")
 
     def nominate_retire_candidates(

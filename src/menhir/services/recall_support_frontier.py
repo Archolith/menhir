@@ -56,7 +56,7 @@ class RecallFrontierMixin:
                 ),
             )
 
-        source = FacetCandidateSource(backend.facet_graph_reader())
+        source = FacetCandidateSource(backend.facet_graph_reader(namespace=namespace))
         explanations = await asyncio.to_thread(
             source.contribute, FacetedQuery(facets=q_facets), list(eligible_uuids)
         )

@@ -183,9 +183,11 @@ class BackendReadsMixin:
 
         return issue_structure_scan_generation(self._store, claim)
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         from menhir.infrastructure.structural_anchoring import (
             find_cross_linked_semantic_entities,
         )
 
-        return find_cross_linked_semantic_entities(self._store, structural_uuids)
+        return find_cross_linked_semantic_entities(self._store, structural_uuids, namespace=namespace)

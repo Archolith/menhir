@@ -1,3 +1,9 @@
+## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
+
+- An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
+- File-linked discovery respects explicit namespace scope. Protected candidate hydration and facet reads share marker and namespace-fence checks. Candidate facets use world validity, not text dates or creation time.
+- Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
+
 ## 2026-12-16 - Fix: section audit sees callers that belong to another unit
 
 - `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.

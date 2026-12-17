@@ -78,12 +78,14 @@ class FencesFactoriesMixin:
             if row.get("uuid") and not (row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"))
         ]
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         from menhir.infrastructure.structural_anchoring import (
             find_cross_linked_semantic_entities,
         )
 
-        return find_cross_linked_semantic_entities(self._store, structural_uuids)
+        return find_cross_linked_semantic_entities(self._store, structural_uuids, namespace=namespace)
 
     def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
         from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
