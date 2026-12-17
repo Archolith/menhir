@@ -490,8 +490,10 @@ async def _combined(scored, logits):
     recall = RecallService(graphiti_client=SimpleNamespace(), graph_adapter=SimpleNamespace(),
                            scoring_service=ScoringService(), read_only=True)
     tuning = RetrievalTuningConfig(enable_assertion_shadow=False)
+    # Direct frontier tests bypass graph hydration; stamp the requested tenant on these rows.
+    metadata = {row.uuid: {"namespace": "tenant"} for row in scored}
     out = await recall._apply_frontier(
-        "which memory is relevant", "tenant", scored, {}, tuning,
+        "which memory is relevant", "tenant", scored, metadata, tuning,
         rerank_results={k: _rerank_result(v) for k, v in logits.items()},
     )
     return out[0] if isinstance(out, tuple) else out
