@@ -49,11 +49,12 @@ class TelemetryRecallReceiptsMixin:
     ) -> dict[str, Any] | None:
         """Attach a usefulness score to a recall receipt.
 
-        When ``token`` is given the matching receipt is rated; otherwise the most
-        recent *unrated* receipt for the session (falling back to the client) is
-        used. Returns the rated receipt's ``token``/``operation`` or ``None`` when
-        no matching receipt exists.
+        Resolve the token, or the latest unrated receipt, only in its issuing
+        session. A client ID is compatibility metadata, not rating authority.
+        Return the rated receipt's token/operation, or None for no scoped match.
         """
+        if not session_id:
+            return None
         self._ensure_ready()
         # A receipt queued off the loop is not in the table yet, and ``_connect`` only WARNS when
         # its drain times out. An implicit rating would then pick an older, already-landed
@@ -64,52 +65,25 @@ class TelemetryRecallReceiptsMixin:
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             if token:
-                # The token path is scoped the same way the no-token path below already is.
-                # It was `WHERE token = ?` alone, so any agent-tier caller holding or guessing
-                # a receipt token could overwrite the rating on another client's recall -- and
-                # read back that recall's `operation` in the response. The scoping mechanism
-                # existed on the sibling branch of this same method and simply was not applied
-                # here.
-                #
-                # Scoped by session OR client, not session alone: rating a recall from a later
-                # session of the same client is legitimate and was always possible. When the
-                # caller presents neither identity there is nothing to enforce, and the lookup
-                # stays as it was rather than failing closed on the local/CLI path.
-                if session_id or client_id:
-                    target = conn.execute(
-                        """
-                        SELECT id, token, operation FROM recall_receipts
-                        WHERE token = ?
-                          AND (
-                                (? <> '' AND session_id = ?)
-                             OR (? <> '' AND client_id = ?)
-                              )
-                        """,
-                        (token, session_id, session_id, client_id, client_id),
-                    ).fetchone()
-                else:
-                    target = conn.execute(
-                        "SELECT id, token, operation FROM recall_receipts WHERE token = ?",
-                        (token,),
-                    ).fetchone()
+                target = conn.execute(
+                    """
+                    SELECT id, token, operation FROM recall_receipts
+                    WHERE token = ? AND session_id = ?
+                    """,
+                    (token, session_id),
+                ).fetchone()
             else:
-                # Claim the newest unrated receipt under a write transaction.  Without this,
-                # concurrent implicit ratings can both select the same row before either update
-                # commits, so the later score overwrites the first and an older receipt remains
-                # unrated.
+                # Claim the newest unrated receipt under a write transaction so
+                # concurrent implicit ratings cannot select the same row.
                 conn.execute("BEGIN IMMEDIATE")
                 target = conn.execute(
                     """
                     SELECT id, token, operation FROM recall_receipts
-                    WHERE rated_at IS NULL
-                      AND (
-                            (? <> '' AND session_id = ?)
-                         OR (? = '' AND ? <> '' AND client_id = ?)
-                          )
+                    WHERE rated_at IS NULL AND session_id = ?
                     ORDER BY created_at DESC, id DESC
                     LIMIT 1
                     """,
-                    (session_id, session_id, session_id, client_id, client_id),
+                    (session_id,),
                 ).fetchone()
             if target is None:
                 return None
@@ -131,12 +105,15 @@ class TelemetryRecallReceiptsMixin:
 
         ``avg_score`` averages ``score_value`` over *scored* receipts only, so an
         ``unused`` rating (null value) counts toward coverage but not the mean.
+        ``since_hours`` must be a non-negative integer or None for all time.
         """
+        if since_hours is not None and (type(since_hours) is not int or since_hours < 0):
+            raise ValueError("since_hours must be a non-negative integer or None")
         self._ensure_ready()
         params: list[Any] = []
         window_clause = ""
         if since_hours is not None:
-            window_clause = "WHERE substr(replace(created_at, 'T', ' '), 1, 19) >= datetime('now', '-' || ? || ' hours')"
+            window_clause = "WHERE julianday(created_at) >= julianday('now', '-' || ? || ' hours')"
             params.append(since_hours)
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row

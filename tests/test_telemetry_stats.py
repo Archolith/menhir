@@ -722,13 +722,24 @@ class TestRecallFeedback:
         assert stats["recall_memories"]["receipts"] == 1
         assert "build_context" not in stats  # second insert ignored
 
-    def test_implicit_rate_falls_back_to_client_when_no_session(self, store: McpTelemetryStore):
-        # Receipt has no session_id but a client_id; a client-scoped implicit rate finds it.
+    @pytest.mark.parametrize("token", [None, "k"])
+    def test_neither_rating_mode_accepts_unbound_legacy_receipts(self, store: McpTelemetryStore, token):
         store.record_recall_receipt(token="k", operation="recall_memories", session_id="", client_id="c1")
-        rated = store.record_recall_feedback(
-            score_label="useful", score_value=1.0, session_id="", client_id="c1"
-        )
-        assert rated["token"] == "k"
+        assert store.record_recall_feedback(
+            score_label="useful", score_value=1.0, token=token, client_id="c1"
+        ) is None
+        assert store.fetch_usefulness_stats()["recall_memories"]["rated"] == 0
+
+    def test_rating_selection_requires_the_issuing_session(self, store: McpTelemetryStore):
+        store.record_recall_receipt(token="a", operation="recall_memories", session_id="s1", client_id="shared")
+        store.record_recall_receipt(token="b", operation="build_context", session_id="s2", client_id="shared")
+        assert store.record_recall_feedback(
+            score_label="useful", score_value=1.0, session_id="s2", client_id="shared"
+        ) == {"token": "b", "operation": "build_context"}
+        assert store.record_recall_feedback(
+            score_label="noise", score_value=0.0, token="a", session_id="s2", client_id="shared"
+        ) is None
+        assert store.fetch_usefulness_stats()["recall_memories"]["rated"] == 0
 
     def test_anonymous_implicit_rate_returns_none(self, store: McpTelemetryStore):
         # No session and no client -> cannot resolve an implicit target.
@@ -742,6 +753,21 @@ class TestRecallFeedback:
         stats = store.fetch_usefulness_stats()["recall_memories"]
         assert stats["rated"] == 1 and stats["scored"] == 1
         assert stats["avg_score"] == 1.0  # latest rating wins
+
+    @pytest.mark.parametrize("value", [-1, -10, 1.5, "1", True])
+    def test_usefulness_stats_rejects_invalid_window(self, store: McpTelemetryStore, value):
+        with pytest.raises(ValueError, match="non-negative integer"):
+            store.fetch_usefulness_stats(since_hours=value)
+
+    def test_usefulness_stats_respects_timestamp_offsets(self, store: McpTelemetryStore):
+        now = datetime.now(timezone.utc)
+        fresh = (now - timedelta(minutes=30)).astimezone(timezone(timedelta(hours=-7)))
+        old = (now - timedelta(hours=2)).astimezone(timezone(timedelta(hours=7)))
+        for stamp, operation in ((fresh, "recall_memories"), (old, "build_context")):
+            store.record_recall_receipt(token=operation, operation=operation, created_at=stamp.isoformat())
+        stats = store.fetch_usefulness_stats(since_hours=1)
+        assert stats["recall_memories"]["receipts"] == 1
+        assert "build_context" not in stats
 
     def test_usefulness_stats_respects_window(self, store: McpTelemetryStore):
         old = _past_iso(hours=48)
