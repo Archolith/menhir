@@ -40,6 +40,15 @@ class TestMintRecallReceipt:
         assert kwargs["operation"] == "recall_memories"
         assert kwargs["session_id"] == "s1"
 
+    def test_mint_without_issuing_session_emits_no_receipt(self):
+        from menhir.mcp import feedback
+
+        fake_store = MagicMock()
+        with patch("menhir.mcp.service_access.get_request_session", return_value=None), \
+             patch("menhir.mcp.telemetry.telemetry_store", fake_store):
+            assert feedback.mint_recall_receipt("recall_memories") is None
+        fake_store.record_recall_receipt.assert_not_called()
+
     def test_swallows_errors_and_returns_none(self):
         from menhir.mcp import feedback
 
@@ -121,6 +130,29 @@ class TestRateRecallTool:
         assert "Invalid score" in text_of(out)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("score", [1, False, None, ["useful"], {"score": "useful"}])
+    async def test_non_string_score_is_refused_without_recording(self, score):
+        from menhir.mcp.tools.ops.rate_recall import RateRecallTool
+
+        fake_store = MagicMock()
+        with patch("menhir.mcp.telemetry.telemetry_store", fake_store):
+            out = await RateRecallTool().execute(score=score)
+        error_of(out, code="invalid_argument", tool="rate_recall")
+        fake_store.record_recall_feedback.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("recall_id", ["", "  ", 123])
+    async def test_invalid_explicit_receipt_does_not_rate_latest(self, recall_id):
+        from menhir.mcp.tools.ops.rate_recall import RateRecallTool
+
+        fake_store = MagicMock()
+        fake_store.record_recall_feedback.return_value = None
+        with patch("menhir.mcp.telemetry.telemetry_store", fake_store):
+            out = await RateRecallTool().execute(score="useful", recall_id=recall_id)
+        error_of(out, code="invalid_argument", tool="rate_recall")
+        fake_store.record_recall_feedback.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_valid_score_records_feedback(self):
         from menhir.mcp.tools.ops import rate_recall as mod
 
@@ -129,7 +161,7 @@ class TestRateRecallTool:
         fake_store.record_recall_feedback.return_value = {"token": "r1", "operation": "recall_memories"}
         with patch.object(mod, "get_request_session", return_value=fake_session), \
              patch("menhir.mcp.telemetry.telemetry_store", fake_store):
-            out = await mod.RateRecallTool().endpoint(score="Useful", recall_id="r1")
+            out = await mod.RateRecallTool().endpoint(score="Useful", recall_id=" r1 ")
         assert '"ok":true' in out
         assert "recall_memories" in out
         kwargs = fake_store.record_recall_feedback.call_args.kwargs
@@ -148,3 +180,80 @@ class TestRateRecallTool:
             out = await mod.RateRecallTool().execute(score="useful")
         error_of(out, code="not_found", tool="rate_recall")
         assert "no unrated recall" in text_of(out)
+
+
+@pytest.mark.parametrize(
+    "tier,policy,allowlist,query_auth,allowed",
+    [
+        ("readonly", None, frozenset(), False, False),
+        ("", None, frozenset(), False, False),
+        ("agent", frozenset(), frozenset({"rate_recall"}), False, False),
+        ("agent", frozenset({"recall_memories"}), frozenset(), False, False),
+        ("agent", None, frozenset({"recall_memories"}), False, False),
+        ("agent", None, frozenset(), True, False),
+        ("agent", frozenset({"rate_recall"}), frozenset({"recall_memories"}), False, True),
+        ("operator", None, frozenset(), False, True),
+    ],
+)
+def test_receipt_and_prose_prompt_follow_existing_rating_gates(
+    monkeypatch, tier, policy, allowlist, query_auth, allowed,
+):
+    from menhir.mcp import feedback
+
+    store = MagicMock()
+    monkeypatch.setattr("menhir.mcp.telemetry.telemetry_store", store)
+    monkeypatch.setattr("menhir.mcp.service_access.get_request_session", lambda: MagicMock(session_id="bound", client_id="c"))
+    monkeypatch.setattr("menhir.mcp.service_access.get_request_tier", lambda: tier)
+    monkeypatch.setattr("menhir.mcp.service_access.get_client_tool_allowlist", lambda: allowlist)
+    monkeypatch.setattr("menhir.mcp.service_access.request_uses_query_auth", lambda: query_auth)
+    monkeypatch.setattr("menhir.core.request_context.get_request_tool_allowlist", lambda: policy)
+    payload = {}
+    feedback.attach_recall_receipt("recall_memories", payload)
+    footer = feedback.recall_receipt_footer("build_context")
+    assert ("recall_id" in payload) is allowed
+    assert ("rate_recall" in footer) is allowed
+    assert store.record_recall_receipt.call_count == (2 if allowed else 0)
+
+
+def test_sync_receipt_write_failure_warns_without_identity_or_exception_text(monkeypatch, caplog):
+    from menhir.mcp import feedback
+
+    store = MagicMock()
+    store.record_recall_receipt.side_effect = RuntimeError("synthetic-sensitive-error")
+    monkeypatch.setattr("menhir.mcp.telemetry.telemetry_store", store)
+    monkeypatch.setattr("menhir.mcp.service_access.get_request_session", lambda: MagicMock(session_id="synthetic-sensitive-session", client_id="client"))
+    assert feedback.mint_recall_receipt("recall_memories") is None
+    assert "Could not register recall receipt (RuntimeError)" in caplog.text
+    assert "synthetic-sensitive" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("busy", [False, True])
+async def test_rating_storage_runs_off_loop_and_busy_stays_fail_closed(monkeypatch, busy):
+    from threading import get_ident
+
+    from menhir.infrastructure.telemetry.async_writer import TelemetryDrainTimeout
+    from menhir.mcp.tools.ops import rate_recall as mod
+
+    caller = get_ident()
+    threads = []
+    store = MagicMock()
+
+    def recording(**kwargs):
+        threads.append(get_ident())
+        assert kwargs["session_id"] == "bound"
+        assert kwargs["token"] is None
+        if busy:
+            raise TelemetryDrainTimeout("sensitive-internal-queue-state")
+        return {"token": "r1", "operation": "recall_memories"}
+
+    store.record_recall_feedback.side_effect = recording
+    monkeypatch.setattr("menhir.mcp.telemetry.telemetry_store", store)
+    monkeypatch.setattr(mod, "get_request_session", lambda: MagicMock(session_id="bound", client_id="client"))
+    response = await mod.RateRecallTool().execute(score="useful")
+    assert len(threads) == 1 and threads[0] != caller
+    if busy:
+        error_of(response, code="unavailable", tool="rate_recall")
+        assert "Retry" in text_of(response) and "sensitive-internal" not in text_of(response)
+    else:
+        assert '"ok":true' in response

@@ -36,6 +36,7 @@ def test_direct_recall_feedback_cannot_recreate_free_text_reason(tmp_path) -> No
         token="r-1",
         score_label="useful",
         score_value=1.0,
+        session_id="s",
         reason="private feedback that must not survive",
     )
     assert rated is not None
