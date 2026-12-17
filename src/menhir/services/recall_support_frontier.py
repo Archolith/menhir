@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from typing import Any
+from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import WardenExecutionStatus, ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import FacetShadowRow, FacetShadowTrace
@@ -163,8 +164,8 @@ class RecallFrontierMixin:
                     f"{r.decision.value}:{r.reason}" for r in outcome.ranked
                 )
                 logger.warning(
-                    "FRONTIER_TRACE ns=%s query=%r cands=%d admitted=%d flagged=%d refused=%d breakdown=%s",
-                    namespace, query[:60], len(cmems), len(outcome.admitted),
+                    "FRONTIER_TRACE ns=%s query=%s cands=%d admitted=%d flagged=%d refused=%d breakdown=%s",
+                    namespace, query_ref(query), len(cmems), len(outcome.admitted),
                     len(outcome.flagged), len(outcome.refused), dict(breakdown),
                 )
 
@@ -222,9 +223,10 @@ class RecallFrontierMixin:
                 if outcome.oracle_failures > 0:
                     warden_status.add_gap("oracle_failed")
             return result, note
-        except Exception:  # active path: degrade to the old order, never break recall
-            logger.exception(
-                "Frontier apply failed query=%r -> degrading to ScoringService order", query[:60]
+        except Exception as exc:  # active path: degrade to the old order, never break recall
+            logger.error(
+                "Frontier apply failed query=%s -> degrading to ScoringService order: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
             record_mcp_event(
                 kind="background",
@@ -377,7 +379,7 @@ class RecallFrontierMixin:
         uuids = [str(c["uuid"]) for c in candidate_inputs]
         intent = authority_query_intent(query)
         _audit.audit("intent", intent.value, namespace=namespace,
-                     details={"query": query[:120], "candidates": len(uuids), "candidate_uuids": uuids})
+                     details={"query_ref": query_ref(query), "candidates": len(uuids), "candidate_uuids": uuids})
         if intent is not QueryIntent.CURRENT_STATE:
             _audit.audit("skip", "not_current_state", namespace=namespace)
             return frozenset()
@@ -408,9 +410,9 @@ class RecallFrontierMixin:
                      details={"suppressed": sorted(plan.suppressed_uuids), "rows": len(rows)})
         if plan.any_suppressed:
             logger.info(
-                "View authority suppressed %d candidate(s) for current-state query=%r: %s",
+                "View authority suppressed %d candidate(s) for current-state query=%s: %s",
                 len(plan.suppressed_uuids),
-                query[:60],
+                query_ref(query),
                 sorted(plan.suppressed_uuids),
             )
         return plan.suppressed_uuids

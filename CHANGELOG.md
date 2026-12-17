@@ -6,6 +6,31 @@
 - `EvidenceOracle` has two tiers (anchored, not anchored); the 0.7 middle tier is gone.
 - `resolve_touch` treats blank and non-string outcomes as pending and ignores case and padding. `within_meta_depth_budget` rejects non-int, bool and negative values.
 - The `self_reinforcement` docstring now says guards 1, 2, 3 and 5 are not enforced in production yet, and the stale `EvidenceAnchorWarden` references are reworded.
+## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
+
+- Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`, and reads every same-named row: the old `LIMIT 50` could hide the real match or a duplicate.
+- Evidence and the repository lookup are served only for a bound identity; superseded or conflicted identities are refused (or left out of the lookup) instead of causing "ambiguous repository". The repository lookup now requires the identity, so a project without one is not listed and cannot make a real repository look ambiguous.
+- `capture_evidence` and the entity counts leave out `document-ingest` nodes. The provider fence also covers `name` and `root_path`, and an active-writer refusal names each writer and its age. Writers are not expired or reaped.
+- `read_git_state` runs git through `git_binding`'s hardened invocation. A git failure or timeout raises `GitStateError` and refuses, and only a real unborn HEAD reads as empty.
+- `normalize_repository` handles `git@host:/org/repo`. Both evidence versions derive `primary_language` the same way, and an empty `indexed_repository` is refused.
+- `BaseTool.execute` puts buffered `[background-error]` warnings under a `background_errors` key when the result is a JSON object, so it still parses. `dump_evidence` leaves `__all__`, and `docs/agent-usage.md` cites scanner schema 14.
+- Not covered: `get_beacon_evidence` still returns 403 to namespace-pinned clients over the backend client (F03).
+
+## 2026-12-16 - Fix: Beacon subprocess, publication, generation and CLI (S3 audit C20)
+
+- The Beacon child environment uses an explicit `LC_*` allowlist, so variables such as `LC_API_KEY` no longer reach the child. Every `OSError` from the child is wrapped, output is capped before decoding, invalid UTF-8 is refused instead of replaced, and URL credentials are redacted from errors. Failure diagnostics are capped before decoding too: an oversized stderr (or fallback stdout) is withheld whole, so no partial credential can survive a truncation.
+- `generate_beacon` raises only `BeaconGenerationError`. It refuses an empty or malformed `expected_sha256` before running anything, and resolves `--beacon-python` to an absolute path once.
+- Followups from the PR review: scan errors are wrapped, an explicit empty digest is refused, and a relative `PATH` entry is converted to an absolute path.
+- Publication cleanup covers every step, not just `FileNotFoundError`. A failed stage write no longer leaves temp files, and a failed evidence write no longer leaves `.beacon-evidence-*.json` files. New manifests are published as `0o644`, and a refresh keeps the existing file's mode.
+- `menhir beacon` no longer resolves `--repo` symlinks, so the publish root guard applies. It also configures logging, refuses an empty `--repo`, and reports reader and driver errors on one line.
+- New tests cover a refresh with a changed payload and the CLI's `--refresh`/`--expected-sha256` paths.
+## 2026-12-16 - Fix: recall query text stays out of logs and can always be erased (S3 audit C1)
+
+- Recall logs and the opt-in recall audit trail show `sha256:<12 hex> len=<n>` instead of the query. Search, oracle and recall-lane failures that could echo the query log the exception type and stack, not its message.
+- `recall_query_log` redacts credentials before storing, and every row names its namespace (`default` when none was given). `recall_history` queries were logged with no namespace even when one was passed. Session erasure now reaches the query text too.
+- On upgrade, old rows without a namespace become `default`; old `recall_history` ones lose their query text, because their namespace was never recorded. Old recall-audit rows lose their raw query slice.
+- A `recall_history` refused by the embedding provider scrubs the query it returns. A search lane that is cancelled no longer leaves its sibling running. Recall receipts are written off the event loop.
+- Legacy padded or blank namespaces in `recall_query_log` are canonicalized on upgrade, so an exact-match erase reaches them.
 
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 

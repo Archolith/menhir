@@ -5,6 +5,7 @@ Part of menhir.services.recall_pipeline; re-exported by that facade.
 
 from __future__ import annotations
 
+from menhir.domain.query_privacy import withheld_exc_info
 from menhir.services.recall_pipeline_core import logger
 from menhir.services.recall_pipeline_notes import _embedding_model_kwargs
 
@@ -146,12 +147,12 @@ async def _build_source_memories(
     except Exception as exc:
         if _circuit_open_cause(exc) is not None:
             # Expected while the embed breaker refuses, and recall already carries its note.
-            logger.info("Source-memory lane skipped: embedding unavailable (%s)", exc)
+            logger.info(
+                "Source-memory lane skipped: embedding unavailable (%s)", _circuit_open_cause(exc))
             return None, "Source-memory lane unavailable", int((perf_counter() - started) * 1000)
         logger.error(
-            "Source-memory lane unavailable: %s: %s",
+            "Source-memory lane unavailable: %s",
             exc.__class__.__name__,
-            exc,
-            exc_info=True,
+            exc_info=withheld_exc_info(exc),
         )
         return None, "Source-memory lane unavailable", int((perf_counter() - started) * 1000)
