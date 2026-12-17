@@ -23,6 +23,7 @@ import pytest
 import yaml
 
 from menhir.infrastructure.project_scanner import ProjectScanner
+from menhir.infrastructure.project_scanner_core import ScanReadError
 from menhir.services import beacon_generation as generation_module
 from menhir.services.beacon_compat import BeaconCompatError, beacon_python_is_usable
 from menhir.services.beacon_generation import BeaconGenerationError, generate_beacon
@@ -480,6 +481,7 @@ def _offline_fakes(
     tmp_path: Path,
     *,
     usable_error: Exception | None = None,
+    capture_error: Exception | None = None,
     build_error: Exception | None = None,
     publish_error: Exception | None = None,
 ) -> tuple[dict[str, list], Path]:
@@ -503,6 +505,8 @@ def _offline_fakes(
 
     def fake_capture(reader, project, repo_root):
         calls["capture"].append((reader, project, repo_root))
+        if capture_error is not None:
+            raise capture_error
         return {}, SimpleNamespace(git=SimpleNamespace(head=None))
 
     def fake_write(evidence, repo_root):
@@ -632,6 +636,24 @@ def test_wrap_stage_errors_keeps_message_and_cause(
             beacon_python=str(tmp_path / "py"),
         )
     assert exc_info.value.__cause__ is error
+
+
+def test_capture_scan_read_error_is_wrapped_and_chained(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A fail-closed scan read error must surface as BeaconGenerationError."""
+    error = ScanReadError("cannot read docs/architecture.md")
+    calls, _scratch = _offline_fakes(monkeypatch, tmp_path, capture_error=error)
+    with pytest.raises(BeaconGenerationError, match="cannot read docs/architecture.md") as exc_info:
+        generate_beacon(
+            SimpleNamespace(),
+            "fixture",
+            tmp_path,
+            beacon_python=str(tmp_path / "py"),
+        )
+    assert exc_info.value.__cause__ is error
+    assert calls["capture"]
+    assert calls["build"] == []
 
 
 def test_scratch_evidence_removed_when_build_fails(
