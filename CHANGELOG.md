@@ -1,3 +1,9 @@
+## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
+
+- Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.
+- Scalar-history recall follows both settings: turning off scalar-state hides existing history Views as well. Both settings remain on by default; history can still be turned off on its own.
+- The recall facade rejects nonpositive result and candidate limits, drains cancelled lane tasks, prevents new rehydration tasks during shutdown, and surfaces adapter wiring errors instead of reporting them as search outages. Backend search failures still return a degraded result.
+
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.

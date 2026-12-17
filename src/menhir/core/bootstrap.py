@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from menhir.config import MemorySettings
-from menhir.config.authority_gates import scalar_view_authority_effective
+from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
 from menhir.config.feature_flags import warn_retired_settings_set_false
 from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
@@ -292,10 +292,12 @@ def build_memory_services(
             graphiti_client=graphiti_client,
             graph_adapter=graph_adapter,
             scoring_service=scoring_service,
+            # Pending-episode polling through ingest_service is read-only and remains
+            # available; never hand recall a lifecycle writer in candidate-readonly mode.
             ingest_service=ingest_service,
-            lifecycle_service=lifecycle_service,
+            lifecycle_service=None if read_only else lifecycle_service,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
-            scalar_history_enabled=settings.personal_memory_scalar_history_enabled,
+            scalar_history_enabled=scalar_history_recall_effective(settings),
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=bool(
                 settings.personal_memory_counting_enabled

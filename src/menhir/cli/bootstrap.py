@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from menhir.config import MemorySettings
-from menhir.config.authority_gates import scalar_view_authority_effective
+from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
 from menhir.infrastructure.graph_backend import (
     acquire_graph_store_ownership,
     build_graph_backend,
@@ -115,8 +115,9 @@ def build_hook_services(
             scoring_service=scoring_service,
             ingest_service=None,
             lifecycle_service=None,
+            read_only=True,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
-            scalar_history_enabled=bool(getattr(settings, "personal_memory_scalar_history_enabled", False)),
+            scalar_history_enabled=scalar_history_recall_effective(settings),
             # Same tier view as the backend's recall (core/bootstrap.py), so hook context agrees.
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=graph_adapter.counting_enabled,

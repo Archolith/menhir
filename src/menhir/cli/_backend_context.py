@@ -88,6 +88,7 @@ class BackendContextBuilder:
             "query": query,
             "max_tokens": max_tokens,
             "namespace": namespace,
+            "update_access": False,
         }
         if preset is not None:
             payload["preset"] = preset.value if hasattr(preset, "value") else str(preset)

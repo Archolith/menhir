@@ -3,82 +3,39 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-import math
-import os
 from dataclasses import dataclass, field
-from time import perf_counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from menhir.services.ingest_service import IngestService
-
-from menhir.domain.models import FreshnessState, NodeScope, ProcessingState
-from menhir.domain.truth.kinds import DIVERSITY_FAMILY as _FRONTIER_DIVERSITY_FAMILY
-from menhir.domain.recall import (
-    CandidateData,
-    QueryPreset,
-    RecallResult,
-    RetrievalScoreKind,
-    ScalarAuthorityContributor,
-    ScalarAuthorityVerdict,
-    ScoredMemory,
-    TemporalFact,
-)
-from menhir.domain.retrieval_tuning import (
-    SOURCE_PRIORS,
-    CandidateSource,
-    RetrievalTuningConfig,
-)
-from menhir.domain.retrieval_trace_models import (
-    AssertionShadowRow,
-    AssertionShadowTrace,
-    FacetShadowRow,
-    FacetShadowTrace,
-    RelevanceBreakdown,
-    RetrievalTrace,
-    ScoringTrace,
-    ViewReachability,
-)
+from menhir.domain.recall import QueryPreset, RecallResult
+from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.infrastructure.graphiti_client import GraphitiClient
-from menhir.services.hybrid_retrieval import FusionLane, weighted_rrf_multi
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+# Compatibility exports for legacy in-repo consumers; implementations live in recall_policies.
+from menhir.services.recall_policies import (
+    FILE_LINKED_BASELINE_SIMILARITY as FILE_LINKED_BASELINE_SIMILARITY,
+    _blend_oracle_order as _blend_oracle_order,
+    _build_temporal_facts as _build_temporal_facts,
+    _filter_to_current_beliefs as _filter_to_current_beliefs,
+    _oracle_similarity as _oracle_similarity,
+)
+from menhir.services.recall_pipeline import run_recall, run_recall_history
+from menhir.services.recall_support import RecallSupportMixin
+from menhir.services.scheduler_protocols import LifecycleServiceProtocol
+from menhir.services.scoring_service import ScoringService
+from menhir.services.timeline_service import run_recall_timeline
 
 if TYPE_CHECKING:
     from menhir.core.bootstrap import UnavailableGraphitiClient
-from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
-from menhir.infrastructure.telemetry import record_mcp_event
-from menhir.domain.utils import days_ago
-from menhir.services.scheduler_protocols import LifecycleServiceProtocol
-from menhir.services.scoring_service import (
-    GRAPHITI_RRF_DUAL_METHOD_MAX,
-    MIN_SIMILARITY_THRESHOLD,
-    ScoringService,
-)
-
-logger = logging.getLogger(__name__)
-
-
-from menhir.services.recall_policies import (
-    FILE_LINKED_BASELINE_SIMILARITY,
-    PENDING_ENTITY_SIMILARITY,
-    _authority_contributors,
-    _blend_oracle_order,
-    _build_temporal_facts,
-    _filter_to_current_beliefs,
-    _frontier_trace_enabled,
-    _oracle_similarity,
-    _query_wants_history,
-    _select_candidate_content,
-)
-
-from menhir.services.recall_pipeline import run_recall, run_recall_history
-from menhir.services.recall_support import RecallSupportMixin
-from menhir.services.timeline_service import run_recall_timeline
+    from menhir.services.ingest_service import IngestService
 
 
 @dataclass
 class RecallService(RecallSupportMixin):
-    """Orchestrates the two-phase retrieval pipeline: search -> score -> rank -> update."""
+    """Orchestrates search, scoring, ranking, and access updates.
+
+    Bare construction is conservative. Runtime and hook bootstraps explicitly
+    supply deployment settings rather than enabling these lanes here.
+    """
 
     graphiti_client: GraphitiClient | UnavailableGraphitiClient
     graph_adapter: MemoryGraphAdapter
@@ -90,9 +47,11 @@ class RecallService(RecallSupportMixin):
     #: True: scalar_history Views form an advisory recall lane; False: excluded (real rollback).
     scalar_history_enabled: bool = False
     counting_enabled: bool = False  # False hides counted scalar_state Views (read-side kill switch)
-    counting_recall_authority_only: bool = True  # unit R: counted Views only as verdicts (#168: knob)
+    # #168 froze these four behaviors on in deployed recall. The constructor overrides
+    # remain available to internal callers/tests, not as environment knobs.
+    counting_recall_authority_only: bool = True  # counted Views only as verdicts
     counting_wording_enabled: bool = True  # unit 6: "at least N you mentioned", never leads
-    anchored_count_hint: bool = True  # query_hint on anchored count questions (#168: on, knob)
+    anchored_count_hint: bool = True  # query_hint on anchored count questions
     stale_lead_demotion: bool = True  # a count lead with newer related evidence is advisory
     inferred_self_mode: str = "off"  # MENHIR_INFERRED_SELF_MODE; not "off": recall reads both self tiers
     #: Candidate-readonly: never reinforce retrieval via access timestamps, edge weights or lifecycle.
@@ -100,6 +59,7 @@ class RecallService(RecallSupportMixin):
     rerank_model_dir: str = ""  # MENHIR_RECALL_RERANK_MODEL_DIR; used when tuning enables rerank
     rerank_device: str = "auto"  # MENHIR_RECALL_RERANK_DEVICE: auto | cpu | cuda
     _rehydration_tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    _rehydration_closed: bool = field(default=False, init=False, repr=False)
 
     async def recall(
         self,
@@ -126,6 +86,10 @@ class RecallService(RecallSupportMixin):
         source_memory_limit: int | None = None, counted_verdict_limit: int | None = None,
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        if candidate_k <= 0:
+            raise ValueError("candidate_k must be positive")
         return await run_recall(
             self, query,
             preset=preset,

@@ -336,6 +336,7 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # ScalarHistory projection: advisory, slot-keyed, ordered assertion history Views. When on, the projection coordinator also builds scalar_history Views alongside
     # scalar_state, and the recall path includes a dedicated advisory history lane. When off,
     # stored scalar_history Views are excluded from generic recall (real rollback, not leakage).
+    # Disabling scalar-state also hides stored scalar_history Views at recall time.
     # See `.agent/archive/plans/menhir-scalar-history-projection-plan.md`.
     # Default on since 2026-10-28 (#399 bucket 3: o500 A/B neutral to slightly positive, no LLM cost).
     personal_memory_scalar_history_enabled: bool = True
