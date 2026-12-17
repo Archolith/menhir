@@ -760,14 +760,14 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
     def callers_for(owns: list[str]) -> set[str]:
         missing = [p for p in owns if p not in callers_cache]
         if missing:
-            for path, paths in static_importers(inventory, sorted(missing)).items():
+            for path, paths in static_importers(inventory, sorted(missing), include_owned=True).items():
                 callers_cache[path] = set(paths)
             for path in missing:
                 callers_cache.setdefault(path, set())
         result: set[str] = set()
         for path in owns:
             result.update(callers_cache.get(path, set()))
-        return result
+        return result - set(owns)  # as build_snapshot records them: a unit is not its own caller
 
     # One import graph for the whole report, not one per unit/finding.
     callers_for(

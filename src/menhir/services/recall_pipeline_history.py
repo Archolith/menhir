@@ -11,7 +11,12 @@ import asyncio
 from typing import Any
 
 from menhir.domain.models import FreshnessState, NodeScope
-from menhir.domain.namespace import stamped_namespace
+from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE,
+    effective_memory_namespace,
+    optional_recall_namespace,
+)
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
     RecallHistoryResult,
@@ -102,18 +107,17 @@ def _memory_admitted(
         or (meta.get("view_kind") == "scalar_history" and _scalar_history_has_occurrences(meta))
     ):
         return False
-    # Defense-in-depth: if namespace is explicitly set, filter candidates by namespace.
-    # The candidate's metadata namespace property (or "default" if missing/None)
-    # must match the target namespace.
+    # Defense-in-depth: a stamped namespace takes precedence over the legacy group.
+    # An explicit scope must not infer ownership for an unverified row.
+    candidate_namespace = effective_memory_namespace(meta.get("namespace"), meta.get("group_id"))
     if namespace is not None:
-        candidate_namespace = meta.get("namespace") or stamped_namespace(None)
-        if candidate_namespace != stamped_namespace(namespace):
+        if candidate_namespace != optional_recall_namespace(namespace):
             return False
     elif (
         meta.get("view_kind") in ("scalar_state", "scalar_history")
         and (getattr(service, "scalar_view_authority_enabled", False)
              or getattr(service, "scalar_history_enabled", False))
-        and (meta.get("namespace") or stamped_namespace(None)) != stamped_namespace(None)
+        and (candidate_namespace or DEFAULT_NAMESPACE) != DEFAULT_NAMESPACE
     ):
         # #1183: with no namespace the scalar lanes answer from the default silo, so another
         # silo's scalar View would sit beside that verdict as a second, conflicting total.
@@ -167,6 +171,7 @@ async def run_recall_history(
     ``last_accessed`` touches, no access updates. Works whether or not
     the source-memory lane is on for the request: it only reads embeddings.
     """
+    namespace = optional_recall_namespace(namespace)
     stripped = (query or "").strip()
     if not stripped:
         raise ValueError("recall_history requires a non-empty query")
@@ -208,7 +213,7 @@ async def run_recall_history(
             source=row.get("source") or None,
             retired=bool(row.get("memory_retired")),
         ))
-    memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
+    memories.sort(key=lambda sm: (iso8601_sort_key(sm.reference_time), sm.content, sm.uuid))  # #1161
     return await asyncio.to_thread(scrub_read_result, RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),

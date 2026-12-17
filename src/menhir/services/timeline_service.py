@@ -12,7 +12,7 @@ import asyncio
 from datetime import datetime
 from typing import Any
 
-from menhir.domain.namespace import namespace_to_group_ids
+from menhir.domain.namespace import namespace_to_group_ids, optional_recall_namespace
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.timeline import (
     TimelineEntry,
@@ -155,7 +155,7 @@ async def _typed_histories(
     adapter: Any,
     *,
     subject_uuid: str,
-    gid: str | None,
+    namespace: str | None,
     history_view: str | None,
     history_offset: int | None,
     history_limit: int,
@@ -167,7 +167,7 @@ async def _typed_histories(
     """
     # Recall-visible only: flag-off delete repair leaves OPERATOR-audience history Views.
     scalar_views = await asyncio.to_thread(
-        adapter.list_recall_visible_scalar_history_views, subject_uuid=subject_uuid, namespace=gid
+        adapter.list_recall_visible_scalar_history_views, subject_uuid=subject_uuid, namespace=namespace
     )
     descriptors: list[dict[str, Any]] = []
     for view in scalar_views:
@@ -187,13 +187,13 @@ async def _typed_histories(
         view_uuid = descriptor["view_uuid"]
         reader = adapter.list_scalar_history_entries
         first = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=0, limit=1, namespace=gid
+            reader, view_uuid=view_uuid, offset=0, limit=1, namespace=namespace
         )
         total = int(first.get("total") or 0)
         offset = history_offset if history_offset is not None else max(0, total - history_limit)
         offset = max(0, int(offset))
         page = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=offset, limit=history_limit, namespace=gid
+            reader, view_uuid=view_uuid, offset=offset, limit=history_limit, namespace=namespace
         )
         entries = tuple(
             TypedHistoryEntry(
@@ -249,6 +249,7 @@ async def run_recall_timeline(
     partial results -- graph or embedding failures raise.
     """
     adapter = service.graph_adapter
+    namespace = optional_recall_namespace(namespace)
     if detail not in ("headline", "full"):
         raise ValueError("detail must be 'headline' or 'full'")
     if direction not in ("before", "after", "both"):
@@ -477,12 +478,10 @@ async def run_recall_timeline(
 
     histories: tuple[TypedHistory, ...] = ()
     if subject_uuid is not None:
-        group_ids = namespace_to_group_ids(namespace)
-        gid = group_ids[0] if group_ids is not None else None
         histories, history_note = await _typed_histories(
             adapter,
             subject_uuid=subject_uuid,
-            gid=gid,
+            namespace=namespace,
             history_view=history_view,
             history_offset=history_offset,
             history_limit=safe_history_limit,

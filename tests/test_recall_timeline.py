@@ -793,11 +793,15 @@ def test_recall_visible_scalar_history_query_applies_visibility() -> None:
 
 
 @pytest.mark.asyncio
-async def test_typed_histories_gid_for_default_namespace() -> None:
+@pytest.mark.parametrize("scope", ["", "default", "   ", "  default  "])
+async def test_typed_histories_carry_explicit_logical_scope_to_both_reads(scope: str) -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    await _svc(adapter).recall_timeline(namespace="default", subject="Rachel")
-    assert adapter.view_calls[0]["namespace"] == ""
+    adapter.scalar_views = [{"uuid": "view-1", "attribute": "test"}]
+    await _svc(adapter).recall_timeline(namespace=scope, subject="Rachel")
+    assert adapter.view_calls[0]["namespace"] == "default"
+    assert len(adapter.history_calls) == 2
+    assert all(call["namespace"] == "default" for call in adapter.history_calls)
     await _svc(adapter).recall_timeline(namespace=None, subject="Rachel")
     assert adapter.view_calls[-1]["namespace"] is None
 

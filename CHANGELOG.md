@@ -1,3 +1,16 @@
+## 2026-12-16 - Fix: recall sorts stored timestamps by instant (S3 audit F2)
+
+- Source-memory and history output use chronological order even when timestamp strings use different offsets, fractional seconds, or a Neo4j zone suffix. The episode-search mixed-dimension fallback and temporal-fact recency cap use the same parsed order without changing relevance or rewriting timestamps.
+- Unparseable timestamps sort with missing timestamps. This does not change as-of cutoff interpretation.
+## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
+
+- Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
+- Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
+- This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+## 2026-12-16 - Fix: section audit sees callers that belong to another unit
+
+- `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
+
 ## 2026-12-16 - Fix: cross-encoder rerank degrades instead of failing recall (S3 audit C6)
 
 - When rerank scores no candidate with a finite logit (or `rerank_top_n <= 0`), recall falls back to the oracle-only ranking instead of capping results with a false "reranked" note. NaN or infinite scores are treated as unscored in both rerank orderings.

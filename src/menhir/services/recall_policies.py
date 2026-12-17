@@ -57,8 +57,9 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.telemetry import record_mcp_event
 from menhir.domain.utils import days_ago
 from datetime import datetime
-from menhir.domain.temporal import (  # F2 owns timestamp sort ordering independently.
-    RecallTemporalContext, TemporalRole, is_current_belief, parse_iso8601, temporal_fact_metadata, temporal_role,
+from menhir.domain.temporal import (
+    RecallTemporalContext, TemporalRole, is_current_belief, iso8601_sort_key, parse_iso8601,
+    temporal_fact_metadata, temporal_role,
 )
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 from menhir.services.scoring_service import (
@@ -235,20 +236,10 @@ def _build_temporal_facts(
 
     result: dict[str, tuple[TemporalFact, ...]] = {}
     for node_uuid, fact_rows in by_uuid.items():
-        # Sort by created_at DESC (None sorts last). With reverse=True, the
-        # primary key must be `is not None` (True>False) so dated rows lead and
-        # null-date rows fall to the end; coalesce the date so str/None never compare.
-        # #1161: facts from one episode share created_at, so order them by content first; the
-        # created_at sort below is stable (also with reverse=True) and keeps that order on ties.
+        # #1161: sort by content first; the stable descending instant sort preserves
+        # that order on ties and puts all unknown timestamps last.
         by_content = sorted(fact_rows, key=_fact_content_key)
-        sorted_rows = sorted(
-            by_content,
-            key=lambda r: (
-                r.get("created_at") is not None,
-                r.get("created_at") or "",
-            ),
-            reverse=True,
-        )
+        sorted_rows = sorted(by_content, key=lambda r: iso8601_sort_key(r.get("created_at")), reverse=True)
         # Invalid rows must not consume the cap and crowd out independently valid facts.
         facts = []
         for row in sorted_rows:

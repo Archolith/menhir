@@ -12,7 +12,7 @@ from menhir.domain.recall_visibility import (
     memory_retired_cypher,
 )
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import optional_recall_namespace, tenant_scope_cypher, tenant_scope_params
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -286,7 +286,8 @@ class EpisodeProcessingMixin:
         return self._execute(
             cypher,
             params={
-                "tokens": tokens, "limit": safe_limit, **tenant_scope_params(namespace),
+                "tokens": tokens, "limit": safe_limit,
+                **tenant_scope_params(optional_recall_namespace(namespace)),
                 "include_session": include_session, "session_id": session_id,
             },
         )

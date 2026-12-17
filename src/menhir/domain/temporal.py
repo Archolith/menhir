@@ -53,6 +53,21 @@ def parse_iso8601(value: Any) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+_EARLIEST_SORT_TIME = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def iso8601_sort_key(value: object) -> tuple[bool, datetime]:
+    """Order known read-back timestamps by instant, grouping invalid ones with missing.
+
+    Ascending callers keep unknown times first; descending callers keep them last.
+    This is a sort key only: it does not rewrite timestamps or decide as-of eligibility.
+    """
+    parsed = parse_iso8601(value)
+    if parsed is None:
+        return False, _EARLIEST_SORT_TIME
+    return True, parsed
+
+
 #: CF-55: the bitemporal filters below now use the canonical parser, as its own docstring says
 #: everything reading a Neo4j timestamp must.
 #:
