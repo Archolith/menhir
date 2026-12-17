@@ -1142,6 +1142,78 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
     assert [row["assertion_id"] for row in paged_hits] == expected_top5
 
 
+@pytest.mark.online
+def test_candidate_provenance_legacy_projection_sources_parity(
+    matrix_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    """#1385: legacy projections resolve their turn's source_kind into episode_sources."""
+    backend = build_graph_backend(matrix_store)
+    ns = f"ns-prov-{uuid4().hex[:8]}"
+    quoted_turn, genuine_turn = (f"turn-{uuid4().hex}" for _ in range(2))
+    direct_ep, twin_ep, genuine_ep = (f"pep-{i}-{uuid4().hex}" for i in range(3))
+    ent_direct, ent_twin, ent_genuine, ent_empty = (f"pent-{i}-{uuid4().hex}" for i in range(4))
+    now = datetime(2026, 6, 5, 15, 0, 0, tzinfo=UTC)
+    ts = _ts_expr(backend.name, "now")
+
+    matrix_store.execute(
+        f"""
+        CREATE (:TurnEvidence {{turn_id: $quoted_turn, namespace: $ns, role: 'user',
+                                declarant: 'user', source_kind: ' Agent-Quoted ',
+                                text: 'quoted words', created_at: {ts}}})
+        CREATE (:TurnEvidence {{turn_id: $genuine_turn, namespace: $ns, role: 'user',
+                                declarant: 'user', source_kind: 'claude_code_hook',
+                                text: 'genuine words', created_at: {ts}}})
+        CREATE (d:Episodic {{uuid: $direct_ep, content: 'quoted words', source: 'user',
+                             namespace: $ns, group_id: $ns, scope: 'SESSION',
+                             processing_state: 'READY', evidence_projection_of: $quoted_turn,
+                             resolved_episode_uuid: $twin_ep, created_at: {ts}}})
+        CREATE (t:Episodic {{uuid: $twin_ep, content: 'quoted words', source: 'user',
+                             namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
+                             processing_state: 'READY',
+                             created_at: {ts}, valid_at: {ts}}})
+        CREATE (g:Episodic {{uuid: $genuine_ep, content: 'genuine words', source: 'user',
+                             namespace: $ns, group_id: $ns, scope: 'SESSION',
+                             processing_state: 'READY', evidence_projection_of: $genuine_turn,
+                             created_at: {ts}}})
+        CREATE (ed:Entity {{uuid: $ent_direct, name: 'Direct Entity', namespace: $ns,
+                            group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE',
+                            created_at: {ts}}})
+        CREATE (et:Entity {{uuid: $ent_twin, name: 'Twin Entity', namespace: $ns,
+                            group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE',
+                            created_at: {ts}}})
+        CREATE (eg:Entity {{uuid: $ent_genuine, name: 'Genuine Entity', namespace: $ns,
+                            group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE',
+                            created_at: {ts}}})
+        CREATE (:Entity {{uuid: $ent_empty, name: 'Episode Free Entity', namespace: $ns,
+                          group_id: $ns, scope: 'PERSISTENT', freshness: 'ACTIVE',
+                          created_at: {ts}}})
+        CREATE (d)-[:MENTIONS]->(ed)
+        CREATE (t)-[:MENTIONS]->(et)
+        CREATE (g)-[:MENTIONS]->(eg)
+        """,
+        {
+            "ns": ns,
+            "quoted_turn": quoted_turn,
+            "genuine_turn": genuine_turn,
+            "direct_ep": direct_ep,
+            "twin_ep": twin_ep,
+            "genuine_ep": genuine_ep,
+            "ent_direct": ent_direct,
+            "ent_twin": ent_twin,
+            "ent_genuine": ent_genuine,
+            "ent_empty": ent_empty,
+            "now": _iso_param(backend.name, now),
+        },
+    )
+    rows = backend.fetch_candidate_provenance([ent_direct, ent_twin, ent_genuine, ent_empty])
+    by_uuid = {str(row["uuid"]): row for row in rows}
+    assert set(by_uuid) == {ent_direct, ent_twin, ent_genuine, ent_empty}
+    assert by_uuid[ent_direct]["episode_sources"] == ["agent_quoted"]
+    assert by_uuid[ent_twin]["episode_sources"] == ["agent_quoted"]
+    assert by_uuid[ent_genuine]["episode_sources"] == ["user"]
+    assert by_uuid[ent_empty]["episode_sources"] == []
+
+
 # ---------------------------------------------------------------------------
 # Group 6: Publish/Gate Fences, Coverage, Maintenance & Derived Rederive
 # ---------------------------------------------------------------------------

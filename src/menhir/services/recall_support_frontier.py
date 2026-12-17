@@ -9,6 +9,7 @@ import asyncio
 import math
 from dataclasses import replace
 from typing import Any
+from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import WardenExecutionStatus, ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import FacetShadowRow, FacetShadowTrace
@@ -164,8 +165,8 @@ class RecallFrontierMixin:
                     f"{r.decision.value}:{r.reason}" for r in outcome.ranked
                 )
                 logger.warning(
-                    "FRONTIER_TRACE ns=%s query=%r cands=%d admitted=%d flagged=%d refused=%d breakdown=%s",
-                    namespace, query[:60], len(cmems), len(outcome.admitted),
+                    "FRONTIER_TRACE ns=%s query=%s cands=%d admitted=%d flagged=%d refused=%d breakdown=%s",
+                    namespace, query_ref(query), len(cmems), len(outcome.admitted),
                     len(outcome.flagged), len(outcome.refused), dict(breakdown),
                 )
 
@@ -234,9 +235,10 @@ class RecallFrontierMixin:
                 if outcome.oracle_failures > 0:
                     warden_status.add_gap("oracle_failed")
             return result, note
-        except Exception:  # active path: degrade to the old order, never break recall
-            logger.exception(
-                "Frontier apply failed query=%r -> degrading to ScoringService order", query[:60]
+        except Exception as exc:  # active path: degrade to the old order, never break recall
+            logger.error(
+                "Frontier apply failed query=%s -> degrading to ScoringService order: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
             record_mcp_event(
                 kind="background",
@@ -268,7 +270,7 @@ class RecallFrontierMixin:
         a fetch failure leaves both absent (warden treats as unanchored; scope stays unknown)
         and never breaks recall."""
         from menhir.domain.artifact_role import derive_work_artifact_projection
-        from menhir.domain.self_reinforcement import evidence_kind_for_source
+        from menhir.domain.self_reinforcement import episode_source_evidence_kind
         from menhir.domain.temporal import derive_edge_temporal_projection
 
         def _norm_path(raw: object) -> str:
@@ -292,9 +294,12 @@ class RecallFrontierMixin:
                 uuid = str(row.get("uuid") or "").strip()
                 if not uuid:
                     raise ValueError("provenance row has no uuid")
-                kinds: set[str] = {
-                    str(k) for k in (row.get("evidence_node_kinds") or []) if k
-                }
+                kinds: set[str] = set()
+                for raw_kind in (row.get("evidence_node_kinds") or []):
+                    if isinstance(raw_kind, str):
+                        normalized_kind = raw_kind.strip().lower()
+                        if normalized_kind:
+                            kinds.add(normalized_kind)
                 anchor_projects = {
                     str(p) for p in (row.get("anchor_projects") or []) if p
                 }
@@ -310,8 +315,11 @@ class RecallFrontierMixin:
                 if anchor_projects or anchor_paths:
                     kinds.add("file")  # anchored to real code == a file anchor
                 for src in row.get("episode_sources") or []:
-                    if src is not None:
-                        kinds.add(evidence_kind_for_source(str(src)))
+                    if src is None:
+                        continue
+                    source_kind = episode_source_evidence_kind(src)
+                    if source_kind is not None:
+                        kinds.add(source_kind)
                 work_proj = derive_work_artifact_projection(row.get("work_artifacts") or ())
                 edge_temporal = derive_edge_temporal_projection(row.get("fact_temporal"))
                 meta = metadata_by_uuid.get(uuid)
@@ -383,7 +391,7 @@ class RecallFrontierMixin:
         uuids = [str(c["uuid"]) for c in candidate_inputs]
         intent = authority_query_intent(query)
         _audit.audit("intent", intent.value, namespace=namespace,
-                     details={"query": query[:120], "candidates": len(uuids), "candidate_uuids": uuids})
+                     details={"query_ref": query_ref(query), "candidates": len(uuids), "candidate_uuids": uuids})
         if intent is not QueryIntent.CURRENT_STATE:
             _audit.audit("skip", "not_current_state", namespace=namespace)
             return frozenset()
@@ -414,9 +422,9 @@ class RecallFrontierMixin:
                      details={"suppressed": sorted(plan.suppressed_uuids), "rows": len(rows)})
         if plan.any_suppressed:
             logger.info(
-                "View authority suppressed %d candidate(s) for current-state query=%r: %s",
+                "View authority suppressed %d candidate(s) for current-state query=%s: %s",
                 len(plan.suppressed_uuids),
-                query[:60],
+                query_ref(query),
                 sorted(plan.suppressed_uuids),
             )
         return plan.suppressed_uuids

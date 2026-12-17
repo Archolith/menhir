@@ -91,12 +91,12 @@ If a background write fails, the next MCP tool call will:
 
 1. Receive an HTTP response with `x-menhir-bg-warnings: ["...error message..."]`
 2. `BackendClient` reads the header and stores warnings in a client-side queue
-3. `BaseTool.execute` drains the queue and appends `[background-error] ...` lines to the tool output
+3. `BaseTool.execute` drains the queue and appends `[background-error] ...` lines to the tool output, or adds a `background_errors` list when the output is a JSON object
 
 The deprecated `x-yawn-bg-warnings` spelling is emitted with the same value during
 the compatibility window so older backend clients continue to surface warnings.
 
-If you see `[background-error]` lines in a tool response, they refer to a previous background write — not the current operation. Check `server.log` for the full traceback.
+If you see `[background-error]` lines or `background_errors` in a tool response, they refer to a previous background write — not the current operation. Check `server.log` for the full traceback.
 
 ## API error envelope
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from menhir.infrastructure.telemetry.helpers import _utc_now_iso
+from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
+from menhir.infrastructure.telemetry.helpers import _SQLITE_BUSY_TIMEOUT_S, _utc_now_iso
 
 
 class TelemetryRecallReceiptsMixin:
@@ -54,6 +55,11 @@ class TelemetryRecallReceiptsMixin:
         no matching receipt exists.
         """
         self._ensure_ready()
+        # A receipt queued off the loop is not in the table yet, and ``_connect`` only WARNS when
+        # its drain times out. An implicit rating would then pick an older, already-landed
+        # receipt and mark that one. Fail closed instead: the caller retries, and no receipt is
+        # rated on a stale view. Same bounded window and failure contract as erasure's drain.
+        TELEMETRY_WRITER.drain_strict(_SQLITE_BUSY_TIMEOUT_S)
         stamp = rated_at or _utc_now_iso()
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row

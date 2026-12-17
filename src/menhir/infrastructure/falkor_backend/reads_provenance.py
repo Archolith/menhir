@@ -162,7 +162,27 @@ class ReadsProvenanceMixin:
             return []
         query = """
             MATCH (n:Entity) WHERE n.uuid IN $uuids
+            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
+            OPTIONAL MATCH (q:Episodic)
+              WHERE q.resolved_episode_uuid = epi.uuid
+                AND q.evidence_projection_of IS NOT NULL
+                AND (
+                  (coalesce(q.namespace, q.group_id, '') IN ['', 'default']
+                   AND coalesce(epi.namespace, epi.group_id, '') IN ['', 'default'])
+                  OR coalesce(q.namespace, q.group_id, '') = coalesce(epi.namespace, epi.group_id, '')
+                )
+            WITH n, epi,
+                 coalesce(epi.evidence_projection_of, q.evidence_projection_of) AS projection_turn_id
+            OPTIONAL MATCH (t:TurnEvidence {turn_id: projection_turn_id})
             WITH n,
+                 collect(CASE
+                   WHEN projection_turn_id IS NOT NULL
+                        AND (t IS NULL
+                             OR replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted')
+                   THEN 'agent_quoted'
+                   ELSE epi.source
+                 END) AS episode_sources
+            WITH n, episode_sources,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -177,7 +197,8 @@ class ReadsProvenanceMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            WITH n, _fe, episode_sources,
+                 [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
                    [ (n)-[supported_by]->(ev:Evidence)
                      WHERE type(supported_by) = $supported_by_type
@@ -186,7 +207,7 @@ class ReadsProvenanceMixin:
                      WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st_path:Entity)
                      WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type
                        AND $wa_label IN labels(wa)

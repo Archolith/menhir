@@ -32,6 +32,7 @@ from menhir.domain.oracles import (
     QueryContext,
     RetrievalOracle,
 )
+from menhir.domain.query_privacy import withheld_exc_info
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,10 @@ class OracleExecutor:
                     logger.warning("oracle %s timed out on candidate %s -> neutral", oracle.name, candidate.id)
                     result = OracleResult.neutral(oracle.name, note="timeout", failed=True)
                 except Exception as exc:  # an oracle must never break the pipeline
-                    logger.warning("oracle %s failed on candidate %s: %s -> neutral", oracle.name, candidate.id, exc)
+                    logger.warning(
+                        "oracle %s failed on candidate %s: %s -> neutral",
+                        oracle.name, candidate.id, exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+                    )
                     result = OracleResult.neutral(oracle.name, note=f"error: {exc.__class__.__name__}", failed=True)
                 return candidate.id, result
 
@@ -112,7 +116,10 @@ class OracleExecutor:
                 logger.warning("batch oracle %s timed out -> neutral for all", oracle.name)
                 return [(c.id, OracleResult.neutral(oracle.name, note="timeout", failed=True)) for c in candidates]
             except Exception as exc:  # a batch oracle must never break the pipeline either
-                logger.warning("batch oracle %s failed: %s -> neutral for all", oracle.name, exc)
+                logger.warning(
+                    "batch oracle %s failed: %s -> neutral for all",
+                    oracle.name, exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+                )
                 note = f"error: {exc.__class__.__name__}"
                 return [(c.id, OracleResult.neutral(oracle.name, note=note, failed=True)) for c in candidates]
             return [

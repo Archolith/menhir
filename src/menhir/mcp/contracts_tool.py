@@ -6,6 +6,7 @@ Part of menhir.mcp.contracts; re-exported by that facade.
 from __future__ import annotations
 
 import inspect
+import json
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Awaitable
 from menhir.core.backend_protocol import MemoryBackend
@@ -23,6 +24,31 @@ from menhir.mcp.contracts_query_auth import (
 )
 if TYPE_CHECKING:
     from fastmcp import FastMCP
+
+
+def _attach_background_warnings(result: str, warnings: list[str]) -> str:
+    """Append buffered background warnings to a text tool result.
+
+    A result that parses as a JSON object stays JSON: the warnings go under a
+    ``"background_errors"`` list key (key order and ASCII escaping are kept), so a caller that
+    parses the result is not broken by trailing text. Plain text, an array, or invalid JSON keeps the ``[background-error]`` line append.
+    """
+    stripped = result.strip()
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            existing = parsed.get("background_errors")
+            parsed["background_errors"] = [
+                *(existing if isinstance(existing, list) else []),
+                *warnings,
+            ]
+            return json.dumps(parsed, ensure_ascii=stripped.isascii())
+    warn_block = "\n".join(f"[background-error] {w}" for w in warnings)
+    return f"{result or ''}\n\n{warn_block}"
+
 
 class BaseTool:
     """Contract base for MCP tools."""
@@ -273,8 +299,7 @@ class BaseTool:
             )
             warnings = []
         if warnings and isinstance(result, str):
-            warn_block = "\n".join(f"[background-error] {w}" for w in warnings)
-            result = f"{result or ''}\n\n{warn_block}"
+            result = _attach_background_warnings(result, warnings)
         elif warnings:
             logger.warning(
                 "Background client warnings omitted from non-text MCP result for %s",
