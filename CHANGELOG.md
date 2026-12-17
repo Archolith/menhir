@@ -1,3 +1,17 @@
+## 2026-12-16 - Fix: episode `source` labels no longer make a recalled memory look anchored (S3 audit S3.3.7 F01-F08)
+
+- Recall's evidence kinds come from `episode_source_evidence_kind`: only `user` and `manual` (the labels the write-path user-tier check gates) count as anchors. Any other caller label (`git`, `test`, `project-scan`, `log`, harness names) maps to `agent_inference`; blank labels and Graphiti placeholder types (`message`, `text`, `json`) map to no kind. The check runs at read time, so rows already in the graph are covered.
+- `:Evidence` node kinds are trimmed and lower-cased before use.
+- `has_external_anchor` and `is_synthetic_only` live in the evidence-kind registry, are exact complements, normalise their elements and raise `TypeError` on a bare string. `self_reinforcement` delegates to them, so `["graphiti", "agent_inference"]` is now synthetic-only.
+- `EvidenceOracle` has two tiers (anchored, not anchored); the 0.7 middle tier is gone.
+- `resolve_touch` treats blank and non-string outcomes as pending and ignores case and padding. `within_meta_depth_budget` rejects non-int, bool and negative values.
+- The `self_reinforcement` docstring now says guards 1, 2, 3 and 5 are not enforced in production yet, and the stale `EvidenceAnchorWarden` references are reworded.
+
+## 2026-12-16 - Fix: an `agent_quoted` turn's evidence projection is no longer stamped `source='user'` (PR 1385)
+
+- `create_evidence_projection` computes one boolean from the turn's `source_kind` (trimmed, lower-cased, `-` as `_`) before the `MERGE`, and on create stamps `source='agent_quoted'` with `source_confidence_for("agent_quoted")` for such a turn. Every other turn keeps `source='user'` and the user tier. The label is decided inside the statement, so a caller cannot pick it, and the `ADMITTED_ON` link is unchanged.
+- The new projections preserve `agent_quoted`, and recall checks existing projections and their Graphiti twins against the original turn.
+
 ## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
 
 - Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`, and reads every same-named row: the old `LIMIT 50` could hide the real match or a duplicate.
