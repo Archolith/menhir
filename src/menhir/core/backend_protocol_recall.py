@@ -91,8 +91,9 @@ class RecallBackend(Protocol):
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
-        """Build token-budgeted context pack. Returns ContextResult-shaped dict."""
+        """Build a context pack; hooks pass update_access=False to avoid reinforcing results."""
         ...
 
     async def view_entropy(

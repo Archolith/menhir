@@ -201,8 +201,11 @@ class RecallReadsMixin:
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
         context_kwargs: dict[str, Any] = {}
+        if update_access is False:
+            context_kwargs["update_access"] = False
         if include_warden_status:
             context_kwargs["include_warden_status"] = True
         if exclude_todo_uuids:

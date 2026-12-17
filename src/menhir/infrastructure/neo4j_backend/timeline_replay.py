@@ -263,10 +263,10 @@ class TimelineReplayMixin:
             raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        return Neo4jFacetGraphReader(self._store)
+        return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]

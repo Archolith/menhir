@@ -8,7 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 import asyncio
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable
+
+from menhir.domain.namespace import graphiti_search_scope_params
+from menhir.domain.temporal import search_valid_at_allows
+from menhir.infrastructure.base.graph_reads import ENTITY_SEARCH_ADMISSION_QUERY
 
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.infrastructure.circuit_breaker import breaker_origin
@@ -43,6 +47,14 @@ async def _run_lanes(lanes: list[Coroutine[object, object, None]]) -> None:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def _search_entity_uuid(node: object) -> str | None:
+    labels = getattr(node, "labels", None)
+    if labels is not None and (not isinstance(labels, (list, tuple, set, str)) or "Episodic" in labels):
+        return None
+    uuid = getattr(node, "uuid", None)
+    return uuid.strip() if isinstance(uuid, str) and uuid.strip() else None
 
 
 class SearchMixin:
@@ -94,6 +106,27 @@ class SearchMixin:
             return "embed_provider_error"
         return None
 
+    async def _verified_entity_names(
+        self, uuids: Iterable[str], group_ids: list[str] | None,
+    ) -> dict[str, str]:
+        """One backend admission read over returned IDs. Never return pre-check names."""
+        candidates = list(dict.fromkeys(uuids))
+        if not candidates:
+            return {}
+        records, _, _ = await self.client.driver.execute_query(
+            ENTITY_SEARCH_ADMISSION_QUERY, uuids=candidates, **graphiti_search_scope_params(group_ids),
+        )
+        eligible: dict[str, str] = {}
+        requested = set(candidates)
+        for row in records:
+            uuid = row.get("uuid")
+            if not isinstance(uuid, str) or uuid not in requested:
+                continue
+            if not search_valid_at_allows(row.get("valid_at")):
+                continue
+            eligible[uuid] = str(row.get("name") or uuid)
+        return eligible
+
     async def search_scored(
         self,
         query: str,
@@ -108,6 +141,9 @@ class SearchMixin:
         list[EntityNode] (separate from .episodes), and we additionally skip
         any node whose labels include 'Episodic' as a defensive check.
         """
+        if group_ids == []:
+            return []
+
         from graphiti_core.search.search_config import (
             NodeSearchConfig,
             NodeSearchMethod,
@@ -189,26 +225,19 @@ class SearchMixin:
                     for uuid, score in zip(uuids[:num_results], scores[:num_results])
                 ]
 
-        scored: list[tuple[str, str, float]] = []
+        scored: list[tuple[str, float]] = []
         for node, score in zip(results.nodes, results.node_reranker_scores):
             try:
-                if "Episodic" in getattr(node, "labels", []):
-                    continue
-                uuid = str(node.uuid or "").strip()
-                if not uuid:
-                    raise ValueError("candidate node has no uuid")
-                scored.append((uuid, str(node.name or uuid), float(score)))
-            except Exception as exc:
-                logger.error(
-                    "Graphiti search_scored skipped malformed result uuid=%r name=%r: %s: %s",
-                    getattr(node, "uuid", None),
-                    getattr(node, "name", None),
-                    exc.__class__.__name__,
-                    exc,
-                    exc_info=True,
-                )
+                uuid = _search_entity_uuid(node)
+                if uuid is not None:
+                    scored.append((uuid, float(score)))
+                elif not getattr(node, "uuid", None):
+                    logger.error("Graphiti search_scored skipped malformed result (no UUID)")
+            except (TypeError, ValueError, OverflowError) as exc:
+                logger.error("Graphiti search_scored skipped malformed result: %s", type(exc).__name__)
 
-        return scored
+        names = await self._verified_entity_names((uuid for uuid, _ in scored), group_ids)
+        return [(uuid, names[uuid], score) for uuid, score in scored if uuid in names]
 
     async def count_similar_by_cosine(
         self,
@@ -230,6 +259,9 @@ class SearchMixin:
         1/(1+count) saturates below 0.1 by ~9 neighbors and below 0.2 by ~4, so any cap >= ~10
         cannot change a decision — the cap is immaterial to the gates.
         """
+        if group_ids == []:
+            return 0
+
         from graphiti_core.search.search_config import (
             NodeSearchConfig,
             NodeSearchMethod,
@@ -262,16 +294,21 @@ class SearchMixin:
             )
             return -1
 
-        # Collect distinct uuids, excluding self and Episodic nodes
-        seen_uuids: set[str] = set()
-        for node in results.nodes:
-            if "Episodic" in getattr(node, "labels", []):
-                continue
-            if node.uuid == exclude_uuid:
-                continue
-            seen_uuids.add(node.uuid)
-
-        return len(seen_uuids)
+        # Count only admitted UUIDs. Failure to verify is unavailable, not zero neighbors.
+        try:
+            discovered = list(dict.fromkeys(
+                uuid for node in results.nodes
+                if (uuid := _search_entity_uuid(node)) is not None and uuid != exclude_uuid
+            ))
+            verified = await self._verified_entity_names(discovered, group_ids)
+            # The initial extra slot is reserved for the known self exclusion. If a full
+            # probe loses any other results, the real neighborhood size is unknown.
+            if len(results.nodes) >= config.limit and len(verified) != len(discovered):
+                return -1
+            return len(verified)
+        except Exception as exc:
+            logger.warning("Graphiti cosine count visibility unavailable: %s", type(exc).__name__)
+            return -1
 
     async def search_ranked_by_method(
         self,
@@ -302,8 +339,6 @@ class SearchMixin:
         )
 
         supported = {"bm25", "cosine_similarity"}
-        # [""] scopes the pinned Graphiti fork to the default group. None searches all groups.
-        effective_group_ids = group_ids or None
         search_filter = SearchFilters()
 
         # CF-175: the lanes are independent -- each writes its own `ranked`/`failures` key, the
@@ -320,7 +355,11 @@ class SearchMixin:
             if method not in supported:
                 raise ValueError(f"Unsupported search method: {method!r}")
 
-        ranked: dict[str, list[tuple[str, str]]] = {}
+        # Only None means an unscoped read. An empty allowlist authorizes no candidates.
+        if group_ids == []:
+            return {method: [] for method in methods}
+
+        ranked: dict[str, list[str]] = {}
         failures: dict[str, Exception] = {}
 
         async def _run_lane(method: str) -> None:
@@ -330,7 +369,7 @@ class SearchMixin:
                         self.client.driver,
                         query,
                         search_filter,
-                        effective_group_ids,
+                        group_ids,
                         2 * num_results,
                     )
                 else:
@@ -339,7 +378,7 @@ class SearchMixin:
                         self.client.driver,
                         query_vector,
                         search_filter,
-                        effective_group_ids,
+                        group_ids,
                         2 * num_results,
                     )
             except Exception as exc:
@@ -367,26 +406,7 @@ class SearchMixin:
                 failures[method] = exc
                 return
 
-            hits: list[tuple[str, str]] = []
-            for node in nodes:
-                try:
-                    if "Episodic" in getattr(node, "labels", []):
-                        continue
-                    uuid = str(node.uuid or "").strip()
-                    if not uuid:
-                        raise ValueError("candidate node has no uuid")
-                    hits.append((uuid, str(node.name or uuid)))
-                except Exception as exc:
-                    logger.error(
-                        "Graphiti %s lane skipped malformed result uuid=%r name=%r: %s: %s",
-                        method,
-                        getattr(node, "uuid", None),
-                        getattr(node, "name", None),
-                        exc.__class__.__name__,
-                        exc,
-                        exc_info=True,
-                    )
-            ranked[method] = hits
+            ranked[method] = [uuid for node in nodes if (uuid := _search_entity_uuid(node)) is not None]
 
         # `_run_lane` turns every Exception into a `failures` entry; only a cancellation or another
         # BaseException gets out of a lane.
@@ -398,7 +418,13 @@ class SearchMixin:
             )
             raise RuntimeError(f"all requested Graphiti search lanes failed ({detail})")
 
-        return ranked
+        names = await self._verified_entity_names(
+            (uuid for lane in ranked.values() for uuid in lane), group_ids,
+        )
+        return {
+            method: [(uuid, names[uuid]) for uuid in lane if uuid in names]
+            for method, lane in ranked.items()
+        }
 
     def circuit_breaker_snapshots(self) -> dict[str, dict[str, Any]]:
         """Return state snapshots for all circuit breakers."""

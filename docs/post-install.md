@@ -112,8 +112,8 @@ set values; the evidence-anchor example is a code-corpus choice, not its code de
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,
 `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` and `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`
-(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane, and the
-warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
+(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane. Disabling scalar state also hides any existing scalar
+history Views in recall; you can still disable history independently. The warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
 known limitations below.
 The event-history lane was archived (2026-10-28) and its variables are retired.
 The scalar-view echo drop, diversity gate, fact relevance, fusion admission policy and verb facets settings were removed (2026-10-28) and their variables are retired. Disabling a feature stops its gated paths and leaves persisted data in

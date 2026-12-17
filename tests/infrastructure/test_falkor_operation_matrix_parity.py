@@ -1444,3 +1444,69 @@ def test_publish_fence_coverage_maintenance_and_rederive_parity(
 
     loaded = backend.load_derived_rederive_item("entity", ent_a)
     assert loaded is not None and loaded.get("name") == "Keeper One"
+
+
+@pytest.mark.online
+def test_r1_bounded_search_admission_and_assertion_visibility_parity(
+    matrix_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    """Ordinary synthetic reads keep verified positives on both backends."""
+    from menhir.domain.namespace import graphiti_search_scope_params
+    from menhir.infrastructure.base.graph_reads import ENTITY_SEARCH_ADMISSION_QUERY
+
+    backend = build_graph_backend(matrix_store)
+    tag = f"r1-search-{uuid4().hex}"
+    own, other, sealed = f"{tag}-own", f"{tag}-other", f"{tag}-sealed"
+    names = ["group", "marked", "rederive", "unknown", "foreign", "sealed"]
+    future = encode_instant(datetime.now(UTC) + timedelta(days=7))
+    past = encode_instant(datetime.now(UTC) - timedelta(days=7))
+    vec = _vec_expr(backend.name, "vector")
+    assertions = [
+        {"id": "past", "namespace": own, "source": "plain", "when": past, "pending": False},
+        {"id": "future", "namespace": own, "source": "plain", "when": future, "pending": False},
+        {"id": "pending", "namespace": own, "source": "plain", "when": past, "pending": True},
+        {"id": "marked", "namespace": own, "source": "erased", "when": past, "pending": False},
+        {"id": "sealed", "namespace": sealed, "source": "plain", "when": past, "pending": False},
+    ]
+    assertion_time = "row.when" if backend.name == "falkor" else "datetime(row.when)"
+    try:
+        matrix_store.execute(
+            """
+            CREATE (:Entity {uuid: $tag + '-group', name: 'checked', group_id: $own, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-marked', name: 'ordinary', namespace: $own, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-rederive', namespace: $own,
+                             rederive_pending: true, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-unknown', test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-foreign', namespace: $other, test_tag: $tag})
+            CREATE (:Entity {uuid: $tag + '-sealed', namespace: $sealed, test_tag: $tag})
+            CREATE (:ErasureMarker {subject_uuid: $tag + '-marked', test_tag: $tag})
+            CREATE (:ErasureMarker {subject_uuid: $tag + '-source-erased', test_tag: $tag})
+            CREATE (:EvidenceNamespaceFence {namespace_key: $sealed, erasing_ops: ['fixture'], test_tag: $tag})
+            """,
+            {"tag": tag, "own": own, "other": other, "sealed": sealed},
+        )
+        matrix_store.execute(
+            f"""
+            UNWIND $rows AS row
+            CREATE (:TypedAssertion {{assertion_id: $tag + '-assertion-' + row.id,
+                    namespace: row.namespace, episode_uuid: $tag + '-source-' + row.source,
+                    stated_span: 'simple fixture', valid_at: {assertion_time},
+                    activation_pending: row.pending, name_embedding: {vec}, test_tag: $tag}})
+            """,
+            {"tag": tag, "rows": assertions, "vector": [1.0, 0.0]},
+        )
+        ids = [f"{tag}-{name}" for name in names]
+        search_rows = matrix_store.execute(
+            ENTITY_SEARCH_ADMISSION_QUERY,
+            {"uuids": ids, **graphiti_search_scope_params([own, sealed])},
+        )
+        assert [(row["uuid"], row["name"]) for row in search_rows] == [(ids[0], "checked")]
+        assert list(backend.facet_graph_reader(namespace=own).fetch_facet_inputs(ids)) == [ids[0]]
+        assertion_rows = backend.search_assertion_embeddings([1.0, 0.0], namespaces=[own, sealed])
+        # Future-dated assertions are kept (labelled `future` downstream); equal cosine ties
+        # break on assertion_id. Pending, erased-source and sealed-namespace rows stay out.
+        assert [row["assertion_id"] for row in assertion_rows] == [
+            f"{tag}-assertion-future", f"{tag}-assertion-past",
+        ]
+    finally:
+        matrix_store.execute("MATCH (n {test_tag: $tag}) DETACH DELETE n", {"tag": tag})

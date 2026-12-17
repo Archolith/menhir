@@ -158,4 +158,4 @@ and hand-written counterexamples. The local default chat model has not been meas
 
 Scalar authority has no separate switch. The only way to stop serving these values as current
 is to turn the scalar lane off (`MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED=false`), which
-stops every scalar View.
+stops serving the scalar-state View as current and hides existing scalar-history Views in recall.
