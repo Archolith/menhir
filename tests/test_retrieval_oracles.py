@@ -127,3 +127,16 @@ async def test_default_oracles_run_through_executor_deterministically() -> None:
 
 def test_default_oracles_leave_evidence_to_warden_admission() -> None:
     assert "evidence" not in {oracle.name for oracle in default_oracles()}
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), "bad"])
+@pytest.mark.parametrize("precomputed", [False, True])
+def test_semantic_invalid_similarity_is_missing(value, precomputed):
+    from types import SimpleNamespace
+
+    oracle = SemanticOracle(SimpleNamespace(similarity=lambda *_: value))
+    candidate = CandidateMemory("m", "text", {"similarity": value} if precomputed else {})
+    result = oracle.evaluate(QueryContext("text"), candidate)
+    assert result.polarity is OraclePolarity.MISSING
+    assert result.confidence == 0.0
+    assert result.source_family == "semantic"

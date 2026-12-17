@@ -5,6 +5,15 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-16 - Fix: recall sorts stored timestamps by instant (S3 audit F2)
+
+- Source-memory and history output use chronological order even when timestamp strings use different offsets, fractional seconds, or a Neo4j zone suffix. The episode-search mixed-dimension fallback and temporal-fact recency cap use the same parsed order without changing relevance or rewriting timestamps.
+- Unparseable timestamps sort with missing timestamps. This does not change as-of cutoff interpretation.
+## 2026-12-17 - Bound oracle execution and validate retrieval evidence (S3 C8)
+
+- Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
+- Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
+- Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
 ## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
 
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
@@ -26,6 +35,13 @@
 - The CLI hook gives rerank a 4 s budget, so a cold CPU rerank keeps unreranked context instead of losing all of it. The worker thread still runs to completion before the hook exits.
 - `candidate_text` no longer repeats the text when name and content are the same.
 - `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
+
+## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
+
+- Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates in an explicit `as_of`/cutoff parameter return a validation error instead of defaulting to now; a date-shaped token in natural-language query text that does not parse (for example "2026-02-30") is ignored and the query recalls with no cutoff.
+- Historical belief uses knowledge time separately from world validity, so a later correction does not erase what Menhir knew earlier. Invalid temporal rows cannot become current or push valid supporting rows out of the fact budget.
+- The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
+- World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
 
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 

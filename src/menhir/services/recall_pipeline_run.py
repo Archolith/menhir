@@ -63,6 +63,9 @@ from menhir.domain.recall import (
     parse_verifier_evidence,
 )
 from menhir.domain.oracles import OracleResult, QueryContext
+from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
+from menhir.domain.temporal_intent import capture_recall_temporal
+from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.retrieval_tuning import (
     RANKER_ORACLE_COMBINED,
     RANKER_ORACLE_ONLY,
@@ -95,7 +98,6 @@ from menhir.services.recall_policies import (
     PENDING_ENTITY_SIMILARITY,
     _authority_contributors,
     _build_temporal_facts,
-    _filter_to_current_beliefs,
     _query_wants_history,
     _render_scalar_history_content,
     _scalar_history_evidence_days_ago,
@@ -155,6 +157,7 @@ async def _run_recall(
     # (view-entropy) that must not reinforce the very nodes they measure.
     scalar_scope = legacy_scalar_read_scope(namespace)
     namespace = optional_recall_namespace(namespace)
+    temporal = capture_recall_temporal(query)
     _t_total = perf_counter()
     _t_phases: dict[str, int] = {}
     tuning = tuning or RetrievalTuningConfig()
@@ -659,10 +662,9 @@ async def _run_recall(
             # not folding future in), cached per subject. Absent a foundation the View is injected as
             # ADVISORY (is_scalar_authority=False): the current value is still surfaced, just never
             # falsely presented as verified authority.
-            from datetime import datetime, timezone
             from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent
             from menhir.domain.scalar_view_suppression import authority_query_intent
-            _now = datetime.now(timezone.utc)
+            _now = temporal.now
             _authority_by_subject: dict[str, dict[tuple[str, str, str, str], str]] = {}
             # G13: an EXPIRED slot has NO current View by design; for a current-state (or bare) query
             # the recall must surface the EXPIRY VERDICT (last-known + date + current-UNKNOWN) so the
@@ -674,14 +676,10 @@ async def _run_recall(
             # NOT a raw observation ordering. History cues without a date (PREVIOUS_VALUE) carry no
             # resolvable timestamp, so they fall through to ordinary ranking (slice A already keeps the
             # expiry verdict off a history query). Only an explicit date is folded here.
-            from menhir.domain.temporal_intent import classify_temporal_intent
-            _as_of_str = classify_temporal_intent(query).as_of
-            _as_of_dt = None
-            if _intent == QueryIntent.COMPARISON and _as_of_str:
-                try:
-                    _as_of_dt = datetime.strptime(_as_of_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                except ValueError:
-                    _as_of_dt = None
+            # The scalar fold is world-time over currently materializable assertions.
+            # It cannot reconstruct what was known before a later correction.
+            _as_of_dt = temporal.cutoff if _intent == QueryIntent.COMPARISON and temporal.world_only else None
+            _as_of_str = temporal.cutoff_text
             _asof_states_by_subject: dict[str, dict[tuple[str, str, str, str], Any]] = {}
 
             def _asof_state_for(subject_uuid: str, slot: tuple[str, str, str, str]):
@@ -841,12 +839,12 @@ async def _run_recall(
                         "scalar-authority injection skipped low similarity slot=%r cosine=%.3f",
                         (subj, attr), _best)
                     continue
+                if temporal.cutoff is not None and not temporal.world_only:
+                    # There is no bitemporal scalar fold here; current Views are not historical answers.
+                    continue
                 if _intent == QueryIntent.COMPARISON and _as_of_dt is None:
-                    # The as-of date matched _AS_OF_RE (so intent is COMPARISON) but did not resolve
-                    # to a real calendar date -- e.g. "as of 2026-02-30". Injecting nothing is the
-                    # only safe answer: falling through would hand back the CURRENT View, which is
-                    # never the answer to "as of <date>", and the expiry verdict below is
-                    # current-state-only so it would not correct it either.
+                    # Without a world-time cutoff this scalar fold cannot answer the question.
+                    # Do not substitute today's View for a historical knowledge lookup.
                     continue
                 if _intent == QueryIntent.COMPARISON and _as_of_dt is not None:
                     # G13 slice B: lead with the AS-OF folded value at <date>; the current View is not
@@ -871,7 +869,7 @@ async def _run_recall(
                                 # Same fold bound as the as-of value: newer evidence up to <date>.
                                 a_stale_by = await _newer_related(
                                     subj, attr, vk, st.valid_at, before=_as_of_dt.isoformat())
-                            a_leads = a_founded and a_stale_by == []
+                            a_leads = a_founded and a_stale_by == [] and _as_of_dt <= temporal.now
                             aname = (f"{st.subject_display or 'user'}'s {attr} as of {_as_of_str} = "
                                      f"{st.value}.")
                             candidate_inputs.append({
@@ -1525,7 +1523,10 @@ async def _run_recall(
     guard_status = warden_status if warden_status.configured_guards else None
     if frontier_active and candidate_inputs:
         _t = perf_counter()
-        await service._attach_frontier_metadata(eligible_uuids, metadata_by_uuid, warden_status=guard_status)
+        await service._attach_frontier_metadata(
+            eligible_uuids, metadata_by_uuid, warden_status=guard_status,
+            include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
+        )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
         # Propagate :WorkArtifact-projected lifecycle fields (#579) onto CandidateData so
         # ScoredMemory -> memory_lifecycle_note sees them in recall_memories / context / REST.
@@ -1537,6 +1538,17 @@ async def _run_recall(
             )
             for c in candidates
         ]
+
+    temporal_roles = {
+        c.uuid: temporal_role(temporal_fact_metadata(metadata_by_uuid.get(c.uuid) or {}), context=temporal)
+        for c in candidates
+    }
+    # This eligibility fence is independent of optional ranking or Warden diagnostics.
+    excluded_roles = {TemporalRole.NOT_YET_VALID, TemporalRole.NOT_YET_KNOWN, TemporalRole.INVALID_BOUNDS}
+    if temporal.world_only and temporal.cutoff is not None:
+        excluded_roles.add(TemporalRole.EXPIRED_WORLD)
+    candidates = [c for c in candidates if temporal_roles[c.uuid] not in excluded_roles]
+    will_rerank = will_rerank and bool(candidates)
 
     _fc_norm = (
         await service._normalize_file_context_path(file_context, file_context_project) if file_context else ""
@@ -1571,11 +1583,11 @@ async def _run_recall(
         if rerank_results is not None:
             rerank = logits_of(rerank_results)
             if rerank is None:
-                # Nothing was scored (every logit non-finite, or rerank_top_n <= 0): the same as
-                # rerank unavailable, so the floor, oracle blend and result limit stay as they were.
+                # No candidate had an eligible logit: treat rerank as unavailable, preserving
+                # the usual floor, oracle blend and result limit.
                 rerank_results = None
-                rerank_note = rerank_note or "rerank unavailable (no finite logits); RRF floor applied"
-                warn_once(f"recall rerank scored no candidate with a finite logit, floor applied "
+                rerank_note = rerank_note or "rerank unavailable (no finite logits eligible); RRF floor applied"
+                warn_once(f"recall rerank found no candidate with an eligible finite logit; floor applied "
                           f"(rerank_top_n={tuning.rerank_top_n})")
         _t_phases["rerank"] = int((perf_counter() - _t) * 1000)
     # The strategy that actually ordered this recall: without rerank logits every strategy
@@ -1628,9 +1640,19 @@ async def _run_recall(
         scored, frontier_note = await service._apply_frontier(
             query, namespace, scored, metadata_by_uuid, frontier_tuning,
             query_project=file_context_project, query_files=query_files,
-            warden_status=guard_status, **frontier_kwargs,
+            warden_status=guard_status, temporal=temporal, **frontier_kwargs,
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
+
+    # The explicit future qualifier also applies when the optional Warden is off.
+    scored = [
+        replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
+        if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
+            replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
+            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
+        )
+        for row in scored
+    ]
 
     # Retain the default context budget for reranked calls with no explicit result limit.
     result_limit = min(limit, tuning.rerank_max_results) if rerank is not None and not limit_is_explicit else limit
@@ -1695,10 +1717,10 @@ async def _run_recall(
                 service.graph_adapter.fetch_temporal_facts, result_uuids_for_facts,
                 namespace=namespace,
             )
-            if not include_invalidated:
-                fact_rows = _filter_to_current_beliefs(fact_rows)
             facts_by_uuid = _build_temporal_facts(
                 fact_rows,
+                temporal=temporal,
+                include_invalidated=include_invalidated or temporal.cutoff is not None,
                 ended=tuning.enable_anchored_time_expiry,
                 said_time=tuning.enable_fact_said_time,
             )
@@ -1877,6 +1899,7 @@ async def _run_recall(
                     query_project=file_context_project,
                     query_files=query_files,
                     tuning=tuning,
+                    temporal=temporal,
                 )
                 record_mcp_event(
                     kind="background",
