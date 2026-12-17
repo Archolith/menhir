@@ -728,7 +728,6 @@
       "src/menhir/services/enrichment_failures.py": 1,
       "src/menhir/services/enrichment_steps_extraction.py": 1,
       "src/menhir/services/enrichment_steps_failure.py": 1,
-      "src/menhir/services/enrichment_steps_finalize.py": 1,
       "src/menhir/services/enrichment_steps_repair.py": 2,
       "src/menhir/services/enrichment_steps_stamp.py": 1,
       "src/menhir/services/erasure_compensation.py": 1,
