@@ -4,6 +4,10 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Test: pin scalar projection hashes across default-silo spellings
+
+- Check folded and installed-state hashes against fixed digests for both stored default spellings and a named scope. Keep an absent View distinct from a null namespace in the target identity.
+
 ## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
 
 - An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
