@@ -25,7 +25,10 @@ from menhir.infrastructure.circuit_breaker import (  # noqa: E402
     tag_breaker_origin,
 )
 from menhir.infrastructure.graphiti_client import BreakerGuardedEmbedder, GraphitiClient  # noqa: E402
-from menhir.infrastructure.openai_rate_limit import QUOTA_REASON_CODE  # noqa: E402
+from menhir.infrastructure.openai_rate_limit import (  # noqa: E402
+    QUOTA_REASON_CODE,
+    ProviderQuotaExhaustedError,
+)
 from menhir.services.enrichment_steps import add_episode_with_timeout  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -119,7 +122,7 @@ async def _add(client: GraphitiClient) -> None:
         source_description="s",
         reference_time=_WHEN,
         episode_uuid="ep-1",
-        timeout_s=5.0,
+        timeout_s=30.0,
     )
 
 
@@ -132,7 +135,7 @@ def clock(monkeypatch: pytest.MonkeyPatch):
 
 async def _open_embed_for_billing(client: GraphitiClient, inner: _FakeEmbedder) -> None:
     inner.error = _quota_429
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await client.embed_query("q")
     assert client.circuit_breaker_snapshots()["embed"]["reason"] == QUOTA_REASON_CODE
     inner.error = None
@@ -147,7 +150,7 @@ async def test_embed_billing_refusal_during_ingest_opens_embed_not_llm(error, cl
     inner = _FakeEmbedder(error)
     client = _client(inner)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await _add(client)
 
     snaps = client.circuit_breaker_snapshots()
@@ -186,7 +189,7 @@ async def test_llm_billing_refusal_still_hard_opens_the_llm_breaker(clock) -> No
     inner = _FakeEmbedder()
     client = _client(inner, llm_error=_quota_429)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await _add(client)
 
     snaps = client.circuit_breaker_snapshots()
@@ -277,7 +280,7 @@ async def _billing_open(breaker: CircuitBreaker) -> None:
     async def refuse():
         raise _quota_429()
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await breaker.call(refuse)
     assert breaker.state_snapshot()["reason"] == QUOTA_REASON_CODE
 
