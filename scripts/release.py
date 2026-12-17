@@ -17,7 +17,7 @@ Checks (all mandatory; there is no flag that skips one and still allows `--tag`)
   2. branch      on `main`, HEAD pushed and equal to `origin/main` after a fetch
   3. version     pyproject version == requested tag, tag does not exist locally or on
                  the remote, and version is greater than the newest existing v* tag
-  4. changelog   CHANGELOG.md has a heading naming the release version
+  4. changelog   CHANGELOG.md has a heading naming the release version; changelog.d/ is empty
   5. deps        no dependency resolved from a repository (mirrors publish-pypi.yml)
   6. lint        the exact two ruff commands tests.yml runs
   7. offline     `pytest -p no:cacheprovider` (the offline job)
