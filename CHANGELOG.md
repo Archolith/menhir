@@ -1,6 +1,7 @@
-## 2026-12-17 - Pin historical TurnEvidence identity bytes in offline CI
+## 2026-12-17 - Prepare historical TurnEvidence identity checks
 
 - Check namespace-scoped derived and caller-supplied TurnEvidence keys, operation IDs and scope bindings for both backends with synthetic fixtures. No writer, identity or lock behavior changed.
+- Add an unwired namespace seed builder for verified historical inputs. It does not select replay matches or change storage.
 
 ## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
 

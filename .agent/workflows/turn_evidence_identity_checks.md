@@ -4,11 +4,15 @@ description: Historical TurnEvidence key compatibility checks before the default
 
 # TurnEvidence historical identity checks
 
-Run `python -m pytest -q tests/test_turn_evidence_historical_identity.py`.
-The tests use byte-exact synthetic values for both repository entry points and
-stop before the shared graph write. They prove key, operation ID, intended stamp
-and fence bindings, and that the fake writer's receipt is passed through.
-They do not exercise backend matching, existing records, concurrency or erasure.
+- `python -m pytest -q tests/test_turn_evidence_historical_identity.py`
+  checks byte-exact synthetic values for both repository entry points. The
+  writer is intercepted before any graph statement, so this checks the key,
+  operation ID, intended stamp and fence bindings and the fake receipt.
+- `python -m pytest -q tests/domain/test_turn_evidence_historical_namespace_seeds.py`
+  checks only in-memory seed candidates. It does not derive a key or call a writer.
+
+Neither test exercises backend matching, existing records, concurrency or
+erasure.
 
 ## Current contract
 
@@ -64,24 +68,25 @@ even when the fence normalizer resolves it to the logical default.
    fallback, or carried a supplied key. Opaque hashes, a stored text preview,
    the content fingerprint and the current namespace stamp do not establish
    the original seed. Do not treat unknown request provenance as omission.
-2. The next proposal is a **pure namespace-seed builder**, with no runtime
-   consumers. Pass a verified concrete logical silo, the known original
-   repository namespace argument (which may be null), and a verified scoped
-   key-format cohort. For logical default with an input of null, `""` or
-   `"default"`, enumerate the two exact historical seed strings `""` and
-   `"default"`, with the observed seed first solely for deterministic output.
-   For an exact named silo, return only the matching original namespace.
-   Report unresolved/global scope, unverified format or input, mismatched
-   names, and padded/whitespace-only values as unsupported in this first
-   slice, not as more default seeds. This does not change how the current
-   writer handles any input. Keep the hash algorithms in the consumers;
-   collapse byte-equivalent seeds, not distinct digests. Do not derive seeds
-   from live membership, read aliases, locks or the proposed writer stamp.
-   Golden tests should require exact output, including null/empty equivalence,
-   literal/empty byte distinction, exact named case, and unsupported cases.
+2. The [pure namespace-seed builder](../../src/menhir/domain/namespace.py)
+   has no runtime consumers. It does not verify provenance: a future caller
+   must supply a verified concrete logical silo, original repository namespace
+   argument and key-format cohort. A verified null repository argument means an
+   observed omission or null, not that the argument was lost. For logical
+   default with an input of null, `""` or `"default"`, it returns the
+   unordered set of exact historical seed strings `""` and `"default"`.
+   For an exact named silo in the existing alphanumeric/dash/underscore
+   namespace grammar, it returns only the matching original namespace. It
+   accepts plain strings without padding, case-folding or value coercion.
+   Missing proof returns `UNVERIFIED`; pre-scoping format, malformed or
+   mismatched values and padded/whitespace-only arguments return `UNSUPPORTED`.
+   Neither result contains candidates. This does not change how a current
+   writer handles inputs, how keys are hashed, or how any scope is resolved.
+   The separate historical strings do not depend on live membership, read
+   aliases, locks or the proposed writer stamp.
 3. Require a verified existing identity and all durable references before
-   reuse. A candidate list is not a lookup or replay policy: order must not
-   select a match or a key for a new record. Missing provenance, multiple
+   reuse. A candidate set is not a lookup or replay policy: it cannot select
+   a match or a key for a new record. Missing provenance, multiple
    candidate matches, erased history and concurrent alias retries need
    separate cutover evidence and review. These offline vectors do not select
    a winner, establish a new seed for new records, or authorize a production
