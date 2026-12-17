@@ -99,13 +99,14 @@ def test_blank_model_dir_is_unset_everywhere(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_slot_is_taken_on_the_loop_before_a_thread_is_spent(monkeypatch):
-    entered, release = threading.Event(), threading.Event()
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
     to_thread_calls = []
     real = asyncio.to_thread
 
     class Scorer:
         def score(self, query, passages):
-            entered.set()
+            loop.call_soon_threadsafe(entered.set)
             assert release.wait(5)
             return [0.0] * len(passages)
 
@@ -116,8 +117,7 @@ async def test_slot_is_taken_on_the_loop_before_a_thread_is_spent(monkeypatch):
     monkeypatch.setattr(asyncio, "to_thread", counting)
     kw = {"top_n": 5, "model_dir": "m", "device": "cpu", "loader": lambda d, dev: Scorer()}
     first = asyncio.create_task(cer.rerank_scores("q", _rows(("a", "A")), {}, **kw))
-    while not entered.is_set():
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(entered.wait(), 2)
     second = asyncio.create_task(cer.rerank_scores("q", _rows(("b", "B")), {}, **kw))
     await asyncio.sleep(0.1)
     assert len(to_thread_calls) == 1  # the waiting recall holds no executor thread
@@ -125,6 +125,51 @@ async def test_slot_is_taken_on_the_loop_before_a_thread_is_spent(monkeypatch):
     assert (await first)[0] == {"a": 0.0}
     assert (await second)[0] == {"b": 0.0}
     assert len(to_thread_calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end_wait", ["timeout", "cancel"])
+async def test_scoring_slot_outlives_abandoned_waiter(end_wait):
+    entered = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    release = threading.Event()
+    calls = []
+
+    class Scorer:
+        def score(self, query, passages):
+            calls.append(query)
+            if query == "first":
+                loop.call_soon_threadsafe(entered.set)
+                assert release.wait(5)
+                raise RuntimeError("late failure after caller left")
+            return [1.0]
+
+    async def score(query, budget=None):
+        return await cer.rerank_scores(
+            query, _rows(("a", "A")), {}, top_n=1, model_dir="m", device="cpu",
+            loader=lambda *_: Scorer(), timeout_s=budget,
+        )
+
+    first = asyncio.create_task(score("first", 0.25 if end_wait == "timeout" else None))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        if end_wait == "cancel":
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        else:
+            result, note = await first
+            assert result is None and "timed out" in note
+
+        # While the first worker is still alive the next request must time out
+        # in the queue, never submit another scoring job, and not run later.
+        result, note = await score("queued", 0.05)
+        assert result is None and "timed out" in note
+        assert calls == ["first"]
+    finally:
+        release.set()
+    assert await asyncio.wait_for(score("after"), 2) == ({"a": 1.0}, None)
+    assert calls == ["first", "after"]
 
 
 # --- F04 ---

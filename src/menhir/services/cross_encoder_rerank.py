@@ -353,6 +353,32 @@ def _scoring_slot() -> asyncio.Lock:
         return lock
 
 
+async def _score_in_slot(
+    run: Callable[[list[str]], list[float]], texts: list[str],
+) -> list[float]:
+    # The slot is taken on the event loop, before a worker thread is spent: recalls waiting
+    # for the scorer queue here instead of each holding a default-executor thread.
+    slot = _scoring_slot()
+    await slot.acquire()  # cancellation while waiting must not enqueue a scoring job
+
+    def _finished(task: asyncio.Task[list[float]]) -> None:
+        slot.release()
+        if not task.cancelled():
+            task.exception()  # retrieve late failures even when the caller has gone
+
+    job = asyncio.to_thread(run, texts)
+    try:
+        worker = asyncio.create_task(job)
+    except BaseException:
+        job.close()
+        slot.release()
+        raise
+    # Cancelling a waiter cannot stop a running thread. Only completion of
+    # the shielded worker should let another recall submit work.
+    worker.add_done_callback(_finished)
+    return await asyncio.shield(worker)
+
+
 async def rerank_scores(
     query: str,
     candidates: Sequence[Any],
@@ -377,12 +403,6 @@ async def rerank_scores(
         # Load in the worker too: a cold load hashes ~90 MB and builds a session.
         return load(model_dir, device).score(query, texts)
 
-    async def _scored(texts: list[str]) -> list[float]:
-        # The slot is taken on the event loop, before a worker thread is spent: recalls waiting
-        # for the scorer queue here instead of each holding a default-executor thread.
-        async with _scoring_slot():
-            return await asyncio.to_thread(_run, texts)
-
     try:
         # Everything that touches candidate data or the scores stays inside the degradation
         # boundary: odd metadata or a short score list must degrade to the floor, not fail recall.
@@ -395,9 +415,9 @@ async def rerank_scores(
             for c in head
         ]
         if timeout_s:
-            logits = await asyncio.wait_for(_scored(texts), timeout_s)
+            logits = await asyncio.wait_for(_score_in_slot(_run, texts), timeout_s)
         else:
-            logits = await _scored(texts)
+            logits = await _score_in_slot(_run, texts)
         if len(logits) != len(head):
             raise ValueError(f"{len(logits)} scores for {len(head)} candidates")
         return {c.uuid: float(s) for c, s in zip(head, logits)}, None
