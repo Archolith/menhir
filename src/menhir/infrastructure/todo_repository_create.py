@@ -177,7 +177,7 @@ class TodoCreateMixin:
                 "source": source,
                 "now": now,
                 "due_date": due_date,
-                "namespace": safe_namespace,
+                "namespace": stamped_namespace(safe_namespace),
             },
         )
 
