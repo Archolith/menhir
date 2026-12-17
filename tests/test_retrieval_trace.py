@@ -203,3 +203,216 @@ async def test_recall_trace_populated_when_requested(
     assert all(c.survived_floor for c in tr.candidates)
     ranks = sorted(c.rank for c in tr.candidates)
     assert ranks == [0, 1]
+
+
+def test_rerank_floor_preserves_full_pool_prominence() -> None:
+    """An excluded tail with the most edges must not change the remaining scores."""
+    svc = ScoringService()
+    pool = [
+        _make_candidate(uuid="head", similarity=0.02, edge_count=3),
+        _make_candidate(uuid="tail", similarity=0.8, edge_count=8),
+        _make_candidate(uuid="drop", similarity=0.01, edge_count=100),
+    ]
+    old = svc.score_candidates(pool, QueryPreset.KNOWLEDGE, min_similarity=float("-inf"))
+    trace = ScoringTrace()
+    scored = svc.score_candidates(pool, QueryPreset.KNOWLEDGE, reranked_uuids=frozenset({"head"}), trace=trace)
+    assert scored == [row for row in old if row.uuid != "drop"]
+    assert [row.rank for row in trace.candidates] == [0, 1, None]
+    assert svc.score_candidates(pool, QueryPreset.KNOWLEDGE, reranked_uuids=frozenset({"head"})) == scored
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("days", [-8000.0, -1.0, 0.0])
+def test_recency_treats_negative_ages_as_fresh_without_overflow(days) -> None:
+    result = ScoringService().score_candidates(
+        [_make_candidate(last_accessed_days_ago=days)], QueryPreset.RECENT
+    )[0]
+    assert result.breakdown.recency_bonus == 1.0
+
+
+@pytest.mark.unit
+def test_duplicate_uuid_trace_keeps_metadata_for_each_scored_row() -> None:
+    candidates = [
+        _make_candidate(uuid="same", name="vector", similarity=0.9, source=CandidateSource.VECTOR, cosine_rank=1),
+        _make_candidate(uuid="same", name="bm25", similarity=0.2, source=CandidateSource.BM25, bm25_rank=3),
+    ]
+    trace = ScoringTrace()
+    results = ScoringService().score_candidates(candidates, QueryPreset.KNOWLEDGE, trace=trace)
+    assert [r.name for r in results] == ["vector", "bm25"]
+    assert [(c.source, c.similarity, c.cosine_rank, c.bm25_rank) for c in trace.candidates] == [
+        (CandidateSource.VECTOR, 0.9, 1, None),
+        (CandidateSource.BM25, 0.2, None, 3),
+    ]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["empty", "pending", "degraded"])
+async def test_requested_trace_survives_empty_candidate_exits(
+    stub_graphiti_client, stub_memory_graph_adapter, mode,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    stub_graphiti_client.search_scored_results = []
+    stub_memory_graph_adapter.candidate_metadata = []
+    if mode == "degraded":
+        stub_graphiti_client.search_scored = AsyncMock(side_effect=RuntimeError("vector unavailable"))
+    else:
+        stub_graphiti_client.search_ranked_by_method = AsyncMock(side_effect=RuntimeError("shadow unavailable"))
+    svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
+    if mode == "pending":
+        svc._wait_for_pending_episodes = AsyncMock(return_value=([
+            {"uuid": "pending", "name": "Pending", "content": "Pending content", "scope": "PERSISTENT",
+             "processing_state": "ENRICHING"},
+        ], []))
+
+    result = await svc.recall("test query", trace=True, wait_for_pending=mode == "pending")
+
+    assert result.candidates_evaluated == 0
+    assert [row.uuid for row in result.results] == (["pending"] if mode == "pending" else [])
+    assert bool(result.search_error) is (mode == "degraded")
+    assert isinstance(result.trace, RetrievalTrace)
+    assert result.trace.candidates == []
+    assert result.trace.total_ms == result.trace.phases["total"]
+    assert "vector_search" in result.trace.phases
+    assert result.trace.rank_shadow_warning == (
+        None if mode == "degraded" else "rank_method_shadow_unavailable:RuntimeError"
+    )
+    assert (await svc.recall("test query", trace=False)).trace is None
+
+
+@pytest.mark.unit
+def test_exact_scoring_ties_do_not_depend_on_input_order() -> None:
+    higher_retrieval = _make_candidate(uuid="b", name="Z", retrieval_score=0.7)
+    lower_retrieval = _make_candidate(uuid="a", name="A", retrieval_score=0.2)
+    service = ScoringService()
+    for candidates in ([higher_retrieval, lower_retrieval], [lower_retrieval, higher_retrieval]):
+        rows = service.score_candidates(candidates, QueryPreset.KNOWLEDGE)
+        assert rows[0].final_score == rows[1].final_score
+        assert [row.uuid for row in rows] == ["b", "a"]
+
+
+def test_c5_rejects_invalid_thresholds_with_no_candidates() -> None:
+    for threshold in (float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="min_similarity"):
+            ScoringService().score_candidates([], QueryPreset.KNOWLEDGE, min_similarity=threshold)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), None, "unavailable"])
+@pytest.mark.parametrize("bypass", [False, True])
+def test_c5_rejects_bad_vector_scores_but_preserves_independent_sources(invalid, bypass) -> None:
+    trace = ScoringTrace()
+    candidates = [
+        _make_candidate(uuid="vector", similarity=invalid, source=CandidateSource.VECTOR),
+        _make_candidate(uuid="facet-tag", similarity=invalid, source=CandidateSource.VECTOR,
+                        contributing_sources=frozenset({CandidateSource.VECTOR, CandidateSource.FACET})),
+        _make_candidate(uuid="facet-primary", similarity=invalid, source=CandidateSource.FACET),
+        _make_candidate(uuid="finite-facet", similarity=0.01, source=CandidateSource.FACET),
+        _make_candidate(uuid="fused", similarity=invalid, source=CandidateSource.VECTOR,
+                        contributing_sources=frozenset({CandidateSource.VECTOR, CandidateSource.BM25})),
+        _make_candidate(uuid="bm25", similarity=invalid, source=CandidateSource.BM25),
+        _make_candidate(uuid="finite", similarity=0.01, source=CandidateSource.VECTOR),
+    ]
+    out = ScoringService().score_candidates(
+        candidates, QueryPreset.KNOWLEDGE, trace=trace,
+        reranked_uuids=frozenset({"vector", "finite"}) if bypass else None,
+    )
+    expected = {"fused", "bm25", "finite-facet"}
+    assert {item.uuid for item in out} == (expected | {"finite"} if bypass else expected)
+    assert all(item.breakdown.semantic_similarity == 0 for item in out if item.uuid in {"bm25", "fused"})
+    dropped = {item.uuid: item for item in trace.candidates if not item.survived_floor}
+    assert {"facet-tag", "facet-primary", "vector"} <= dropped.keys()
+    assert all(dropped[uuid].similarity == 0.0 for uuid in ("facet-tag", "facet-primary", "vector"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("file_support", [False, True])
+async def test_c5_invalid_retrieval_is_only_recovered_by_independent_file_context(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, file_support,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    _setup(stub_graphiti_client, stub_memory_graph_adapter, sims=(float("nan"), 0.65))
+    svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(svc, "_resolve_file_context",
+                        AsyncMock(return_value=["entity-1"] if file_support else []))
+    result = await svc.recall("test query", file_context="src/example.py", trace=True)
+    assert result.trace is not None
+    rows = {row.uuid: row for row in result.trace.candidates}
+    assert set(rows) == ({"entity-1", "entity-2"} if file_support else {"entity-2"})
+    if file_support:
+        assert rows["entity-1"].source is CandidateSource.FILE_LINKED
+        assert rows["entity-1"].similarity == 0.0
+
+
+@pytest.mark.parametrize("status, signal", [("UNRESOLVED", 1.0), (123, 0.5)])
+def test_c5_conflict_preset_and_non_finite_secondary_score_inputs(status, signal) -> None:
+    result = ScoringService().score_candidates(
+        [_make_candidate(adjacency_score=float("nan"), last_accessed_days_ago=-1.0,
+                         has_conflict=True, conflict_status=status)],
+        QueryPreset.CONFLICT,
+    )[0]
+    assert result.breakdown.adjacency_bonus == 0
+    assert result.breakdown.recency_bonus == 1
+    assert result.breakdown.conflict_bonus == signal
+    assert result.breakdown.delta > 0
+
+
+def test_c5_trace_contributors_serialize_for_backend() -> None:
+    import json
+    from dataclasses import asdict
+
+    from menhir.core.backend_shared import _to_jsonable
+
+    trace = RetrievalTrace("query", "knowledge", 1, {"total": 1}, [
+        CandidateTrace("id", CandidateSource.VECTOR, 0.8, True,
+                       contributing_sources=frozenset({CandidateSource.VECTOR, CandidateSource.BM25})),
+    ])
+    round_trip = json.loads(json.dumps(_to_jsonable(asdict(trace))))
+    assert round_trip["candidates"][0]["contributing_sources"] == ["bm25", "vector"]
+
+
+def test_c5_explain_emits_only_active_weights_and_no_warden_only_order_score() -> None:
+    from types import SimpleNamespace
+
+    from menhir.services.ranking_explain import build_ranking_rows
+
+    items = [SimpleNamespace(uuid="one")]
+    packet = SimpleNamespace(
+        role_logits={"relevant": 2.0}, contributions={"relevant": 4.0},
+        ranking_score=4.0, rationale=["relevant"],
+    )
+    explain = {"packets": {"one": packet}}
+    weights = {"relevant": 2.0, "rerank": 3.0}
+    oracle = build_ranking_rows(items, "oracle_only", {}, explain, weights)[0]
+    assert oracle.weights == {"relevant": 2.0}
+    assert oracle.contributions == {"relevant": 4.0}
+    assert oracle.ranking_score == 4.0
+    reranked = build_ranking_rows(items, "reranker_only", {"one": 3.5}, explain, weights)[0]
+    assert reranked.rerank_logit == 3.5
+    assert reranked.role_logits == {"relevant": 2.0}
+    assert reranked.weights == reranked.contributions == {}
+    assert reranked.ranking_score is None
+
+def test_c5_trace_snapshots_nested_builders_without_changing_python_types() -> None:
+    from menhir.domain.retrieval_trace_models import RankingExplainRow
+
+    phases = {"total": 10}
+    weights = {"relevant": 1.0}
+    rows = [RankingExplainRow("id", 1, "oracle_only", weights=weights)]
+    trace = RetrievalTrace("query", "knowledge", 10, phases, [], ranking=rows)
+    phases["total"] = 99
+    rows.clear()
+    weights["relevant"] = 3.0
+    assert trace.phases == {"total": 10}
+    assert isinstance(trace.ranking, list)
+    assert trace.ranking[0].weights == {"relevant": 1.0}
+
+
+def test_c5_memory_type_policy_controls_recency_decay() -> None:
+    rows = ScoringService().score_candidates([
+        _make_candidate(uuid="semantic", last_accessed_days_ago=10.0),
+        _make_candidate(uuid="spatial", memory_type="SPATIAL", last_accessed_days_ago=10.0),
+    ], QueryPreset.RECENT)
+    assert [row.uuid for row in rows] == ["spatial", "semantic"]
+    assert rows[0].breakdown.recency_bonus > rows[1].breakdown.recency_bonus

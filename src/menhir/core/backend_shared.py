@@ -91,6 +91,8 @@ def _to_jsonable(value: Any) -> Any:
         return str(value)
     if isinstance(value, dict):
         return {str(k): _to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, frozenset):
+        return [_to_jsonable(v) for v in sorted(value, key=str)]
     if isinstance(value, (list, tuple, set)):
         return [_to_jsonable(v) for v in value]
     return value

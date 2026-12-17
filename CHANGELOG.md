@@ -1,3 +1,13 @@
+## 2026-12-16 - Fix: S3 C5 scoring bounds and empty recall traces
+
+- Bound negative candidate ages before calculating recency, so extreme future timestamps cannot abort recall.
+- Preserve each scored row's own retrieval metadata when UUIDs repeat, without deduping or changing result order.
+- Preserve opt-in timings and rank diagnostics when ranked recall exits with no scored candidates, including pending-only and degraded searches.
+- Reject non-finite vector-only similarity without discarding independently supported results. Those results carry neutral similarity.
+- Trace the actual reranked floor decisions (#1285): only candidates with rerank logits bypass the finite-score floor, and dropped tails have no rank or breakdown.
+- Preserve public trace containers and keys, detach completed snapshots from scoring state, serialize contributing sources, and show only the weights that acted in ranking.
+- Add focused scoring and trace regression tests and remove the unused recency default.
+
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
