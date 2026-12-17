@@ -36,6 +36,38 @@ serve-watch` if a local restart watchdog is desired. If readiness fails, run
 and server logs before retrying. The local Docker test-stack guidance is in
 [deploy/README.md](../../deploy/README.md).
 
+## Default-silo recovery rehearsal (disposable FalkorDBLite)
+
+Run the graph-only Stage 0 rehearsal in an isolated Linux test environment with the pinned
+`falkordblite` extra installed. Use no production configuration, mounts, backups, credentials,
+or network routes to live services. If using a container, run it with an init process that reaps
+FalkorDBLite child processes.
+
+```bash
+python -m pytest --run-online -q tests/infrastructure/test_default_silo_falkor_restore.py
+```
+
+The test creates all three roles under pytest's temporary directory: a synthetic source, a
+frozen backup, and fresh restore targets. It never starts Menhir, schema repair, scheduled work
+or delivery. Check these results before accepting this rehearsal:
+
+- The closed source and offline backup have the same SHA-256 before restore and after rollback.
+- A fresh restore on the same engine preserves its store identity and exact node properties,
+  default spellings, named/structure records, a provenance edge, and ingest retry keys and digests.
+- A restore without offline attestation is refused without creating a destination.
+- An injected interruption after saving changes affects only the first restore. After a graceful
+  close and reopen, only the fixture's claimed ingest row differs, including its lease.
+  Restoring onto that existing path is refused without changing it. A second fresh restore
+  matches the frozen baseline.
+
+Record the reviewed commit, engine version, UTC rehearsal time, fixture scope, and result. A skipped
+test is not evidence. This is **not** an operational restore receipt or authorization to migrate. It
+does not cover Neo4j, SQLite sidecars, other durable queues or outboxes, deployment configuration,
+external checkpoints, whole-service restart, or power-loss recovery. A separately authorized
+release rehearsal must verify the real frozen generation and its manifest, exact deployed
+versions, every dependent store and the pre-cutover baselines on a fenced clone. A refreshed,
+verified restore point remains required immediately before any cutover.
+
 ## Stranded saga rows
 
 A merge, unmerge, delete, erasure or metric write that failed ambiguously (the connection dropped
