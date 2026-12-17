@@ -74,10 +74,18 @@ _ALLOWED_ENV = frozenset(
 )
 
 #: Redact URL userinfo in diagnostic text: scheme://user:pass@host -> scheme://***@host.
-_URL_USERINFO_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
+#: The scheme start is anchored with a fixed-width lookbehind for scheme characters, so the
+#: scan is linear: a match can only begin where the preceding character cannot continue a
+#: scheme, instead of rescanning every suffix of a long unbroken string.
+_URL_USERINFO_RE = re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
 
 #: Maximum captured stdout bytes allowed from a Beacon subprocess before any decoding.
 _MAX_OUTPUT_BYTES = 1024 * 1024
+
+#: Maximum failure-diagnostic bytes decoded from stderr (or fallback stdout). A longer
+#: diagnostic is withheld rather than truncated: a cut could split a credential and leave a
+#: partial secret in the message.
+_MAX_DIAGNOSTIC_BYTES = 64 * 1024
 
 #: Evidence-document flag spellings accepted in ``beacon build --help``.
 _EVIDENCE_FLAGS = (b"--menhir-evidence", b"--memory-evidence")
@@ -121,14 +129,27 @@ def _run(beacon_python: str, args: list[str], *, cwd: Path | None, timeout: int)
     if len(stdout) > _MAX_OUTPUT_BYTES:
         raise BeaconCompatError("beacon subprocess output exceeds 1 MiB cap")
     if completed.returncode != 0:
-        stderr_text = completed.stderr.decode("utf-8", errors="replace").strip()
-        if not stderr_text:
-            stderr_text = stdout.decode("utf-8", errors="replace").strip()
-        detail = _redact_url_userinfo(stderr_text)
+        detail = _failure_detail(completed.stderr, completed.stdout)
         raise BeaconCompatError(
             f"beacon subprocess failed ({completed.returncode}): {detail}"
         )
     return stdout
+
+
+def _failure_detail(stderr: bytes, stdout: bytes) -> str:
+    """Decode and redact the child's failure diagnostic, bounded before decoding.
+
+    stderr is preferred; stdout is the fallback when stderr is empty. A diagnostic over the
+    cap is withheld whole: truncating it could cut a credential in half and disclose the
+    surviving fragment.
+    """
+    raw = stderr if stderr.strip() else stdout
+    if len(raw) > _MAX_DIAGNOSTIC_BYTES:
+        return (
+            f"[diagnostic withheld: {len(raw)} bytes exceeds the "
+            f"{_MAX_DIAGNOSTIC_BYTES} byte cap]"
+        )
+    return _redact_url_userinfo(raw.decode("utf-8", errors="replace").strip())
 
 
 def _redact_url_userinfo(text: str) -> str:

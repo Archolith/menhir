@@ -166,7 +166,22 @@ def _invoke(
             "ab" * 32,
         ),
         (list(_ARGS), False, None),
+        # An explicitly supplied empty digest is passed through as "", not collapsed to None.
+        (
+            [
+                "proj",
+                "--repo",
+                "C:/repo",
+                "--beacon-python",
+                "C:/venv/python.exe",
+                "--expected-sha256",
+                "",
+            ],
+            False,
+            "",
+        ),
     ],
+    ids=["refresh-with-sha", "omitted", "explicit-empty"],
 )
 def test_refresh_and_expected_sha256_kwargs(monkeypatch, args, expected_refresh, expected_sha):
     result, _, captured = _invoke(monkeypatch, args)
@@ -174,6 +189,7 @@ def test_refresh_and_expected_sha256_kwargs(monkeypatch, args, expected_refresh,
     assert result.exit_code == 0, result.output
     assert captured["refresh"] is expected_refresh
     assert captured["expected_sha256"] == expected_sha
+    assert (captured["expected_sha256"] is None) is (expected_sha is None)
 
 
 @pytest.mark.parametrize(
@@ -249,3 +265,14 @@ def test_relative_repo_not_resolved(monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert captured["args"][2] == Path.cwd() / "relative/repo"
+
+
+def test_bare_beacon_python_from_which_is_made_absolute(monkeypatch):
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: "venv/bin/python")
+    result, _, captured = _invoke(
+        monkeypatch, ["proj", "--repo", "C:/repo", "--beacon-python", "python3"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["beacon_python"] == str(Path("venv/bin/python").absolute())
+    assert Path(captured["beacon_python"]).is_absolute()

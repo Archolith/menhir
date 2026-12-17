@@ -1,7 +1,8 @@
 ## 2026-12-16 - Fix: Beacon subprocess, publication, generation and CLI (S3 audit C20)
 
-- The Beacon child environment uses an explicit `LC_*` allowlist, so variables such as `LC_API_KEY` no longer reach the child. Every `OSError` from the child is wrapped, output is capped before decoding, invalid UTF-8 is refused instead of replaced, and URL credentials are redacted from errors.
+- The Beacon child environment uses an explicit `LC_*` allowlist, so variables such as `LC_API_KEY` no longer reach the child. Every `OSError` from the child is wrapped, output is capped before decoding, invalid UTF-8 is refused instead of replaced, and URL credentials are redacted from errors. Failure diagnostics are capped before decoding too: an oversized stderr (or fallback stdout) is withheld whole, so no partial credential can survive a truncation.
 - `generate_beacon` raises only `BeaconGenerationError`. It refuses an empty or malformed `expected_sha256` before running anything, and resolves `--beacon-python` to an absolute path once.
+- Followups from the PR review: scan errors are wrapped, an explicit empty digest is refused, and a relative `PATH` entry is converted to an absolute path.
 - Publication cleanup covers every step, not just `FileNotFoundError`. A failed stage write no longer leaves temp files, and a failed evidence write no longer leaves `.beacon-evidence-*.json` files. New manifests are published as `0o644`, and a refresh keeps the existing file's mode.
 - `menhir beacon` no longer resolves `--repo` symlinks, so the publish root guard applies. It also configures logging, refuses an empty `--repo`, and reports reader and driver errors on one line.
 - New tests cover a refresh with a changed payload and the CLI's `--refresh`/`--expected-sha256` paths.

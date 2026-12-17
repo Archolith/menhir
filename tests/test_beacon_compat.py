@@ -301,6 +301,62 @@ def test_run_redacts_url_userinfo(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "user:pass" not in text
 
 
+def test_run_redacts_userinfo_after_long_unbroken_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A long run of scheme characters must not make the userinfo scan quadratic, and the
+    # URL that follows it is still redacted.
+    stderr = b"a" * 20000 + b" https://user:pass@example.com/repo\n"
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=b"", stderr=stderr)
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "https://***@example.com/repo" in text
+    assert "user:pass" not in text
+
+
+def test_run_withholds_oversized_stderr_before_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = b"https://user:pass@example.com/repo"
+    stderr = b"x" * (beacon_compat._MAX_DIAGNOSTIC_BYTES + 1) + secret
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=b"", stderr=stderr)
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "diagnostic withheld" in text
+    assert "user:pass" not in text
+    assert "pass@" not in text
+    assert "example.com" not in text
+
+
+def test_run_withholds_oversized_stdout_fallback_before_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = b"https://user:pass@example.com/repo"
+    stdout = b"x" * (beacon_compat._MAX_DIAGNOSTIC_BYTES + 1) + secret
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "diagnostic withheld" in text
+    assert "user:pass" not in text
+    assert "pass@" not in text
+    assert "example.com" not in text
+
+
 def test_validate_passes_double_dash_before_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 

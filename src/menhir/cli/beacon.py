@@ -76,7 +76,7 @@ def _resolve_beacon_python(beacon_python: str) -> str:
             err=True,
         )
         raise typer.Exit(EXIT_REFUSED) from None
-    return str(Path(found))
+    return str(Path(found).absolute())
 
 
 @beacon_app.command()
@@ -97,12 +97,12 @@ def generate(
         bool, typer.Option("--refresh", help="Refresh an existing generated manifest.")
     ] = False,
     expected_sha256: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--expected-sha256",
             help="Digest of the existing generated manifest (refresh only).",
         ),
-    ] = "",
+    ] = None,
 ) -> None:
     """Generate or refresh beacon.generated.yaml from Menhir-held project knowledge."""
     from menhir.infrastructure.graph_backend import graph_driver_errors, is_store_busy_error
@@ -131,7 +131,7 @@ def generate(
             repo_root,
             beacon_python=beacon_python,
             refresh=refresh,
-            expected_sha256=expected_sha256 or None,
+            expected_sha256=expected_sha256,
         )
     except (
         BeaconGenerationError,
