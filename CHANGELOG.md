@@ -20,6 +20,17 @@
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
 - This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
 
+## 2026-12-16 - Fix: S3 C21 feedback input validation
+
+- Recall ratings refuse invalid scores and explicitly blank receipt IDs before writing. Padded tokens are normalized without falling back to implicit rating.
+- Usefulness windows reject invalid durations and compare offset-aware receipt timestamps.
+- Focused tests cover both input boundaries and preserve valid rating behavior.
+- The receipt store requires the issuing session for ratings; shared client IDs and unbound receipts no longer authorize ratings. Transport verification remains separate.
+- Stateless Streamable HTTP does not advertise or accept recall ratings, and its recall responses omit rating receipts without changing query logging.
+- Rating waits for the telemetry drain off the request loop. Receipt failures log a sanitized warning, and callers without rating access no longer get unusable rating hints.
+- Remote-backed stdio still keeps its opted-in query telemetry local; remote feedback support and broader rating allowlists are deferred. Implicit ratings still use the issuing session's latest successful unrated receipt.
+- Opt-in query telemetry now records the actual recall history/timeline results, context similarity and effective limit, packed build-context memory IDs, and server-bound identity on REST recall. Explorer feature reports read SQLite off the request event loop.
+
 ## 2026-12-16 - Fix: episode `source` labels no longer make a recalled memory look anchored (S3 audit S3.3.7 F01-F08)
 
 - Recall's evidence kinds come from `episode_source_evidence_kind`: only `user` and `manual` (the labels the write-path user-tier check gates) count as anchors. Any other caller label (`git`, `test`, `project-scan`, `log`, harness names) maps to `agent_inference`; blank labels and Graphiti placeholder types (`message`, `text`, `json`) map to no kind. The check runs at read time, so rows already in the graph are covered.

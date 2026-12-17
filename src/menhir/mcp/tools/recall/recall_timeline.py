@@ -206,4 +206,7 @@ class RecallTimelineTool(BaseJsonTool):
             ns_note = await namespace_note(backend, namespace)
             if ns_note:
                 payload["namespace_note"] = ns_note
-        return self.render_recall_json(payload)
+        # Query text is needed for opt-in telemetry; don't add it to the response body.
+        return self.render_recall_json(
+            payload, log_context={"namespace": namespace or None, "limit": limit, "query": query},
+        )

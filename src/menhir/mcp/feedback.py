@@ -18,8 +18,27 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
+
+_receipt_feedback_enabled: ContextVar[bool] = ContextVar("receipt_feedback_enabled", default=True)
+
+
+def receipt_feedback_enabled() -> bool:
+    return _receipt_feedback_enabled.get()
+
+
+@contextmanager
+def suspend_receipt_feedback() -> Iterator[None]:
+    """Disable issuance and ratings within a transport call without a real session."""
+    token = _receipt_feedback_enabled.set(False)
+    try:
+        yield
+    finally:
+        _receipt_feedback_enabled.reset(token)
 
 # Ordinal usefulness scale. ``unused`` carries a null value: it counts toward
 # rating coverage but is excluded from the average usefulness score.
@@ -51,18 +70,41 @@ def _mint_token() -> str:
     return "r" + secrets.token_hex(8)
 
 
+def _rating_tool_is_available() -> bool:
+    """Do not advertise a receipt where the existing tool gates disallow rating."""
+    from menhir.core.request_context import get_request_tool_allowlist
+    from menhir.mcp.service_access import (
+        get_client_tool_allowlist,
+        get_request_tier,
+        request_uses_query_auth,
+    )
+    from menhir.tiers import tier_allows
+
+    if request_uses_query_auth() or not tier_allows(get_request_tier(), "agent"):
+        return False
+    policy_allowlist = get_request_tool_allowlist()
+    if policy_allowlist is not None:
+        return "rate_recall" in policy_allowlist
+    allowlist = get_client_tool_allowlist()
+    return not allowlist or "rate_recall" in allowlist
+
+
 def mint_recall_receipt(operation: str) -> str | None:
     """Register a ratable receipt for this recall and return its ``recall_id``.
 
     Best-effort and side-effect isolated: any failure (no session, telemetry
     error) returns ``None`` so feedback plumbing can never break a recall.
     """
+    if not receipt_feedback_enabled():
+        return None
     try:
         from menhir.mcp.service_access import get_request_session
         from menhir.mcp.telemetry import telemetry_store
 
         session = get_request_session()
         session_id = session.session_id if session and session.session_id else ""
+        if not session_id or not _rating_tool_is_available():
+            return None
         client_id = session.client_id if session and session.client_id else ""
         token = _mint_token()
         telemetry_store.record_recall_receipt(
@@ -72,8 +114,9 @@ def mint_recall_receipt(operation: str) -> str | None:
             session_id=session_id,
         )
         return token
-    except Exception:  # noqa: BLE001 - feedback must never break recall
-        logger.debug("mint_recall_receipt skipped for %s", operation, exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - feedback must never break recall
+        # The exception message can carry DB details; do not expose it or a receipt ID.
+        logger.warning("Could not register recall receipt (%s)", type(exc).__name__)
         return None
 
 
@@ -90,19 +133,27 @@ def _log_recall_query(
         settings = MemorySettings.from_env()
         if not settings.telemetry_record_recall_queries:
             return
-        query = payload.get("query")
+        context = log_context or {}
+        query = context.get("query", payload.get("query"))
         if not isinstance(query, str) or not query:
             return
         from menhir.mcp.service_access import get_request_session
         from menhir.mcp.telemetry import telemetry_store
 
         session = get_request_session()
-        items = payload.get("items")
-        if items is None:
-            items = payload.get("relevant")
-        items = [i for i in (items or []) if isinstance(i, dict)]
+        item_key, score_key = {
+            "recall_context_memories": ("relevant", "similarity"),
+            "recall_history": ("memories", "cosine"),
+            "recall_timeline": ("entries", "score"),
+        }.get(operation, ("items", "score"))
+        # Keep ids and score slots aligned; unscored history/timeline/context entries
+        # get None, not a fabricated score. BuildContext returns only packed memory IDs.
+        rows = context.get("result_rows", payload.get(item_key))
+        items = [
+            item for item in (rows or [])
+            if isinstance(item, dict) and isinstance(item.get("uuid"), str) and item["uuid"]
+        ]
         sources = [s for s in (payload.get("source_memories") or []) if isinstance(s, dict)]
-        context = log_context or {}
         telemetry_store.record_recall_query(
             query=query,
             token=token,
@@ -113,7 +164,7 @@ def _log_recall_query(
             preset=payload.get("preset"),
             limit=context.get("limit"),
             result_ids=[i.get("uuid") for i in items],
-            result_scores=[i.get("score") for i in items],
+            result_scores=[i.get(score_key) for i in items],
             source_memory_ids=[s.get("id") or s.get("uuid") for s in sources],
             store_query_text=not settings.privacy_redact,
         )
@@ -131,12 +182,16 @@ def attach_recall_receipt(
     _log_recall_query(operation, payload, token, log_context)
 
 
-def recall_receipt_footer(operation: str) -> str:
+def recall_receipt_footer(
+    operation: str, *, payload: dict | None = None, log_context: dict | None = None,
+) -> str:
     """Return a text footer carrying the recall_id for prose recall tools.
 
     Empty string when no receipt could be minted (best-effort).
     """
     token = mint_recall_receipt(operation)
+    if payload is not None:
+        _log_recall_query(operation, payload, token, log_context)
     if not token:
         return ""
     return f"\nrecall_id: {token} (rate with rate_recall)"

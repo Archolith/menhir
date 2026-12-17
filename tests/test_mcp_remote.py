@@ -171,3 +171,77 @@ async def test_allowlist_applies_regardless_of_tier(monkeypatch):
         monkeypatch, "", frozenset({"recall_memories"})
     )
     assert names == ["recall_memories"]
+
+
+@pytest.mark.asyncio
+async def test_stateless_http_has_no_rating_or_receipt_but_preserves_recall(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from httpx import ASGITransport, AsyncClient
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    from menhir.mcp import feedback
+
+    monkeypatch.delenv(mcp_remote.TOOL_SEARCH_ENV, raising=False)
+    monkeypatch.setattr(mcp_remote, "get_request_tier", lambda: "")
+    monkeypatch.setattr(mcp_remote, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr(
+        "menhir.mcp.service_access.get_request_session",
+        lambda: SimpleNamespace(session_id="derived-session", client_id="shared-app"),
+    )
+    store = MagicMock()
+    monkeypatch.setattr("menhir.mcp.telemetry.telemetry_store", store)
+    query_log = MagicMock()
+    monkeypatch.setattr(feedback, "_log_recall_query", query_log)
+    mounted, server = mcp_remote.create_mcp_streamable_http_app()
+
+    @server.tool()
+    async def recall_receipt_probe() -> dict[str, str]:
+        payload = {"result": "body-stays"}
+        feedback.attach_recall_receipt("recall_memories", payload)
+        return payload
+
+    # The combined server mounts this handler directly, not the factory's outer app.
+    app = Starlette(routes=[Route("/mcp-http", endpoint=mounted.routes[0].app)])
+    async with server.session_manager.run(), AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        async def rpc(method: str, params: dict | None = None) -> dict:
+            response = await client.post(
+                "/mcp-http",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+            )
+            response.raise_for_status()
+            if response.headers["content-type"].startswith("application/json"):
+                return response.json()
+            return json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
+
+        catalog = await rpc("tools/list")
+        assert "rate_recall" not in {tool["name"] for tool in catalog["result"]["tools"]}
+        refusal = await rpc("tools/call", {"name": "rate_recall", "arguments": {"score": "useful"}})
+        assert refusal["result"]["isError"] is True
+        assert "unavailable on stateless HTTP" in json.dumps(refusal)
+        plain = await rpc("tools/call", {"name": "recall_receipt_probe", "arguments": {}})
+        assert "body-stays" in json.dumps(plain) and "recall_id" not in json.dumps(plain)
+
+        monkeypatch.setenv(mcp_remote.TOOL_SEARCH_ENV, "1")
+        wrapped = await rpc("tools/call", {
+            "name": mcp_remote.CALL_TOOL_NAME,
+            "arguments": {"name": "recall_receipt_probe", "arguments": {}},
+        })
+        assert "body-stays" in json.dumps(wrapped) and "recall_id" not in json.dumps(wrapped)
+        refused_wrapper = await rpc("tools/call", {
+            "name": mcp_remote.CALL_TOOL_NAME,
+            "arguments": {"name": "rate_recall", "arguments": {"score": "useful"}},
+        })
+        assert refused_wrapper["result"]["isError"] is True
+
+    store.record_recall_receipt.assert_not_called()
+    store.record_recall_feedback.assert_not_called()
+    assert [call.args[2] for call in query_log.call_args_list] == [None, None]
+    assert feedback.mint_recall_receipt("recall_memories") is not None
+    store.record_recall_receipt.assert_called_once()
