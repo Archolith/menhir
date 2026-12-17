@@ -1,3 +1,7 @@
+## 2026-12-16 - Fix: section audit sees callers that belong to another unit
+
+- `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
+
 ## 2026-12-16 - Fix: cross-encoder rerank degrades instead of failing recall (S3 audit C6)
 
 - When rerank scores no candidate with a finite logit (or `rerank_top_n <= 0`), recall falls back to the oracle-only ranking instead of capping results with a false "reranked" note. NaN or infinite scores are treated as unscored in both rerank orderings.
