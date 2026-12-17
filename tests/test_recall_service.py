@@ -1184,7 +1184,7 @@ async def test_recall_default_path_unchanged(
 async def test_trace_shadows_method_ranks_without_changing_fused_order(
     stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
 ) -> None:
-    monkeypatch.setattr("menhir.services.recall_pipeline_run.days_ago", lambda _value: 1.0)
+    monkeypatch.setattr("menhir.services.recall_pipeline_run.days_ago", lambda _value, *, now: 1.0)
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     fused_order = [row[0] for row in stub_graphiti_client.search_scored_results]
     stub_graphiti_client.ranked_by_method_results = {

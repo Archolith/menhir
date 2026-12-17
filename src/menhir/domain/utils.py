@@ -22,10 +22,13 @@ __all__ = [
 ]
 
 
-def days_ago(dt: object | None, *, default: float = 30.0) -> float:
+def days_ago(
+    dt: object | None, *, default: float = 30.0, now: datetime | None = None,
+) -> float:
     """Convert a datetime (or None) to days-since-now.
 
     Returns *default* when *dt* is None or not a recognised datetime type.
+    Pass an aware ``now`` to compare a batch against one reference instant.
     Handles Neo4j ``DateTime`` objects via ``.to_native()``.
     """
     if dt is None:
@@ -33,7 +36,8 @@ def days_ago(dt: object | None, *, default: float = 30.0) -> float:
     if hasattr(dt, "to_native"):
         dt = dt.to_native()
     if isinstance(dt, datetime):
-        now = datetime.now(timezone.utc)
+        if now is None:
+            now = datetime.now(timezone.utc)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return max(0.0, (now - dt).total_seconds() / 86400.0)
