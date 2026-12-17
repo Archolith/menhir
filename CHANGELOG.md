@@ -1,3 +1,6 @@
+## 2026-12-17 - Stabilize the Windows recall-query ownership check
+
+- Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
 ## 2026-12-17 - Test: rehearse independent SQLite sidecar restores
 
 - Added offline coverage for restoring committed WAL data and excluding uncommitted changes in the synthetic telemetry/pending-action database and the separate paid-run journal.
