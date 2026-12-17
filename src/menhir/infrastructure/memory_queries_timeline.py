@@ -8,7 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.namespace import (
+    memory_scope_projection_cypher,
     namespace_spellings,
+    same_memory_scope_cypher,
+    same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
@@ -106,6 +109,7 @@ class MemoryTimelineMixin(MemoryQueryBase):
         "n.uuid AS uuid, toString(n.valid_at) AS valid_at, "
         "toString(n.created_at) AS created_at, n.content AS content, "
         "n.session_id AS session_id, n.source AS source, "
+        f"{memory_scope_projection_cypher('n')}, "
         "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rq:Episodic) "
         "WHERE rq.resolved_episode_uuid = n.uuid AND coalesce(rq.memory_retired, false) }) "
         "AS memory_retired"
@@ -197,6 +201,7 @@ class MemoryTimelineMixin(MemoryQueryBase):
         query = f"""
             MATCH {self._timeline_match(subject_uuid)}
             WHERE {" AND ".join(where)}
+            WITH DISTINCT n
             RETURN {self._TIMELINE_RETURN}
             ORDER BY n.valid_at {direction},
                      coalesce(n.created_at, datetime($epoch)) {direction},
@@ -245,6 +250,7 @@ class MemoryTimelineMixin(MemoryQueryBase):
             "anchor_uuid": uuid,
             "epoch": "1970-01-01T00:00:00Z",
             "subject_uuid": subject_uuid,
+            **same_memory_scope_params(),
         }
         where = self._timeline_episode_where(namespace=namespace, params=params)
         # Receipt uuid -> Graphiti episode uuid, resolved in-query so both kinds share
@@ -257,9 +263,12 @@ class MemoryTimelineMixin(MemoryQueryBase):
             tenant_scope_cypher("a"),
         ])
         where.append("n.uuid = target_uuid")
+        where.append(
+            f"(a.resolved_episode_uuid IS NULL OR {same_memory_scope_cypher('a', 'n', native=False)})"
+        )
         query = f"""
             OPTIONAL MATCH (a:Episodic) WHERE {resolve}
-            WITH coalesce(a.resolved_episode_uuid, $anchor_uuid) AS target_uuid
+            WITH a, coalesce(a.resolved_episode_uuid, $anchor_uuid) AS target_uuid
             LIMIT 1
             MATCH {self._timeline_match(subject_uuid)}
             WHERE {" AND ".join(where)}

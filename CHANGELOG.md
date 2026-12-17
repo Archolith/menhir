@@ -1,3 +1,9 @@
+## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
+
+- Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
+- Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
+- Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
+
 ## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
 
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.

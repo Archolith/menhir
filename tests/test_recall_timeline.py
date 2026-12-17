@@ -142,7 +142,7 @@ def test_timeline_anchor_resolves_receipt_only_through_a_visible_scoped_queue_no
     repository.timeline_anchor(uuid="receipt-1", namespace="tenant-a")
     query, params = neo4j.calls[0]
     assert params is not None and params["anchor_uuid"] == "receipt-1"
-    resolve = query[query.index("OPTIONAL MATCH (a:Episodic)"):query.index("WITH coalesce(")]
+    resolve = query[query.index("OPTIONAL MATCH (a:Episodic)"):query.index("WITH a, coalesce(")]
     assert "a.uuid = $anchor_uuid" in resolve
     assert "a.valid_at IS NULL" in resolve
     assert "coalesce(a.processing_state, '') <> 'FAILED'" in resolve
@@ -236,23 +236,25 @@ def test_cursor_subject_mismatch_rejected() -> None:
         decode_cursor(token, namespace_key="", subject_uuid="subject-2")
 
 
-def test_default_and_empty_namespace_share_ns_key() -> None:
-    from menhir.domain.namespace import namespace_to_group_ids
+@pytest.mark.parametrize("alias", ["", "default", "   ", "  default  "])
+def test_default_aliases_keep_the_legacy_cursor_scope_bytes(alias: str) -> None:
+    from menhir.domain.namespace import timeline_cursor_scope_key
 
-    assert "|".join(namespace_to_group_ids("default") or ["*"]) == "|".join(
-        namespace_to_group_ids("") or ["*"]
-    )
-    token_default = encode_cursor(_key(), "after", "|".join(
-        namespace_to_group_ids("default") or ["*"]), "")
-    key, _ = decode_cursor(token_default, namespace_key="|".join(
-        namespace_to_group_ids("") or ["*"]), subject_uuid=None)
+    assert timeline_cursor_scope_key(alias) == ""
+    original = encode_cursor(_key(), "after", "", "")
+    key, _ = decode_cursor(original, namespace_key=timeline_cursor_scope_key(alias), subject_uuid=None)
     assert key == _key()
 
 
-def test_cursor_unscoped_ns_key_is_star() -> None:
-    from menhir.domain.namespace import namespace_to_group_ids
+def test_cursor_global_and_named_keep_legacy_scope_bytes() -> None:
+    from menhir.domain.namespace import timeline_cursor_scope_key
 
-    assert "|".join(namespace_to_group_ids(None) or ["*"]) == "*"
+    assert timeline_cursor_scope_key(None) == "*"
+    assert timeline_cursor_scope_key("Team") == "Team"
+    assert timeline_cursor_scope_key("team") == "team"
+    global_token = encode_cursor(_key(), "after", "*", "")
+    with pytest.raises(ValueError):
+        decode_cursor(global_token, namespace_key=timeline_cursor_scope_key(""), subject_uuid=None)
 
 
 # ---------------------------------------------------------------------------
@@ -276,6 +278,7 @@ def _row(
         "content": content,
         "session_id": session_id,
         "source": source,
+        "namespace_stamp": "ns",
     }
 
 
@@ -304,7 +307,7 @@ class _StubAdapter:
 
     def timeline_page(self, *, namespace=None, subject_uuid=None, after=None, before=None,
                       window_from=None, window_to=None, limit):
-        self.page_calls.append({"subject_uuid": subject_uuid, "after": after,
+        self.page_calls.append({"subject_uuid": subject_uuid, "namespace": namespace, "after": after,
                                 "before": before, "window_from": window_from,
                                 "window_to": window_to, "limit": limit})
         rows = [r for r in self.rows if r["valid_at"] is not None]
@@ -714,7 +717,7 @@ def _scalar_entry(ordinal: int) -> dict[str, Any]:
 async def test_typed_histories_default_to_latest_page() -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version"}]
+    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version", "namespace_stamp": "ns"}]
     adapter.scalar_entries["view-1"] = [_scalar_entry(i) for i in range(1, 8)]
     result = await _svc(adapter).recall_timeline(
         namespace="ns", subject="Rachel", history_limit=3
@@ -734,7 +737,7 @@ async def test_typed_histories_default_to_latest_page() -> None:
 async def test_typed_history_view_and_offset_paging() -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version"}]
+    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version", "namespace_stamp": "ns"}]
     adapter.scalar_entries["view-1"] = [_scalar_entry(i) for i in range(1, 8)]
     result = await _svc(adapter).recall_timeline(
         namespace="ns", subject="Rachel", history_view="view-1",
@@ -753,7 +756,7 @@ async def test_typed_histories_capped_at_ten_with_note() -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
     adapter.scalar_views = [
-        {"uuid": f"view-{i}", "attribute": f"attr-{i}"} for i in range(12)
+        {"uuid": f"view-{i}", "attribute": f"attr-{i}", "namespace_stamp": "ns"} for i in range(12)
     ]
     result = await _svc(adapter).recall_timeline(namespace="ns", subject="Rachel")
     assert len(result.histories) == 10
@@ -764,7 +767,7 @@ async def test_typed_histories_capped_at_ten_with_note() -> None:
 async def test_typed_histories_skip_operator_audience_scalar_views() -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    adapter.operator_scalar_views = [{"uuid": "view-op", "attribute": "owned"}]
+    adapter.operator_scalar_views = [{"uuid": "view-op", "attribute": "owned", "namespace_stamp": "ns"}]
     adapter.scalar_entries["view-op"] = [_scalar_entry(1)]
     result = await _svc(adapter).recall_timeline(namespace="ns", subject="Rachel")
     assert result.histories == ()
@@ -797,13 +800,67 @@ def test_recall_visible_scalar_history_query_applies_visibility() -> None:
 async def test_typed_histories_carry_explicit_logical_scope_to_both_reads(scope: str) -> None:
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    adapter.scalar_views = [{"uuid": "view-1", "attribute": "test"}]
+    adapter.scalar_views = [{"uuid": "view-1", "attribute": "test", "namespace_group_id": ""}]
     await _svc(adapter).recall_timeline(namespace=scope, subject="Rachel")
     assert adapter.view_calls[0]["namespace"] == "default"
     assert len(adapter.history_calls) == 2
     assert all(call["namespace"] == "default" for call in adapter.history_calls)
     await _svc(adapter).recall_timeline(namespace=None, subject="Rachel")
     assert adapter.view_calls[-1]["namespace"] is None
+
+
+@pytest.mark.asyncio
+async def test_global_timeline_facts_use_each_verified_episode_scope() -> None:
+    def scoped(ep_id, stamp, group=None):
+        return {**_row(ep_id, "2026-01-01"), "namespace_stamp": stamp, "namespace_group_id": group}
+
+    adapter = _StubAdapter([
+        scoped("legacy", "default"), scoped("blank", None, ""), scoped("named", "Team"),
+        scoped("case-other", "team"), scoped("unknown", None), scoped("padded", " Team "),
+    ])
+    adapter.facts = {r["uuid"]: [{"fact": r["uuid"]}] for r in adapter.rows}
+    result = await _svc(adapter).recall_timeline(window_to="2026-01-02", facts=True)
+    assert adapter.page_calls[0]["namespace"] is None
+    assert [(e.uuid, [f.fact for f in e.facts]) for e in result.entries] == [
+        ("blank", ["blank"]), ("case-other", ["case-other"]), ("legacy", ["legacy"]),
+        ("named", ["named"]), ("padded", []), ("unknown", []),
+    ]
+    assert adapter.facts_calls == [
+        {"episode_uuids": ["blank", "legacy"], "namespace": "default"},
+        {"episode_uuids": ["case-other"], "namespace": "team"},
+        {"episode_uuids": ["named"], "namespace": "Team"},
+    ]
+
+    adapter.facts_calls.clear()
+    await _svc(adapter).recall_timeline(namespace="", window_to="2026-01-02", facts=True)
+    assert adapter.page_calls[-1]["namespace"] == "default"
+    assert adapter.facts_calls == [{"episode_uuids": ["blank", "legacy"], "namespace": "default"}]
+
+
+@pytest.mark.asyncio
+async def test_global_typed_history_deduplicates_and_binds_each_view_scope() -> None:
+    adapter = _StubAdapter([])
+    adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
+    adapter.scalar_views = [
+        {"uuid": "a", "namespace_stamp": ""},
+        {"uuid": "a", "namespace_group_id": "default"},
+        {"uuid": "b", "namespace_stamp": "Team"},
+        {"uuid": "c", "namespace_stamp": "team"},
+        {"uuid": "unknown"},
+        {"uuid": "ambiguous", "namespace_stamp": "Team"},
+        {"uuid": "ambiguous", "namespace_stamp": "team"},
+    ]
+    adapter.scalar_entries = {row["uuid"]: [_scalar_entry(1)] for row in adapter.scalar_views}
+    result = await _svc(adapter).recall_timeline(subject="Rachel")
+    assert adapter.view_calls == [{"kind": "scalar", "namespace": None}]
+    assert [h.view_uuid for h in result.histories] == ["a", "b", "c"]
+    assert [(call["view_uuid"], call["namespace"]) for call in adapter.history_calls] == [
+        ("a", "default"), ("a", "default"), ("b", "Team"), ("b", "Team"),
+        ("c", "team"), ("c", "team"),
+    ]
+
+    result = await _svc(adapter).recall_timeline(namespace="Team", subject="Rachel", history_view="c")
+    assert result.histories == ()
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,15 @@ from menhir.domain.assertion_operations import (
     SETS_VALUE_OPS_CYPHER,
     VALUE_CLAIM_OPS_CYPHER,
 )
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    TenancyScheme,
+    memory_scope_projection_cypher,
+    optional_recall_namespace,
+    same_memory_scope_cypher,
+    same_memory_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 
@@ -592,11 +600,12 @@ class ScalarViewRepositoryMixin:
             MATCH (n:Entity {{view_kind:'scalar_history', view_subject_uuid:$u}})
             WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
             {self._view_visibility_filter}
-            RETURN n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
+            RETURN DISTINCT n.uuid AS uuid, n.view_key AS view_key, n.ss_attribute AS attribute,
                    n.ss_scope AS scope, n.ss_kind AS value_kind, n.ss_unit AS unit,
-                   n.group_id AS namespace
+                   n.group_id AS namespace, {memory_scope_projection_cypher('n')}
+            ORDER BY uuid, view_key
             """,
-            {"u": subject_uuid, **tenant_scope_params(namespace)},
+            {"u": subject_uuid, **tenant_scope_params(optional_recall_namespace(namespace))},
         )
         return [dict(r) for r in rows]
 
@@ -703,6 +712,20 @@ class ScalarViewRepositoryMixin:
         ``include_occurrences=False`` (counting off) hides occurrence entries of a stale View."""
         safe_limit = max(1, min(int(limit), 50))
         safe_offset = max(0, int(offset))
+        native = dialect_for(self.neo4j).native
+        history_scope = (
+            f"{tenant_scope_cypher('v')} AND {same_memory_scope_cypher('v', 'a', native=native)}"
+        )
+        scope_params = {
+            **tenant_scope_params(optional_recall_namespace(namespace)), **same_memory_scope_params()
+        }
+        turn_scope = same_memory_scope_cypher(
+            "a", "candidate", native=native, right_scheme=TenancyScheme.NAMESPACE_PROPERTY
+        )
+        source_scope = same_memory_scope_cypher("a", "source_ep", native=native)
+        legacy_scope = same_memory_scope_cypher("a", "legacy_ep", native=native)
+        # A.episode_uuid is historically overloaded. Match a real, same-owner Episodic before
+        # presenting an unbound TurnEvidence reference as an episode link.
         # CF-113: push SKIP/LIMIT before collect() so only the page is materialised. `he.ordinal` is
         # unique per View (one HISTORY_ENTRY edge per ordinal), so `ORDER BY he.ordinal ASC` is a
         # TOTAL order within the fixed view_uuid -- a page boundary can never duplicate or skip a row.
@@ -710,11 +733,11 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE """ + tenant_scope_cypher("v") + """
+            WHERE """ + history_scope + """
               AND """ + _HISTORY_OPERATION_FILTER + """
             RETURN count(*) AS total
             """,
-            {"view_uuid": view_uuid, **tenant_scope_params(namespace),
+            {"view_uuid": view_uuid, **scope_params,
              "include_occurrences": bool(include_occurrences)},
         )
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
@@ -722,29 +745,40 @@ class ScalarViewRepositoryMixin:
             """
             MATCH (v:Entity {uuid: $view_uuid})
                   -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE """ + tenant_scope_cypher("v") + """
+            WHERE """ + history_scope + """
               AND """ + _HISTORY_OPERATION_FILTER + """
-            OPTIONAL MATCH (te:TurnEvidence {turn_id: a.episode_uuid})
-            OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
-            WITH he, a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
-            ORDER BY he.ordinal ASC
+            WITH he, a ORDER BY he.ordinal ASC
             SKIP $offset
             LIMIT $limit
+            OPTIONAL MATCH (candidate:TurnEvidence {turn_id: a.episode_uuid})
+            WHERE """ + turn_scope + """
+            WITH he, a, collect(DISTINCT candidate) AS turns
+            WITH he, a, CASE WHEN size(turns) = 1 THEN turns[0] END AS te
+            OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
+            WHERE te IS NOT NULL AND """ + source_scope + """
+            WITH he, a, te, source_ep ORDER BY source_ep.uuid ASC
+            WITH he, a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
+            OPTIONAL MATCH (legacy_ep:Episodic {uuid: a.episode_uuid})
+            WHERE te IS NULL AND """ + legacy_scope + """
+            WITH he, a, te, admitted_episode_uuids, collect(DISTINCT legacy_ep) AS legacy_episodes
+            WITH he, a, te, admitted_episode_uuids,
+                 CASE WHEN size(legacy_episodes) = 1 THEN legacy_episodes[0].uuid END AS legacy_uuid
+            ORDER BY he.ordinal ASC
             WITH collect({
                 assertion_id: a.assertion_id, ordinal: he.ordinal,
                 operation: he.operation, value: coalesce(a.value, a.value_json),
                 stated_span: a.stated_span, valid_at: he.valid_at,
                 evidence_tier: a.evidence_tier,
-                episode_uuid: CASE WHEN te IS NULL THEN coalesce(a.episode_uuid, '')
+                episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_uuid, '')
                                    ELSE coalesce(admitted_episode_uuids[0], CASE WHEN coalesce(te.evidence_finalized, false) AND NOT coalesce(te.evidence_quarantined, false) THEN te.turn_id END, '') END,
-                source_episode_uuid: CASE WHEN te IS NULL THEN coalesce(a.episode_uuid, '')
+                source_episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_uuid, '')
                                           ELSE coalesce(admitted_episode_uuids[0], '') END,
                 turn_id: CASE WHEN te IS NULL THEN '' ELSE coalesce(te.turn_id, '') END
             }) AS entries
             RETURN entries
             """,
             {"view_uuid": view_uuid, "offset": safe_offset, "limit": safe_limit,
-             **tenant_scope_params(namespace), "include_occurrences": bool(include_occurrences)},
+             **scope_params, "include_occurrences": bool(include_occurrences)},
         )
         row = dict(rows[0]) if rows else {}
         end = safe_offset + len(row.get("entries") or [])

@@ -26,6 +26,7 @@ Mapping rules (see Phase 0 evidence in
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
@@ -88,6 +89,20 @@ def optional_recall_namespace(value: object) -> str | None:
     return DEFAULT_NAMESPACE if logical == DEFAULT_NAMESPACE else value
 
 
+def timeline_cursor_scope_key(namespace: str | None) -> str:
+    """Preserve existing timeline cursor bytes independently of graph read membership.
+
+    The global marker and the historical empty key already ship in cursors. Keep
+    them distinct without tying either to a temporarily widened alias list.
+    """
+    logical = optional_recall_namespace(namespace)
+    if logical is None:
+        return "*"
+    if logical == DEFAULT_NAMESPACE:
+        return _GRAPHITI_DEFAULT_GROUP_ID
+    return logical
+
+
 def effective_memory_namespace(namespace: object, group_id: object = None) -> str | None:
     """Decode a hydrated row's explicit stamp, else its legacy partition.
 
@@ -106,6 +121,18 @@ def effective_memory_namespace_cypher(variable: str) -> str:
     if not variable or not variable.isidentifier():
         raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
     return f"coalesce({variable}.namespace, {variable}.group_id)"
+
+
+def memory_scope_projection_cypher(variable: str) -> str:
+    """Internal read projection of the two independent stored ownership fields."""
+    # Validate the generated identifier with the same rule as the membership fragment.
+    effective_memory_namespace_cypher(variable)
+    return f"{variable}.namespace AS namespace_stamp, {variable}.group_id AS namespace_group_id"
+
+
+def projected_memory_scope(row: Mapping[str, object]) -> str | None:
+    """Decode the verified ownership of an internal projection; None never guesses a silo."""
+    return effective_memory_namespace(row.get("namespace_stamp"), row.get("namespace_group_id"))
 
 
 def legacy_scalar_read_scope(namespace: str | None) -> str:
@@ -239,6 +266,39 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
         attribute = "group_id" if scheme is TenancyScheme.GRAPHITI_GROUP else "namespace"
         silo = f"{variable}.{attribute}"
     return f"(${_TENANT_PARAM} IS NULL OR {silo} IN ${_TENANT_PARAM})"
+
+
+def same_memory_scope_params() -> dict[str, list[str] | None]:
+    """The known default spellings independently of caller scope (including global)."""
+    return {"default_silo_spellings": namespace_spellings(DEFAULT_NAMESPACE)}
+
+
+def same_memory_scope_cypher(
+    left: str, right: str, *, native: bool, right_scheme: TenancyScheme = TenancyScheme.MEMORY
+) -> str:
+    """Compare positively identified silo owners on a persisted read join.
+
+    Named owners compare exactly. Only the two recognized physical aliases may
+    differ. Never infer ownership for missing, padded, or non-string fields.
+    TurnEvidence callers must select NAMESPACE_PROPERTY (no fallback).
+    """
+    from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+
+    lhs = effective_memory_namespace_cypher(left)
+    rhs = effective_memory_namespace_cypher(right)
+    if right_scheme is TenancyScheme.NAMESPACE_PROPERTY:
+        rhs = f"{right}.namespace"
+    elif right_scheme is not TenancyScheme.MEMORY:
+        raise ValueError("same-memory scope requires memory or namespace-only ownership")
+    dialect = FALKOR if native else NEO4J
+    # Guard the argument itself: Falkor may evaluate expressions in unchosen CASE branches.
+    lhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(lhs)} THEN {lhs} ELSE NULL END)"
+    rhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(rhs)} THEN {rhs} ELSE NULL END)"
+    return (
+        f"({lhs} = {lhs_checked} AND {rhs} = {rhs_checked} AND "
+        f"({lhs} = {rhs} OR "
+        f"({lhs} IN $default_silo_spellings AND {rhs} IN $default_silo_spellings)))"
+    )
 
 
 def silo_key_cypher(variable: str = "n") -> str:
