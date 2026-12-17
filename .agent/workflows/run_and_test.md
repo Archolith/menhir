@@ -86,6 +86,27 @@ cross-function dataflow, all Python scopes or writers outside these module
 families. This is not full E3 or an isolation proof. Expand the census
 and verify actual Neo4j, FalkorDB and SQLite bindings before writer cutover.
 
+### Namespace parameter contracts (E3 Phase 2)
+
+Run `python -m pytest -q tests/test_namespace_parameter_contracts.py` for the
+same two owner families. This adds role checks for the named View forwarding
+keywords, recognized execute/plan parameter slots and the `dict` constructor.
+Known maps must show literal keys or derive from the canonical
+`tenant_scope_params` producer; a local map can be followed only while it has
+a single preceding definition and no opaque use. Positional splats that could
+supply the parameter map are not proved; keyword splats must show an explicit
+envelope and its parameter map. The View calls keep their original namespace
+parameter rather than passing a stamp or starting a new lock identity. This
+check does not resolve call aliases, analyze calls in lambda/comprehension
+bodies, infer roles for arbitrary DTO constructors, parse Cypher, evaluate
+dynamic keys, or prove field values across functions.
+
+The [Phase 2 baseline](../../tests/data/namespace_parameter_phase2_baseline.json)
+caps current opaque maps and forwarding sites, identifies the surrounding
+call and visible producer uses (including enclosing branch syntax), and gives
+a removal gate for each. Run Phase 1 independently; a new diagnostic may not
+be hidden by editing either baseline.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:
@@ -218,6 +239,34 @@ On Windows, prefer the project wrapper when it supports the task:
 
 It routes temporary files under `.agent/test_tmp`. `pytest.ini` also disables the cache provider and
 sets a 60-second per-test timeout so one hang cannot stall a run indefinitely.
+
+## Default-silo Recall Lab lineage fixtures
+
+Run `python -m pytest -q tests/infrastructure/test_default_silo_recall_lab_lineage.py`
+for offline Stage 2 preparation. The current SQLite INSERT trigger maps NULL
+and exact empty namespace to `default`. It does not intercept UPDATE, but the
+initializer repeats the mapping on reopen. These fixtures isolate both paths
+and check row keys, case-sensitive named stamps, unchanged stored payload
+bytes and repeat opens. The upgraded fixture starts with today's table shape
+and no lineage trigger; it is not a restored database from an older release.
+
+The request model collapses omitted, null, empty and whitespace-only scope.
+The stored result field echoes the normalized request, not independently
+verified ownership. A stored `default`, empty value, named value, request-field
+presence or request/result JSON does not prove which scope supplied all the
+persisted content. The separate query-only illustration receives its “checked”
+status and scope entirely from the test fixture. It does not verify lineage,
+define a production provenance field or backfill rows.
+
+Before runtime D2, decide which server-side execution evidence proves that
+every persisted arm and derived payload belongs to one silo, and approve what
+to retain when that evidence is missing, ambiguous or from multiple silos.
+The current erasure inventory keys query, arms, request and result content
+only by namespace. Leaving unknown content in a NULL-owned row without
+minimization is not enough. Once the provenance and retention policy is
+approved, replace the installed INSERT trigger and retire the startup UPDATE
+together. `CREATE TRIGGER IF NOT EXISTS` cannot replace an installed trigger.
+These fixtures change neither the runtime schema nor stored data.
 
 ## Failure and unavailable-environment handling
 
