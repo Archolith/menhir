@@ -384,6 +384,13 @@ def changelog_heading(version: str) -> str | None:
 
 
 def check_changelog(ctx: Context) -> str:
+    pending = sorted((REPO / "changelog.d").glob("*.md"))
+    if pending:
+        names = ", ".join(p.name for p in pending[:5])
+        raise CheckFailed(
+            f"changelog.d/ has {len(pending)} unfolded fragment(s) ({names}); "
+            "run `python scripts/changelog_fold.py` and commit the result first"
+        )
     heading = changelog_heading(ctx.version)
     if heading is None:
         raise CheckFailed(f"CHANGELOG.md has no '## ... v{ctx.version}' heading")
