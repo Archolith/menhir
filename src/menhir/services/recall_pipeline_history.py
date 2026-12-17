@@ -48,6 +48,31 @@ _RECALL_HISTORY_EMPTY_NOTE = (
 )
 
 
+def _derived_view_admitted(
+    meta: dict[str, object], *, state_enabled: bool, history_enabled: bool,
+) -> bool:
+    view_kind = meta.get("view_kind")
+    legacy_counter = bool(meta.get("is_quantstate"))
+    if not (meta.get("is_view") or legacy_counter or view_kind is not None):
+        return True
+    # The metadata reader's positive provenance bit is computed only for explicitly
+    # stamped Views. A legacy marker alone is not equivalent to a lifecycle receipt.
+    if (
+        meta.get("is_view") is not True
+        or meta.get("view_class") != "FACT"
+        or meta.get("view_audience") != "RECALL"
+        or meta.get("view_current") is not True
+        or bool(meta.get("retired"))
+        or meta.get("view_provenance_live") is not True
+    ):
+        return False
+    if (view_kind == "scalar_state" or (legacy_counter and view_kind is None)) and not state_enabled:
+        return False
+    if view_kind == "scalar_history" and not history_enabled:
+        return False
+    return True
+
+
 def _memory_admitted(
     service: Any,
     meta: dict[str, object],
@@ -80,31 +105,14 @@ def _memory_admitted(
         return False
     if freshness == FreshnessState.GONE:
         return False
-    # Operator-retired memory (retire_memory) is hidden from ranked recall; Views never carry it.
-    if not bool(meta.get("is_view")) and bool(meta.get("memory_retired")):
+    if meta.get("memory_retired") or not _derived_view_admitted(
+        meta, state_enabled=bool(getattr(service, "scalar_view_authority_enabled", False)),
+        history_enabled=bool(getattr(service, "scalar_history_enabled", False)),
+    ):
         return False
     if not service._session_scope_admitted(
         scope, meta.get("session_id"), include_session=include_session, session_id=session_id,
     ):
-        return False
-    # Materialized Views have a fail-closed context contract. Historical/debug inspection uses
-    # direct getters and operator listings; ``include_superseded`` must not turn ordinary recall
-    # into an inspection API. Missing lifecycle stamps, OPERATOR audience, retirement, or a
-    # receipt/MENTIONS mismatch therefore excludes the View unconditionally. Ordinary memories
-    # have ``is_view`` unset/false and pass through untouched.
-    if bool(meta.get("is_view")) and (
-        meta.get("view_class") != "FACT"
-        or meta.get("view_audience") != "RECALL"
-        or meta.get("view_current") is not True
-        or bool(meta.get("retired"))
-        or not bool(meta.get("view_provenance_live"))
-    ):
-        return False
-    # scalar_history exclusion: when the feature flag is OFF, stored scalar_history
-    # Entities must be excluded from generic recall — not merely omitted from the
-    # dedicated lane. This makes rollback real and prevents an old View from leaking
-    # through vector/entity retrieval.
-    if meta.get("view_kind") == "scalar_history" and not service.scalar_history_enabled:
         return False
     # Counted scalar_state Views, and history Views listing occurrences, are hidden when
     # counting is OFF (read-side kill switch).

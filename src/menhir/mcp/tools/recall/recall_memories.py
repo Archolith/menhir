@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ from menhir.mcp.formatters import _compact_scored_item
 from menhir.mcp.service_access import get_request_session
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.domain.recall import InvalidQueryPresetError
-from menhir.domain.temporal import InvalidTemporalCutoff
+from menhir.domain.temporal import InvalidTemporalCutoff, parse_iso8601
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.namespace_note import namespace_note
 from menhir.mcp.telemetry.tracker import McpToolRefusal
@@ -27,22 +28,6 @@ _COMPACT_SOURCE_MEMORY_LIMIT = 5
 _COMPACT_SOURCE_MEMORY_MAX_CHARS = 1000
 
 
-def _deployment_source_memory_limit() -> int | None:
-    """The serving runtime's default source-memory count, or None when this process has none.
-
-    The stdio bridge builds no runtime, and its own environment says nothing about the server's
-    setting, so it must not turn a guess into an explicit limit the server would obey.
-    """
-    try:
-        from menhir.core.runtime import _state
-
-        settings = getattr(_state.built, "settings", None)
-        value = getattr(settings, "frontier_source_memory_limit", None)
-    except Exception:
-        return None
-    return value if isinstance(value, int) else None
-
-
 def _bound_source_memories(entries: list) -> tuple[list, bool]:
     """Cut over-long compact-mode source memories; never mutates the backend's entries."""
     kept = list(entries)
@@ -57,6 +42,56 @@ def _bound_source_memories(entries: list) -> tuple[list, bool]:
             }
             cut = True
     return kept, cut
+
+
+def _compact_sources(entries: list, limit: int) -> dict:
+    """Keep the closest entries in the backend's display order; report actual cuts only."""
+    count_reduced = len(entries) > limit
+    if count_reduced:
+        closest = sorted(
+            range(len(entries)), key=lambda i: -float(entries[i].get("cosine") or 0.0),
+        )[:limit]
+        entries = [entries[i] for i in sorted(closest)]
+    entries, cut = _bound_source_memories(entries)
+    payload = {"source_memories": entries}
+    if count_reduced or cut:
+        bounds = f"at most {limit} source memories" if count_reduced else ""
+        if cut:
+            bounds += (
+                f", each cut to {_COMPACT_SOURCE_MEMORY_MAX_CHARS} chars" if count_reduced
+                else f"entries cut to {_COMPACT_SOURCE_MEMORY_MAX_CHARS} chars"
+            )
+        more = "more entries and longer text" if count_reduced and cut else (
+            "more entries" if count_reduced else "longer text")
+        payload["source_memories_note"] = (
+            f"Compact mode returned {bounds}. Call recall_memories with "
+            f"compact=false for {more} (up to the server's per-entry limit)."
+        )
+    return payload
+
+
+async def _elapsed_since_last_access(now: datetime) -> str | None:
+    session = get_request_session()
+    if session is None or not session.session_id:
+        return None
+    try:
+        from menhir.mcp.telemetry import telemetry_store
+
+        last_accessed = await asyncio.to_thread(
+            telemetry_store.get_session_last_accessed, session.session_id)
+        last_dt = parse_iso8601(last_accessed)
+    except Exception:
+        # Optional telemetry cannot fail recall.
+        return None
+    if last_dt is None:
+        return None
+    delta = now - last_dt
+    hours = delta.total_seconds() / 3600
+    if hours < 1:
+        return f"{max(0, int(delta.total_seconds() / 60))}m"
+    if hours < 48:
+        return f"{hours:.1f}h"
+    return f"{delta.days}d"
 
 
 async def recall_memories(
@@ -82,7 +117,8 @@ async def recall_memories(
         file_context_project: Optional project name for file_context disambiguation. Auto-detected if omitted.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
         include_invalidated: When True, also return superseded/historical beliefs (expired facts). Default False = current beliefs only.
-        compact: True to drop per-item explainability (breakdown sub-scores, type) and candidates_evaluated, keeping only the decision-relevant fields (name, scope, score, relevance, summary, uuid), and ask for at most 5 source memories (never more than the deployment default) of 1000 chars each; an explicit source_memory_limit keeps its count. None defers to the MENHIR_RECALL_COMPACT env default (off).
+        compact: True to drop per-item explainability (breakdown sub-scores, type) and candidates_evaluated, keeping only the decision-relevant fields (name, scope, score, relevance, summary, uuid), and return at most 5 source memories of 1000 chars each by default; an explicit source_memory_limit sets the count cap. None defers to the MENHIR_RECALL_COMPACT env default (off).
+        trace: Include available retrieval diagnostics, not additional source text.
         include_warden_status: Include detailed Warden execution diagnostics (default false). Brief incomplete-check notices remain visible.
         source_memory_limit: Per-call size of the additive source-memory section (raw episode memories with their time, kept NEXT TO the ranked results, never fused into them). None = deployment default (on); 0 = off for this call; 1..50 = that many entries for this call. The section carries SESSION-scoped raw episodes, so it is off whenever include_session is false (promoted knowledge only); this tool always recalls with include_session=true.
 
@@ -95,7 +131,7 @@ async def recall_memories(
         file_context=file_context, file_context_project=file_context_project,
         namespace=namespace,
         include_invalidated=include_invalidated,
-        _compact=compact,
+        compact=compact,
         include_warden_status=include_warden_status,
         trace=trace,
         source_memory_limit=source_memory_limit,
@@ -148,9 +184,9 @@ class RecallMemoriesTool(BaseJsonTool):
         include_invalidated=true retains superseded fact edges attached to
         returned results; it does not search all historical episodes.
         compact=true omits per-item type/breakdown and candidates_evaluated, and
-        asks for at most 5 source memories (never more than the server default)
-        and cuts each to 1000 chars, ending cut entries with "…" and
-        truncated=true; an explicit source_memory_limit keeps its count.
+        returns at most 5 source memories by default without enabling the lane
+        when disabled, and cuts each to 1000 chars, ending cut entries with "…" and
+        truncated=true; an explicit source_memory_limit sets the count cap.
         Omitting compact uses the server default. trace=true requests retrieval
         diagnostics when available; it does not retrieve source text.
         include_warden_status=true shows configured versus applied guards and coverage gaps.
@@ -162,19 +198,12 @@ class RecallMemoriesTool(BaseJsonTool):
         if limit is not None and limit < 1:
             # #670: limit=0 used to return an empty list with nothing said.
             raise McpToolRefusal(f"Invalid limit {limit!r}: limit must be at least 1.")
+        if source_memory_limit is not None and not 0 <= source_memory_limit <= 50:
+            raise McpToolRefusal("source_memory_limit must be between 0 and 50.")
         backend = self.get_backend()
         compact = _resolve_compact(compact)
-        count_reduced = False
-        backend_limit = source_memory_limit
-        trim_locally = False
-        if compact and source_memory_limit is None:
-            deployment_limit = _deployment_source_memory_limit()
-            if deployment_limit is None:
-                # Server default unknown here: let the server apply its own, then trim to 5.
-                trim_locally = True
-            else:
-                backend_limit = min(_COMPACT_SOURCE_MEMORY_LIMIT, deployment_limit)
-                count_reduced = backend_limit < deployment_limit
+        # A per-call positive limit enables the lane even when the deployment default is off.
+        # Leave omitted limits omitted, then apply presentation bounds uniformly for all backends.
         try:
             result = await backend.recall(
                 query,
@@ -189,31 +218,13 @@ class RecallMemoriesTool(BaseJsonTool):
                 include_invalidated=include_invalidated,
                 **({"include_warden_status": True} if include_warden_status else {}),
                 trace=trace,
-                source_memory_limit=backend_limit,
+                source_memory_limit=source_memory_limit,
             )
         except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
             raise McpToolRefusal(str(exc)) from exc
         now = datetime.now(timezone.utc)
         retrieved_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-        elapsed_since_last_access: str | None = None
-
-        session = get_request_session()
-        if session is not None and session.session_id:
-            try:
-                from menhir.mcp.telemetry import telemetry_store
-                last_accessed = telemetry_store.get_session_last_accessed(session.session_id)
-                if last_accessed:
-                    last_dt = datetime.fromisoformat(last_accessed)
-                    delta = now - last_dt
-                    hours = delta.total_seconds() / 3600
-                    if hours < 1:
-                        elapsed_since_last_access = f"{int(delta.total_seconds() / 60)}m"
-                    elif hours < 48:
-                        elapsed_since_last_access = f"{hours:.1f}h"
-                    else:
-                        elapsed_since_last_access = f"{delta.days}d"
-            except Exception:
-                pass
+        elapsed_since_last_access = await _elapsed_since_last_access(now)
 
         payload: dict = {
             "retrieved_at": retrieved_at,
@@ -235,45 +246,12 @@ class RecallMemoriesTool(BaseJsonTool):
             # Decision-relevant and already bounded by recall (7.J), so compact mode retains it.
             payload["authority_layer"] = result.get("authority_layer")
         if result.get("source_memories"):
-            # Decision-relevant (raw source text + its time), so compact mode retains it,
-            # but asks the backend for fewer entries (unless the caller set a limit) and cuts
-            # each entry's length.
-            source_memories = result.get("source_memories")
+            source_memories = result["source_memories"]
             if compact:
-                if trim_locally and len(source_memories) > _COMPACT_SOURCE_MEMORY_LIMIT:
-                    # The server sends them oldest-first, not by match: keep the closest five,
-                    # in the server's order.
-                    entries = list(source_memories)
-                    closest = sorted(
-                        range(len(entries)),
-                        key=lambda i: -float((entries[i] or {}).get("cosine") or 0.0),
-                    )[:_COMPACT_SOURCE_MEMORY_LIMIT]
-                    source_memories = [entries[i] for i in sorted(closest)]
-                    backend_limit = _COMPACT_SOURCE_MEMORY_LIMIT
-                    count_reduced = True
-                source_memories, cut = _bound_source_memories(source_memories)
-                if count_reduced or cut:
-                    applied = []
-                    if count_reduced:
-                        applied.append(f"at most {backend_limit} source memories")
-                    if cut:
-                        applied.append(
-                            f"entries cut to {_COMPACT_SOURCE_MEMORY_MAX_CHARS} chars"
-                        )
-                    bounds = " and ".join(applied) if not (count_reduced and cut) else (
-                        f"at most {backend_limit} source memories, each cut to "
-                        f"{_COMPACT_SOURCE_MEMORY_MAX_CHARS} chars"
-                    )
-                    more = (
-                        "more entries and longer text"
-                        if count_reduced and cut
-                        else "more entries" if count_reduced else "longer text"
-                    )
-                    payload["source_memories_note"] = (
-                        f"Compact mode returned {bounds}. Call recall_memories with "
-                        f"compact=false for {more} (up to the server's per-entry limit)."
-                    )
-            payload["source_memories"] = source_memories
+                cap = _COMPACT_SOURCE_MEMORY_LIMIT if source_memory_limit is None else source_memory_limit
+                payload.update(_compact_sources(source_memories, cap))
+            else:
+                payload["source_memories"] = source_memories
         if include_warden_status and result.get("warden_status") is not None:
             payload["warden_status"] = result["warden_status"]
         if result.get("warden_notice"):

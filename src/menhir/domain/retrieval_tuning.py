@@ -292,7 +292,7 @@ class RetrievalTuningConfig:
     # Presentation only, like the render flag.
     enable_anchored_time_expiry: bool = True
     # One observation per identical stated text in the observation lane (MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED).
-    enable_observation_dedup: bool = False
+    enable_observation_dedup: bool = True
 
     @property
     def oracle_role_weights(self) -> dict[str, float]:

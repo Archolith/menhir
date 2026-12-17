@@ -677,6 +677,10 @@ async def _run_recall(
                     # the raw observation or run scalar-state authority/suppression work.
                     if not service.scalar_view_authority_enabled:
                         continue
+                    # A hit can supply the subject label without injecting its raw quote.
+                    subject_display = str(hit.get("subject_display") or "").strip()
+                    if _subj and subject_display:
+                        obs_subject_displays.setdefault(_subj, subject_display)
                     if aid in obs_dedup_skip:
                         continue
                     if aid in existing_uuids:
@@ -687,8 +691,6 @@ async def _run_recall(
                     if _obs_recall_mode == "off" or (
                         _obs_recall_mode == "gated" and float(cos) < _obs_recall_min_sim
                     ):
-                        if _subj:
-                            obs_subject_displays[_subj] = str(hit.get("subject_display") or "")
                         continue
                     if (_counted_authority_only and is_counting_occurrence(hit.get("operation"))
                             and _subj and _attr and _value_kind):
@@ -721,8 +723,6 @@ async def _run_recall(
                         "ss_value_kind": hit.get("value_kind"), "ss_unit": hit.get("unit"),
                         "subject_uuid": hit.get("subject_uuid"),
                     }
-                    if _subj:
-                        obs_subject_displays[_subj] = str(hit.get("subject_display") or "")
                     obs_added += 1
                 except Exception as exc:
                     logger.error(
@@ -1509,7 +1509,7 @@ async def _run_recall(
                 exc_info=True,
             )
 
-    # --- Source-memory lane (additive; default OFF) ---
+    # --- Source-memory lane (additive; enabled by deployment default) ---
     # AMA-Bench supersession A/B: the namespace's most similar episode memories (across sessions) by embedding
     # similarity, each with its time, NEXT TO the ranked results (never fused) fixed 41
     # answers and broke 19 (sign test p=0.006); "latest X" stale answers fell 9 -> 3.
