@@ -9,7 +9,6 @@ from typing import Any
 
 import asyncio
 from collections.abc import Coroutine, Iterable
-from datetime import UTC, datetime
 
 from menhir.domain.namespace import graphiti_search_scope_params
 from menhir.domain.temporal import search_valid_at_allows
@@ -114,7 +113,6 @@ class SearchMixin:
         candidates = list(dict.fromkeys(uuids))
         if not candidates:
             return {}
-        now = datetime.now(UTC)
         records, _, _ = await self.client.driver.execute_query(
             ENTITY_SEARCH_ADMISSION_QUERY, uuids=candidates, **graphiti_search_scope_params(group_ids),
         )
@@ -124,7 +122,7 @@ class SearchMixin:
             uuid = row.get("uuid")
             if not isinstance(uuid, str) or uuid not in requested:
                 continue
-            if not search_valid_at_allows(row.get("valid_at"), now=now):
+            if not search_valid_at_allows(row.get("valid_at")):
                 continue
             eligible[uuid] = str(row.get("name") or uuid)
         return eligible

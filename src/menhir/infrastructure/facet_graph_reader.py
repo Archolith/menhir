@@ -65,7 +65,7 @@ class Neo4jFacetGraphReader:
         rows = self._neo4j.execute(_FACET_INPUTS_CYPHER, {"uuids": pool, **self._scope})
         return {
             str(row["uuid"]): _row_to_inputs(row, now=now)
-            for row in rows if row.get("uuid") and search_valid_at_allows(row.get("valid_at"), now=now)
+            for row in rows if row.get("uuid") and search_valid_at_allows(row.get("valid_at"))
         }
 
 

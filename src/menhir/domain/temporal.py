@@ -75,12 +75,15 @@ def parse_iso8601(value: Any) -> datetime | None:
 _parse = parse_iso8601
 
 
-def search_valid_at_allows(value: object, *, now: datetime) -> bool:
-    """An absent legacy bound is unknown; a present bound must be usable and not future."""
+def search_valid_at_allows(value: object) -> bool:
+    """An absent legacy bound is unknown and kept; a present bound must parse.
+
+    A future bound is kept: future facts are labelled ``future`` downstream by the recall
+    warden, never refused at search.
+    """
     if value is None:
         return True
-    bound = parse_iso8601(value)
-    return bound is not None and bound <= now
+    return parse_iso8601(value) is not None
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,6 @@ from __future__ import annotations
 from menhir.services.recall_pipeline_notes import _embedding_model_kwargs, embed_refusal_note
 
 import asyncio
-from datetime import UTC, datetime
 from typing import Any
 
 from menhir.domain.models import FreshnessState, NodeScope
@@ -69,7 +68,7 @@ def _memory_admitted(
         return False
     if meta.get("rederive_pending") or meta.get("activation_pending"):
         return False
-    if not search_valid_at_allows(meta.get("valid_at"), now=datetime.now(UTC)):
+    if not search_valid_at_allows(meta.get("valid_at")):
         return False
     scope = str(meta.get("scope") or NodeScope.SESSION)
     freshness = str(meta.get("freshness") or FreshnessState.ACTIVE)

@@ -694,7 +694,9 @@ async def test_independent_file_source_survives_empty_semantic_pool(
                               namespace="proj", session_id="current-session", include_session=True,
                               wait_for_pending=base == "pending", update_access=False)
     assert "linked" in [row.uuid for row in result.results]
-    assert not {"foreign", "hidden", "session", "future", "refreshing"} & {row.uuid for row in result.results}
+    # A future-dated fact is kept at search (labelled `future` downstream); the rest stay out.
+    assert "future" in [row.uuid for row in result.results]
+    assert not {"foreign", "hidden", "session", "refreshing"} & {row.uuid for row in result.results}
     svc._resolve_file_context.assert_awaited_once_with("src/main.py", "code-project", namespace="proj")
     assert bool(result.search_error) is (base == "failed")
     if base == "failed":
