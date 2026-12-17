@@ -9,6 +9,7 @@ from menhir.domain.temporal import RecallTemporalContext
 
 import asyncio
 import math
+from collections.abc import Callable, Mapping
 from typing import Any
 from menhir.domain.models import FreshnessState
 from menhir.domain.recall import ScoredMemory
@@ -16,6 +17,75 @@ from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import AssertionShadowRow, AssertionShadowTrace
 from menhir.services.recall_policies import _oracle_similarity
 from menhir.services.recall_support_core import logger
+
+
+def _parse_adjacency_row(row: object) -> tuple[str, str, float, str | None] | None:
+    if not isinstance(row, Mapping):
+        return None
+    source, target = row.get("source"), row.get("target")
+    if not isinstance(source, str) or not isinstance(target, str):
+        return None
+    source, target = source.strip(), target.strip()
+    # The graph producer excludes self-loops. Defend that contract at this boundary.
+    if not source or not target or source == target:
+        return None
+    raw_weight = row.get("weight")
+    if isinstance(raw_weight, bool) or (
+        raw_weight is not None and not isinstance(raw_weight, (int, float, str))
+    ):
+        return None
+    try:
+        # An absent graph weight means the default positive weight, not zero.
+        weight = 1.0 if raw_weight is None else float(raw_weight)
+    except (ValueError, OverflowError):
+        return None
+    if not math.isfinite(weight) or weight <= 0:
+        return None
+    edge_uuid = row.get("edge_uuid")
+    # Legacy edges without a durable ID still rank; they cannot be reinforced.
+    indexed_uuid = edge_uuid if isinstance(edge_uuid, str) and edge_uuid.strip() else None
+    return source, target, weight, indexed_uuid
+
+
+def _sum_adjacency(
+    rows: list[tuple[str, str, float, str | None]],
+    eligible: set[str],
+    *,
+    scale: float = 1.0,
+) -> dict[str, float]:
+    scores: dict[str, float] = {}
+    for source, target, weight, _ in rows:
+        for uuid in (source, target):
+            if uuid in eligible:
+                scores[uuid] = scores.get(uuid, 0.0) + weight / scale
+    return scores
+
+
+def _traversed_edges(
+    result_uuid_set: set[str], edge_index: dict[tuple[str, str], list[str]],
+) -> list[str]:
+    # Preserve the CF-75 one-query batching and first-seen identifier order.
+    return list(dict.fromkeys(
+        edge_uuid
+        for (a, b), edge_uuids in edge_index.items()
+        if a in result_uuid_set and b in result_uuid_set
+        for edge_uuid in edge_uuids
+    ))
+
+
+async def _try_reinforcement_step(
+    operation: str, callback: Callable[[list[str]], int], uuids: list[str],
+) -> int:
+    try:
+        return await asyncio.to_thread(callback, uuids)
+    except Exception as exc:
+        logger.warning(
+            "Recall %s failed for %d identifiers (%s); returning results unchanged",
+            operation, len(uuids), type(exc).__name__,
+        )
+        return 0
+
+
 
 class RecallAdjacencyMixin:
     """Adjacency computation, post-recall updates, and assertion shadow pass."""
@@ -41,7 +111,6 @@ class RecallAdjacencyMixin:
         ``degradation_notes``, when given, receives a caller-facing note if the adjacency fetch
         fails, so ranking without adjacency is not reported as a normal recall (#923).
         """
-        eligible_uuid_set = set(eligible_uuids)
         try:
             adjacency_rows = await asyncio.to_thread(
                 self.graph_adapter.fetch_adjacency_pairs,
@@ -49,6 +118,8 @@ class RecallAdjacencyMixin:
                 context_node_ids,
                 namespace,
             )
+            if not isinstance(adjacency_rows, (list, tuple)):
+                raise TypeError("adjacency adapter returned an invalid row collection")
         except Exception:
             logger.exception(
                 "Recall adjacency fetch failed for %d candidates; continuing without adjacency",
@@ -58,37 +129,32 @@ class RecallAdjacencyMixin:
                 degradation_notes.append(
                     "Graph adjacency unavailable; results were ranked without adjacency scores.")
             return {}, {}
-        adjacency_map: dict[str, float] = {}
-        edge_index: dict[tuple[str, str], list[str]] = {}
-        for row in adjacency_rows:
-            try:
-                source = str(row["source"] or "").strip()
-                target = str(row["target"] or "").strip()
-                if not source or not target:
-                    raise ValueError("adjacency row is missing source or target")
-                weight = float(row.get("weight") or 1.0)
-                if not math.isfinite(weight):
-                    raise ValueError("adjacency weight is not finite")
-                edge_uuid = row.get("edge_uuid")
-                if source in eligible_uuid_set:
-                    adjacency_map[source] = adjacency_map.get(source, 0.0) + weight
-                if target in eligible_uuid_set:
-                    adjacency_map[target] = adjacency_map.get(target, 0.0) + weight
-                if edge_uuid:
-                    pair = (min(source, target), max(source, target))
-                    edge_index.setdefault(pair, []).append(str(edge_uuid))
-            except Exception as exc:
-                logger.error(
-                    "Recall skipped malformed adjacency row source=%r target=%r edge_uuid=%r: %s: %s",
-                    row.get("source"),
-                    row.get("target"),
-                    row.get("edge_uuid"),
-                    exc.__class__.__name__,
-                    exc,
-                    exc_info=True,
-                )
 
+        rows = []
+        malformed_count = 0
+        edge_index: dict[tuple[str, str], list[str]] = {}
+        for raw_row in adjacency_rows:
+            row = _parse_adjacency_row(raw_row)
+            if row is None:
+                malformed_count += 1
+                continue
+            source, target, _, edge_uuid = row
+            rows.append(row)
+            if edge_uuid is not None:
+                pair = (min(source, target), max(source, target))
+                edge_index.setdefault(pair, []).append(edge_uuid)
+
+        if malformed_count:
+            logger.warning("Recall skipped malformed adjacency rows (count=%d)", malformed_count)
+        eligible = set(eligible_uuids)
+        adjacency_map = _sum_adjacency(rows, eligible)
         max_adj = max(adjacency_map.values(), default=0.0)
+        if not math.isfinite(max_adj):
+            # Positive finite weights can still overflow in aggregate. Only rescale on
+            # overflow so ordinary rankings preserve their existing floating-point math.
+            scale = max(row[2] for row in rows)
+            adjacency_map = _sum_adjacency(rows, eligible, scale=scale)
+            max_adj = max(adjacency_map.values())
         if max_adj > 0:
             adjacency_map = {k: v / max_adj for k, v in adjacency_map.items()}
 
@@ -105,25 +171,15 @@ class RecallAdjacencyMixin:
         Returns the count of nodes whose last_accessed was updated.
         """
         result_uuids = [r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"]
-        nodes_touched = await asyncio.to_thread(self.graph_adapter.touch_retrieved_nodes, result_uuids)
-
-        # CF-75: one ratchet query for every traversed edge, not one per edge. Each call was an
-        # all-relationship scan, so the serial loop cost N scans of the whole relationship store --
-        # 3,150,400 dbHits for 50 edges on a 21k-edge graph, growing with the graph as well as the
-        # result set. Dedupe stays here (it decides which edges are traversed at all); the ratchet
-        # itself is one round trip.
-        result_uuid_set = set(result_uuids)
-        traversed_edge_uuids: list[str] = []
-        seen_edges: set[str] = set()
-        for (a, b), edge_uuids in edge_index.items():
-            if a in result_uuid_set and b in result_uuid_set:
-                for edge_uuid in edge_uuids:
-                    if edge_uuid not in seen_edges:
-                        traversed_edge_uuids.append(edge_uuid)
-                        seen_edges.add(edge_uuid)
+        if not result_uuids:
+            return 0
+        nodes_touched = await _try_reinforcement_step(
+            "node touch", self.graph_adapter.touch_retrieved_nodes, result_uuids,
+        )
+        traversed_edge_uuids = _traversed_edges(set(result_uuids), edge_index)
         if traversed_edge_uuids:
-            await asyncio.to_thread(
-                self.graph_adapter.increment_edge_weights, traversed_edge_uuids,
+            await _try_reinforcement_step(
+                "edge reinforcement", self.graph_adapter.increment_edge_weights, traversed_edge_uuids,
             )
 
         if self.lifecycle_service is not None:
@@ -132,7 +188,13 @@ class RecallAdjacencyMixin:
                     continue
                 meta = metadata_by_uuid.get(result.uuid)
                 if meta and str(meta.get("freshness") or FreshnessState.ACTIVE) == FreshnessState.COMPRESSED:
-                    self._schedule_rehydration(result.uuid)
+                    try:
+                        self._schedule_rehydration(result.uuid)
+                    except Exception as exc:
+                        logger.warning(
+                            "Recall rehydration scheduling failed (%s); continuing",
+                            type(exc).__name__,
+                        )
 
         return nodes_touched
 

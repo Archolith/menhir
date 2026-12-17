@@ -751,7 +751,6 @@
       "src/menhir/services/recall_pipeline_history.py": 1,
       "src/menhir/services/recall_pipeline_run.py": 1,
       "src/menhir/services/recall_pipeline_sources.py": 1,
-      "src/menhir/services/recall_support_adjacency.py": 1,
       "src/menhir/services/recall_support_frontier.py": 2,
       "src/menhir/services/recall_support_pending.py": 1,
       "src/menhir/services/research_scalar_adapter.py": 1,
