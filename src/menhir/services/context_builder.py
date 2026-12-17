@@ -531,7 +531,9 @@ class ContextBuilderService:
             if mem.is_superseded_view:
                 markers.append("superseded view")
             if mem.warden_label is not None:
-                markers.append(f"flagged: {mem.warden_label.value}")
+                label = mem.warden_label.value
+                markers.append("future at the requested cutoff, not current" if label == "future"
+                               else f"flagged: {label}")
             if mem.breakdown.conflict_bonus == 1.0:
                 markers.append("unresolved conflict")
             provenance_marker = provenance_label(mem.provenance)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.domain.structural_memory import is_structural_memory_row
 from menhir.mcp.formatters import (
@@ -129,7 +130,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     **({"include_warden_status": True} if include_warden_status else {}),
                     namespace=ns,
                 )
-            except InvalidQueryPresetError as exc:
+            except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
                 raise McpToolRefusal(str(exc)) from exc
             for scored in relevant.get("results", []):
                 raw_row = await backend.fetch_memory_by_uuid(

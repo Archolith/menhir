@@ -16,6 +16,7 @@ from menhir.domain.namespace import (
     effective_memory_namespace,
     optional_recall_namespace,
 )
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
     RecallHistoryResult,
@@ -212,7 +213,7 @@ async def run_recall_history(
             source=row.get("source") or None,
             retired=bool(row.get("memory_retired")),
         ))
-    memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
+    memories.sort(key=lambda sm: (iso8601_sort_key(sm.reference_time), sm.content, sm.uuid))  # #1161
     return await asyncio.to_thread(scrub_read_result, RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),

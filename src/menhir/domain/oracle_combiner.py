@@ -2,7 +2,7 @@
 
 ``LogSpaceOracleCombiner`` (ladder F) reduces per-candidate OracleResults (from the R4
 executor over the R6 oracles) into a ranked list + an OraclePacket using role-specific
-log-space logits (relevant/current/historical/conflict/blocked). Contradiction is negative
+log-space logits (relevant/current/historical/conflict/blocked/rerank). Contradiction is negative
 log-evidence D = lambda * q^gamma (not subtraction from a final score); duplicate evidence
 is down-weighted by source-family independence (1/sqrt(n)); per-family positive
 contribution is capped; missing evidence raises uncertainty rather than suppressing.
@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping
+from numbers import Real
 
 from menhir.domain.oracles import (
     OraclePacket,
@@ -25,6 +26,7 @@ from menhir.domain.oracles import (
     OracleTarget,
     QueryContext,
     Role,
+    calibrated_rerank_logit,
 )
 from menhir.domain.temporal_lens import TemporalLens
 
@@ -32,7 +34,7 @@ from menhir.domain.temporal_lens import TemporalLens
 FAMILY_ALPHA: dict[str, float] = {
     "semantic": 0.8, "structure": 1.0, "temporal": 1.0, "scope": 0.6,
     # Provenance strength is an admission/trust concern, not query relevance: admission
-    # trust lives in domain/truth/admission_gate.py and no anchor warden exists yet. Keep an
+    # trust lives in domain/truth/admission_gate.py. Keep an
     # explicit zero so an opt-in diagnostic EvidenceOracle cannot outrank an exact semantic hit.
     "evidence": 0.0,
     # Starting value, to be tuned (#572): without it intent defaulted to 1.0, above semantic.
@@ -49,11 +51,35 @@ HISTORICAL_BOOST = 0.5
 SCOPE_SUPPORT_FRACTION = 0.25
 
 
+_UNROUTED = {
+    (OracleTarget.HISTORICALITY, OraclePolarity.CONTRADICT),
+    (OracleTarget.CONFLICT, OraclePolarity.SUPPORT),
+}
+
+
+def _ordinary_evidence(result: OracleResult) -> bool:
+    return (
+        not result.failed
+        and result.polarity in (OraclePolarity.SUPPORT, OraclePolarity.CONTRADICT)
+        and result.log_odds is None
+        and result.confidence > 0
+        and result.directness > 0
+        and result.scope_match > 0
+        and result.target in (
+            OracleTarget.RELEVANCE, OracleTarget.CURRENTNESS, OracleTarget.HISTORICALITY,
+            OracleTarget.SCOPE, OracleTarget.CONFLICT,
+        )
+        and (result.target, result.polarity) not in _UNROUTED
+        and FAMILY_ALPHA.get(result.source_family, 1.0) > 0
+    )
+
+
 def _independence(results: list[OracleResult]) -> dict[str, float]:
     """1/sqrt(n) per source family so duplicate evidence cannot fake certainty."""
     counts: dict[str, int] = defaultdict(int)
     for r in results:
-        counts[r.source_family] += 1
+        if _ordinary_evidence(r):
+            counts[r.source_family] += 1
     return {fam: 1.0 / math.sqrt(n) for fam, n in counts.items()}
 
 
@@ -76,6 +102,15 @@ def _rank_and_fill(raw: dict[str, float], packets: dict[str, OraclePacket]) -> l
     return ranked
 
 
+def _sum_ranking_terms(terms: list[tuple[str, float]]) -> float:
+    score = terms[0][1]
+    for _, value in terms[1:]:
+        score += value
+    if not math.isfinite(score):
+        raise ValueError("combined oracle ranking score is not finite")
+    return score
+
+
 class LogSpaceOracleCombiner:
     """Ladder F: role-specific log-space logits with contradiction as neg. log-evidence."""
 
@@ -84,6 +119,9 @@ class LogSpaceOracleCombiner:
     def __init__(self, role_weights: Mapping[str, float] | None = None) -> None:
         # None (or a missing role) weighs 1.0, which reproduces the unweighted score exactly.
         self.role_weights: dict[str, float] = dict(role_weights or {})
+        for weight in self.role_weights.values():
+            if not isinstance(weight, Real) or weight < 0.0 or not math.isfinite(weight):
+                raise ValueError("oracle role weights must be finite and nonnegative")
 
     def rank(
         self, query: QueryContext, grouped: dict[str, list[OracleResult]]
@@ -94,7 +132,7 @@ class LogSpaceOracleCombiner:
             packet = self._combine_one(cid, results)
             packets[cid] = packet
             terms = self._ranking_terms(query, packet.role_logits, self.role_weights)
-            raw[cid] = self._ranking_score(query, packet.role_logits, self.role_weights)
+            raw[cid] = _sum_ranking_terms(terms)
             packet.contributions = dict(terms)
             packet.ranking_score = raw[cid]
         return _rank_and_fill(raw, packets), packets
@@ -114,25 +152,29 @@ class LogSpaceOracleCombiner:
             return applied
 
         for r in results:
-            ind = independence.get(r.source_family, 1.0)
-            alpha = FAMILY_ALPHA.get(r.source_family, 1.0)
-            magnitude = alpha * r.probability * r.confidence * r.directness * r.scope_match * ind
-            q = r.probability * r.confidence * r.directness * r.scope_match * ind
-            penalty = TARGET_LAMBDA.get(r.target, DEFAULT_LAMBDA) * (q ** GAMMA)
-
-            if r.polarity == OraclePolarity.MISSING:
+            if r.failed or r.polarity == OraclePolarity.MISSING:
                 missing += 1
                 continue
             if r.polarity == OraclePolarity.NEUTRAL:
                 continue
-
             if r.log_odds is not None:
-                # A calibrated relevance score (the cross-encoder logit) keeps its own uncapped
-                # role: the family cap would flatten it, and wardens never read this role.
-                if r.polarity == OraclePolarity.SUPPORT and math.isfinite(r.log_odds):
-                    z[Role.RERANK.value] = z.get(Role.RERANK.value, 0.0) + r.log_odds
-                    rationale.append(f"rerank {r.oracle} {r.log_odds:.2f}")
+                logit = calibrated_rerank_logit(r)
+                if logit is None:
+                    missing += 1
+                    rationale.append(f"unusable calibrated evidence: {r.oracle}")
+                else:
+                    z[Role.RERANK.value] = z.get(Role.RERANK.value, 0.0) + logit
+                    rationale.append(f"rerank {r.oracle} {logit:.2f}")
                 continue
+            if not _ordinary_evidence(r):
+                rationale.append(f"inapplicable evidence: {r.oracle}")
+                continue
+
+            ind = independence.get(r.source_family, 1.0)
+            alpha = FAMILY_ALPHA.get(r.source_family, 1.0)
+            q = r.probability * r.confidence * r.directness * r.scope_match * ind
+            magnitude = alpha * r.probability * r.confidence * r.directness * r.scope_match * ind
+            penalty = TARGET_LAMBDA.get(r.target, DEFAULT_LAMBDA) * (q ** GAMMA)
 
             if r.target == OracleTarget.RELEVANCE:
                 if r.polarity == OraclePolarity.SUPPORT:
@@ -147,8 +189,11 @@ class LogSpaceOracleCombiner:
                     rationale.append(f"+current {r.oracle} {applied:.2f}")
                 else:
                     z["current"] -= penalty
-                    z["historical"] += HISTORICAL_BOOST * q
-                    rationale.append(f"-current {r.oracle} {penalty:.2f} (+hist)")
+                    historical = (
+                        add_support("historical", r.source_family, HISTORICAL_BOOST * magnitude)
+                        if r.historical_boost_eligible else 0.0
+                    )
+                    rationale.append(f"-current {r.oracle} {penalty:.2f} (+hist {historical:.2f})")
             elif r.target == OracleTarget.HISTORICALITY:
                 if r.polarity == OraclePolarity.SUPPORT:
                     applied = add_support("historical", r.source_family, magnitude)
@@ -170,7 +215,7 @@ class LogSpaceOracleCombiner:
 
         return OraclePacket(
             candidate_id=cid, results=results, role_logits=z,
-            combined_probability=0.0, uncertainty=missing / (len(results) or 1),
+            combined_probability=0.0, uncertainty=missing / len(results) if results else 1.0,
             rationale=rationale,
         )
 
@@ -192,15 +237,11 @@ class LogSpaceOracleCombiner:
             signed = (("relevant", 1.0), ("current", 1.0), ("blocked", -1.0), ("conflict", -1.0))
         if Role.RERANK.value in z:
             signed = (*signed, (Role.RERANK.value, 1.0))
-        return [(role, sign * (w.get(role, 1.0) * z[role])) for role, sign in signed]
+        return [(role, sign * (w.get(role, 1.0) * z.get(role, 0.0))) for role, sign in signed]
 
     @staticmethod
     def _ranking_score(
         query: QueryContext, z: Mapping[str, float], weights: Mapping[str, float] | None = None,
     ) -> float:
         """Sum of ``_ranking_terms``; with unit weights this equals the unweighted role sum."""
-        terms = LogSpaceOracleCombiner._ranking_terms(query, z, weights)
-        score = terms[0][1]
-        for _, value in terms[1:]:
-            score += value
-        return score
+        return _sum_ranking_terms(LogSpaceOracleCombiner._ranking_terms(query, z, weights))
