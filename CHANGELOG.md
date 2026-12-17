@@ -23,6 +23,9 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-17 - Test: check descriptions of registered MCP tools
+
+- Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
 ## 2026-12-17 - Guard selected namespace bindings in offline CI
 
 - Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
