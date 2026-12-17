@@ -219,6 +219,34 @@ On Windows, prefer the project wrapper when it supports the task:
 It routes temporary files under `.agent/test_tmp`. `pytest.ini` also disables the cache provider and
 sets a 60-second per-test timeout so one hang cannot stall a run indefinitely.
 
+## Default-silo Recall Lab lineage fixtures
+
+Run `python -m pytest -q tests/infrastructure/test_default_silo_recall_lab_lineage.py`
+for offline Stage 2 preparation. The current SQLite INSERT trigger maps NULL
+and exact empty namespace to `default`. It does not intercept UPDATE, but the
+initializer repeats the mapping on reopen. These fixtures isolate both paths
+and check row keys, case-sensitive named stamps, unchanged stored payload
+bytes and repeat opens. The upgraded fixture starts with today's table shape
+and no lineage trigger; it is not a restored database from an older release.
+
+The request model collapses omitted, null, empty and whitespace-only scope.
+The stored result field echoes the normalized request, not independently
+verified ownership. A stored `default`, empty value, named value, request-field
+presence or request/result JSON does not prove which scope supplied all the
+persisted content. The separate query-only illustration receives its “checked”
+status and scope entirely from the test fixture. It does not verify lineage,
+define a production provenance field or backfill rows.
+
+Before runtime D2, decide which server-side execution evidence proves that
+every persisted arm and derived payload belongs to one silo, and approve what
+to retain when that evidence is missing, ambiguous or from multiple silos.
+The current erasure inventory keys query, arms, request and result content
+only by namespace. Leaving unknown content in a NULL-owned row without
+minimization is not enough. Once the provenance and retention policy is
+approved, replace the installed INSERT trigger and retire the startup UPDATE
+together. `CREATE TRIGGER IF NOT EXISTS` cannot replace an installed trigger.
+These fixtures change neither the runtime schema nor stored data.
+
 ## Failure and unavailable-environment handling
 
 - Do not rerun a flaky or hanging test until it passes and call that proof. Isolate it, record the
