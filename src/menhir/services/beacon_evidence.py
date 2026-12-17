@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import tempfile
@@ -39,6 +40,8 @@ from typing import Any, Protocol
 from menhir.domain.repository_identity import remote_key
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.services.beacon_compat import child_environment
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PROVIDER_EVIDENCE_VERSION",
@@ -541,6 +544,15 @@ def write_evidence_document(document: dict[str, Any], directory: Path) -> Path:
     fd, raw_path = tempfile.mkstemp(
         dir=directory, prefix=".beacon-evidence-", suffix=".json"
     )
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(payload)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+    except BaseException:
+        try:
+            os.unlink(raw_path)
+        except OSError as exc:
+            logger.warning(
+                "failed to remove scratch evidence document %s: %s", raw_path, exc
+            )
+        raise
     return Path(raw_path)

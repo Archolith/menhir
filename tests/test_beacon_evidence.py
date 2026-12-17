@@ -372,3 +372,27 @@ def test_unchanged_git_state_stays_current(tmp_path: Path) -> None:
     reader = _reader(root=str(tmp_path))
     _, guard = capture_evidence(reader, "fixture", tmp_path)
     require_evidence_guard(reader, "fixture", tmp_path, guard)
+
+
+def test_write_evidence_document_removes_scratch_file_on_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    class FailingHandle:
+        def __init__(self, fd: int) -> None:
+            self._fd = fd
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            os.close(self._fd)
+
+        def write(self, data: str) -> int:
+            raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fdopen", lambda fd, *a, **k: FailingHandle(fd))
+    with pytest.raises(OSError, match="disk full"):
+        write_evidence_document({"a": 1}, tmp_path)
+    assert not list(tmp_path.glob(".beacon-evidence-*.json"))

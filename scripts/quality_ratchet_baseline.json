@@ -717,7 +717,6 @@
       "src/menhir/mcp/tools/recall/recall_memories.py": 1,
       "src/menhir/operator_diagnostics.py": 1,
       "src/menhir/services/artifact_reconciliation_service.py": 2,
-      "src/menhir/services/beacon_publication.py": 1,
       "src/menhir/services/context_builder.py": 2,
       "src/menhir/services/correlation_service.py": 1,
       "src/menhir/services/correlation_service_checks.py": 1,
