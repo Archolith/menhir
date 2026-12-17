@@ -106,9 +106,12 @@ class TelemetryWriter:
             try:
                 write()
             except Exception as exc:  # noqa: BLE001 - telemetry must never break anything
-                logger.warning(
-                    "Off-loop telemetry write %s failed (%s): %s", label, type(exc).__name__, exc
-                )
+                if label == "recall_receipt":
+                    logger.warning("Could not register queued recall receipt (%s)", type(exc).__name__)
+                else:
+                    logger.warning(
+                        "Off-loop telemetry write %s failed (%s): %s", label, type(exc).__name__, exc
+                    )
             finally:
                 self._queue.task_done()
 

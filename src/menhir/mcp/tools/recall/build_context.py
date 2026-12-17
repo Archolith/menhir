@@ -133,7 +133,16 @@ class BuildContextTool(BaseTextTool):
             lines.append("(truncated to fit budget)")
         from menhir.mcp.feedback import recall_receipt_footer
 
-        footer = recall_receipt_footer(self.operation)
+        footer = recall_receipt_footer(
+            self.operation,
+            payload={
+                "query": query,
+                "preset": result.get("preset") or preset,
+                "items": [{"uuid": uuid} for uuid in (result.get("memory_ids") or [])],
+            },
+            # This tool limits tokens, not a count of retrieval results.
+            log_context={"namespace": namespace or None},
+        )
         if footer:
             lines.append(footer)
         return "\n".join(lines)
