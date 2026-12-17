@@ -23,10 +23,12 @@ from __future__ import annotations
 import io
 import sys
 import zipfile
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 
+from menhir.snapshot import extract_worker
 from menhir.snapshot.extract_worker import (
     ERR_WORKER_CRASHED,
     ERR_WORKER_OUTPUT_TOO_LARGE,
@@ -256,6 +258,38 @@ def test_a_childs_refusal_crosses_as_a_code_and_its_message_does_not(
 
 
 # --- 4. bounded output capture and no preexec_fn (#1338) -----------------------------------------
+
+
+@pytest.mark.parametrize("stream_name", ["stdout", "stderr"])
+@pytest.mark.parametrize("payload", [b"abcd", b"abcde"])
+def test_bounded_reader_uses_single_reads_up_to_remaining_budget(
+    monkeypatch: pytest.MonkeyPatch, stream_name: str, payload: bytes
+) -> None:
+    """Read available bytes only; never ask a pipe to fill a block before checking its cap."""
+    sizes: list[int] = []
+
+    class ShortReader(io.BytesIO):
+        def read1(self, size: int = -1) -> bytes:
+            sizes.append(size)
+            # A pipe need not return an entire block in one raw read.
+            return super().read(min(size, 2))
+
+    killed: list[bool] = []
+    pipes = {"stdout": io.BytesIO(), "stderr": io.BytesIO()}
+    pipes[stream_name] = ShortReader(payload)
+    proc = SimpleNamespace(
+        stdin=io.BytesIO(), **pipes, wait=lambda timeout: 0, kill=lambda: killed.append(True)
+    )
+    monkeypatch.setattr(extract_worker.subprocess, "Popen", lambda *args, **kwargs: proc)
+
+    _, stdout, overflow = extract_worker._run_bounded_subprocess(
+        ["unused"], stdin_bytes=b"", timeout_s=1, max_stdout_bytes=4, max_stderr_bytes=4, env={}
+    )
+
+    assert sizes == [5, 3, 1]
+    assert overflow == (len(payload) > 4)
+    assert killed == ([True] if overflow else [])
+    assert stdout == (payload if stream_name == "stdout" and not overflow else b"")
 
 
 def test_stdout_flood_is_killed_with_bounded_parent_memory_and_clean_root(

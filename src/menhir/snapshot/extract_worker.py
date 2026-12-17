@@ -166,7 +166,9 @@ def _run_bounded_subprocess(
         total = 0
         try:
             while True:
-                chunk = proc.stdout.read(_READ_CHUNK_BYTES)
+                # read1 returns available bytes without waiting to fill the requested block.
+                size = min(_READ_CHUNK_BYTES, max(1, max_stdout_bytes - total + 1))
+                chunk = proc.stdout.read1(size)
                 if not chunk:
                     break
                 total += len(chunk)
@@ -186,7 +188,8 @@ def _run_bounded_subprocess(
         total = 0
         try:
             while True:
-                chunk = proc.stderr.read(_READ_CHUNK_BYTES)
+                size = min(_READ_CHUNK_BYTES, max(1, max_stderr_bytes - total + 1))
+                chunk = proc.stderr.read1(size)
                 if not chunk:
                     break
                 total += len(chunk)
