@@ -5,6 +5,8 @@ Part of menhir.services.recall_pipeline; re-exported by that facade.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from menhir.services.recall_pipeline_core import (
     _NO_PROVENANCE_TYPES,
     _PROGRAMMING_ERRORS,
@@ -399,6 +401,8 @@ async def _run_recall(
         metadata_by_uuid[uuid] = row
 
     warden_status.missing_candidate_metadata = sum(u not in metadata_by_uuid for u in candidate_uuids)
+    # Per-row clock reads turn identical timestamps into different recency scores (#1039).
+    scoring_now = datetime.now(timezone.utc)
     candidate_inputs: list[dict[str, object]] = []
     for uuid in candidate_uuids:
         meta = metadata_by_uuid.get(uuid)
@@ -425,7 +429,7 @@ async def _run_recall(
                     "scope": scope,
                     "memory_type": str(meta.get("type") or "SEMANTIC"),
                     "similarity": similarity,
-                    "last_accessed_days_ago": days_ago(meta.get("last_accessed")),
+                    "last_accessed_days_ago": days_ago(meta.get("last_accessed"), now=scoring_now),
                     "edge_count": edge_count,
                     "freshness": freshness,
                     "has_conflict": bool(meta.get("conflict_group_id")),
@@ -655,7 +659,6 @@ async def _run_recall(
             # not folding future in), cached per subject. Absent a foundation the View is injected as
             # ADVISORY (is_scalar_authority=False): the current value is still surfaced, just never
             # falsely presented as verified authority.
-            from datetime import datetime, timezone
             from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent
             from menhir.domain.scalar_view_suppression import authority_query_intent
             _now = datetime.now(timezone.utc)

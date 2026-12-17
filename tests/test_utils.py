@@ -52,6 +52,12 @@ class TestDaysAgo:
         assert days_ago(None) == 30.0
         assert days_ago(None, default=10.0) == 10.0
 
+    def test_explicit_reference_time(self):
+        now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        assert days_ago(datetime(2026, 1, 1, 12), now=now) == 0.5
+        assert days_ago(now + timedelta(seconds=1), now=now) == 0.0
+        assert days_ago(None, now=now, default=7.0) == 7.0
+
     def test_naive_datetime(self):
         # Naive datetime is treated as UTC, so build the reference in UTC (not local)
         # to keep this deterministic regardless of the host timezone.

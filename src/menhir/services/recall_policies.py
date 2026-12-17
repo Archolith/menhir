@@ -109,17 +109,31 @@ def _blend_oracle_order(
     *,
     oracle_weight: float,
 ) -> list[ScoredMemory]:
-    """Blend Oracle rank as a bounded reciprocal-rank residual over upstream rank."""
+    """Blend Oracle rank as a bounded reciprocal-rank residual over upstream rank.
+
+    Candidates with an exact upstream ``final_score`` tie share the same upstream rank
+    so the oracle breaks the tie instead of list order (#1039).
+    """
     if oracle_weight <= 0.0:
         return scored
-    base_rank = {candidate.uuid: rank for rank, candidate in enumerate(scored)}
+    score_rank: dict[str, int] = {}
+    list_pos: dict[str, int] = {}
+    prev_score: float | None = None
+    current_rank = 0
+    for pos, candidate in enumerate(scored):
+        list_pos[candidate.uuid] = pos
+        cand_score = getattr(candidate, "final_score", None)
+        if cand_score is None or prev_score is None or cand_score != prev_score:
+            current_rank = pos
+            prev_score = cand_score
+        score_rank[candidate.uuid] = current_rank
     missing_oracle_rank = len(oracle_rank)
 
-    def fused(candidate: ScoredMemory) -> tuple[float, int]:
-        base = base_rank[candidate.uuid]
+    def fused(candidate: ScoredMemory) -> tuple[float, int, int]:
+        base = score_rank[candidate.uuid]
         oracle = oracle_rank.get(candidate.uuid, missing_oracle_rank)
         score = (1.0 / (1 + base)) + oracle_weight * (1.0 / (1 + oracle))
-        return (-score, base)
+        return (-score, oracle, list_pos[candidate.uuid])
 
     return sorted(scored, key=fused)
 
