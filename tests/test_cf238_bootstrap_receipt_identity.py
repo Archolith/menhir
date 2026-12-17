@@ -26,13 +26,10 @@ string to carry tenancy. Both failure directions are tested below: the false ref
 finding is about, and the false acceptance that putting the namespace in the version was meant to
 prevent.
 
-TWO TENANTS, NOT ONE -- the distinction the first attempt at this fix got wrong. `/bootstrap/context`
-resolves `body.namespace` to scope the CONTENT it reads. The RECEIPT's tenant is a different value:
-`/bootstrap/flagged` accepts no namespace argument at all, so it can only ever resolve one from the
-server-side pin or the header. Keying the check on `body.namespace` asks about a tenant the record
-side could not have written, which broke two pre-existing route tests that pass `namespace` on the
-context call only. The receipt tenant is therefore `_resolve_namespace(request, None)` on both
-sides, and `body.namespace` continues to scope the content read alone.
+SAME EFFECTIVE SCOPE: both REST calls use the existing server pin or header.
+The POST namespace field may confirm that scope; it cannot select a scope the
+GET receipt did not cover. Valid clients with a server pin or a matching
+namespace header need no new capability or endpoint.
 """
 
 from __future__ import annotations
@@ -415,3 +412,63 @@ async def test_context_supporting_reads_keep_effective_namespace(
         node_uuid, **({"namespace": effective} if effective is not None else {})
     )
     graph.list_todos.assert_called_once_with(status="open", limit=200, namespace=effective)
+
+def test_bootstrap_key_keeps_omitted_scope_distinct_from_explicit_empty_scope() -> None:
+    assert _bootstrap_receipt_key("reader", "", None) != _bootstrap_receipt_key("reader", "", "")
+
+
+def test_bootstrap_key_uses_the_normalized_reader_and_workspace_as_separate_fields() -> None:
+    assert _bootstrap_receipt_key(" reader ", " Team ", "Pine") == (
+        "reader", "workspace:team", "Pine"
+    )
+    assert _bootstrap_receipt_key("reader", "team", "Pine") != _bootstrap_receipt_key(
+        "reader", "team", "pine"
+    )
+
+
+def test_a_missing_receipt_does_not_match_an_empty_version() -> None:
+    assert not _has_recent_flagged_bootstrap_read("unused-reader", "")
+
+
+def test_rest_rejects_invalid_workspace_before_flagged_or_context_reads(rest_client) -> None:
+    client, backend = rest_client
+    workspace = "team" + chr(7) + "tools"
+    flagged = client.get("/api/bootstrap/flagged", params={"workspace": workspace})
+    context = client.post("/api/bootstrap/context", json={"workspace": workspace})
+    for response in (flagged, context):
+        assert response.status_code == 422
+        assert "workspace key" in response.json()["detail"]
+    backend.fetch_flagged_memories.assert_not_awaited()
+    backend.fetch_flagged_memory_bootstrap_version.assert_not_awaited()
+    backend.recall.assert_not_awaited()
+    backend.fetch_recent_memories.assert_not_awaited()
+
+def test_rest_bootstrap_header_scopes_every_step(rest_client, pinned_to) -> None:
+    client, backend = rest_client
+    headers = {"X-Menhir-Namespace": "pine"}
+    with pinned_to(None):
+        flagged = client.get("/api/bootstrap/flagged", headers=headers)
+        context = client.post(
+            "/api/bootstrap/context", headers=headers, json={"namespace": "pine", "query": "fact"}
+        )
+
+    assert flagged.status_code == context.status_code == 200
+    assert flagged.json()["flagged_version"] == context.json()["flagged_version"]
+    backend.fetch_flagged_memories.assert_awaited_once_with(limit=10, workspace=None, namespace="pine")
+    backend.recall.assert_awaited_once_with("fact", limit=5, include_session=True, namespace="pine")
+    backend.fetch_recent_memories.assert_awaited_once_with(limit=15, namespace="pine")
+
+
+def test_rest_bootstrap_requires_scope_to_match_before_any_backend_read(rest_client, pinned_to) -> None:
+    client, backend = rest_client
+    with pinned_to(None):
+        response = client.post(
+            "/api/bootstrap/context",
+            headers={"X-Menhir-Namespace": "pine"},
+            json={"namespace": "oak", "query": "fact"},
+        )
+    assert response.status_code == 409
+    assert "same X-Menhir-Namespace" in response.json()["detail"]
+    backend.fetch_flagged_memory_bootstrap_version.assert_not_awaited()
+    backend.recall.assert_not_awaited()
+    backend.fetch_recent_memories.assert_not_awaited()
