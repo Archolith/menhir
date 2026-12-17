@@ -96,5 +96,9 @@ class RecallHistoryTool(BaseJsonTool):
             if ns_note:
                 payload["namespace_note"] = ns_note
         return self.render_recall_json(
-            payload, log_context={"namespace": namespace or None, "limit": applied}
+            payload, log_context={
+                "namespace": namespace or None,
+                "limit": applied,
+                "result_rows": result.get("memories") or [],
+            },
         )

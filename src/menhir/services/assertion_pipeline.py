@@ -74,12 +74,6 @@ class AssertionOutcome:
         return sorted([*self.admitted, *self.flagged, *self.refused], key=lambda r: r.rank)
 
 
-def _candidate_scope(candidate: CandidateMemory) -> MemoryScope:
-    m = candidate.metadata
-    def s(k): return str(m[k]) if m.get(k) not in (None, "") else None
-    return MemoryScope(repo=s("repo"), project=s("project"), branch=s("branch"), namespace=s("namespace"))
-
-
 class AssertionPipeline:
     """Run observe (oracles) -> rank (combiner) -> decide (wardens) for a query."""
 
@@ -132,7 +126,7 @@ class AssertionPipeline:
             packet = packets[cid]
             ctx = WardenContext(
                 candidate_id=cid, intent=intent,
-                query_scope=q_scope, candidate_scope=_candidate_scope(candidate),
+                query_scope=q_scope, candidate_scope=MemoryScope.from_candidate_metadata(candidate.metadata),
                 oracle_packet=packet,
                 recorded_conflict=(bool(candidate.metadata.get("conflict_group_id"))
                                    and candidate.metadata.get("conflict_status") == "unresolved"),

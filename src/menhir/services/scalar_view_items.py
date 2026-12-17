@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.domain.namespace import stamped_namespace
+from menhir.domain.namespace import DEFAULT_NAMESPACE, optional_recall_namespace
 
 
 def _item(raw: dict[str, Any], *, relation: str | None = None) -> dict[str, Any]:
@@ -35,7 +35,8 @@ def fetch_scalar_view_items(
     """
     safe_limit = max(1, min(int(limit), 50))
     safe_offset = max(0, int(offset))
-    ns = stamped_namespace(namespace)
+    scope = optional_recall_namespace(namespace)
+    ns = DEFAULT_NAMESPACE if scope is None else scope
 
     state = adapter.fetch_scalar_authority_contributors(
         view_uuid=view_uuid, limit=safe_limit, offset=safe_offset, namespace=ns,

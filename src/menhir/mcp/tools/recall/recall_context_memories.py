@@ -211,5 +211,5 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 **({"operator_warnings": operator_warnings} if operator_warnings else {}),
                 **({"namespace_note": ns_note} if ns_note else {}),
             },
-            log_context={"namespace": ns, "limit": limit},
+            log_context={"namespace": ns, "limit": 5 if limit is None else limit},
         )

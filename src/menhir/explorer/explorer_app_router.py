@@ -86,7 +86,7 @@ def create_explorer_router() -> Any:
         return TEMPLATES.TemplateResponse(
             request,
             "features.html",
-            {"report": _feature_report(window)},
+            {"report": await asyncio.to_thread(_feature_report, window)},
         )
 
     @router.get("/explorer/recall-lab", response_class=HTMLResponse)
@@ -197,7 +197,7 @@ def create_explorer_router() -> Any:
     ) -> JSONResponse:
         if window not in FEATURE_WINDOWS:
             window = "all"
-        return JSONResponse(_feature_report(window))
+        return JSONResponse(await asyncio.to_thread(_feature_report, window))
 
     @router.get("/explorer/partials/queue", response_class=HTMLResponse)
     async def queue_partial(request: Request) -> HTMLResponse:

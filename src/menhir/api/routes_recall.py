@@ -20,16 +20,20 @@ def _log_api_recall_query(body: Any, result: dict[str, Any], resolved_namespace:
     """Opt-in recall query log for POST /api/recall; never raises."""
     try:
         from menhir.config import MemorySettings
+        from menhir.core.request_context import get_request_session
         from menhir.mcp.telemetry import telemetry_store
 
         settings = MemorySettings.from_env()
         if not settings.telemetry_record_recall_queries:
             return
+        session = get_request_session()
         rows = [m for m in (result.get("results") or []) if isinstance(m, dict)]
         telemetry_store.record_recall_query(
             query=body.query,
             token=None,
             operation="api_recall",
+            client_id=session.client_id if session else "",
+            session_id=session.session_id if session else "",
             namespace=resolved_namespace,
             preset=str(result.get("preset") or body.preset),
             limit=body.limit,

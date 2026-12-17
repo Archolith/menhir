@@ -116,6 +116,32 @@ async def test_recall_calls_graphiti_search_scored(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("namespace", ["", "default", "   ", "  default  "])
+async def test_direct_recall_passes_both_default_groups_and_admits_only_matching_rows(
+    stub_graphiti_client, stub_memory_graph_adapter, namespace: str,
+) -> None:
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    # Stubs deliberately return both candidates; even independently hydrated metadata must
+    # agree with the request scope. The first candidate is a verified group-only legacy row.
+    stub_memory_graph_adapter.candidate_metadata[0]["group_id"] = ""
+    stub_memory_graph_adapter.candidate_metadata[1]["group_id"] = "T1"
+    for uuid, owner in (
+        ("unverified", {}),
+        ("malformed", {"namespace": 17, "group_id": ""}),
+        ("retired", {"namespace": "default", "memory_retired": True}),
+    ):
+        stub_graphiti_client.search_scored_results.append((uuid, uuid, 0.8))
+        stub_memory_graph_adapter.candidate_metadata.append(_meta(uuid, uuid) | owner)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    result = await svc.recall("test query", namespace=namespace, update_access=False)
+
+    assert stub_graphiti_client.search_scored_calls[0]["group_ids"] == ["default", ""]
+    assert [memory.uuid for memory in result.results] == ["entity-1"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_recall_filters_session_nodes_by_default(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:

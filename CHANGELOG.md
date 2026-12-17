@@ -4,6 +4,11 @@
 - File-linked discovery respects explicit namespace scope. Protected candidate hydration and facet reads share marker and namespace-fence checks. Candidate facets use world validity, not text dates or creation time.
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 
+## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
+
+- Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
+- Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
+- This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
 ## 2026-12-16 - Fix: section audit sees callers that belong to another unit
 
 - `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
@@ -25,6 +30,17 @@
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
 - This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
+
+## 2026-12-16 - Fix: S3 C21 feedback input validation
+
+- Recall ratings refuse invalid scores and explicitly blank receipt IDs before writing. Padded tokens are normalized without falling back to implicit rating.
+- Usefulness windows reject invalid durations and compare offset-aware receipt timestamps.
+- Focused tests cover both input boundaries and preserve valid rating behavior.
+- The receipt store requires the issuing session for ratings; shared client IDs and unbound receipts no longer authorize ratings. Transport verification remains separate.
+- Stateless Streamable HTTP does not advertise or accept recall ratings, and its recall responses omit rating receipts without changing query logging.
+- Rating waits for the telemetry drain off the request loop. Receipt failures log a sanitized warning, and callers without rating access no longer get unusable rating hints.
+- Remote-backed stdio still keeps its opted-in query telemetry local; remote feedback support and broader rating allowlists are deferred. Implicit ratings still use the issuing session's latest successful unrated receipt.
+- Opt-in query telemetry now records the actual recall history/timeline results, context similarity and effective limit, packed build-context memory IDs, and server-bound identity on REST recall. Explorer feature reports read SQLite off the request event loop.
 
 ## 2026-12-16 - Fix: episode `source` labels no longer make a recalled memory look anchored (S3 audit S3.3.7 F01-F08)
 

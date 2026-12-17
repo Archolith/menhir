@@ -6,6 +6,7 @@ repository modules without pulling in a full OGM.
 
 from __future__ import annotations
 
+from menhir.domain.namespace import effective_memory_namespace_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher, view_live_provenance_cypher
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
 
@@ -441,7 +442,7 @@ ENTITY_METADATA_FIELDS = (
     "n.conflict_group_id AS conflict_group_id",
     "n.conflict_status AS conflict_status",
     "CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date() THEN true ELSE false END AS target_date_passed",
-    "coalesce(n.namespace, 'default') AS namespace",
+    f"{effective_memory_namespace_cypher('n')} AS namespace",
     # View(kind) supersession: view_current is false only on superseded View versions; unset on
     # every normal memory. Recall uses it to keep stale Views from competing with current state.
     "n.view_current AS view_current",
