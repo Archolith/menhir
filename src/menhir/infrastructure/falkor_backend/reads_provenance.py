@@ -344,7 +344,7 @@ class ReadsProvenanceMixin:
                   -[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", native=True)}
+              AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}
             WITH DISTINCT episode_uuid, r
             ORDER BY r.valid_at
             WITH episode_uuid, collect({{

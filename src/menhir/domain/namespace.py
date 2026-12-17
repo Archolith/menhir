@@ -28,7 +28,10 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.cypher_dialect import CypherDialect
 
 # Graphiti's default Neo4j group partition (see graphiti_core.helpers.get_default_group_id).
 _GRAPHITI_DEFAULT_GROUP_ID = ""
@@ -274,7 +277,7 @@ def same_memory_scope_params() -> dict[str, list[str] | None]:
 
 
 def same_memory_scope_cypher(
-    left: str, right: str, *, native: bool, right_scheme: TenancyScheme = TenancyScheme.MEMORY
+    left: str, right: str, *, dialect: CypherDialect, right_scheme: TenancyScheme = TenancyScheme.MEMORY
 ) -> str:
     """Compare positively identified silo owners on a persisted read join.
 
@@ -282,15 +285,12 @@ def same_memory_scope_cypher(
     differ. Never infer ownership for missing, padded, or non-string fields.
     TurnEvidence callers must select NAMESPACE_PROPERTY (no fallback).
     """
-    from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
-
     lhs = effective_memory_namespace_cypher(left)
     rhs = effective_memory_namespace_cypher(right)
     if right_scheme is TenancyScheme.NAMESPACE_PROPERTY:
         rhs = f"{right}.namespace"
     elif right_scheme is not TenancyScheme.MEMORY:
         raise ValueError("same-memory scope requires memory or namespace-only ownership")
-    dialect = FALKOR if native else NEO4J
     # Guard the argument itself: Falkor may evaluate expressions in unchosen CASE branches.
     lhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(lhs)} THEN {lhs} ELSE NULL END)"
     rhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(rhs)} THEN {rhs} ELSE NULL END)"

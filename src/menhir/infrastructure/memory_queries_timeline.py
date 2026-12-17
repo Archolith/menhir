@@ -19,6 +19,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.vector_indexes import (
     VectorIndexSpec,
     ann_call,
@@ -264,7 +265,7 @@ class MemoryTimelineMixin(MemoryQueryBase):
         ])
         where.append("n.uuid = target_uuid")
         where.append(
-            f"(a.resolved_episode_uuid IS NULL OR {same_memory_scope_cypher('a', 'n', native=False)})"
+            f"(a.resolved_episode_uuid IS NULL OR {same_memory_scope_cypher('a', 'n', dialect=NEO4J)})"
         )
         query = f"""
             OPTIONAL MATCH (a:Episodic) WHERE {resolve}

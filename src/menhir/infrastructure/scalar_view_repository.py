@@ -28,7 +28,7 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -82,6 +82,11 @@ from menhir.infrastructure.view_models import (
 )
 
 class ScalarViewRepositoryMixin:
+    @property
+    def _scalar_view_dialect(self) -> CypherDialect:
+        """All scalar View statements use the renderer for the executing store."""
+        return dialect_for(self.neo4j)
+
     def _fetch_current(
         self, kind_name: str, key: str, *, view_class: ViewClass = ViewClass.FACT
     ) -> dict[str, Any] | None:
@@ -95,7 +100,7 @@ class ScalarViewRepositoryMixin:
         """
         kind = self.KINDS[kind_name]
         label = _label_for(view_class)
-        native = dialect_for(self.neo4j).native
+        native = self._scalar_view_dialect.native
         lookup = (
             "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence }"
             if native else ""
@@ -120,20 +125,20 @@ class ScalarViewRepositoryMixin:
     def _view_evidence_lookup(self) -> str:
         return (
             "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence }"
-            if dialect_for(self.neo4j).native else ""
+            if self._scalar_view_dialect.native else ""
         )
 
     @property
     def _view_visibility(self) -> str:
         return default_recall_visibility_cypher(
             "n",
-            incoming_evidence="view_evidence" if dialect_for(self.neo4j).native else None,
-            native=dialect_for(self.neo4j).native,
+            incoming_evidence="view_evidence" if self._scalar_view_dialect.native else None,
+            native=self._scalar_view_dialect.native,
         )
 
     @property
     def _view_visibility_filter(self) -> str:
-        fields = "n, view_evidence" if dialect_for(self.neo4j).native else "n"
+        fields = "n, view_evidence" if self._scalar_view_dialect.native else "n"
         return self._view_evidence_lookup + " WITH " + fields + " WHERE " + self._view_visibility
 
     # ------------------------------------------------------------------ counter (QuantState) API
@@ -712,18 +717,18 @@ class ScalarViewRepositoryMixin:
         ``include_occurrences=False`` (counting off) hides occurrence entries of a stale View."""
         safe_limit = max(1, min(int(limit), 50))
         safe_offset = max(0, int(offset))
-        native = dialect_for(self.neo4j).native
+        dialect = self._scalar_view_dialect
         history_scope = (
-            f"{tenant_scope_cypher('v')} AND {same_memory_scope_cypher('v', 'a', native=native)}"
+            f"{tenant_scope_cypher('v')} AND {same_memory_scope_cypher('v', 'a', dialect=dialect)}"
         )
         scope_params = {
             **tenant_scope_params(optional_recall_namespace(namespace)), **same_memory_scope_params()
         }
         turn_scope = same_memory_scope_cypher(
-            "a", "candidate", native=native, right_scheme=TenancyScheme.NAMESPACE_PROPERTY
+            "a", "candidate", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY
         )
-        source_scope = same_memory_scope_cypher("a", "source_ep", native=native)
-        legacy_scope = same_memory_scope_cypher("a", "legacy_ep", native=native)
+        source_scope = same_memory_scope_cypher("a", "source_ep", dialect=dialect)
+        legacy_scope = same_memory_scope_cypher("a", "legacy_ep", dialect=dialect)
         # A.episode_uuid is historically overloaded. Match a real, same-owner Episodic before
         # presenting an unbound TurnEvidence reference as an episode link.
         # CF-113: push SKIP/LIMIT before collect() so only the page is materialised. `he.ordinal` is
