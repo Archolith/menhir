@@ -2,6 +2,11 @@
 
 - Source-memory and history output use chronological order even when timestamp strings use different offsets, fractional seconds, or a Neo4j zone suffix. The episode-search mixed-dimension fallback and temporal-fact recency cap use the same parsed order without changing relevance or rewriting timestamps.
 - Unparseable timestamps sort with missing timestamps. This does not change as-of cutoff interpretation.
+## 2026-12-17 - Bound oracle execution and validate retrieval evidence (S3 C8)
+
+- Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
+- Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
+- Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
 ## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
 
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.

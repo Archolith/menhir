@@ -6,7 +6,6 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 from __future__ import annotations
 
 import asyncio
-import math
 from dataclasses import replace
 from typing import Any
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
@@ -120,12 +119,13 @@ class RecallFrontierMixin:
         from menhir.domain.temporal_intent import capture_recall_temporal
         from menhir.services.assertion_pipeline import AssertionPipeline
         from menhir.services.oracle_executor import OracleExecutor
-        from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle
+        from menhir.services.rerank_oracle import RERANK_ORACLE_NAME, PrecomputedBatchOracle, logits_of
         from menhir.services.retrieval_oracles import default_oracles
 
         temporal = temporal or capture_recall_temporal(query)
-        combined = rerank_results is not None
         try:
+            rerank_logits = logits_of(rerank_results) if rerank_results is not None else None
+            combined = rerank_logits is not None
             cmems = []
             for s in scored:
                 md = dict(metadata_by_uuid.get(s.uuid, {}))
@@ -148,7 +148,7 @@ class RecallFrontierMixin:
                     default_oracles(),
                     batch_oracles=[PrecomputedBatchOracle(RERANK_ORACLE_NAME, rerank_results)],
                 )
-                if combined else None
+                if combined and rerank_results is not None else None
             )
             pipeline = AssertionPipeline(
                 LogSpaceOracleCombiner(tuning.oracle_role_weights), executor=executor,
@@ -172,18 +172,14 @@ class RecallFrontierMixin:
                 )
 
             result = scored
-            if combined:
+            if rerank_logits is not None:
                 # Head (rerank-scored) before tail whatever the weights; combiner rank inside each.
                 rank_of = {r.candidate_id: r.rank for r in outcome.ranked}
                 incoming = {s.uuid: i for i, s in enumerate(scored)}
-                scored_ids = {
-                    cid for cid, r in rerank_results.items()
-                    if getattr(r, "log_odds", None) is not None and math.isfinite(r.log_odds)
-                }
                 result = sorted(
                     scored,
                     key=lambda s: (
-                        s.uuid not in scored_ids,
+                        s.uuid not in rerank_logits,
                         rank_of.get(s.uuid, len(rank_of)),
                         incoming[s.uuid],
                     ),

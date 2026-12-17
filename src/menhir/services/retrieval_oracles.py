@@ -16,6 +16,7 @@ overlap), Scope (domain/scope), Temporal (domain/temporal), Evidence (provenance
 
 from __future__ import annotations
 
+import math
 from typing import Protocol
 
 from menhir.domain.artifact_role import derive_content_role
@@ -74,12 +75,16 @@ class SemanticOracle:
         # text scorer (lexical stub or an injected embedder). This lets the combiner rank
         # on the SAME embedding signal ScoringService uses instead of lexical overlap.
         precomputed = candidate.metadata.get("similarity")
-        if precomputed is not None:
-            sim = max(0.0, min(1.0, float(precomputed)))
-            note = f"precomputed_similarity={sim:.2f}"
-        else:
-            sim = self.scorer.similarity(query.text, candidate.content)
-            note = f"lexical_overlap={sim:.2f}"
+        raw = precomputed if precomputed is not None else self.scorer.similarity(query.text, candidate.content)
+        try:
+            sim = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            sim = math.nan
+        if not math.isfinite(sim):
+            return OracleResult.neutral(self.name, note="invalid similarity", source_family=self.source_family)
+        sim = max(0.0, min(1.0, sim))
+        source = "precomputed_similarity" if precomputed is not None else "lexical_overlap"
+        note = f"{source}={sim:.2f}"
         return OracleResult(
             oracle=self.name, probability=sim, confidence=1.0,
             polarity=OraclePolarity.SUPPORT if sim > 0 else OraclePolarity.NEUTRAL,
@@ -165,11 +170,13 @@ class TemporalOracle:
         if role is TemporalRole.NOT_YET_KNOWN:
             return OracleResult(oracle=self.name, probability=1.0, confidence=1.0,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
-                                directness=directness, source_family=meta, note="learned_after_as_of (anachronism)")
+                                directness=directness, source_family=meta, note="learned_after_as_of (anachronism)",
+                                historical_boost_eligible=False)
         if role is TemporalRole.NOT_YET_VALID:
             return OracleResult(oracle=self.name, probability=0.9, confidence=0.9,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
-                                directness=directness, source_family=meta, note="not_yet_valid_at_as_of")
+                                directness=directness, source_family=meta, note="not_yet_valid_at_as_of",
+                                historical_boost_eligible=False)
         # Node-level supersession (Entity row or all same-tenant fact edges belief-expired)
         # is flagged historical, not refused.
         node_superseded = (
@@ -301,6 +308,13 @@ class IntentOracle:
 
 def _s(value: object) -> str | None:
     return str(value) if value not in (None, "") else None
+
+
+def is_inline_oracle(oracle: RetrievalOracle) -> bool:
+    """Only known bounded local implementations may run on the recall loop."""
+    if type(oracle) is SemanticOracle:
+        return type(oracle.scorer) is LexicalSemanticScorer
+    return type(oracle) in (StructureOracle, ScopeOracle, TemporalOracle, IntentOracle, EvidenceOracle)
 
 
 def default_oracles(semantic_scorer: SemanticScorer | None = None) -> list[RetrievalOracle]:

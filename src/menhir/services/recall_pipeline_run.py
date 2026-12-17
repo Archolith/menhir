@@ -1580,11 +1580,11 @@ async def _run_recall(
         if rerank_results is not None:
             rerank = logits_of(rerank_results)
             if rerank is None:
-                # Nothing was scored (every logit non-finite, or rerank_top_n <= 0): the same as
-                # rerank unavailable, so the floor, oracle blend and result limit stay as they were.
+                # No candidate had an eligible logit: treat rerank as unavailable, preserving
+                # the usual floor, oracle blend and result limit.
                 rerank_results = None
-                rerank_note = rerank_note or "rerank unavailable (no finite logits); RRF floor applied"
-                warn_once(f"recall rerank scored no candidate with a finite logit, floor applied "
+                rerank_note = rerank_note or "rerank unavailable (no finite logits eligible); RRF floor applied"
+                warn_once(f"recall rerank found no candidate with an eligible finite logit; floor applied "
                           f"(rerank_top_n={tuning.rerank_top_n})")
         _t_phases["rerank"] = int((perf_counter() - _t) * 1000)
     # The strategy that actually ordered this recall: without rerank logits every strategy

@@ -20,13 +20,15 @@ compose through a combiner.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from numbers import Real
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
 from menhir.domain.belief import QueryIntent
 from menhir.domain.exhaustion import ExhaustionDecision, RetrievalStats, exhaustion_decision
-from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleTarget
+from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleResult, OracleTarget
 from menhir.domain.scope import MemoryScope, scope_conflict
 from menhir.domain.temporal import TemporalRole
 from menhir.domain.truth.labels import WardenLabel
@@ -137,6 +139,18 @@ def temporal_assertion_verdict(role: TemporalRole, intent: QueryIntent) -> Warde
     return None
 
 
+def _affirmative_evidence(result: OracleResult) -> bool:
+    """Failed or zero-confidence results are not affirmative admission evidence."""
+    return not result.failed and result.confidence > 0
+
+
+def _valid_blocked_logit(value: object) -> bool:
+    try:
+        return isinstance(value, Real) and math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 @dataclass
 class OracleAdmissionWarden:
     """Decides admission from the R7 OraclePacket's currentness/historicality/conflict axis.
@@ -167,11 +181,15 @@ class OracleAdmissionWarden:
             return WardenVerdict(WardenDecision.ADMIT, self.name, reason="no oracle packet")
         current = ctx.intent is QueryIntent.CURRENT
 
-        if packet.role_logits.get("blocked", 0.0) > 0.0:
+        blocked = packet.role_logits.get("blocked", 0.0)
+        if not _valid_blocked_logit(blocked):
+            return WardenVerdict(WardenDecision.REFUSE, self.name, reason="invalid blocked logit")
+        if blocked > 0.0:
             return WardenVerdict(WardenDecision.REFUSE, self.name, reason="blocked logit > 0")
 
         currentness_contradicted = any(
-            r.target is OracleTarget.CURRENTNESS and r.polarity is OraclePolarity.CONTRADICT
+            _affirmative_evidence(r)
+            and r.target is OracleTarget.CURRENTNESS and r.polarity is OraclePolarity.CONTRADICT
             for r in packet.results
         )
         # Kept pending #566/#579 (bitemporal/supersession inputs) and #659.
@@ -182,7 +200,8 @@ class OracleAdmissionWarden:
             return WardenVerdict(WardenDecision.REFUSE, self.name, reason="superseded under current intent")
 
         conflict = any(
-            r.target is OracleTarget.CONFLICT and r.polarity is OraclePolarity.CONTRADICT
+            _affirmative_evidence(r)
+            and r.target is OracleTarget.CONFLICT and r.polarity is OraclePolarity.CONTRADICT
             for r in packet.results
         )
         # Kept pending #566/#579/#659 (no default oracle emits OracleTarget.CONFLICT yet).
@@ -190,7 +209,8 @@ class OracleAdmissionWarden:
             return WardenVerdict(WardenDecision.FLAG, self.name, reason="oracle conflict", label=WardenLabel.CONFLICT)
 
         historical_support = any(
-            r.target is OracleTarget.HISTORICALITY and r.polarity is OraclePolarity.SUPPORT
+            _affirmative_evidence(r)
+            and r.target is OracleTarget.HISTORICALITY and r.polarity is OraclePolarity.SUPPORT
             for r in packet.results
         )
         if historical_support and current:
@@ -221,7 +241,8 @@ class ContradictionWarden:
         packet = ctx.oracle_packet
         if packet is not None:
             return any(
-                r.target is OracleTarget.CONFLICT and r.polarity is OraclePolarity.CONTRADICT
+                _affirmative_evidence(r)
+                and r.target is OracleTarget.CONFLICT and r.polarity is OraclePolarity.CONTRADICT
                 for r in packet.results
             )
         return False
