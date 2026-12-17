@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from menhir.domain.count_anchor_hint import count_unavailable_hint
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 from menhir.domain.recall import RecallResult
 from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
@@ -217,6 +218,7 @@ async def test_count_question_answered_only_by_pending_memories_gets_note(
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
         "uuid": "pending-1", "name": "pending memory", "content": COUNT_QUERY,  # stub matches the query
         "scope": "SESSION", "processing_state": "PENDING", "group_id": "proj", "namespace": "proj",
+        EPISODE_RECALL_NAMESPACE_FIELD: "proj",  # projected by discovery and processing-status reads
     }
 
     class StubIngestService:
