@@ -122,7 +122,7 @@ def test_the_source_label_is_decided_from_the_turn_not_the_caller():
     _project(repo)
     sent = repo.neo4j.execute.call_args.args[0]
     assert (
-        "WITH t, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' "
+        "WITH t, f, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' "
         "AS agent_quoted" in sent
     )
     assert sent.index("AS agent_quoted") < sent.index("MERGE (p:Episodic")

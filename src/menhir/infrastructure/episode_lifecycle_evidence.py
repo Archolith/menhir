@@ -133,7 +133,7 @@ class EvidenceProjectionMixin:
             {marker_lookup}
             WHERE coalesce(size(f.erasing_ops), 0) = 0
               AND {marker_guard}
-            WITH t, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' AS agent_quoted
+            WITH t, f, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' AS agent_quoted
             MERGE (p:Episodic {{evidence_projection_of: t.turn_id}})
             ON CREATE SET
                 p.created_epoch = coalesce(f.erasure_epoch, 0),
