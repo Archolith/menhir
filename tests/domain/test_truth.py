@@ -112,8 +112,14 @@ class TestWardenLabel:
         assert WardenLabel.POSSIBLE_CONFLICT == "possible_conflict"
         assert WardenLabel.UNSETTLED_CONFLICT == "unsettled_conflict"
 
-    def test_has_four_labels(self) -> None:
-        assert len(WardenLabel) == 4
+    def test_public_label_values(self) -> None:
+        assert {label.value for label in WardenLabel} == {
+            "conflict",
+            "future",
+            "historical",
+            "possible_conflict",
+            "unsettled_conflict",
+        }
 
     def test_isinstance_check(self) -> None:
         # A bare string does NOT satisfy the enum; a WardenLabel value does.
