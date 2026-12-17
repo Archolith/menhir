@@ -108,8 +108,7 @@ from menhir.services.recall_policies import (
 
 
 async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
-    """Recall entry point (parameters: ``_run_recall``). Cancels any lane task still running
-    when recall raises or is cancelled, so no embed/Neo4j work outlives the call."""
+    """Drain owned async lane tasks before returning; running executor threads may finish later."""
     owned: list[asyncio.Task[Any]] = []
     try:
         # #577: the credential scrub runs on every return path and ignores tuning flags.
@@ -122,6 +121,10 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
         for task in owned:
             if not task.done():
                 task.cancel()
+        if owned:
+            # Drain cancellation (and retrieve any finished lane's exception) before
+            # returning control. Do not replace the recall failure with a lane failure.
+            await asyncio.gather(*owned, return_exceptions=True)
 
 
 
@@ -212,10 +215,30 @@ async def _run_recall(
     search_error: str | None = None
     facet_active_trace: FacetShadowTrace | None = None
     facet_active_warning: str | None = None
+    # Resolve and invoke the async adapter outside the recovery boundary. A missing
+    # method or a bad call signature is a wiring error, not an outage. The provider
+    # can throw different exceptions while awaiting (e.g. Graphiti decoding bad rows).
+    search = service.graphiti_client.search_scored(
+        query, num_results=candidate_k, group_ids=group_ids
+    )
     try:
-        search_results = await service.graphiti_client.search_scored(
-            query, num_results=candidate_k, group_ids=group_ids
+        search_results = await search
+    except Exception as exc:
+        search_error = f"graphiti_search_unavailable:{exc.__class__.__name__}"
+        logger.error(
+            "Graphiti search unavailable (degraded mode); query=%s preset=%s namespace=%r "
+            "falling back to empty results: %s",
+            query_ref(query),
+            preset.value,
+            namespace,
+            exc.__class__.__name__,
+            exc_info=withheld_exc_info(exc),
         )
+        search_results = []
+        source_map = {}
+        contributing_source_map = {}
+        score_kind_map = {}
+    else:
         source_map = {uuid: CandidateSource.VECTOR for uuid, _, _ in search_results}
         contributing_source_map = {
             uuid: frozenset({CandidateSource.VECTOR})
@@ -245,21 +268,6 @@ async def _run_recall(
                     exc.__class__.__name__,
                     exc_info=withheld_exc_info(exc),
                 )
-    except Exception as exc:
-        search_error = f"graphiti_search_unavailable:{exc.__class__.__name__}"
-        logger.error(
-            "Graphiti search unavailable (degraded mode); query=%s preset=%s namespace=%r "
-            "falling back to empty results: %s",
-            query_ref(query),
-            preset.value,
-            namespace,
-            exc.__class__.__name__,
-            exc_info=withheld_exc_info(exc),
-        )
-        search_results = []
-        source_map = {}
-        contributing_source_map = {}
-        score_kind_map = {}
 
     # Experimental active FACET lane. FACET can only rank candidates already
     # retrieved into the bounded pool; it never expands graph scope. Fuse its
@@ -280,8 +288,7 @@ async def _run_recall(
                 for row in facet_active_trace.rows
                 if row.candidate_id in facet_name_map
             ]
-            for rank, (uuid, _name) in enumerate(facet_hits, start=1):
-                rank_shadow.setdefault(uuid, {})["facet_rank"] = rank
+            # The ordered rows in trace.facet_active already expose the lane's ranks.
             if facet_hits and tuning.facet_weight > 0.0:
                 previous_sources = dict(source_map)
                 previous_contributors = dict(contributing_source_map)
@@ -425,40 +432,8 @@ async def _run_recall(
             similarity = float(similarity_map.get(uuid, 0.0))
             if not math.isfinite(similarity):
                 raise ValueError("candidate similarity is not finite")
-            candidate_inputs.append(
-                {
-                    "uuid": uuid,
-                    "name": str(meta.get("name") or uuid),
-                    "content": _select_candidate_content(meta, preset=preset),
-                    "scope": scope,
-                    "memory_type": str(meta.get("type") or "SEMANTIC"),
-                    "similarity": similarity,
-                    "last_accessed_days_ago": days_ago(meta.get("last_accessed")),
-                    "edge_count": edge_count,
-                    "freshness": freshness,
-                    "has_conflict": bool(meta.get("conflict_group_id")),
-                    "conflict_status": meta.get("conflict_status") or None,
-                    "source": source_map.get(uuid, CandidateSource.VECTOR),
-                    "contributing_sources": contributing_source_map.get(uuid, frozenset()),
-                    "retrieval_score_kind": score_kind_map.get(
-                        uuid, RetrievalScoreKind.GRAPHITI_RRF
-                    ),
-                    "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
-                    "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
-                    "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
-                    "content_cosine": None,
-                    "is_superseded_view": is_superseded_view,
-                    "view_kind": meta.get("view_kind"),
-                    "status": meta.get("status"),
-                    "artifact_status": meta.get("artifact_status"),
-                    "superseded_by": meta.get("superseded_by"),
-                    "needs_review": meta.get("needs_review") is True,
-                    "review_reason": meta.get("review_reason"),
-                    "review_flagged_at": meta.get("review_flagged_at"),
-                    "verifier_evidence": parse_verifier_evidence(meta.get("verifier_evidence")),
-                }
-            )
-        except Exception as exc:
+            last_accessed_days_ago = days_ago(meta.get("last_accessed"))
+        except (TypeError, ValueError, OverflowError) as exc:
             logger.error(
                 "Recall skipped malformed candidate metadata uuid=%r keys=%s: %s: %s",
                 uuid,
@@ -467,6 +442,40 @@ async def _run_recall(
                 exc,
                 exc_info=True,
             )
+            continue
+        candidate_inputs.append(
+            {
+                "uuid": uuid,
+                "name": str(meta.get("name") or uuid),
+                "content": _select_candidate_content(meta, preset=preset),
+                "scope": scope,
+                "memory_type": str(meta.get("type") or "SEMANTIC"),
+                "similarity": similarity,
+                "last_accessed_days_ago": last_accessed_days_ago,
+                "edge_count": edge_count,
+                "freshness": freshness,
+                "has_conflict": bool(meta.get("conflict_group_id")),
+                "conflict_status": meta.get("conflict_status") or None,
+                "source": source_map.get(uuid, CandidateSource.VECTOR),
+                "contributing_sources": contributing_source_map.get(uuid, frozenset()),
+                "retrieval_score_kind": score_kind_map.get(
+                    uuid, RetrievalScoreKind.GRAPHITI_RRF
+                ),
+                "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
+                "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
+                "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
+                "content_cosine": None,
+                "is_superseded_view": is_superseded_view,
+                "view_kind": meta.get("view_kind"),
+                "status": meta.get("status"),
+                "artifact_status": meta.get("artifact_status"),
+                "superseded_by": meta.get("superseded_by"),
+                "needs_review": meta.get("needs_review") is True,
+                "review_reason": meta.get("review_reason"),
+                "review_flagged_at": meta.get("review_flagged_at"),
+                "verifier_evidence": parse_verifier_evidence(meta.get("verifier_evidence")),
+            }
+        )
     _t_phases["metadata_fetch"] = int((perf_counter() - _t) * 1000)
 
     # Pre-initialize: populated by the observation lane if it runs; read by the scalar_history

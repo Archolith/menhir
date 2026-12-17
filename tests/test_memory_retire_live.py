@@ -47,6 +47,12 @@ class _Embedder:
 class _Graphiti:
     embedder_ref = _Embedder()
 
+    async def search_scored(
+        self, query: str, *, num_results: int = 50, group_ids: list[str] | None = None,
+    ) -> list[tuple[str, str, float]]:
+        # The graph-backed test exercises file-anchor admission, not semantic search.
+        return []
+
     async def embed_query(self, query: str) -> list[float]:
         return QUERY_VEC
 
