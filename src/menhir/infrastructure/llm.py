@@ -76,13 +76,6 @@ class LLMAdapter:
     provider_kind: str | None = None  # ProviderKind as string (metadata; NOT the /no_think gate)
     dependencies: ProviderRuntimeDependencies = field(default_factory=ProviderRuntimeDependencies)
 
-    def _wants_no_think(self) -> bool:
-        """True when the chat model is a Qwen3-family model whose extended reasoning must be
-        suppressed with the `/no_think` prompt token. Gated on the MODEL NAME, not the provider
-        kind — ProviderKind has no 'qwen' member (local/openai/anthropic), and Qwen runs
-        under kind 'local' here, so a kind-based gate would silently never fire."""
-        return "qwen" in (self.chat_model or "").lower()
-
     @classmethod
     def from_settings(cls, settings: MemorySettings) -> "LLMAdapter":
         provider = ProviderConfig.for_chat(settings)
@@ -92,7 +85,7 @@ class LLMAdapter:
             chat_model=provider.chat_model,
             embed_model=provider.embed_model,
             backend=build_chat_backend(settings, provider=provider),
-            provider_kind=str(provider.kind),  # Gate /no_think on provider kind
+            provider_kind=str(provider.kind),
         )
 
     def chat_model_name(self) -> str:
@@ -263,7 +256,7 @@ class LLMAdapter:
             content_a=content_a,
             name_b=name_b,
             content_b=content_b,
-            wants_no_think=self._wants_no_think(),
+            chat_model=self.chat_model,
         )
         raw = await self._chat_text(
             system_prompt=system_prompt,
@@ -305,7 +298,7 @@ class LLMAdapter:
             content_a=content_a,
             name_b=name_b,
             content_b=content_b,
-            wants_no_think=self._wants_no_think(),
+            chat_model=self.chat_model,
         )
         raw = await self._chat_text(
             system_prompt=system_prompt,
@@ -351,7 +344,7 @@ class LLMAdapter:
             name=name,
             sources=sources,
             source_times=source_times,
-            wants_no_think=self._wants_no_think(),
+            chat_model=self.chat_model,
         )
         raw = await self._chat_text(
             system_prompt=system_prompt,

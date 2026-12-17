@@ -124,15 +124,23 @@ def build_rehydration_prompt(existing_content: str, new_context: str) -> tuple[s
     return _REHYDRATE_SYSTEM_PROMPT, user_prompt
 
 
+def _thinking_prefix(chat_model: str) -> str:
+    """Keep the model-name policy here so a policy edit invalidates dry-run fingerprints.
+
+    Local Qwen models also need this prefix; provider kind is not a reliable gate.
+    """
+    return "/no_think\n" if "qwen" in (chat_model or "").lower() else ""
+
+
 def build_contradiction_prompt(
     *,
     name_a: str,
     content_a: str,
     name_b: str,
     content_b: str,
-    wants_no_think: bool,
+    chat_model: str,
 ) -> tuple[str, str]:
-    thinking_token = "/no_think\n" if wants_no_think else ""
+    thinking_token = _thinking_prefix(chat_model)
     user_prompt = (
         f"{thinking_token}"
         f"{_memory_node_prompt('node_a', name=name_a, content=content_a)}\n\n"
@@ -147,9 +155,9 @@ def build_identity_judgment_prompt(
     content_a: str,
     name_b: str,
     content_b: str,
-    wants_no_think: bool,
+    chat_model: str,
 ) -> tuple[str, str]:
-    thinking_token = "/no_think\n" if wants_no_think else ""
+    thinking_token = _thinking_prefix(chat_model)
     user_prompt = (
         f"{thinking_token}"
         f"{_memory_node_prompt('node_a', name=name_a, content=content_a)}\n\n"
@@ -164,9 +172,9 @@ def build_derived_rederive_prompt(
     name: str,
     sources: list[str],
     source_times: list[str | None] | None,
-    wants_no_think: bool,
+    chat_model: str,
 ) -> tuple[str, str]:
-    thinking_token = "/no_think\n" if wants_no_think else ""
+    thinking_token = _thinking_prefix(chat_model)
     source_parts: list[str] = []
     total_chars = 0
     for idx, text in enumerate(sources):

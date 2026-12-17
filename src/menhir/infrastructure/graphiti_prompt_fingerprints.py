@@ -48,6 +48,8 @@ _MENHIR_LLM = ("menhir.infrastructure.llm_prompts",)
 
 #: Menhir prompt names (the request log's ``prompt_name``) -> the modules that build them.
 MENHIR_PROMPT_SOURCES: dict[str, tuple[str, ...]] = {
+    # These source and total character limits control which evidence reaches the prompt.
+    "derived_rederive": (*_MENHIR_LLM, "menhir.domain.rederive_sources"),
     "anchored_time": ("menhir.infrastructure.anchored_time_resolver",),
     "anchored_time_attach": ("menhir.infrastructure.anchored_time_attach_client",),
     **{
@@ -57,7 +59,6 @@ MENHIR_PROMPT_SOURCES: dict[str, tuple[str, ...]] = {
             "rehydration",
             "contradiction_check",
             "identity_judgment",
-            "derived_rederive",
             "edge_fact_repair",
         )
     },
