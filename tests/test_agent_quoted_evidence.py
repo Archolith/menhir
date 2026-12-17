@@ -261,4 +261,5 @@ class TestEvidenceProjectionKeepsAgentQuoted:
             namespace=None,
         ) == "p1"
         cypher = repo.neo4j.execute.call_args.args[0]
-        assert "agent_quoted" not in cypher
+        assert "agent_quoted" not in cypher.split("WITH t, replace(", 1)[0]
+        assert "p.source = CASE WHEN agent_quoted THEN 'agent_quoted' ELSE 'user' END" in cypher

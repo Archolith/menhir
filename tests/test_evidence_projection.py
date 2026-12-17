@@ -110,8 +110,24 @@ def test_the_projection_carries_the_turn_text_not_the_memory_text():
     _project(repo)
     sent = repo.neo4j.execute.call_args.args[0]
     assert "p.content = t.text" in sent
-    assert "p.source = 'user'" in sent
+    assert "p.source = CASE WHEN agent_quoted THEN 'agent_quoted' ELSE 'user' END" in sent
     assert "p.is_evidence_projection = true" in sent
+
+
+def test_the_source_label_is_decided_from_the_turn_not_the_caller():
+    """An `agent_quoted` turn holds words an AGENT supplied about the user, so its projection must
+    not be stamped source='user'. The boolean is computed from `t.source_kind` inside the statement
+    (normalised: case, padding, '-' for '_'), before the MERGE, and only ON CREATE."""
+    repo = _repo([{"uuid": "proj-1", "created": True}])
+    _project(repo)
+    sent = repo.neo4j.execute.call_args.args[0]
+    assert (
+        "WITH t, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' "
+        "AS agent_quoted" in sent
+    )
+    assert sent.index("AS agent_quoted") < sent.index("MERGE (p:Episodic")
+    assert "p.source = 'user'" not in sent
+    assert "p.source = CASE WHEN agent_quoted THEN 'agent_quoted' ELSE 'user' END" in sent
 
 
 def test_projection_prefers_source_time_over_receive_time():
@@ -130,9 +146,12 @@ def test_confidence_comes_from_the_ssot_not_a_literal():
     _project(repo)
     sent = repo.neo4j.execute.call_args.args[0]
     params = repo.neo4j.execute.call_args.kwargs["params"]
-    assert "p.source_confidence = $source_confidence" in sent
+    assert (
+        "p.source_confidence = CASE WHEN agent_quoted THEN $source_confidence_agent_quoted "
+        "ELSE $source_confidence END" in sent
+    )
     assert params["source_confidence"] == source_confidence_for("user")
-
+    assert params["source_confidence_agent_quoted"] == source_confidence_for("agent_quoted")
 
 def test_the_projection_is_linked_to_its_turn():
     repo = _repo([{"uuid": "proj-1", "created": True}])

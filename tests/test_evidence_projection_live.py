@@ -65,6 +65,27 @@ def test_projects_the_turn_text_verbatim(test_neo4j_repo):
 
 
 @pytest.mark.online
+def test_an_agent_quoted_turn_projects_as_agent_quoted(test_neo4j_repo):
+    """The label follows the TURN, not the caller: words an agent supplied about the user must not
+    land in a node stamped source='user' at the apex user tier."""
+    from menhir.domain.utils import source_confidence_for
+
+    ns = f"ns-{uuidlib.uuid4().hex[:8]}"
+    tid = TurnEvidenceRepository(test_neo4j_repo).record_turn_evidence(
+        text="I have 25 postcards", role="user", declarant="user", namespace=ns,
+        source_kind="agent_quoted", session_id="s",
+        prompt_id=f"p-{uuidlib.uuid4().hex[:8]}")["turn_id"]
+
+    puid = _project(test_neo4j_repo, tid, ns=ns)
+    assert puid
+
+    rows = test_neo4j_repo.execute(
+        "MATCH (p:Episodic {uuid: $u}) RETURN p.source AS source, p.source_confidence AS conf",
+        params={"u": puid})
+    assert rows[0]["source"] == "agent_quoted"
+    assert rows[0]["conf"] == source_confidence_for("agent_quoted")
+
+@pytest.mark.online
 def test_the_projection_is_linked_to_its_turn(test_neo4j_repo):
     ns = f"ns-{uuidlib.uuid4().hex[:8]}"
     tid = _seed_turn(test_neo4j_repo, ns=ns, text="I have 25 postcards")

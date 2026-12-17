@@ -67,8 +67,14 @@ class EvidenceProjectionMixin:
         a user's fact must never become evidence for it. Anything else projects nothing.
 
         THE TEXT is not caller-chosen: `content` is copied from `t.text` inside this query, so a
-        caller cannot choose the words that land in a node stamped `source='user'`. That is the
-        specific guarantee, and it is worth having.
+        caller cannot choose the words that land in the node. That is the specific guarantee, and it
+        is worth having.
+
+        THE SOURCE LABEL FOLLOWS THE TURN, not the caller. A turn whose `source_kind` is
+        `agent_quoted` (in any spelling: case, padding, `-` for `_`) holds words an AGENT supplied
+        about the user, so the projection is stamped `source='agent_quoted'` with that label's tier
+        from `source_confidence_for`. Every other turn keeps `source='user'` at the user tier. The
+        label is decided inside the statement, from `t.source_kind`, so a caller cannot pick it.
 
         IT IS NOT PROOF A HUMAN SPOKE. `/api/turn-evidence` accepts `role` and `declarant` FROM THE
         CALLER (`api/routes_support.py:256`), so anyone holding the agent key can post a turn
@@ -127,6 +133,7 @@ class EvidenceProjectionMixin:
             {marker_lookup}
             WHERE coalesce(size(f.erasing_ops), 0) = 0
               AND {marker_guard}
+            WITH t, replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted' AS agent_quoted
             MERGE (p:Episodic {{evidence_projection_of: t.turn_id}})
             ON CREATE SET
                 p.created_epoch = coalesce(f.erasure_epoch, 0),
@@ -136,8 +143,8 @@ class EvidenceProjectionMixin:
                 p.scope = 'SESSION',
                 p.content = t.text,
                 p.is_evidence_projection = true,
-                p.source = 'user',
-                p.source_confidence = $source_confidence,
+                p.source = CASE WHEN agent_quoted THEN 'agent_quoted' ELSE 'user' END,
+                p.source_confidence = CASE WHEN agent_quoted THEN $source_confidence_agent_quoted ELSE $source_confidence END,
                 p.diff = null,
                 p.user_flagged = false,
                 p.bootstrap_scope = null,
@@ -189,6 +196,10 @@ class EvidenceProjectionMixin:
                 # kind of thing that gets tuned -- a literal would keep passing tests while silently
                 # disagreeing with every other writer.
                 "source_confidence": source_confidence_for("user"),
+                # The same SSOT, for the other label this writer can stamp: an agent_quoted turn is
+                # the agent's claim about what the user said, not a captured turn, so it must not
+                # carry the apex user tier.
+                "source_confidence_agent_quoted": source_confidence_for("agent_quoted"),
             },
         )
         if not rows:
