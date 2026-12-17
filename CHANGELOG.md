@@ -35,6 +35,10 @@
 
 - Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.
 
+## 2026-12-17 - Skip saving unverified Recall Lab runs
+
+- Live Recall Lab results still appear, but the lab does not save a history row without independently verified scope. The Explorer shows when a run was not saved. Previously saved runs and Extraction Lab history are unchanged.
+
 ## 2026-12-16 - Fix: section audit sees callers that belong to another unit
 
 - `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
