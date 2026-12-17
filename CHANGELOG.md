@@ -16,6 +16,9 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
+
+- A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
 ## 2026-12-17 - Trace episode stamp parameters on both graph engines
 
 - Exercise the existing Neo4j and embedded FalkorDBLite node stamps with a default alias, explicit internal empty, named namespace and omitted scope. Verify selected IDs, persisted stamps and unchanged partition keys without changing the writer.
