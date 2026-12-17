@@ -13,12 +13,20 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Trace episode stamp parameters on both graph engines
+
+- Exercise the existing Neo4j and embedded FalkorDBLite node stamps with a default alias, explicit internal empty, named namespace and omitted scope. Verify selected IDs, persisted stamps and unchanged partition keys without changing the writer.
+
 ## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
 
 - An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
 - File-linked discovery respects explicit namespace scope. Protected candidate hydration and facet reads share marker and namespace-fence checks. Candidate facets use world validity, not text dates or creation time.
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
+
+## 2026-12-17 - Guard selected namespace bindings in offline CI
+
+- Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
 
 ## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
 
@@ -67,6 +75,10 @@
 - `candidate_text` no longer repeats the text when name and content are the same.
 - `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
 
+## 2026-12-17 - Verify startup pin scope across graph backends
+
+- Cover both stored default spellings, named and omitted scope, workspace selection, pin limits and the full-set receipt version on Neo4j and FalkorDB. The startup read contract is unchanged.
+
 ## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
 
 - Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates in an explicit `as_of`/cutoff parameter return a validation error instead of defaulting to now; a date-shaped token in natural-language query text that does not parse (for example "2026-02-30") is ignored and the query recalls with no cutoff.
@@ -78,6 +90,10 @@
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
 - This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
+
+## 2026-12-17 - Test: verify synthetic Stage 3 namespace preimages
+
+- Compare frozen cohort counts, raw spellings, ordinals and hashes without deriving production ownership or executing a migration.
 
 ## 2026-12-16 - Fix: S3 C21 feedback input validation
 

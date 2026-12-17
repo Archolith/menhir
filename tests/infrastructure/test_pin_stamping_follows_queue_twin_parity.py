@@ -14,15 +14,28 @@ from __future__ import annotations
 
 import uuid as uuidlib
 from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from menhir.infrastructure.episode_stamping import EpisodeStampingRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.neo4j import Neo4jRepository
 
 pytestmark = [pytest.mark.online]
+
+
+@contextmanager
+def _temporary_falkor_store(tmp_path: Path) -> Iterator[FalkorLiteRepository]:
+    pytest.importorskip("redislite.falkordb_client")
+    repo = FalkorLiteRepository(tmp_path / "stamping.rdb")
+    try:
+        yield repo
+    finally:
+        repo.close()
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -30,14 +43,8 @@ def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
     if request.param == "neo4j":
         yield request.getfixturevalue("test_neo4j_repo")
         return
-    pytest.importorskip("redislite.falkordb_client")
-    from menhir.infrastructure.falkor import FalkorLiteRepository
-
-    repo = FalkorLiteRepository(tmp_path / "stamping.rdb")
-    try:
+    with _temporary_falkor_store(tmp_path) as repo:
         yield repo
-    finally:
-        repo.close()
 
 
 @pytest.fixture
@@ -200,3 +207,131 @@ def test_stamp_with_no_linked_queue_twin_uses_worker_scope(store: Any, ns: str) 
     )
     _stamp(store, g, ns, bootstrap_scope="general")
     assert _g_state(store, g) == {"flagged": True, "scope": "general", "priority": None}
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def stamp_trace_fixture(
+    request: pytest.FixtureRequest, tmp_path: Path,
+) -> Iterator[tuple[Neo4jRepository | FalkorLiteRepository, tuple[str, str, str]]]:
+    # Reuse the guarded Neo4j test driver without the general fixture's whole-graph cleanup.
+    store_context = (
+        nullcontext(request.getfixturevalue("_session_neo4j_repo"))
+        if request.param == "neo4j"
+        else _temporary_falkor_store(tmp_path)
+    )
+    ids = (uuidlib.uuid4().hex, uuidlib.uuid4().hex, uuidlib.uuid4().hex)
+    with store_context as trace_store:
+        try:
+            yield trace_store, ids
+        finally:
+            trace_store.execute(
+                "MATCH (n) WHERE n.uuid IN $uuids DELETE n",
+                params={"uuids": list(ids)},
+            )
+
+
+@pytest.mark.parametrize(("scope_input", "expected_stamp", "existing_group"), [
+    pytest.param({}, "default", "", id="omitted"),
+    pytest.param({"namespace": "default"}, "default", "", id="default-alias"),
+    pytest.param({"namespace": ""}, "", "", id="explicit-internal-empty"),
+    pytest.param({"namespace": "TraceNamed"}, "TraceNamed", "TraceNamed", id="named"),
+])
+def test_ingest_stamp_namespace_at_native_dispatch(
+    stamp_trace_fixture: tuple[Neo4jRepository | FalkorLiteRepository, tuple[str, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    scope_input: dict[str, str],
+    expected_stamp: str,
+    existing_group: str,
+) -> None:
+    """Trace the current direct node writer, not the coordinated fence/canonical cutover."""
+    store, (episode, entity, neighbor) = stamp_trace_fixture
+    store.execute(
+        "CREATE (:Episodic {uuid: $episode, group_id: $group_id, scope: 'SESSION'}), "
+        "(:Entity {uuid: $entity, group_id: $group_id, scope: 'SESSION'}), "
+        "(:Episodic {uuid: $neighbor, group_id: $group_id, scope: 'SESSION'})",
+        params={"episode": episode, "entity": entity, "neighbor": neighbor, "group_id": existing_group},
+    )
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+    # Observe final client calls but still execute both statements on the real
+    # disposable graph. Stop observing before the separate persisted-state read.
+    with monkeypatch.context() as patch:
+        if isinstance(store, FalkorLiteRepository):
+            client = store._get_db()
+            select_graph = client.select_graph
+
+            def traced_graph(name: str) -> Any:
+                graph = select_graph(name)
+                query = graph.query
+
+                def traced_query(cypher: str, params: dict[str, Any], **kwargs: Any) -> Any:
+                    calls.append((cypher, dict(params)))
+                    return query(cypher, params, **kwargs)
+
+                patch.setattr(graph, "query", traced_query)
+                return graph
+
+            patch.setattr(client, "select_graph", traced_graph)
+        else:
+            driver = store._get_driver()
+            open_session = driver.session
+
+            def traced_session(**kwargs: Any) -> Any:
+                session = open_session(**kwargs)
+                run = session.run
+
+                def traced_run(
+                    cypher: str, parameters: dict[str, Any] | None = None, **bindings: Any,
+                ) -> Any:
+                    calls.append((cypher, (parameters or {}) | bindings))
+                    return run(cypher, parameters, **bindings)
+
+                patch.setattr(session, "run", traced_run)
+                return session
+
+            patch.setattr(driver, "session", traced_session)
+
+        result = _stamping(store).stamp_ingest_metadata(
+            node_uuids=[episode, entity],
+            edge_uuids=[],
+            session_id="stamp-session",
+            user_id="stamp-user",
+            source="stamp-fixture",
+            source_confidence=0.75,
+            **scope_input,
+        )
+
+    assert (result.nodes_touched, result.edges_touched) == (2, 0)
+    (episode_cypher, episode_params), (entity_cypher, entity_params) = calls
+    assert "MATCH (n:Episodic)" in episode_cypher
+    assert "n.namespace = $namespace" in episode_cypher
+    assert "MATCH (n:Entity)" in entity_cypher
+    assert "coalesce(n.namespace, $namespace)" in entity_cypher
+    for params in (episode_params, entity_params):
+        if isinstance(store, FalkorLiteRepository):
+            # The Falkor adapter also receives generated clocks, not scope keys.
+            now = params.pop("episode_now")
+            assert isinstance(now, str) and now
+            assert params.pop("fence_now") == now
+    expected = {
+        "namespace": expected_stamp,
+        "uuids": [episode, entity],
+        "session_id": "stamp-session",
+        "user_id": "stamp-user",
+        "source": "stamp-fixture",
+        "source_confidence": 0.75,
+    }
+    assert episode_params == {**expected, "bootstrap_scope": None}
+    assert entity_params == expected
+
+    rows = store.execute(
+        "MATCH (n) WHERE n.uuid IN $uuids "
+        "RETURN n.uuid AS uuid, n.namespace AS namespace, n.group_id AS group_id",
+        params={"uuids": [episode, entity, neighbor]},
+    )
+    assert len(rows) == 3
+    assert {row["uuid"]: (row["namespace"], row["group_id"]) for row in rows} == {
+        episode: (expected_stamp, existing_group),
+        entity: (expected_stamp, existing_group),
+        neighbor: (None, existing_group),
+    }
