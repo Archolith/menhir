@@ -43,6 +43,7 @@ Do not add a `_` script to answer a question one of the durable instruments alre
 | a batch of episodes is stuck FAILED, fix has landed | `retry_failed_episodes.py` | menhir |
 | does typed-scalar extraction ever propose value V? | `probe_scalar_extraction.py` | menhir |
 | would a different gate/fold flag change the committed Views? | `replay_gate_flags.py`, `replay_fold_flags.py` | menhir |
+| do the published Python SDK and pinned Bench client serialize omitted and explicit namespaces as recorded? | [probe_namespace_client_artifacts.py](../scripts/probe_namespace_client_artifacts.py) using local artifacts and mock HTTP | menhir |
 
 ## menhir/scripts
 
