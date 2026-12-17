@@ -30,7 +30,7 @@ from menhir.domain.oracles import (
     RetrievalOracle,
 )
 from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
-from menhir.domain.scope import SCOPE_DIMENSIONS, MemoryScope, scope_conflict
+from menhir.domain.scope import MemoryScope, scope_conflict, scope_shared
 from menhir.domain.temporal import FactTemporal, TemporalRole, temporal_role
 from menhir.domain.truth.kinds import DEFAULT_EVIDENCE_KIND_REGISTRY
 
@@ -125,11 +125,7 @@ class ScopeOracle:
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         q_scope = MemoryScope(repo=query.repo, project=query.project, branch=query.branch, namespace=query.namespace)
-        m = candidate.metadata
-        c_scope = MemoryScope(
-            repo=_s(m.get("repo")), project=_s(m.get("project")),
-            branch=_s(m.get("branch")), namespace=_s(m.get("namespace")),
-        )
+        c_scope = MemoryScope.from_candidate_metadata(candidate.metadata)
         conflict, dims = scope_conflict(q_scope, c_scope)
         if conflict:
             return OracleResult(
@@ -138,7 +134,7 @@ class ScopeOracle:
                 source_family=self.source_family, note=f"scope_conflict={','.join(dims)}",
             )
         # no conflict: SUPPORT if any scope dimension was shared, else MISSING.
-        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in SCOPE_DIMENSIONS)
+        shared = scope_shared(q_scope, c_scope)
         return OracleResult(
             oracle=self.name, probability=1.0 if shared else 0.0,
             confidence=1.0 if shared else 0.5,
