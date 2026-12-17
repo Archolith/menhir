@@ -61,6 +61,52 @@ ruff check --select F811,F821,ASYNC src/menhir/changed.py tests/test_changed.py
 The repository has deliberately scoped lint gates and historical baseline findings. Do not turn an
 unrelated whole-repository cleanup into part of an ordinary change.
 
+### Namespace binding check (E3 Phase 1)
+
+Run `python -m pytest -q tests/test_namespace_assignment_discipline.py` when
+changing Python namespace bindings in the episode-stamping or View-write
+repository modules. The normal offline CI lane runs this test without an
+opt-in. The census includes new files under those two module prefixes. It
+checks literal property/parameter bindings and recognized local assignments,
+and follows unchanged names from a single preceding canonical helper binding.
+A conditional expression must have the verified role on both sides. Ambiguous
+bindings and literal helper mutations do not prove provenance. The census
+distinguishes logical namespace, stamped property, partition and group-list
+roles. A new fence-key binding requires separate review; changing a lock
+key is not part of this check.
+
+The [Phase 1 baseline](../../tests/data/namespace_assignment_phase1_baseline.json)
+records the reviewed expressions, syntactic origins, literal map fingerprints,
+immediate assignment/call context and counts, with a removal gate for each
+entry. Line numbers are not part of the identity. This is not an allowlist for a
+file or a claim that old sites are safe to change. A new occurrence or stale
+entry fails. The census does not check runtime query text, dynamically built
+maps or splats, arbitrary DTOs, function parameter defaults as binding targets,
+cross-function dataflow, all Python scopes or writers outside these module
+families. This is not full E3 or an isolation proof. Expand the census
+and verify actual Neo4j, FalkorDB and SQLite bindings before writer cutover.
+
+### Namespace parameter contracts (E3 Phase 2)
+
+Run `python -m pytest -q tests/test_namespace_parameter_contracts.py` for the
+same two owner families. This adds role checks for the named View forwarding
+keywords, recognized execute/plan parameter slots and the `dict` constructor.
+Known maps must show literal keys or derive from the canonical
+`tenant_scope_params` producer; a local map can be followed only while it has
+a single preceding definition and no opaque use. Positional splats that could
+supply the parameter map are not proved; keyword splats must show an explicit
+envelope and its parameter map. The View calls keep their original namespace
+parameter rather than passing a stamp or starting a new lock identity. This
+check does not resolve call aliases, analyze calls in lambda/comprehension
+bodies, infer roles for arbitrary DTO constructors, parse Cypher, evaluate
+dynamic keys, or prove field values across functions.
+
+The [Phase 2 baseline](../../tests/data/namespace_parameter_phase2_baseline.json)
+caps current opaque maps and forwarding sites, identifies the surrounding
+call and visible producer uses (including enclosing branch syntax), and gives
+a removal gate for each. Run Phase 1 independently; a new diagnostic may not
+be hidden by editing either baseline.
+
 ### 4. Push the reviewed commit and use CI for integration
 
 `.github/workflows/tests.yml` owns the full integration check:
@@ -194,6 +240,34 @@ On Windows, prefer the project wrapper when it supports the task:
 It routes temporary files under `.agent/test_tmp`. `pytest.ini` also disables the cache provider and
 sets a 60-second per-test timeout so one hang cannot stall a run indefinitely.
 
+## Default-silo Recall Lab lineage fixtures
+
+Run `python -m pytest -q tests/infrastructure/test_default_silo_recall_lab_lineage.py`
+for offline Stage 2 preparation. The current SQLite INSERT trigger maps NULL
+and exact empty namespace to `default`. It does not intercept UPDATE, but the
+initializer repeats the mapping on reopen. These fixtures isolate both paths
+and check row keys, case-sensitive named stamps, unchanged stored payload
+bytes and repeat opens. The upgraded fixture starts with today's table shape
+and no lineage trigger; it is not a restored database from an older release.
+
+The request model collapses omitted, null, empty and whitespace-only scope.
+The stored result field echoes the normalized request, not independently
+verified ownership. A stored `default`, empty value, named value, request-field
+presence or request/result JSON does not prove which scope supplied all the
+persisted content. The separate query-only illustration receives its “checked”
+status and scope entirely from the test fixture. It does not verify lineage,
+define a production provenance field or backfill rows.
+
+Before runtime D2, decide which server-side execution evidence proves that
+every persisted arm and derived payload belongs to one silo, and approve what
+to retain when that evidence is missing, ambiguous or from multiple silos.
+The current erasure inventory keys query, arms, request and result content
+only by namespace. Leaving unknown content in a NULL-owned row without
+minimization is not enough. Once the provenance and retention policy is
+approved, replace the installed INSERT trigger and retire the startup UPDATE
+together. `CREATE TRIGGER IF NOT EXISTS` cannot replace an installed trigger.
+These fixtures change neither the runtime schema nor stored data.
+
 ## Failure and unavailable-environment handling
 
 - Do not rerun a flaky or hanging test until it passes and call that proof. Isolate it, record the
@@ -224,3 +298,30 @@ artifact checks that replaced it.
 `python smoke_test.py` checks configured connectivity. `python -m menhir.main` performs dependency
 checks for Neo4j plus the configured Graphiti extraction and embedding backends. These are operator
 or integration checks, not substitutes for focused regression tests.
+
+## Offline default-silo Stage 3 preimage fixture
+
+`python -m pytest -q tests/infrastructure/test_default_silo_stage3_preimage.py` checks
+the evidence needed to compare an ordinary graph row cohort to a frozen preimage.
+The harness receives synthetic ownership decisions and stable keys. It checks each
+present physical scope field independently against fixed fixture spellings,
+without using the live read policy. It refuses unsupported ordinary fixture
+owners or unresolved structure markers, missing or competing ownership,
+ambiguous stored scope, and missing or duplicate keys. It records scanner and
+structural rows as exclusions, not default candidates.
+
+The source supplies consecutive ordinals in stable-ID order. Reordering rows
+fails; reordering distinct unaffected fields within a row does not. Exact
+counts, physical stamp/group pairs (including absence), ordinals, and
+unaffected-field hashes per row are retained in the in-memory fixture receipt. Changing a named scope, swapping the two default spellings between
+rows, or changing an excluded row can fail verification even if aggregate
+logical counts still match. The test does not open a store, compute updates,
+persist a manifest, execute a rollback, or authorize migrating any row.
+
+To use this as a real preflight, first review the writer/label/subtype allowlist
+and the independent evidence that proves each ambiguous row's ownership. An
+unclassified row blocks the pass. A deployment-bound manifest and external
+journal must separately bind the drained generation, rollback backup, real
+stable keys, and checkpoint and reconciliation rules. This fixture does not
+choose them. The older one-shot namespace script's broad NULL fill is not
+evidence of ownership and is not part of this rehearsal.

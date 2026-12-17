@@ -15,6 +15,7 @@ import pytest
 from menhir.core import backend_runtime_admin_ops as admin_ops
 from menhir.core.backend_runtime_admin_ops import RuntimeProviderAdminOpsMixin
 from menhir.core.backend_runtime_data_ops_delete import NamespaceDeleteMixin
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +32,7 @@ class _Graph:
 
     def fetch_episode_processing(self, uuid: str) -> dict[str, Any]:
         self.calls.append(("fetch", uuid))
-        return {"uuid": uuid, "processing_state": "FAILED"}
+        return {"uuid": uuid, "processing_state": "FAILED", EPISODE_RECALL_NAMESPACE_FIELD: "team-a"}
 
     def force_reset_failed_episode(self, uuid: str) -> bool:
         self.calls.append(("reset", uuid))
@@ -95,7 +96,8 @@ def test_foreign_uuid_answers_like_a_missing_uuid_and_touches_nothing(provider: 
 def test_own_uuid_succeeds_in_scope(provider: _Provider) -> None:
     row, reset, released, queued = _all_ops(provider, MINE, namespace="team-a")
 
-    assert row is not None and (reset, released, queued) == (True, True, True)
+    assert row == {"uuid": MINE, "processing_state": "FAILED"}
+    assert (reset, released, queued) == (True, True, True)
 
 
 def test_unscoped_operator_call_is_explicit_and_still_succeeds(provider: _Provider) -> None:
