@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import Request
 
 from menhir.config import MemorySettings
 from menhir.services import recall_pipeline_run
@@ -153,13 +154,22 @@ async def test_shutdown_rejects_rehydration_while_prior_work_is_draining(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_remote_hook_sends_an_explicit_no_access_update(monkeypatch):
+@pytest.mark.parametrize("old_server", [False, True])
+async def test_remote_hook_sends_an_explicit_no_access_update(monkeypatch, old_server):
     from menhir.cli._backend_context import BackendContextBuilder
 
+    calls = []
+
     async def post(url, *, json, headers):
+        calls.append(json)
         assert url.endswith("/build_context")
         assert json["update_access"] is False
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"context": "hello"})
+
+        def raise_for_status():
+            if old_server:
+                raise RuntimeError("server does not accept the no-touch option")
+
+        return SimpleNamespace(raise_for_status=raise_for_status, json=lambda: {"context": "hello"})
 
     class FakeClient:
         def __init__(self, **kwargs):
@@ -172,27 +182,64 @@ async def test_remote_hook_sends_an_explicit_no_access_update(monkeypatch):
             pass
 
     monkeypatch.setattr("menhir.cli._backend_context.httpx.AsyncClient", FakeClient)
-    assert (await BackendContextBuilder("https://example.invalid").build_context("q")).context == "hello"
+    hook = BackendContextBuilder("https://example.invalid")
+    if old_server:
+        with pytest.raises(RuntimeError, match="does not accept"):
+            await hook.build_context("q")
+    else:
+        assert (await hook.build_context("q")).context == "hello"
+    assert len(calls) == 1  # Never retry without the read-only option.
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("explicit", [False, True])
-async def test_backend_context_preserves_default_reinforcement_and_allows_hook_opt_out(monkeypatch, explicit):
+@pytest.mark.parametrize(
+    "options,wanted",
+    [({}, {}), ({"update_access": True}, {}), ({"update_access": False}, {"update_access": False})],
+)
+async def test_backend_context_preserves_default_wire_and_allows_hook_opt_out(monkeypatch, options, wanted):
+    import logging
+
+    import httpx
+    from fastapi import FastAPI
+
+    from menhir.api import routes_handlers
+    from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_operation
+    from menhir.core.backend_client import BackendClient
     from menhir.core.backend_runtime_data_ops_recall import RecallReadsMixin
     from menhir.domain.recall import RecallResult
     from menhir.services.context_builder import ContextBuilderService
 
     service = _service()
-    service.recall = AsyncMock(return_value=RecallResult(query="example", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0))
-    backend = SimpleNamespace(
-        built=SimpleNamespace(context_builder=ContextBuilderService(service)),
-        _effective_session_id=lambda: None,
-    )
-    options = {"update_access": False} if explicit else {}
-    await RecallReadsMixin.build_context(backend, "example", **options)
-    wanted = {"update_access": False} if explicit else {}
-    access_kwargs = {
-        key: value for key, value in service.recall.await_args.kwargs.items()
-        if key == "update_access"
-    }
-    assert access_kwargs == wanted
+    service.recall = AsyncMock(return_value=RecallResult(
+        query="example", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0,
+    ))
+    backend = RecallReadsMixin()
+    backend.built = SimpleNamespace(context_builder=ContextBuilderService(service))
+    backend._effective_session_id = lambda: None
+    monkeypatch.setattr(routes_handlers, "get_pinned_namespace", lambda: "")
+    monkeypatch.setattr(routes_handlers, "get_request_tool_allowlist", lambda: None)
+    monkeypatch.setattr(routes_handlers, "get_client_tool_allowlist", frozenset)
+    wire = []
+    app = FastAPI()
+
+    @app.post("/api/internal/backend/{operation}")
+    async def dispatch(request: Request, operation: str, body: dict):
+        wire.append(body)
+        return await routes_handlers.backend_invoke_impl(
+            request, operation, body, backend_methods=_BACKEND_METHODS,
+            required_tier_for_operation=_required_tier_for_operation,
+            require_tier=lambda _tier: None, try_record_destructive_op_rest=lambda _op: None,
+            resolve_caller_session=lambda _req: SimpleNamespace(session_id="test"),
+            get_backend=lambda _req: backend, drain_background_errors=lambda _sid: [],
+            logger=logging.getLogger(__name__),
+        )
+
+    async with httpx.AsyncClient(
+        base_url="https://example.invalid", transport=httpx.ASGITransport(app=app),
+    ) as transport:
+        client = BackendClient("https://example.invalid", client=transport, settings=MemorySettings())
+        await client.build_context("example", **options)
+
+    assert len(wire) == 1
+    assert {k: v for k, v in wire[0].items() if k == "update_access"} == wanted
+    assert {k: v for k, v in service.recall.await_args.kwargs.items() if k == "update_access"} == wanted

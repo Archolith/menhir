@@ -21,7 +21,11 @@ from menhir.services.recall_policies import (
 from menhir.services.recall_pipeline import run_recall, run_recall_history
 from menhir.services.recall_support import RecallSupportMixin
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
-from menhir.services.scoring_service import ScoringService
+from menhir.services.scoring_service import (
+    GRAPHITI_RRF_DUAL_METHOD_MAX as GRAPHITI_RRF_DUAL_METHOD_MAX,
+    MIN_SIMILARITY_THRESHOLD as MIN_SIMILARITY_THRESHOLD,
+    ScoringService,
+)
 from menhir.services.timeline_service import run_recall_timeline
 
 if TYPE_CHECKING:
