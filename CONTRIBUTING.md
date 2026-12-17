@@ -58,7 +58,10 @@ as they are; they are the proof that behaviour did not change.
   - Keep independent work off the stack: branch it from `main`.
 - Commit messages use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`,
   `fix:`, `refactor:`, `docs:`, `chore:`, `ci:`, `test:`.
-- Add an entry to the top of `CHANGELOG.md` for a change users would notice.
+- For a change users would notice, add a fragment `changelog.d/YYYY-MM-DD-<slug>.md` holding the
+  whole entry (`## YYYY-MM-DD - <description>`, a blank line, bullets). Don't edit `CHANGELOG.md`
+  itself: top-of-file edits conflict in the merge queue. `python scripts/changelog_fold.py` folds
+  fragments in verbatim.
 - If the change touches anything a user or an agent sees (an MCP tool, its output, agent
   instructions, setup, defaults or docs), check it against [docs/usability/](docs/usability/README.md).
 - Never commit secrets. Configuration for LLM providers, embeddings, Neo4j and auth lives in

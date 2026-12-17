@@ -1,6 +1,16 @@
 ## 2026-12-17 - Pin historical TurnEvidence identity bytes in offline CI
 
 - Check namespace-scoped derived and caller-supplied TurnEvidence keys, operation IDs and scope bindings for both backends with synthetic fixtures. No writer, identity or lock behavior changed.
+## 2026-12-17 - Stabilize the Windows recall-query ownership check
+
+- Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
+## 2026-12-17 - Test: rehearse independent SQLite sidecar restores
+
+- Added offline coverage for restoring committed WAL data and excluding uncommitted changes in the synthetic telemetry/pending-action database and the separate paid-run journal.
+- Checks verify two fresh restores per file without schema initialization or replay, and reject incomplete or damaged fixture evidence. This is not a coordinated migration backup.
+## 2026-12-17 - Check consolidation discovery scope without running workers
+
+- Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
 ## 2026-12-17 - Prepare a read-only scalar View identity preflight
 
 - Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
@@ -12,6 +22,13 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
+## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
+
+- A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
+## 2026-12-17 - Trace episode stamp parameters on both graph engines
+
+- Exercise the existing Neo4j and embedded FalkorDBLite node stamps with a default alias, explicit internal empty, named namespace and omitted scope. Verify selected IDs, persisted stamps and unchanged partition keys without changing the writer.
+
 ## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
 
 - An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
@@ -19,6 +36,12 @@
 - Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
 - Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
 
+## 2026-12-17 - Document client namespace compatibility
+
+- Record how the released Python client, CLI hooks, representative MCP and REST clients, and integrations send missing, null and empty namespace values. Add offline wire checks without changing the request contract.
+## 2026-12-17 - Test: check descriptions of registered MCP tools
+
+- Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
 ## 2026-12-17 - Guard selected namespace bindings in offline CI
 
 - Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
@@ -47,7 +70,16 @@
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
 - Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
 - This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+## 2026-12-17 - Check namespace parameter-map custody in offline CI
 
+- Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
+
+## 2026-12-17 - Guard episode embedding namespace bindings in offline CI
+
+- Check the episode embedding query maps and Falkor handoffs, keeping the caller's backfill scope and re-embed fence list separate. The owner has no exemptions. Runtime behavior and storage are unchanged.
+## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
+
+- Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.
 ## 2026-12-17 - Prepare default-silo transport compatibility
 
 - Separate an inactive client pin from the configured namespace inside the pin resolver. Existing pin strings, REST/MCP request behavior, authorization, and storage mappings are unchanged.
@@ -70,6 +102,10 @@
 - `candidate_text` no longer repeats the text when name and content are the same.
 - `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
 
+## 2026-12-17 - Verify startup pin scope across graph backends
+
+- Cover both stored default spellings, named and omitted scope, workspace selection, pin limits and the full-set receipt version on Neo4j and FalkorDB. The startup read contract is unchanged.
+
 ## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
 
 - Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates in an explicit `as_of`/cutoff parameter return a validation error instead of defaulting to now; a date-shaped token in natural-language query text that does not parse (for example "2026-02-30") is ignored and the query recalls with no cutoff.
@@ -77,10 +113,18 @@
 - The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
 - World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
 
+## 2026-12-17 - Rehearse restoring a frozen embedded graph
+
+- Verify an isolated FalkorDBLite backup, restart and rollback against synthetic mixed-scope data and pending ingest state. No runtime behavior or production recovery controls changed.
+
 ## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
 
 - With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
 - This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
+
+## 2026-12-17 - Test: verify synthetic Stage 3 namespace preimages
+
+- Compare frozen cohort counts, raw spellings, ordinals and hashes without deriving production ownership or executing a migration.
 
 ## 2026-12-16 - Fix: S3 C21 feedback input validation
 

@@ -14,13 +14,15 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 
+from tests._namespace_binding_contracts import BindingContracts, SCOPE_NAMES, SCOPE_PARAMS
+
 DOMAIN = "menhir.domain.namespace"
 LOGICAL = "normalize_namespace"
 STAMP = "stamped_namespace"
 PARTITION = "namespace_to_group_id"
 PARTITIONS = "namespace_to_group_ids"
 FENCE = "reviewed fence binding (coordinated cutover deferred)"
-HELPERS = frozenset({LOGICAL, STAMP, PARTITION, PARTITIONS})
+HELPERS = frozenset({LOGICAL, STAMP, PARTITION, PARTITIONS, SCOPE_NAMES, SCOPE_PARAMS})
 # In the View write repository, $ns is a group binding, and $ns_stamped a property.
 MAP_KEYS = {
     "namespace": STAMP,
@@ -190,6 +192,7 @@ class _Scope:
                     self.symbols[name] = Origin(trace=f"multiple definitions: {'; '.join(expressions)}")
         if wildcard:
             self.symbols = dict.fromkeys(self.symbols, UNKNOWN)
+        self.contracts = BindingContracts(self, nodes) if visitor.include_contracts else None
 
     def bind(self, name: str, value: Origin) -> None:
         if name in self.provable:
@@ -233,20 +236,28 @@ class _Scope:
             self.check(target, target.id, value, LOCAL_KEYS[target.id])
         if isinstance(target, ast.Attribute) and target.attr in MAP_KEYS:
             self.check(target, ast.unparse(target), value, MAP_KEYS[target.attr])
-        if isinstance(target, ast.Subscript) and (key := _literal_key(target.slice)) in MAP_KEYS:
-            self.check(target, ast.unparse(target), value, MAP_KEYS[key])
+        if isinstance(target, ast.Subscript):
+            key = _literal_key(target.slice)
+            if key in MAP_KEYS:
+                self.check(target, ast.unparse(target), value, MAP_KEYS[key])
+            if self.contracts is not None and key == "tenant_namespaces":
+                self.check(target, ast.unparse(target), value, SCOPE_NAMES)
 
     def inspect(self, node: ast.AST) -> None:
         if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values, strict=True):
                 if key is not None and (name := _literal_key(key)) in MAP_KEYS:
                     self.check(key, f"map[{name!r}]", value, MAP_KEYS[name], context=self.visitor.map_context(node))
+                if self.contracts is not None and _literal_key(key) == "tenant_namespaces":
+                    self.check(key, "map['tenant_namespaces']", value, SCOPE_NAMES, context=self.visitor.map_context(node))
         if isinstance(node, ast.DictComp) and (name := _literal_key(node.key)) in MAP_KEYS:
             # Comprehensions have their own scope; do not trust captures through them.
             inner = _Scope(self.visitor, [], self.label, {})
             inner.check(node.key, f"dict comprehension[{name!r}]", node.value, MAP_KEYS[name])
         if isinstance(node, ast.Call):
             self.inspect_mapping_call(node)
+            if self.contracts is not None:
+                self.contracts.inspect(node)
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 self.assign(target, node.value)
@@ -270,6 +281,8 @@ class _Scope:
             for pair in node.keywords:
                 if pair.arg in MAP_KEYS:
                     self.check(pair, f"map keyword[{pair.arg!r}]", pair.value, MAP_KEYS[pair.arg])
+                if self.contracts is not None and pair.arg == "tenant_namespaces":
+                    self.check(pair, "map keyword['tenant_namespaces']", pair.value, SCOPE_NAMES)
 
     def top_level_bind(self, node: ast.stmt) -> None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -280,6 +293,8 @@ class _Scope:
             for target in targets:
                 if isinstance(target, ast.Name):
                     self.bind(target.id, self.origin(node.value))
+                    if self.contracts is not None:
+                        self.contracts.remember(target.id, node.value)
 
     def scan(self) -> None:
         for statement in self.body:
@@ -293,8 +308,9 @@ class _Scope:
 
 
 class _Census:
-    def __init__(self, path: str, tree: ast.Module) -> None:
+    def __init__(self, path: str, tree: ast.Module, include_contracts: bool) -> None:
         self.path = path
+        self.include_contracts = include_contracts
         self.findings: list[Finding] = []
         self.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         self.global_names = {name for node in self.parents if isinstance(node, ast.Global) for name in node.names}
@@ -334,9 +350,9 @@ class _Census:
         nested.scan()
 
 
-def findings_for(source: str, path: str) -> list[Finding]:
+def findings_for(source: str, path: str, *, include_contracts: bool = False) -> list[Finding]:
     """Return diagnostics for one source file with no runtime imports or execution."""
     tree = ast.parse(source, filename=path)
-    census = _Census(path, tree)
+    census = _Census(path, tree, include_contracts)
     _Scope(census, tree.body, "<module>", {}).scan()
     return census.findings

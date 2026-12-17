@@ -106,13 +106,13 @@ def _quiet_equivalent_index_errors():
 
 
 def _is_vector_dimension_mismatch_error(exc: Exception) -> bool:
-    """Return True when Neo4j/Graphiti failed due to mixed embedding dimensions."""
+    """Return True when Neo4j or Falkor rejects mismatched embedding dimensions."""
 
     text = str(exc).lower()
     return (
         "vector.similarity.cosine" in text
         and "dimension" in text
-    ) or "do not have the same number of dimensions" in text
+    ) or "do not have the same number of dimensions" in text or "vector dimension mismatch" in text
 
 
 def _schedule_client_close(client: Any) -> asyncio.Task | None:

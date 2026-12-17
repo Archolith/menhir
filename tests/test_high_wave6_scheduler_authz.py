@@ -360,36 +360,19 @@ def test_cf31_distinct_keys_are_untouched() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _tool_classes() -> dict[str, type]:
-    import importlib
-    import pkgutil
+@pytest.mark.parametrize("receive_mode", ["off", "receive"])
+def test_cf115_every_registered_tool_has_a_non_empty_description(
+    monkeypatch: pytest.MonkeyPatch, receive_mode: str,
+) -> None:
+    """The registered tool must reach the client with more than a bare name."""
+    from menhir.config.snapshot_mode import SNAPSHOT_RECEIVE_MODE_ENV
+    from menhir.mcp.tools import registered_tools
 
-    from menhir.mcp.contracts import BaseTool
-    import menhir.mcp.tools as tools_pkg
-
-    for module in pkgutil.walk_packages(tools_pkg.__path__, tools_pkg.__name__ + "."):
-        importlib.import_module(module.name)
-
-    found: dict[str, type] = {}
-
-    def descend(cls: type) -> None:
-        for sub in cls.__subclasses__():
-            if getattr(sub, "name", None) and not sub.__name__.startswith("Base"):
-                found[sub.name] = sub
-            descend(sub)
-
-    descend(BaseTool)
-    return found
-
-
-def test_cf115_every_registered_tool_has_a_non_empty_description() -> None:
-    """`mcp.tool()` was called with no `description=`, and `@wraps` had no docstring to copy on
-    36 of the 54 endpoints -- so those tools reached the agent as a bare name. This asserts the
-    property the register cares about: what the client is handed, not that one argument is
-    present."""
+    monkeypatch.setenv(SNAPSHOT_RECEIVE_MODE_ENV, receive_mode)
+    # Use the registration source of truth; test doubles may also subclass BaseTool.
     empty = [
-        name
-        for name, cls in _tool_classes().items()
+        cls.name
+        for cls in registered_tools()
         if not cls().registered_description().strip()
     ]
     assert empty == []

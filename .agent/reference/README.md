@@ -7,13 +7,14 @@ reference may constrain a current design, preserve negative benchmark evidence, 
 option, or supply research consumed by an active plan. Executable ownership belongs in
 [`../plans/`](../plans/); completed and superseded work belongs in [`../archive/`](../archive/).
 
-This index routes all 18 Markdown references and the one PDF exactly once.
+Each reference is indexed here once.
 
 ## Current design laws and inventories
 
 | Document | Use it for |
 |---|---|
 | Deployment control-plane architecture spec | Private `Archolith/menhir-deploy` repository | Operator deployment ownership, ingress, and serial phase derivation. |
+| [`default-silo-client-compatibility.md`](default-silo-client-compatibility.md) | Client serialization evidence and unknowns before altering namespace input semantics. |
 | [`fold-algebra.md`](fold-algebra.md) | Reducer laws, replay, ordering, batch/incremental equivalence, and anchor-plus-delta behavior. |
 | [`ingest-primitive-family.md`](ingest-primitive-family.md) | Existing write-time primitives, the completed MVP cut, and deliberately deferred primitive families. |
 | [`write-time-aggregation-hardening-addendum.md`](write-time-aggregation-hardening-addendum.md) | Safety qualifications, corroboration lineage, invalidation, and evidence requirements for aggregation. |
