@@ -25,6 +25,11 @@
 - Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
 - Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
 - Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
+## 2026-12-17 - Fix: verify pending recall ownership before and after waiting
+
+- An explicit pending recall accepts both stored default spellings and a verified legacy graph group, but no longer counts an unstamped, unpartitioned row toward its limit.
+- Pending fallback and READY candidates recheck ownership after reading processing status. Global and session behavior, ordering, writers and stored data are unchanged.
+
 ## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
 
 - Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
