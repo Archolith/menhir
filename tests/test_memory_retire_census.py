@@ -44,7 +44,7 @@ _SVM = "ScalarViewRepositoryMixin."
 #: (module, enclosing function, target) -> classification.
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
-    (_ELP, "EpisodeProcessingMixin.fetch_episode_processing", VISIBILITY): "DEFAULT",
+    (_ELP, "EpisodeProcessingMixin._fetch_episode_processing_rows", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_twin_exclusion_cypher", VISIBILITY): "DEFAULT",
     (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",

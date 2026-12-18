@@ -12,7 +12,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"]
 requires-python = ">=3.12"
 dependencies = [
-    # Archolith fork of stable Graphiti 0.31.2, with native Menhir extension hooks.
+    # Archolith fork of Graphiti, synced to upstream v0.32.1, with native Menhir extension hooks.
     # Its distribution name differs from the graphiti_core import package.
     "archolith-graphiti-core==0.32.1.post5",
     # credential detection on memory writes (domain/secret_scrub.py)
@@ -32,6 +32,8 @@ dependencies = [
     "neo4j>=6.2,<7",
     "pydantic>=2.0,<3",
     "python-dotenv>=1.0",
+    # IANA timeline-zone validation on platforms without system zoneinfo data.
+    "python-dateutil>=2.9,<3",
     # request.form() in api/oauth_authorize.py and api/oauth_token.py (CF-306)
     "python-multipart>=0.0.32,<1",
     "rich>=13.9,<16",

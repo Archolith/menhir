@@ -3,21 +3,39 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
 from menhir.domain import oracles
-from menhir.domain.artifact_role import ContentRole, derive_content_role, derive_work_artifact_projection
+from menhir.domain.artifact_role import (
+    ContentRole,
+    derive_content_role,
+    derive_work_artifact_projection,
+)
 from menhir.domain.oracle_combiner import LogSpaceOracleCombiner
-from menhir.domain.oracles import CandidateMemory, OraclePolarity, OracleTarget, QueryContext
+from menhir.domain.oracles import CandidateMemory, OraclePolarity, QueryContext
 from menhir.domain.query_intent import TaskIntent, classify_intent
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.temporal import InvalidTemporalCutoff, RecallTemporalContext
 from menhir.services.assertion_pipeline import AssertionPipeline
+from menhir.services.context_builder import ContextBuilderService
 from menhir.services.recall_policies import _query_wants_history
-from menhir.services.retrieval_oracles import EvidenceOracle, IntentOracle, ScopeOracle, StructureOracle, TemporalOracle
+from menhir.services.retrieval_oracles import (
+    EvidenceOracle,
+    IntentOracle,
+    ScopeOracle,
+    StructureOracle,
+    TemporalOracle,
+)
 from tests.services.test_frontier_episode_source_guard import _FrontierHarness
-from tests.test_recall_service import _build_recall_service, _setup_expired_slot
+from tests.test_recall_service import (
+    _build_recall_service,
+    _meta,
+    _one_observation_hit,
+    _setup_expired_slot,
+    _setup_search_and_metadata,
+)
 
 
 @pytest.mark.parametrize(("query", "personal"), [
@@ -47,6 +65,8 @@ def test_relative_anchors_and_scalar_metadata_use_whole_tokens():
     assert derive_content_role({"anchors": "plans/start.md"}) == {ContentRole.PLAN}
     assert derive_content_role({"anchors": "workbench/outline.md"}) == {ContentRole.REFERENCE}
     assert derive_content_role({"anchors": "archolith_bench/sample.md"}) == {ContentRole.BENCHMARK}
+    assert derive_content_role({"anchors": "docs/benchmarking.md"}) == {ContentRole.BENCHMARK}
+    assert derive_content_role({"anchors": "src/BenchmarkRunner.py"}) == {ContentRole.BENCHMARK}
     assert derive_content_role({"anchors": 4, "artifact_types": None, "evidence_kinds": ["", 17]}) == {
         ContentRole.REFERENCE,
     }
@@ -143,13 +163,56 @@ def test_invalidated_only_unknown_is_not_direct_under_knowledge_cutoff():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("warden_enabled", [True, False])
-async def test_scalar_expiry_keeps_its_verdict_and_is_not_current(
+async def test_scalar_expiry_verdict_stays_current_and_keeps_authority(
     stub_graphiti_client, stub_memory_graph_adapter, warden_enabled,
 ):
     _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, founded=True)
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
-    result = await svc.recall("how many rare coins do I own now", namespace="proj", tuning=RetrievalTuningConfig(enable_warden_gate=warden_enabled))
+    tuning = RetrievalTuningConfig(enable_warden_gate=warden_enabled)
+    result = await svc.recall("how many rare coins do I own now", namespace="proj", tuning=tuning)
     expiry = next(row for row in result.results if "EXPIRED" in row.name)
-    assert expiry.warden_label == "historical"
+    # "Current value unknown" is itself a current claim; a historical flag would contradict it.
+    assert expiry.warden_label is None
     assert expiry.is_scalar_authority is True
     assert any(verdict.kind == "expired" for verdict in result.authority_layer)
+    context = await ContextBuilderService(recall_service=svc, retrieval_tuning=tuning).build_context(
+        "how many rare coins do I own now", namespace="proj",
+    )
+    line = next(line for line in context.context.splitlines() if "EXPIRED" in line)
+    assert "(current authority)" in line and "flagged" not in line
+
+
+@pytest.mark.asyncio
+async def test_authority_annotation_keeps_metadata_from_vector_search(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+):
+    view_name = "user's owned: 37. current owned = 37."
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    stub_graphiti_client.search_scored_results.append(("view-owned-current", view_name, 0.9))
+    stub_memory_graph_adapter.candidate_metadata.append({
+        **_meta("view-owned-current", view_name), "content": view_name, "view_kind": "scalar_state",
+        "view_current": True, "namespace": "proj", "summary": "kept from search",
+    })
+    stub_memory_graph_adapter.search_assertion_embeddings = (
+        lambda vec, *, limit, namespaces: _one_observation_hit())
+    stub_memory_graph_adapter.fetch_current_scalar_view_for_slot = (
+        lambda *, subject_uuid, attribute, scope, value_kind, unit, namespace: {
+            "uuid": "view-owned-current", "value": 37, "name": view_name, "attribute": "owned",
+            "subject_uuid": subject_uuid, "namespace": "proj",
+            "valid_at": "2026-07-02T00:00:00+00:00", "recall_eligible": True,
+        })
+    stub_memory_graph_adapter.scalar_state_service = lambda: SimpleNamespace(
+        current_authority=lambda subj, *, namespace, as_of: {("owned", "", "count", ""): "user"})
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
+    seen: dict[str, dict[str, object]] = {}
+    original = type(svc)._apply_frontier
+
+    async def spy(self, query, namespace, scored, metadata_by_uuid, *args, **kwargs):
+        seen.update({uuid: dict(meta) for uuid, meta in metadata_by_uuid.items()})
+        return await original(self, query, namespace, scored, metadata_by_uuid, *args, **kwargs)
+
+    monkeypatch.setattr(type(svc), "_apply_frontier", spy)
+    await svc.recall("how many rare coins now", namespace="proj")
+    view = seen["view-owned-current"]
+    assert view["summary"] == "kept from search"          # search-row metadata survives
+    assert view["view_current"] is True and view["ss_value"] == 37   # authority keys win
