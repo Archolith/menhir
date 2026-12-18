@@ -19,6 +19,7 @@ from menhir.domain.namespace import (
 from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
+    RECALL_HISTORY_EMPTY_NOTE,
     RecallHistoryResult,
     ScalarAuthorityVerdict,
     SourceMemory,
@@ -38,14 +39,8 @@ from menhir.services.recall_policies import (
 
 #: recall_history drill-down: full content up to this many chars, then a trailing ellipsis.
 _RECALL_HISTORY_MAX_CHARS = 4000
-
-#: recall_history empty-result note: the lane only reads embeddings, so an empty
-#: result means no embedded memory matched -- not that no memory exists.
-_RECALL_HISTORY_EMPTY_NOTE = (
-    "No embedded memories matched. Memories are embedded when "
-    "source-memory embedding is on; run scripts/backfill_episode_embeddings.py "
-    "for older memories."
-)
+# Preserve the pipeline facade's original import spelling.
+_RECALL_HISTORY_EMPTY_NOTE = RECALL_HISTORY_EMPTY_NOTE
 
 
 def _derived_view_admitted(
