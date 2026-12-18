@@ -6,10 +6,16 @@ from types import SimpleNamespace
 import pytest
 
 from menhir.domain.temporal import RecallTemporalContext
+from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import _create_bridges_for_removed_falkor
+from menhir.infrastructure.falkor_backend import _consolidation_cypher_resolve as falkor_resolve
+from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import create_related_to_edge_falkor
 from menhir.infrastructure.falkor_backend.reads_provenance import ReadsProvenanceMixin
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.neo4j_backend.pending_reads import PendingReadMixin
+from menhir.services.correlation_service import CorrelationService
 from menhir.services.recall_support_adjacency import RecallAdjacencyMixin
 
 
@@ -94,6 +100,127 @@ def test_optional_provenance_marker_joins_use_projected_scalar_keys(reader):
     assert "CASE WHEN _epi_marker IS NULL THEN episode_uuid END AS episode_uuid" in q
     assert "q.resolved_episode_uuid = episode_uuid" in q
     assert "t.turn_id = projection_turn_id" in q
+
+
+@pytest.mark.parametrize("backend", ["neo4j", "falkor"])
+@pytest.mark.parametrize(("scope", "aliases"), [
+    ("project", ["project"]), ("", ["default", ""]), (None, []), (" project ", []),
+])
+def test_normal_correlation_writer_binds_scope_only_on_create(backend, scope, aliases):
+    class _NormalWriteRecorder(_Recorder):
+        def execute(self, query, *, params):
+            super().execute(query, params=params)
+            return [{"edge_type": "correlation"}]
+
+    store = _NormalWriteRecorder()
+    if backend == "neo4j":
+        result = CorrelationRepository(store).create_related_to_edge(
+            "ordinary-b", "ordinary-a", similarity=0.75, write_namespace=scope,
+        )
+    else:
+        result = create_related_to_edge_falkor(
+            store, "ordinary-b", "ordinary-a", similarity=0.75,
+            source="correlation-detected", write_namespace=scope,
+        )
+    assert result
+    assert (store.params["low_uuid"], store.params["high_uuid"]) == ("ordinary-a", "ordinary-b")
+    assert store.params["edge_write_namespaces"] == aliases
+    assert store.params["edge_write_namespace"] == (scope if aliases else "")
+    before, on_create = store.query.split("ON CREATE SET", 1)
+    assert "r.namespace =" not in before
+    assert "r.namespace = CASE WHEN" in on_create
+    for owner in ("a", "b"):
+        assert f"{owner}.namespace IN $edge_write_namespaces" in on_create
+        assert f"{owner}.group_id IN $edge_write_namespaces" in on_create
+
+
+@pytest.mark.parametrize("backend", ["neo4j", "falkor"])
+def test_normal_bridge_writer_binds_all_three_owners(backend):
+    class _NormalWriteRecorder(_Recorder):
+        def execute(self, query, *, params):
+            super().execute(query, params=params)
+            if "RETURN count(r) AS c" in query:
+                return [{"c": 0}]
+            return [{"total_edges_bridged": 1, "uuid": "new-bridge"}]
+
+    store = _NormalWriteRecorder()
+    if backend == "neo4j":
+        repo = ConsolidationRepository(store)
+        assert repo.bridge_edges_for_nodes(["former"], namespace="project") == 1
+        removed = "n"
+        assert "ON CREATE SET" in store.query
+    else:
+        count, _created, _hub = _create_bridges_for_removed_falkor(
+            store, "former", ["ordinary-a", "ordinary-b"],
+            max_bridge_neighbours=10, write_namespace="project",
+        )
+        assert count == 1
+        removed = "removed"
+    assert "r.namespace = CASE WHEN" in store.query
+    assert store.params["edge_write_namespaces"] == ["project"]
+    for owner in (removed, "a", "b"):
+        assert f"{owner}.namespace IN $edge_write_namespaces" in store.query
+        assert f"{owner}.group_id IN $edge_write_namespaces" in store.query
+
+
+@pytest.mark.parametrize("namespace", ["project", None])
+def test_falkor_conflict_resolve_binds_owner_in_atomic_bridge_create(monkeypatch, namespace):
+    members = [
+        {"uuid": name, "content": name, "fence_key": "project", "scope": "PERSISTENT"}
+        for name in ("incumbent", "former")
+    ]
+
+    class _ConflictRecorder(_Recorder):
+        def execute(self, query, params=None):
+            super().execute(query, params=params)
+            if "AS can_bridge" in query:
+                return [{"can_apply": True, "removed_uuids": ["former"], "edges_bridged": 1}]
+            return members
+
+    store = _ConflictRecorder()
+    monkeypatch.setattr(falkor_resolve, "execute_copy_fenced", lambda repo, *args: args[-1](repo))
+    monkeypatch.setattr(
+        falkor_resolve, "_eligible_bridge_neighbors_falkor", lambda *a, **kw: ["alpha", "beta"],
+    )
+    result = falkor_resolve.resolve_conflict_group_falkor(
+        store, "ordinary-conflict", "replace", keep_uuid="incumbent", namespace=namespace,
+        summary_sha256_fn=lambda _: "", overlap_fn=lambda *_: 0.0, refused_exc_cls=RuntimeError,
+    )
+    assert result["bridged_edges"] == 1
+    assert store.params["edge_write_namespaces"] == ([namespace] if namespace else [])
+    before, create = store.query.split("CREATE (a)-[:RELATES_TO", 1)
+    if namespace:
+        assert "[x IN rem_list WHERE x.uuid = bridge.source] AS bridge_owners" in before
+        assert "CASE WHEN size(bridge_owners) = 1 THEN head(bridge_owners) END AS bridge_owner" in before
+        for participant in ("bridge_owner", "a", "b"):
+            assert f"{participant}.namespace IN $edge_write_namespaces" in create
+            assert f"{participant}.group_id IN $edge_write_namespaces" in create
+    else:
+        assert "bridge_owner" not in store.query
+        assert "namespace: CASE" not in create
+
+
+@pytest.mark.asyncio
+async def test_correlation_discovery_threads_only_independently_supplied_write_scope():
+    class _NormalWriteRecorder(_Recorder):
+        def execute(self, query, *, params):
+            super().execute(query, params=params)
+            return [{"edge_type": "correlation"}]
+
+    async def same_project_neighbor(_query, **options):
+        assert options["group_ids"] == ["project"]
+        return [("ordinary-b", "Nearby document", 0.75)]
+
+    store = _NormalWriteRecorder()
+    service = CorrelationService(
+        CorrelationRepository(store), SimpleNamespace(search_scored=same_project_neighbor),
+    )
+    await service.check_correlation("ordinary-a", "Document", namespace="project")
+    assert store.params["edge_write_namespaces"] == []
+    await service.check_correlation(
+        "ordinary-a", "Document", namespace="project", write_namespace="project",
+    )
+    assert store.params["edge_write_namespaces"] == ["project"]
 
 
 @pytest.mark.asyncio

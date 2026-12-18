@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.namespace import (
+    edge_create_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
 )
@@ -196,10 +197,12 @@ class ConflictBridgesMixin:
         if not node_uuids:
             return {"edges_bridged": 0, "bridge_skipped_hubs": []}
 
+        scope_params = edge_create_scope_params(namespace)
         bridge = bridge_cypher(
             excluded="$node_uuids",
             neighbor_filters=(tenant_scope_cypher("neighbor"),),
             pair_filters=(tenant_scope_cypher("a"), tenant_scope_cypher("b")),
+            has_write_scope=bool(scope_params["edge_write_namespaces"]),
         )
         query = f"""
             UNWIND $node_uuids AS node_uuid
@@ -211,7 +214,7 @@ class ConflictBridgesMixin:
             RETURN sum(coalesce(edges_bridged, 0)) AS total_edges_bridged,
                    collect(CASE WHEN bridge_skipped THEN node_uuid END) AS skipped_hubs
             """
-        bridge_params = {"node_uuids": node_uuids, **tenant_scope_params(namespace)}
+        bridge_params = {"node_uuids": node_uuids, **tenant_scope_params(namespace), **scope_params}
         if tx is not None:
             rows = tx.execute(query, bridge_params)
         else:
