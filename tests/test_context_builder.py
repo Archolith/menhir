@@ -726,3 +726,170 @@ def test_context_dedup_preserves_active_and_historical_same_instruction(historic
     assert {m.uuid for m in _deduplicate([old, active])} == {"active", "history"}
     almost_same = replace(active, uuid="similar", content="Submit the report by Friday")
     assert {m.uuid for m in _deduplicate([old, almost_same])} == {"similar", "history"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [0, 1, 25, 100, 180, 350])
+@pytest.mark.parametrize("mode", ["tokenizer", "heuristic"])
+async def test_context_budget_holds_for_todos_abstention_and_notices(monkeypatch, budget, mode):
+    from menhir.services import context_builder as cb
+
+    if mode == "heuristic":
+        monkeypatch.setattr(cb, "_ESTIMATION_MODE", mode)
+        monkeypatch.setattr(cb, "_tiktoken_available", False)
+
+    adapter = MagicMock()
+    adapter.list_todos_matching_query.return_value = [
+        {"uuid": "too-big", "content": "irrelevant", "code_ref": "wrong/" + "行字/" * 500},
+        {"uuid": "bounded", "content": "format\r\n  \r\nrows", "code_ref": "tools/table.py"},
+    ]
+    result = replace(
+        _recall_result([_mem("not-shown", "Ranked candidate", "retained content", 0.9)]),
+        warden_notice="coverage " + "warning " * 800,
+        query_hint="hint " + "extra " * 800,
+        search_error="secret class/message should not surface",
+        note="status " + "details " * 800,
+    )
+    service = _build_service(result)
+    service.graph_adapter = adapter
+    packed = await service.build_context("format rows", max_tokens=budget)
+
+    assert packed.token_estimate == cb.estimate_tokens(packed.context)[0]
+    assert packed.token_estimate <= (budget // 2 if mode == "heuristic" else budget)
+    assert packed.memory_ids == []
+    assert packed.truncated
+    assert "not-shown" not in packed.context and "Ranked candidate" not in packed.context
+    assert "secret class/message" not in packed.context and "wrong/" not in packed.context
+    assert "nothing relevant found" not in packed.context
+    if "Related open TODOs" in packed.context:
+        assert "format\nrows" in packed.context or "format\n rows" in packed.context
+
+
+@pytest.mark.asyncio
+async def test_context_search_unavailable_is_not_zero_match():
+    result = replace(_recall_result([]), search_error="provider context should not surface")
+    packed = await _build_service(result).build_context("query")
+    assert "search unavailable" in packed.context
+    assert "nothing relevant found" not in packed.context
+    assert "provider context" not in packed.context
+
+
+def test_context_dedup_keeps_distinct_lifecycle_and_warning_annotations():
+    normal = _mem("ordinary", "Task", "Submit report by Friday", 0.95)
+    future = replace(normal, uuid="superseded", is_superseded_view=True, final_score=0.8)
+    warning = replace(normal, uuid="review", needs_review=True, review_reason="owner changed", final_score=0.7)
+    stale = replace(normal, uuid="stale", stale_anchor_info={"stale_anchor": True, "path": "src/report.py"})
+    assert [m.uuid for m in _deduplicate([normal, future, warning, stale])] == [
+        "ordinary", "superseded", "review", "stale",
+    ]
+    # The old UUID-keyed normalization overwrote one of these distinct texts.
+    other = replace(normal, content="Trip to the market")
+    assert len(_deduplicate([normal, other])) == 2
+    punctuation = replace(normal, uuid="punctuation", content="?")
+    assert len(_deduplicate([punctuation, replace(punctuation, uuid="other", content="!!!")])) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("max_tokens", [0, 99, 10001, True])
+async def test_public_mcp_budget_is_validated_before_backend(max_tokens):
+    from menhir.mcp.telemetry.tracker import McpToolRefusal
+
+    tool = BuildContextTool()
+    tool.get_backend = MagicMock()
+    with pytest.raises(McpToolRefusal, match="100 and 10000"):
+        await tool.endpoint(query="format rows", max_tokens=max_tokens)
+    tool.get_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_context_mcp_receipt_and_temporal_lookup_keep_session_context_off_loop(monkeypatch):
+    import asyncio
+    import threading
+    from contextvars import ContextVar
+
+    from menhir.mcp import feedback
+
+    owner_thread = threading.get_ident()
+    session = ContextVar("c22_test_session", default="missing")
+    token = session.set("synthetic-session")
+    calls = []
+
+    def lookup(effective_session_id):
+        assert effective_session_id == "synthetic-session"
+        calls.append(("lookup", threading.get_ident(), session.get()))
+        return "_synthetic header_"
+
+    def footer(*args, **kwargs):
+        calls.append(("footer", threading.get_ident(), session.get()))
+        return "synthetic receipt"
+
+    backend = MagicMock()
+    backend.build_context = AsyncMock(return_value={"context": "synthetic context"})
+    tool = BuildContextTool()
+    tool.get_backend = MagicMock(return_value=backend)
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lookup)
+    monkeypatch.setattr(feedback, "recall_receipt_footer", footer)
+    try:
+        output = await tool.endpoint(query="format rows", max_tokens=100, session_id="synthetic-session")
+    finally:
+        session.reset(token)
+    assert asyncio.get_running_loop().is_running()
+    assert [row[0] for row in calls] == ["lookup", "footer"]
+    assert all(thread != owner_thread and name == "synthetic-session" for _, thread, name in calls)
+    assert "synthetic header" in output and "synthetic receipt" in output
+
+
+def test_rest_context_request_keeps_public_allowance():
+    from pydantic import ValidationError
+
+    from menhir.api.routes_support_context import ContextRequest
+
+    assert ContextRequest(query="format rows").max_tokens == 2000
+    for n in (100, 10_000):
+        assert ContextRequest(query="format rows", max_tokens=n).max_tokens == n
+    for n in (99, 10_001):
+        with pytest.raises(ValidationError):
+            ContextRequest(query="format rows", max_tokens=n)
+
+
+@pytest.mark.asyncio
+async def test_mcp_context_tool_advertises_public_bounds_and_argument_docs():
+    from mcp.server.fastmcp import FastMCP
+
+    server = FastMCP("context-schema-test")
+    BuildContextTool().register(server)
+    (tool,) = await server.list_tools()
+    budget = tool.inputSchema["properties"]["max_tokens"]
+    assert (budget["minimum"], budget["maximum"], budget["default"]) == (100, 10_000, 2000)
+    assert "Token budget for the packed context" in tool.description
+
+
+def test_mcp_context_temporal_header_uses_only_active_session_and_tolerates_clock_skew(monkeypatch):
+    from menhir.mcp.telemetry import telemetry_store
+    from menhir.mcp.tools.recall.build_context import _build_temporal_header
+
+    monkeypatch.setattr(
+        "menhir.mcp.tools.recall.build_context.get_request_session",
+        lambda: SimpleNamespace(session_id="active"),
+    )
+    lookup = MagicMock(return_value="2999-01-01T00:00:00")
+    monkeypatch.setattr(telemetry_store, "get_session_last_accessed", lookup)
+    assert _build_temporal_header("other") is None
+    lookup.assert_not_called()
+    assert "0m since last session" in _build_temporal_header("active")
+    lookup.assert_called_once_with("active")
+
+
+def test_ranked_source_pack_skips_large_entries_and_preserves_atomic_display_order():
+    from menhir.domain.recall import SourceMemory
+    from menhir.services.context_builder import _pack_source_memories
+
+    sources = (
+        SourceMemory("old", "old\n\ntext", "2026-12-01", .8, None, rank=3),
+        SourceMemory("large", "large " * 200, "2026-12-02", .9, None, rank=1),
+        SourceMemory("new", "new\r\n\r\ntext", "2026-12-03", .85, None, rank=2),
+    )
+    section, cost, cut = _pack_source_memories(sources, 130, len)
+    assert cut and cost == len(section) <= 130
+    assert "large" not in section and "\n\n" not in section
+    assert section.index("old\ntext") < section.index("new\ntext")
