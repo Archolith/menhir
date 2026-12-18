@@ -48,6 +48,21 @@ def _operation_filter(operation: str, listed_ops_cypher: str) -> str:
 _PROVENANCE_OPERATION_FILTER = _operation_filter("a.operation", VALUE_CLAIM_OPS_CYPHER)
 _HISTORY_OPERATION_FILTER = _operation_filter("he.operation", HISTORY_VALUE_OPS_CYPHER)
 
+
+def _scalar_page_payload(
+    key: str, row: dict[str, Any], *, total: int, offset: int, limit: int,
+) -> dict[str, Any]:
+    """A separate count is advisory; a short observed page must not offer a stale cursor."""
+    items = [dict(item) for item in (row.get(key) or [])]
+    end = offset + len(items)
+    # A concurrent shrink can leave the count above the end of the actual page (or leave
+    # an empty page). Do not issue a cursor until a complete page and the count support it.
+    next_offset = end if len(items) == limit and end < total else None
+    # Conversely, a nonempty page establishes a lower bound even after a concurrent add.
+    # An empty page does not establish that any skipped item still exists.
+    observed_total = max(total, end) if items else total
+    return {key: items, "total": observed_total, "next_offset": next_offset}
+
 #: Placeholder for the supporting-event count inside a kind's `summary_template`. The unchanged-value
 #: provenance refresh (plan D2) computes the count INSIDE Cypher (the union must be atomic), so the
 #: summary cannot be pre-rendered in Python — it is rendered as a template here and the count is
@@ -326,7 +341,7 @@ class ScalarViewRepositoryMixin:
         # CF-113: push SKIP/LIMIT into the row stream BEFORE collect(), so the database bounds what
         # it materialises instead of collecting every contributor then slicing in memory. The order
         # below is TOTAL: relation_rank, then valid_at (directional), then `a.assertion_id` as a
-        # unique tiebreaker, so a page boundary can never duplicate or skip a row. `total` comes
+        # unique tiebreaker on a stable set. `total` comes
         # from a separate count() aggregation, not size(all_rows).
         total_rows = self._execute(
             """
@@ -374,13 +389,10 @@ class ScalarViewRepositoryMixin:
             params={"view_uuid": view_uuid, "limit": safe_limit, "offset": safe_offset,
                     **tenant_scope_params(namespace), "include_occurrences": bool(include_occurrences)},
         )
-        row = dict(rows[0]) if rows else {}
-        end = safe_offset + len(row.get("contributors") or [])
-        return {
-            "contributors": [dict(c) for c in (row.get("contributors") or [])],
-            "total": total,
-            "next_offset": end if end < total else None,
-        }
+        return _scalar_page_payload(
+            "contributors", dict(rows[0]) if rows else {},
+            total=total, offset=safe_offset, limit=safe_limit,
+        )
 
     def scalar_view_has_user_foundation(
         self, *, view_uuid: str, namespace: str | None = None,
@@ -733,7 +745,7 @@ class ScalarViewRepositoryMixin:
         # presenting an unbound TurnEvidence reference as an episode link.
         # CF-113: push SKIP/LIMIT before collect() so only the page is materialised. `he.ordinal` is
         # unique per View (one HISTORY_ENTRY edge per ordinal), so `ORDER BY he.ordinal ASC` is a
-        # TOTAL order within the fixed view_uuid -- a page boundary can never duplicate or skip a row.
+        # total order within the View on a stable set.
         total_rows = self._execute(
             """
             MATCH (v:Entity {uuid: $view_uuid})
@@ -785,10 +797,7 @@ class ScalarViewRepositoryMixin:
             {"view_uuid": view_uuid, "offset": safe_offset, "limit": safe_limit,
              **scope_params, "include_occurrences": bool(include_occurrences)},
         )
-        row = dict(rows[0]) if rows else {}
-        end = safe_offset + len(row.get("entries") or [])
-        return {
-            "entries": [dict(e) for e in (row.get("entries") or [])],
-            "total": total,
-            "next_offset": end if end < total else None,
-        }
+        return _scalar_page_payload(
+            "entries", dict(rows[0]) if rows else {},
+            total=total, offset=safe_offset, limit=safe_limit,
+        )

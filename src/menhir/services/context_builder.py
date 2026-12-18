@@ -483,7 +483,7 @@ class ContextBuilderService:
             ):
                 authority_lines.append(
                     f"  - built from {verdict.contributors_total} items; "
-                    f"drill down: get_scalar_view_items(view_uuid={verdict.view_uuid})"
+                    f"if available, drill down: get_scalar_view_items(view_uuid={verdict.view_uuid})"
                 )
             elif verdict.contributors_truncated:
                 authority_lines.append(

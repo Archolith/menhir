@@ -18,7 +18,7 @@ async def get_scalar_view_items(
 
     Args:
         view_uuid: The scalar View uuid shown in recall's authority layer.
-        namespace: Optional silo to scope this operation to. Empty = default/global behavior.
+        namespace: Optional silo. Empty uses the configured pin or the default silo.
         offset: Offset into the View's items (default: 0).
         limit: Max items per page (default: 20, max: 50).
     """

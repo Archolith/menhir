@@ -63,13 +63,12 @@ def test_both_queries_push_skip_limit_before_collect_and_drop_the_slice() -> Non
         assert "all_rows[$offset" not in query
         assert "size(all_rows)" not in query
         if "SKIP" in query:
-            # SKIP and LIMIT must appear BEFORE the page-building collect() aggregation. (A
-            # preceding collect(DISTINCT ...) -- e.g. in the history query -- must stay before the
-            # pagination, so we anchor on the LAST collect, which is the projection.)
+            # Both the projection and provenance traversal run on the page, not the full history.
             skip = query.index("SKIP $offset")
             limit = query.index("LIMIT $limit")
-            collect = query.rindex("collect(")
+            collect = query.index("collect(")
             assert skip < collect and limit < collect, "SKIP/LIMIT must precede collect()"
+            assert limit < query.index("OPTIONAL MATCH"), "Bound the page before provenance joins"
             # Both pagination tokens survive on the page query.
             assert "SKIP $offset" in query and "LIMIT $limit" in query
 
