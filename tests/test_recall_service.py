@@ -2108,12 +2108,24 @@ def _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, *, foun
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proof_state", ["complete", "bounded", "unavailable"])
 async def test_scalar_expiry_verdict_leads_on_user_foundation(
-    stub_graphiti_client, stub_memory_graph_adapter
+    stub_graphiti_client, stub_memory_graph_adapter, proof_state,
 ) -> None:
     # G13 slice A: a current-state query on an EXPIRED slot returns the EXPIRY VERDICT (last-known +
     # current UNKNOWN), never the old value as current; it LEADS when the "used to own" was user-founded.
     _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, founded=True)
+    fetch = stub_memory_graph_adapter.fetch_assertion_contributors
+
+    def contributor_receipts(**params):
+        if proof_state == "unavailable":
+            raise RuntimeError("Contributor read unavailable")
+        proof = fetch(**params)
+        if proof_state == "bounded":
+            proof.update(total=None, truncated=True)
+        return proof
+
+    stub_memory_graph_adapter.fetch_assertion_contributors = contributor_receipts
     svc = _build_recall_service(
         stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
 
@@ -2124,6 +2136,13 @@ async def test_scalar_expiry_verdict_leads_on_user_foundation(
     assert "current owned UNKNOWN" in verdict.name and "37" in verdict.name   # last-known, not current
     assert verdict.is_scalar_authority is True                                # user-founded -> leads
     assert "I used to own 37 rare coins" in {r.name for r in res.results}     # observation still present
+    structured = next(v for v in res.authority_layer if v.kind == "expired")
+    assert structured.contributors_total == (1 if proof_state == "complete" else None)
+    assert structured.contributors_truncated is (proof_state != "complete")
+    assert structured.next_offset is None
+    assert [row.assertion_id for row in structured.contributors] == (
+        [] if proof_state == "unavailable" else ["exp-aid"]
+    )
 
 
 @pytest.mark.unit

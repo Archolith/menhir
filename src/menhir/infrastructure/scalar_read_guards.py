@@ -24,12 +24,15 @@ def scalar_assertion_visible(variable: str) -> str:
     return f"({scalar_row_visible(variable)} AND NOT coalesce({variable}.binding_pending, false))"
 
 
-def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
+def scalar_effective_by_cutoff(
+    dialect: CypherDialect, *, assertion: str = "a", bindings: str = "r, v, a",
+) -> str:
     """Keep eligible ordinary provenance rows using the captured world-time cutoff."""
     cutoff = dialect.instant_parameter("scalar_read_cutoff")
-    has_instant_type = dialect.is_stored_instant_type("a.valid_at")
+    valid_at = f"{assertion}.valid_at"
+    has_instant_type = dialect.is_stored_instant_type(valid_at)
     if not dialect.native:
-        return f"WITH r, v, a WHERE {has_instant_type} AND a.valid_at <= {cutoff}"
+        return f"WITH {bindings} WHERE {has_instant_type} AND {valid_at} <= {cutoff}"
 
     # Falkor writes UTC ISO with either zero or six fractional digits. Guard that stored shape
     # before lexical comparison rather than interpreting arbitrary legacy text as an instant.
@@ -40,8 +43,8 @@ def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
         for position, separator in ((4, "-"), (7, "-"), (10, "T"), (13, ":"), (16, ":"))
     )
     return (
-        f"WITH r, v, a, CASE WHEN {has_instant_type} "
-        f"THEN a.valid_at ELSE NULL END AS {stamp} "
+        f"WITH {bindings}, CASE WHEN {has_instant_type} "
+        f"THEN {valid_at} ELSE NULL END AS {stamp} "
         f"WHERE {shape} "
         f"AND {stamp} ENDS WITH '+00:00' "
         f"AND (size({stamp}) = 25 OR (size({stamp}) = 32 AND substring({stamp}, 19, 1) = '.')) "
@@ -85,6 +88,18 @@ def scalar_erasure_gate(variable: str, bindings: str, *, id_prop: str = "uuid") 
         f"WITH {bindings}, _r6_marker, _r6_fence WHERE {SCALAR_ERASURE_CLEAR}\n"
         f"WITH {bindings}"
     )
+
+
+def scalar_assertion_erasure_gate(variable: str = "a", bindings: str = "a") -> str:
+    """Check every assertion erasure key: source, assertion, and subject."""
+    return f"""
+        {scalar_erasure_gate(variable, bindings, id_prop="episode_uuid")}
+        {marker_native_match_cypher(variable, "_assertion_marker", id_prop="assertion_id")}
+        {marker_native_match_cypher(variable, "_subject_marker", id_prop="subject_uuid")}
+        WITH {bindings}, _assertion_marker, _subject_marker
+        WHERE _assertion_marker IS NULL AND _subject_marker IS NULL
+        WITH {bindings}
+        """
 
 
 SCALAR_SOURCE_VERIFIED_OR_ABSENT = (

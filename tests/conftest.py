@@ -605,7 +605,7 @@ class StubMemoryGraphAdapter:
             "episode_uuid": "ep-current",
         } for assertion_id in assertion_ids[:limit]]
         return {"contributors": rows, "total": len(assertion_ids),
-                "next_offset": len(rows) if len(rows) < len(assertion_ids) else None}
+                "truncated": len(rows) < len(assertion_ids), "next_offset": None}
 
     def flag_memory(self, node_uuid: str) -> bool:
         self.flagged_nodes.append(node_uuid)
