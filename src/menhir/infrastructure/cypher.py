@@ -459,6 +459,7 @@ ENTITY_METADATA_FIELDS = (
     # rewrites this field and view_provenance_live to their native forms before running.
     f"{memory_retired_cypher('n', native=False)} AS memory_retired",
     "coalesce(n.is_view, false) AS is_view",
+    "coalesce(n['is_quantstate'], false) AS is_quantstate",
     "n.episode_uuids AS episode_uuids",
     view_provenance_live_field(native=False),
     # Structural graph role (directory/file/project) on project-scan nodes; unset (null) on

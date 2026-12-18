@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from menhir.domain.session import MemorySession
     from menhir.extensions import RuntimeExtensions
 
+_BootstrapReceiptKey = tuple[str, str, str | None]
+
 
 @dataclass
 class RuntimeState:
@@ -31,7 +33,7 @@ class RuntimeState:
     startup_runtime_task: asyncio.Task[None] | None = None
     orphan_recovery_task: asyncio.Task[None] | None = None
     shutdown_task: asyncio.Task[None] | None = None
-    flagged_bootstrap_reads: dict[str, str] = field(default_factory=dict)
+    flagged_bootstrap_reads: dict[_BootstrapReceiptKey, str] = field(default_factory=dict)
     _flagged_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     capabilities: RuntimeCapabilities | None = None
 
@@ -114,7 +116,7 @@ def _annotate_runtime_failures(failures: list[str], settings: MemorySettings) ->
 
 def _bootstrap_receipt_key(
     reader_id: str, workspace: str | None, namespace: str | None = None
-) -> str:
+) -> _BootstrapReceiptKey:
     """Identify one bootstrap receipt slot (CF-238).
 
     The tuple is (reader, bootstrap selection, tenant). `namespace` is part of the KEY, not only
@@ -129,7 +131,9 @@ def _bootstrap_receipt_key(
     """
     normalized_reader_id = normalize_reader_id(reader_id)
     selection_key, _ = bootstrap_selection(workspace)
-    return f"{normalized_reader_id}|{selection_key}|{(namespace or '').strip()}"
+    # Use structural identity and the exact resolved filter. Omission is not
+    # an explicitly scoped empty silo, and a named backend filter is exact.
+    return normalized_reader_id, selection_key, namespace
 
 
 def _remember_flagged_bootstrap_read(
@@ -152,4 +156,4 @@ def _has_recent_flagged_bootstrap_read(
     receipt_key = _bootstrap_receipt_key(reader_id, workspace, namespace)
     with _state._flagged_lock:
         last_seen_version = _state.flagged_bootstrap_reads.get(receipt_key)
-    return str(last_seen_version or "") == str(flagged_version)
+    return last_seen_version is not None and last_seen_version == str(flagged_version)

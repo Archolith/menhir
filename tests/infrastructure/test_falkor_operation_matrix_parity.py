@@ -79,6 +79,159 @@ def _iso_param(backend_name: str, dt: datetime) -> str:
     return encode_instant(dt.astimezone(UTC))
 
 
+@pytest.mark.online
+@pytest.mark.parametrize("case", [
+    "eligible", "same_value_tie", "conflicting_tie", "unverified", "erased", "tombstoned",
+])
+def test_scalar_suppression_selects_only_eligible_grounded_authority(
+    matrix_store: Neo4jRepository | FalkorLiteRepository, case: str,
+) -> None:
+    backend = build_graph_backend(matrix_store)
+    ns = "r6-suppression-" + uuid4().hex
+    old = datetime(2020, 1, 1, tzinfo=UTC)
+    head = datetime(2021, 1, 1, tzinfo=UTC)
+    ts = _ts_expr(backend.name, "valid_at")
+    matrix_store.execute(
+        """
+        CREATE (stale:Episodic {uuid: $ns + '-old', group_id: $ns})
+        CREATE (:Episodic {uuid: $ns + '-head', group_id: $ns})
+        CREATE (:Episodic {uuid: $ns + '-extra', group_id: $ns})
+        CREATE (stale)-[:MENTIONS]->(:Entity {uuid: $ns + '-memory', group_id: $ns})
+        CREATE (:Entity {uuid: $ns + '-view', group_id: $ns, view_kind: 'scalar_state',
+                         view_subject_uuid: $ns + '-subject', view_current: true,
+                         ss_attribute: 'owned', ss_scope: '', ss_kind: 'count', ss_unit: ''})
+        """, {"ns": ns},
+    )
+
+    def setter(
+        suffix: str, when: datetime, *, value: str = "37", source: str = "extra",
+        superseded: bool = False, pending: bool = False, tier: str = "user",
+    ) -> None:
+        matrix_store.execute(
+            f"""
+            CREATE (:TypedAssertion {{assertion_id: $id, namespace: $ns, subject_uuid: $ns + '-subject',
+                        episode_uuid: $episode, attribute: 'owned', scope: '', value_kind: 'count',
+                        unit: '', operation: 'absolute', value_json: $value, evidence_tier: $tier,
+                        valid_at: {ts}, superseded: $superseded, activation_pending: $pending}})
+            """, {
+                "id": ns + suffix, "ns": ns, "episode": ns + "-" + source,
+                "value": value, "valid_at": _iso_param(backend.name, when),
+                "superseded": superseded, "pending": pending, "tier": tier,
+            },
+        )
+
+    setter("-00", old, value="20", source="old")
+    setter("-10", head, source="head")
+    if case == "eligible":
+        setter("-99", head, value="59", superseded=True)
+        setter("-98", head + timedelta(days=1), value="58", pending=True)
+        setter("-97", datetime(2099, 12, 1, tzinfo=UTC), value="57")
+    elif case == "same_value_tie":
+        setter("-20", head, tier="agent")
+    elif case == "conflicting_tie":
+        setter("-05", head, value="56")
+    elif case == "unverified":
+        setter("-20", head + timedelta(days=1), value="55", source="not-present")
+    elif case == "erased":
+        setter("-20", head + timedelta(days=1), value="54")
+        matrix_store.execute(
+            "CREATE (:ErasureMarker {subject_uuid: $id})", {"id": ns + "-extra"},
+        )
+    else:
+        setter("-20", head + timedelta(days=1), value="53")
+        matrix_store.execute(
+            "MATCH (a:TypedAssertion {assertion_id: $id}) SET a.erased_at = 'erased'",
+            {"id": ns + "-20"},
+        )
+
+    rows = backend.suppressible_provenance(namespace=ns, candidate_uuids=[ns + "-memory"])
+    expected = ["37"] if case in {"eligible", "same_value_tie"} else []
+    assert [row["view_value"] for row in rows] == expected
+    if case == "same_value_tie":
+        assert rows[0]["evidence_tier"] == "agent"
+
+
+@pytest.mark.online
+def test_synthetic_contributors_filter_before_page_and_bound_total_proof(
+    matrix_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+    tag = "r6-contributors-" + uuid4().hex
+    matrix_store.execute(
+        """
+        CREATE (:TypedAssertion {assertion_id: $tag + '-withheld', namespace: $tag,
+                                 episode_uuid: $tag + '-omitted-source', operation: 'absolute'})
+        CREATE (:TypedAssertion {assertion_id: $tag + '-first', namespace: $tag,
+                                 episode_uuid: $tag + '-visible-source', operation: 'absolute'})
+        CREATE (:TypedAssertion {assertion_id: $tag + '-second', namespace: $tag,
+                                 episode_uuid: '', operation: 'absolute'})
+        CREATE (:TurnEvidence {turn_id: $tag + '-visible-source', namespace: $tag, text: 'Verified receipt'})
+        """, {"tag": tag},
+    )
+    repo = TypedAssertionRepository(matrix_store)
+    ids = [tag + suffix for suffix in ("-withheld", "-first", "-second")]
+    short = repo.fetch_assertion_contributors(assertion_ids=ids, namespace=tag, limit=1)
+    long = repo.fetch_assertion_contributors(
+        assertion_ids=ids + [f"{tag}-unread-{i}" for i in range(60)], namespace=tag, limit=1,
+    )
+
+    assert short["total"] == 2 and long["total"] is None
+    assert short["contributors"] == long["contributors"]
+    assert [row["assertion_id"] for row in short["contributors"]] == [tag + "-first"]
+    assert short["contributors"][0]["turn_text"] == "Verified receipt"
+    for result in (short, long):
+        assert result["truncated"] and result["next_offset"] is None
+
+
+@pytest.mark.online
+def test_scoped_adjacency_accepts_new_correlation_from_writer(matrix_store) -> None:
+    """Use the real writer on a normal same-project pair, not a pre-stamped edge fixture."""
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    namespace = f"r3-writer-{uuid4().hex}"
+    a, b = sorted((uuid4().hex, uuid4().hex))
+    matrix_store.execute(
+        """
+        CREATE (:Entity {uuid: $a, group_id: $namespace, namespace: $namespace})
+        CREATE (:Entity {uuid: $b, group_id: $namespace, namespace: $namespace})
+        """,
+        params={"a": a, "b": b, "namespace": namespace},
+    )
+    writer = CorrelationRepository(matrix_store)
+    assert writer.create_related_to_edge(a, b, similarity=0.75, write_namespace=namespace)
+    assert not writer.create_related_to_edge(b, a, similarity=0.5, write_namespace=namespace)
+    rows = MemoryQueryRepository(matrix_store).fetch_adjacency_pairs([a, b], namespace=namespace)
+    assert [(row["source"], row["target"], row["weight"]) for row in rows] == [(a, b, 0.75)]
+
+
+@pytest.mark.online
+def test_scoped_adjacency_accepts_new_conflict_bridge_from_writer(matrix_store) -> None:
+    """The normal scoped conflict path creates a bridge readable without fixture ownership."""
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    namespace = f"r3-bridge-{uuid4().hex}"
+    a, b = sorted((uuid4().hex, uuid4().hex))
+    former = uuid4().hex
+    matrix_store.execute(
+        """
+        CREATE (a:Entity {uuid: $a, namespace: $namespace, group_id: $namespace})
+        CREATE (b:Entity {uuid: $b, namespace: $namespace, group_id: $namespace})
+        CREATE (n:Entity {uuid: $former, namespace: $namespace, group_id: $namespace, freshness: 'GONE'})
+        CREATE (n)-[:RELATES_TO]->(a)
+        CREATE (n)-[:RELATES_TO]->(b)
+        """,
+        params={"a": a, "b": b, "former": former, "namespace": namespace},
+    )
+    result = build_graph_backend(matrix_store).consolidation().bridge_edges_for_nodes_detailed(
+        [former], namespace=namespace,
+    )
+    assert result["edges_bridged"] == 1
+    rows = MemoryQueryRepository(matrix_store).fetch_adjacency_pairs([a, b], namespace=namespace)
+    assert [(row["source"], row["target"], row["weight"]) for row in rows] == [(a, b, 1.0)]
+
+
 # ---------------------------------------------------------------------------
 # Group 1: Schema, Introspection & Namespace Inventory
 # ---------------------------------------------------------------------------
@@ -949,6 +1102,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                             content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (a:Entity {{uuid: $ea, name: 'Router', summary: 'edge router',
+                           is_artifact: true, artifact_id: $ea,
                            namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (b:Entity {{uuid: $eb, name: 'Gateway', summary: 'api gateway',
@@ -956,7 +1110,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (st:Entity {{uuid: $st, name: 'router.py', structure_role: 'file',
                             structure_project: 'net', structure_path: 'src/router.py'}})
-        CREATE (ev:Evidence {{uuid: $ev, kind: 'doc', ref: 'docs/net.md'}})
+        CREATE (ev:Evidence {{uuid: $ev, artifact_id: $ea, kind: 'doc', ref: 'docs/net.md'}})
         CREATE (wa:WorkArtifact {{artifact_uuid: $wa, namespace: $ns, status: 'active',
                                   artifact_type: 'plan'}})
         CREATE (e1)-[:MENTIONS]->(a)

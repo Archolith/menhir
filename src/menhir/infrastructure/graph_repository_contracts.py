@@ -193,6 +193,10 @@ class TodoRepositoryContract(Protocol):
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None: ...
 
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]: ...
+
     def search_by_query(
         self,
         query: str,
@@ -979,6 +983,7 @@ class TypedAssertionRepositoryContract(Protocol):
         assertion_ids: list[str],
         relations: dict[str, str] | None = None,
         limit: int = 8,
+        namespace: str | None = None,
     ) -> dict[str, Any]: ...
     def head_uuids_for_source_key(self, source_key: str) -> list[dict[str, Any]]: ...
     def incompatible_identity_nodes_exist(self) -> dict[str, int]: ...

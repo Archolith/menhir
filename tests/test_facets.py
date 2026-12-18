@@ -67,3 +67,29 @@ def test_defer_discipline_to_wardens_drops_scope_and_stale_penalties() -> None:
     q = FacetedQuery(MemoryFacetSet(symbol={"Foo"}, project="menhir"), intent="current")
     exp = MeetPointReranker(defer_discipline_to_wardens=True).score(q, wrong)
     assert exp.penalties == []   # scope/stale discipline left to the warden chain
+
+
+@pytest.mark.unit
+def test_same_namespace_project_and_repo_alone_do_not_generate_candidates() -> None:
+    scope = {"namespace": "team", "project": "project", "repo": "repo"}
+    index = MemoryFacetIndex().build([
+        FacetedMemory("namespace-only", MemoryFacetSet(namespace="team")),
+        FacetedMemory("scope-only", MemoryFacetSet(**scope)),
+        FacetedMemory("with-file", MemoryFacetSet(file={"src/a.py"}, **scope)),
+    ])
+    assert index.candidates(MemoryFacetSet(**scope)) == []
+    assert index.candidates(MemoryFacetSet(file={"src/a.py"}, **scope)) == [("with-file", 4)]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("query_valid", "memory_valid", "expected"), [
+    ("2025-06-12", "2025-06-12", True),
+    ("2025-06-12", "2025-06-11", True),
+    ("2025-06-12", "2025-06-13", False),
+    ("2025-06-12", None, False),
+    (None, "2025-06-12", False),
+])
+def test_meet_point_time_requires_two_valid_times(query_valid, memory_valid, expected) -> None:
+    query = FacetedQuery(MemoryFacetSet(valid_time=query_valid))
+    memory = FacetedMemory("m1", MemoryFacetSet(valid_time=memory_valid))
+    assert MeetPointReranker().score(query, memory).time_compatible is expected

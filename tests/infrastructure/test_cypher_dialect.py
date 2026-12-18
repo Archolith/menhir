@@ -42,6 +42,16 @@ def test_is_string_not_null() -> None:
     assert FALKOR.is_string_not_null("f.uuid") == "(f.uuid IS NOT NULL AND typeOf(f.uuid) = 'String')"
 
 
+def test_bound_instant_and_stored_type() -> None:
+    assert NEO4J.instant_parameter("cutoff") == "datetime($cutoff)"
+    assert FALKOR.instant_parameter("cutoff") == "$cutoff"
+    assert NEO4J.is_stored_instant_type("a.valid_at") == "a.valid_at IS :: ZONED DATETIME NOT NULL"
+    assert FALKOR.is_stored_instant_type("a.valid_at") == FALKOR.is_string_not_null("a.valid_at")
+    for dialect in (NEO4J, FALKOR):
+        with pytest.raises(ValueError):
+            dialect.instant_parameter("$cutoff")
+
+
 def test_labels() -> None:
     assert NEO4J.labels("ls", ["Entity", "Person"]) == (":$($ls)", {"ls": ["Entity", "Person"]})
     assert FALKOR.labels("ls", ["Entity", "Person"]) == (":`Entity`:`Person`", {})

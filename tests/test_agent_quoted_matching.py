@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from menhir.domain.self_identity import _is_agent_quoted
 from menhir.domain.truth.admission_gate import evaluate_user_tier_claim
 from menhir.domain.turn_role import is_agent_quoted, resolve_turn_role
+from menhir.infrastructure.view_repository import ViewRepository
 
 pytestmark = pytest.mark.unit
 
@@ -52,10 +53,27 @@ def test_is_agent_quoted_matches_self_identity() -> None:
         assert _is_agent_quoted({"turn_evidence_source_kind": kind}) is False
 
 
-def test_scalar_view_queries_use_the_normalised_expression() -> None:
-    import menhir.infrastructure.scalar_view_repository as mod
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_scalar_view_queries_use_the_normalised_expression(engine: Literal["neo4j", "falkor"]) -> None:
+    class RecordingGraph:
+        cypher_engine = engine
 
-    src = Path(mod.__file__).read_text(encoding="utf-8")
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def execute(self, query: str, params: dict) -> list[dict[str, bool]]:
+            self.queries.append(query)
+            return [{"founded": True}]
+
+    graph = RecordingGraph()
+    views = ViewRepository(graph)
+    assert views.scalar_view_has_user_foundation(view_uuid="view", namespace="ns")
+    assert views.assertions_have_user_foundation(assertion_ids=["assertion"], namespace="ns")
+    view_query, assertion_query = graph.queries
+    assert "[:CURRENT_ANCHOR]" in view_query
+    assert "a.assertion_id IN $ids" in assertion_query
     expr = "replace(toLower(trim(coalesce(te.source_kind, ''))), '-', '_') <> 'agent_quoted'"
-    assert src.count(expr) == 2
-    assert "coalesce(te.source_kind, '') <> 'agent_quoted'" not in src
+    for query in (view_query, assertion_query):
+        assert "[:FOUNDS]" in query
+        assert expr in query
+        assert "coalesce(te.source_kind, '') <> 'agent_quoted'" not in query

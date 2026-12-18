@@ -355,6 +355,7 @@ def test_conflict_bridge_topology_parity(
     from uuid import uuid4
 
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
     repo = request.getfixturevalue("native_repo" if backend == "falkor" else "test_neo4j_repo")
     namespace = f"conflict-bridge-{uuid4().hex}"
@@ -411,10 +412,14 @@ def test_conflict_bridge_topology_parity(
             """
             MATCH (:Entity {namespace: $ns})-[r:RELATES_TO]->(:Entity {namespace: $ns})
             WHERE r.type = 'bridged'
-            RETURN count(r) AS count
+            RETURN count(r) AS count, collect(DISTINCT r.namespace) AS owners
             """,
             params=params,
-        ) == [{"count": expected_bridges}]
+        ) == [{"count": expected_bridges, "owners": [namespace] if expected_bridges else []}]
+        if topology == "shared":
+            a, b = namespace + "neighbor-00", namespace + "neighbor-01"
+            rows = MemoryQueryRepository(repo).fetch_adjacency_pairs([a, b], namespace=namespace)
+            assert [(r["source"], r["target"], r["weight"]) for r in rows] == [(a, b, 1.0)]
     finally:
         repo.execute("MATCH (n:Entity {namespace: $ns}) DETACH DELETE n", params=params)
 

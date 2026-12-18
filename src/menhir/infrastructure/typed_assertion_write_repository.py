@@ -9,12 +9,28 @@ from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
     TenancyScheme,
     normalize_namespace,
+    same_memory_scope_params,
     silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.typed_assertion import (
     TypedAssertion,
+)
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.scalar_read_guards import (
+    SCALAR_ERASURE_CLEAR,
+    SCALAR_SOURCE_VERIFIED_OR_ABSENT,
+    scalar_assertion_erasure_gate,
+    scalar_assertion_visible,
+    scalar_effective_by_cutoff,
+    scalar_episode_visible,
+    scalar_erasure_gate,
+    scalar_erasure_lookups,
+    scalar_row_visible,
+    scalar_source_lookup,
+    scalar_view_visible,
 )
 from menhir.infrastructure.typed_assertion_models import (
     _RECORD_CYPHER,
@@ -25,10 +41,38 @@ from menhir.infrastructure.typed_assertion_models import (
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
 
 
+_SYNTHETIC_CONTRIBUTOR_SCAN_CAP = 50
+
+
+def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], bool]:
+    """Take at most one more distinct ID than the proof budget, without copying long histories."""
+    ordered_ids: dict[str, None] = {}
+    for assertion_id in assertion_ids:
+        if assertion_id:
+            ordered_ids[str(assertion_id)] = None
+        if len(ordered_ids) > _SYNTHETIC_CONTRIBUTOR_SCAN_CAP:
+            return list(ordered_ids)[:_SYNTHETIC_CONTRIBUTOR_SCAN_CAP], False
+    return list(ordered_ids), True
+
+
 def _canonical_namespace_allowlist(namespaces: list[str] | None) -> list[str] | None:
     if namespaces is None:
         return None
     return list(dict.fromkeys(normalize_namespace(namespace) for namespace in namespaces))
+
+
+def _structural_suppression_anchor(assertion: str) -> str:
+    """An eligible stored setter for the same slot as candidate assertion ``c``."""
+    return f"""
+        {tenant_scope_cypher(assertion, scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+        AND NOT coalesce({assertion}.binding_pending, false)
+        AND NOT coalesce({assertion}.activation_pending, false)
+        AND NOT coalesce({assertion}.superseded, false)
+        AND {assertion}.operation IN {SETS_VALUE_OPS_CYPHER}
+        AND {assertion}.subject_uuid = c.subject_uuid AND {assertion}.attribute = c.attribute
+        AND coalesce({assertion}.scope, '') = coalesce(c.scope, '')
+        AND {assertion}.value_kind = c.value_kind AND coalesce({assertion}.unit, '') = coalesce(c.unit, '')
+    """
 
 
 class TypedAssertionWriteMixin:
@@ -325,47 +369,56 @@ class TypedAssertionWriteMixin:
 
     def fetch_assertion_contributors(
         self, *, assertion_ids: list[str], relations: dict[str, str] | None = None,
-        limit: int = 8,
+        limit: int = 8, namespace: str | None = None,
     ) -> dict[str, Any]:
-        """Hydrate a bounded contributor list for synthetic expiry/as-of verdicts (7.J)."""
-        ordered_ids = list(dict.fromkeys(str(a) for a in assertion_ids if a))
-        total = len(ordered_ids)
-        bounded = ordered_ids[:max(1, min(int(limit), 50))]
+        """Hydrate already-selected expiry/as-of contributors (7.J), without a new time lens.
+
+        Check a bounded prefix before applying the page limit. The total only covers verified rows
+        and is unknown if the prefix cannot exhaust the input. Synthetic verdicts have no cursor.
+        """
+        bounded, fully_scanned = _synthetic_contributor_sample(assertion_ids)
         if not bounded:
-            return {"contributors": [], "total": 0, "next_offset": None}
+            return {"contributors": [], "total": 0, "truncated": False, "next_offset": None}
         rows = self._execute(
-            """
+            f"""
             UNWIND range(0, size($ids) - 1) AS ordinal
-            MATCH (a:TypedAssertion {assertion_id: $ids[ordinal]})
-            CALL {
-                WITH a
-                OPTIONAL MATCH (t:TurnEvidence {turn_id: a.episode_uuid})
-                WHERE t.namespace = a.namespace
-                RETURN t.text AS turn_text
-                LIMIT 1
-            }
-            RETURN a.assertion_id AS assertion_id, a.operation AS operation,
+            MATCH (a:TypedAssertion {{assertion_id: $ids[ordinal]}})
+            WHERE {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+            WITH ordinal, collect(DISTINCT a) AS matches
+            WHERE size(matches) = 1
+            WITH ordinal, matches[0] AS a
+            WHERE {scalar_assertion_visible("a")}
+            {scalar_assertion_erasure_gate("a", "a, ordinal")}
+            {scalar_source_lookup(dialect_for(self._neo4j))}
+            WITH a, ordinal, turn, episode
+            WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+            WITH a, ordinal, turn, episode ORDER BY ordinal
+            WITH count(*) AS verified_total,
+                 collect({{a: a, ordinal: ordinal, turn: turn, episode: episode}})[0..$limit] AS page
+            UNWIND page AS item
+            WITH verified_total, item.a AS a, item.ordinal AS ordinal,
+                 item.turn AS turn, item.episode AS episode
+            RETURN verified_total, a.assertion_id AS assertion_id, a.operation AS operation,
                    coalesce(a.value, a.value_json) AS value, a.stated_span AS stated_span,
                    toString(a.valid_at) AS valid_at, a.evidence_tier AS evidence_tier,
-                   a.episode_uuid AS episode_uuid, a.time_basis AS time_basis,
-                   turn_text AS turn_text, ordinal
+                   coalesce(turn.turn_id, episode.uuid, '') AS episode_uuid, a.time_basis AS time_basis,
+                   turn.text AS turn_text, ordinal
             ORDER BY ordinal
             """,
-            params={"ids": bounded},
+            params={"ids": bounded, "limit": max(1, min(int(limit), _SYNTHETIC_CONTRIBUTOR_SCAN_CAP)),
+                    **tenant_scope_params(namespace), **same_memory_scope_params()},
         )
-        by_id = {str(r.get("assertion_id")): dict(r) for r in rows}
-        hydrated: list[dict[str, Any]] = []
-        for assertion_id in bounded:
-            row = by_id.get(assertion_id)
-            if row is None:
-                continue
+        verified_total = int(rows[0]["verified_total"]) if rows else 0
+        hydrated = [dict(row) for row in rows]
+        for row in hydrated:
             row.pop("ordinal", None)
-            row["relation"] = (relations or {}).get(assertion_id, "CONTRIBUTOR")
-            hydrated.append(row)
+            row.pop("verified_total")
+            row["relation"] = (relations or {}).get(str(row["assertion_id"]), "CONTRIBUTOR")
         return {
             "contributors": hydrated,
-            "total": total,
-            "next_offset": len(bounded) if len(bounded) < total else None,
+            "total": verified_total if fully_scanned else None,
+            "truncated": not fully_scanned or len(hydrated) < verified_total,
+            "next_offset": None,
         }
 
     def mark_projection_repair_complete(self, repair_key: str) -> bool:
@@ -402,47 +455,80 @@ class TypedAssertionWriteMixin:
         (`episode_uuid`) of a grounded absolute assertion `c` whose exact slot 5-tuple
         (subject+attribute+scope+value_kind+unit) carries a current `scalar_state` View, where the
         authority value/valid_at/evidence come from the LATEST assertion `latest` of that slot (the
-        fold's LWW selection). The gate re-checks everything (different value + strictly older +
+        newest structurally eligible setter). Source/erasure proof is a veto on the selected anchor:
+        failure never grants authority to an older setter. Conflicting equal-time values abstain
+        here rather than guessing or reimplementing the fold's correction policy.
+        The gate re-checks everything (different value + strictly older +
         grounded tier + sole current View), so a candidate whose source episode backs the LATEST
         assertion is dropped as same-value. The returned ``candidate_uuid`` is the ENTITY uuid
         `n.uuid`, so the planner's suppression set stays in recall's candidate space. Empty candidate
         set -> no query."""
         if not candidate_uuids:
             return []
+        dialect = dialect_for(self._neo4j)
         rows = self._execute(
             f"""
             MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity)
             WHERE n.uuid IN $uuids
+              AND {verified_memory_scope_cypher("n")} AND {verified_memory_scope_cypher("epi")}
+              AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
+            {scalar_erasure_gate("epi", "epi, n")}
+            {scalar_erasure_gate("n", "epi, n")}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
-              AND NOT coalesce(c.binding_pending, false)
+              AND {scalar_assertion_visible("c")}
               AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = epi.uuid
+            {scalar_assertion_erasure_gate("c", "n, c")}
+            {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
             CALL {{
                 WITH c
                 MATCH (v:Entity {{view_kind: 'scalar_state',
                                  view_subject_uuid: c.subject_uuid}})
                 WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
+                  AND {verified_memory_scope_cypher("v")}
                   AND v.ss_attribute = c.attribute
                   AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
                   AND v.ss_kind = c.value_kind
                   AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
                   AND coalesce(v.view_current, true)
-                RETURN count(v) AS view_count
+                {scalar_erasure_lookups("v")}
+                RETURN count(DISTINCT v) AS view_count,
+                       count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
+                                           THEN v END) AS eligible_view_count
             }}
-            WITH n, c, view_count
-            WHERE view_count >= 1
+            WITH n, c, view_count, eligible_view_count
+            WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
-                MATCH (a:TypedAssertion)
-                WHERE {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
-                  AND NOT coalesce(a.binding_pending, false)
-                  AND a.operation IN {SETS_VALUE_OPS_CYPHER}
-                  AND a.subject_uuid = c.subject_uuid AND a.attribute = c.attribute
-                  AND coalesce(a.scope, '') = coalesce(c.scope, '')
-                  AND a.value_kind = c.value_kind AND coalesce(a.unit, '') = coalesce(c.unit, '')
+                CALL {{
+                    WITH c
+                    MATCH (a:TypedAssertion)
+                    WHERE {_structural_suppression_anchor("a")}
+                    {scalar_effective_by_cutoff(dialect, bindings="c, a")}
+                    WITH a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
+                            coalesce(a.assertion_id, '') DESC LIMIT 1
+                    RETURN collect(a) AS selected_anchors
+                }}
+                // Freeze the one structurally ranked winner before applying visibility.
+                // A property filter must not be pushed into the ranking on either engine.
+                WITH c, selected_anchors[0] AS a
+                WHERE a IS NOT NULL AND {scalar_assertion_visible("a")}
+                {scalar_assertion_erasure_gate("a", "c, a")}
+                {scalar_source_lookup(dialect)}
+                WITH c, a, turn, episode
+                WHERE a.value_json IS NOT NULL AND (turn IS NOT NULL OR episode IS NOT NULL)
+                CALL {{
+                    WITH c, a
+                    MATCH (peer:TypedAssertion)
+                    WHERE {_structural_suppression_anchor("peer")}
+                      AND peer.valid_at = a.valid_at
+                      AND (peer.value_json IS NULL OR peer.value_json <> a.value_json)
+                    WITH peer LIMIT 1
+                    RETURN count(peer) AS conflicting_peers
+                }}
+                WITH a, conflicting_peers WHERE conflicting_peers = 0
                 RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
                        coalesce(a.evidence_tier, '') AS lt
-                ORDER BY a.valid_at DESC LIMIT 1
             }}
             RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
                    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
@@ -451,6 +537,9 @@ class TypedAssertionWriteMixin:
                    true AS view_current, (view_count = 1) AS is_sole_current,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
-            params={**tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids)},
+            params={
+                **tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids),
+                "scalar_read_cutoff": datetime.now(UTC).isoformat(), **same_memory_scope_params(),
+            },
         )
         return [dict(r) for r in rows]

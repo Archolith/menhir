@@ -6,7 +6,12 @@ import re
 from typing import Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    edge_create_namespace_cypher,
+    edge_create_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.retention import same_tenant_cypher
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import non_derived_view_cypher
@@ -39,15 +44,19 @@ def create_related_to_edge_falkor(
     *,
     similarity: float,
     source: str,
+    write_namespace: str | None = None,
 ) -> bool:
     low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
     now = falkor_now()
+    # Use an explicit optional relationship match. Falkor's pattern-comprehension
+    # form can miss the existing edge between two already-bound nodes on retry.
     rows = repo.execute(
         f"""
         MATCH (a:Entity {{uuid: $low_uuid}})
         MATCH (b:Entity {{uuid: $high_uuid}})
         WHERE {same_tenant_cypher("a", "b")}
-        WITH a, b, [(a)-[e:RELATES_TO]-(b) WHERE e.type = 'correlation' | e] AS existing
+        OPTIONAL MATCH (a)-[e:RELATES_TO {{type: 'correlation'}}]-(b)
+        WITH a, b, collect(DISTINCT e) AS existing, count(e) AS existing_count
         FOREACH (e IN existing |
             SET e.similarity = CASE
                     WHEN $similarity > e.similarity THEN $similarity
@@ -59,8 +68,8 @@ def create_related_to_edge_falkor(
                 END,
                 e.last_traversed = $now
         )
-        WITH a, b, existing
-        WHERE size(existing) = 0
+        WITH a, b, existing_count
+        WHERE existing_count = 0
         MERGE (a)-[r:RELATES_TO {{type: 'correlation'}}]->(b)
         ON CREATE SET
             r.similarity = $similarity,
@@ -68,7 +77,8 @@ def create_related_to_edge_falkor(
             r.scope = 'PERSISTENT',
             r.weight = $similarity,
             r.created_at = $now,
-            r.last_traversed = $now
+            r.last_traversed = $now,
+            r.namespace = {edge_create_namespace_cypher("a", "b")}
         RETURN r.type AS edge_type
         """,
         params={
@@ -77,6 +87,7 @@ def create_related_to_edge_falkor(
             "similarity": similarity,
             "source": source,
             "now": now,
+            **edge_create_scope_params(write_namespace),
         },
     )
     return bool(rows)

@@ -90,7 +90,11 @@ async def test_build_context_logs_only_opted_in_actual_memory_ids(monkeypatch, r
         "context": "ordinary prose", "memory_count": 2, "memory_ids": ["a", "b"],
     }))
     monkeypatch.setattr(tool, "get_backend", lambda: backend)
-    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lambda: "")
+    def temporal_header(effective_session_id):
+        assert effective_session_id == "session"
+        return ""
+
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", temporal_header)
     monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
     result = await tool.endpoint(query="subject", namespace="work", max_tokens=123, session_id="session")
     assert "ordinary prose" in result

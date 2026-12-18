@@ -10,6 +10,7 @@ archive/bucket1-features-2026-10-27); the BM25 source remains as trace vocabular
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from menhir.domain.retrieval_tuning import CandidateSource
@@ -54,6 +55,34 @@ class FusionLane:
     weight: float = 1.0
 
 
+def _validated_fusion_weights(
+    lanes: list[FusionLane], k: int, limit: int | None,
+) -> tuple[list[float], float]:
+    if isinstance(k, bool) or not isinstance(k, int) or k <= 0:
+        raise ValueError("RRF k must be a positive integer")
+    if limit is not None and (
+        isinstance(limit, bool) or not isinstance(limit, int) or limit < 0
+    ):
+        raise ValueError("RRF limit must be a nonnegative integer or None")
+    try:
+        weights = [float(lane.weight) for lane in lanes]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("RRF lane weights must be finite and nonnegative") from exc
+    if any(not math.isfinite(weight) or weight < 0 for weight in weights):
+        raise ValueError("RRF lane weights must be finite and nonnegative")
+    active_weight = sum(weights)
+    ceiling = GRAPHITI_RRF_DUAL_METHOD_MAX
+    # Common inputs retain the production floating-point path. Normalize relative
+    # weights first only at the extremes to avoid overflow or inf * 0.
+    if active_weight and (
+        not math.isfinite(active_weight) or not math.isfinite(ceiling / active_weight)
+    ):
+        largest = max(weights)
+        weights = [weight / largest for weight in weights]
+        active_weight = sum(weights)
+    return weights, ceiling / active_weight if active_weight > 0.0 else 0.0
+
+
 def weighted_rrf_multi(
     lanes: list[FusionLane],
     *,
@@ -76,28 +105,36 @@ def weighted_rrf_multi(
     descending with stable first-appearance tie-breaks (lanes processed in argument
     order). Zero-weight lanes still contribute membership (a candidate found only by a
     zero-weight lane is present with fused score 0.0), preserving the alpha-endpoint
-    behavior of the two-lane form.
+    behavior of the two-lane form. Within a lane the first occurrence of a UUID
+    wins and later occurrences consume no rank. Invalid weights or bounds are
+    rejected rather than silently corrupting scores or slicing away results.
     """
+    weights, scale = _validated_fusion_weights(lanes, k, limit)
+    if limit == 0:
+        return []
+
     fused: dict[str, float] = {}
     names: dict[str, str] = {}
     contributing: dict[str, set[CandidateSource]] = {}
     order: list[str] = []  # deterministic first-appearance order for stable ties
 
-    for lane in lanes:
-        for rank, (uuid, name) in enumerate(lane.hits):
+    for lane, weight in zip(lanes, weights, strict=True):
+        seen: set[str] = set()
+        for uuid, name in lane.hits:
+            if uuid in seen:
+                continue
+            rank = len(seen)
+            seen.add(uuid)
             if uuid not in fused:
                 order.append(uuid)
                 names[uuid] = name
                 fused[uuid] = 0.0
                 contributing[uuid] = set()
-            fused[uuid] += lane.weight * (1.0 / (k + rank))
+            fused[uuid] += weight * (1 / (k + rank))
             contributing[uuid].add(lane.source)
 
     if not fused:
         return []
-
-    active_weight = sum(max(0.0, lane.weight) for lane in lanes)
-    scale = GRAPHITI_RRF_DUAL_METHOD_MAX / active_weight if active_weight > 0.0 else 0.0
 
     ranked_uuids = sorted(order, key=lambda u: fused[u], reverse=True)
     if limit is not None:

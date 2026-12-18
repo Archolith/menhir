@@ -268,7 +268,7 @@ class ScalarAuthorityVerdict:
     view_uuid: str | None
     has_foundation: bool
     contributors: tuple[ScalarAuthorityContributor, ...] = ()
-    contributors_total: int = 0
+    contributors_total: int | None = 0  # None: the exact verified total is unavailable.
     contributors_truncated: bool = False
     next_offset: int | None = None
     # The View's scalar_basis ("counted" for a counting-lane View), on current verdicts.
@@ -336,6 +336,16 @@ def normalize_source_memory_sources(value: Any) -> tuple[str, ...]:
             f"source_memory_sources must hold 1-{MAX_SOURCE_MEMORY_SOURCES} distinct sources"
         )
     return tuple(cleaned)
+
+
+# This note identifies a completed episode search with no matches on the existing
+# backend response. Other empty outcomes (e.g. embedding unavailable) cannot
+# establish that search ran and must not trigger an empty-namespace diagnostic.
+RECALL_HISTORY_EMPTY_NOTE = (
+    "No embedded memories matched. Memories are embedded when "
+    "source-memory embedding is on; run scripts/backfill_episode_embeddings.py "
+    "for older memories."
+)
 
 
 @dataclass(frozen=True)

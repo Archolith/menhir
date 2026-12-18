@@ -15,6 +15,7 @@ from menhir.services.timeline_service import run_recall_timeline
 
 pytestmark = [pytest.mark.online]
 _INSTANT = "2026-12-15T00:00:00+00:00"
+_ASSERTION_INSTANT = "2025-11-01T00:00:00+00:00"
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -40,18 +41,24 @@ def _seed_timeline(store: Any, key: str) -> None:
     native = build_graph_backend(store).dialect.native
     instant = "$instant" if native else "datetime($instant)"
     store.execute("CREATE (:Entity {uuid: $id, name: $id, test_tag: $tag})", {"id": key, "tag": key})
+    for suffix, scope in (("default-subject", ""), ("team-subject", "Team")):
+        store.execute(
+            "CREATE (:Entity {uuid: $id, name: $id, group_id: $scope, test_tag: $tag})",
+            {"id": f"{key}-{suffix}", "tag": key, "scope": scope},
+        )
     for suffix, stamp, group in (("a", "default", ""), ("b", None, ""), ("c", "Team", "Team")):
         row = f"{key}-{suffix}"
         store.execute(
             f"""
-            MATCH (subject:Entity {{uuid: $subject}})
+            MATCH (subject:Entity {{uuid: $subject}}), (scoped:Entity {{uuid: $scoped}})
             CREATE (ep:Episodic {{uuid: $row, content: $row, test_tag: $tag,
                     group_id: $group, namespace: $stamp, valid_at: {instant}}})
             CREATE (:Episodic {{uuid: $receipt, resolved_episode_uuid: $row, test_tag: $tag,
                                group_id: $group, namespace: $stamp}})
-            CREATE (ep)-[:MENTIONS]->(subject), (ep)-[:MENTIONS]->(subject)
+            CREATE (ep)-[:MENTIONS]->(subject), (ep)-[:MENTIONS]->(scoped), (ep)-[:MENTIONS]->(scoped)
             """,
-            {"subject": key, "row": row, "receipt": f"receipt-{row}", "tag": key,
+            {"subject": key, "scoped": f"{key}-{'team' if group else 'default'}-subject",
+             "row": row, "receipt": f"receipt-{row}", "tag": key,
              "group": group, "stamp": stamp, "instant": _INSTANT},
         )
         facts = [("same", "" if suffix in ("a", "b") else "Team"),
@@ -73,19 +80,23 @@ def test_timeline_pages_and_facts_see_both_default_spellings(timeline_store, fix
     _seed_timeline(store, key)
     graph = build_graph_backend(store)
     ep_a, ep_b, ep_named = (f"{key}-{suffix}" for suffix in "abc")
-    page = graph.timeline_page(namespace="", subject_uuid=key, limit=1)
+    default_subject = f"{key}-default-subject"
+    page = graph.timeline_page(namespace="", subject_uuid=default_subject, limit=1)
     assert [row["uuid"] for row in page] == [ep_a]
     start = (page[0]["valid_at"], page[0]["created_at"], page[0]["uuid"])
     assert [row["uuid"] for row in graph.timeline_page(
-        namespace="default", subject_uuid=key, after=start, limit=2,
+        namespace="default", subject_uuid=default_subject, after=start, limit=2,
     )] == [ep_b]
     assert [row["uuid"] for row in graph.timeline_page(
         namespace=None, subject_uuid=key, limit=5,
     )] == [ep_a, ep_b, ep_named]
     assert [row["uuid"] for row in graph.timeline_page(
-        namespace="Team", subject_uuid=key, limit=5,
+        namespace="Team", subject_uuid=f"{key}-team-subject", limit=5,
     )] == [ep_named]
     assert graph.timeline_page(namespace="team", subject_uuid=key, limit=5) == []
+    assert graph.timeline_page(namespace="default", subject_uuid=key, limit=5) == []
+    assert graph.timeline_page(namespace="Team", subject_uuid=default_subject, limit=5) == []
+    assert graph.timeline_anchor(uuid=ep_a, namespace="default")["uuid"] == ep_a
     for scope in ("", "default", None):
         episode_ids = [ep_a, ep_b, ep_named] if scope is None else [ep_a, ep_b]
         facts = graph.timeline_facts(episode_uuids=episode_ids, namespace=scope)
@@ -94,30 +105,80 @@ def test_timeline_pages_and_facts_see_both_default_spellings(timeline_store, fix
         }
 
 
-def _seed_history(store: Any, key: str) -> None:
+
+@pytest.mark.asyncio
+async def test_timeline_visible_receipts_keep_historical_label_and_one_order_key(
+    timeline_store, fixture_id,
+) -> None:
+    store, key = timeline_store, fixture_id
+    native = build_graph_backend(store).dialect.native
+    instant = "$instant" if native else "datetime($instant)"
+    store.execute(
+        f"""
+        CREATE (s:Entity {{uuid:$tag, name:$tag, group_id:$tag, test_tag:$tag}})
+        WITH s
+        UNWIND $episode_ids AS ep_id
+        CREATE (e:Episodic {{uuid:ep_id, group_id:$tag, content:'synthetic note',
+                            valid_at:{instant}, test_tag:$tag}})
+        CREATE (e)-[:MENTIONS]->(s)
+        CREATE (:Episodic {{uuid:ep_id + '-receipt', group_id:$tag,
+                           resolved_episode_uuid:ep_id, test_tag:$tag}})
+        """,
+        {"tag": key, "instant": _INSTANT, "episode_ids": [f"{key}-a", f"{key}-b"]},
+    )
     store.execute(
         """
-        CREATE (v:Entity {uuid: $view, test_tag: $tag, view_kind: 'scalar_history',
-                          namespace: 'default', group_id: '', is_view: true, view_current: true,
-                          view_class: 'FACT', view_audience: 'RECALL', view_subject_uuid: $tag,
-                          episode_uuids: [$source]})
-        CREATE (a:TypedAssertion {assertion_id: 'a', test_tag: $tag, namespace: '',
-                                  value: 1, episode_uuid: $turn})
-        CREATE (b:TypedAssertion {assertion_id: 'b', test_tag: $tag, namespace: 'default', value: 2})
-        CREATE (c:TypedAssertion {assertion_id: 'c', test_tag: $tag, namespace: 'Team', value: 3})
-        CREATE (d:TypedAssertion {assertion_id: 'd', test_tag: $tag, value: 4})
-        CREATE (t:TurnEvidence {turn_id: $turn, test_tag: $tag, namespace: 'default',
-                                evidence_finalized: true})
-        CREATE (e:Episodic {uuid: $source, test_tag: $tag, group_id: ''})-[:ADMITTED_ON]->(t)
+        CREATE (:Episodic {uuid:$tag + '-receipt-history', namespace:$tag,
+                           resolved_episode_uuid:$tag + '-a', memory_retired:true, test_tag:$tag})
+        """,
+        {"tag": key},
+    )
+    service = SimpleNamespace(graph_adapter=MemoryGraphAdapter(neo4j=store))
+    first = await run_recall_timeline(
+        service, namespace=key, subject=key, window_from=_INSTANT, limit=1,
+    )
+    assert [(e.uuid, e.retired) for e in first.entries] == [(f"{key}-a", True)]
+    assert first.next_cursor is not None
+    second = await run_recall_timeline(
+        service, namespace=key, subject=key, cursor=first.next_cursor, limit=1,
+    )
+    assert [(e.uuid, e.retired) for e in second.entries] == [(f"{key}-b", False)]
+    assert second.next_cursor is None
+    anchored = await run_recall_timeline(
+        service, namespace=key, subject=key, around=f"{key}-receipt-history", limit=1,
+    )
+    assert [(e.uuid, e.is_anchor, e.retired) for e in anchored.entries] == [
+        (f"{key}-a", True, True),
+    ]
+
+
+def _seed_history(store: Any, key: str) -> None:
+    instant = "$instant" if build_graph_backend(store).dialect.native else "datetime($instant)"
+    store.execute(
+        f"""
+        CREATE (v:Entity {{uuid: $view, test_tag: $tag, view_kind: 'scalar_history',
+                           namespace: 'default', group_id: '', is_view: true, view_current: true,
+                           view_class: 'FACT', view_audience: 'RECALL', view_subject_uuid: $tag,
+                           episode_uuids: [$source]}})
+        CREATE (a:TypedAssertion {{assertion_id: 'a', test_tag: $tag, namespace: '',
+                                   value: 1, episode_uuid: $turn, valid_at: {instant}}})
+        CREATE (b:TypedAssertion {{assertion_id: 'b', test_tag: $tag, namespace: 'default',
+                                   value: 2, valid_at: {instant}}})
+        CREATE (c:TypedAssertion {{assertion_id: 'c', test_tag: $tag, namespace: 'Team',
+                                   value: 3, valid_at: {instant}}})
+        CREATE (d:TypedAssertion {{assertion_id: 'd', test_tag: $tag, value: 4, valid_at: {instant}}})
+        CREATE (t:TurnEvidence {{turn_id: $turn, test_tag: $tag, namespace: 'default',
+                                 evidence_finalized: true}})
+        CREATE (e:Episodic {{uuid: $source, test_tag: $tag, group_id: ''}})-[:ADMITTED_ON]->(t)
         CREATE (e)-[:MENTIONS]->(v)
-        CREATE (f:Episodic {uuid: $wrong, test_tag: $tag, group_id: 'Team'})-[:ADMITTED_ON]->(t)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 0}]->(a)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 1}]->(c)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 2}]->(d)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 3}]->(b)
+        CREATE (f:Episodic {{uuid: $wrong, test_tag: $tag, group_id: 'Team'}})-[:ADMITTED_ON]->(t)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 0}}]->(a)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 1}}]->(c)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 2}}]->(d)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 3}}]->(b)
         """,
         {"view": f"view-{key}", "tag": key, "turn": f"turn-{key}",
-         "source": f"source-{key}", "wrong": f"0-wrong-{key}"},
+         "source": f"source-{key}", "wrong": f"0-wrong-{key}", "instant": _ASSERTION_INSTANT},
     )
 
 
@@ -218,19 +279,21 @@ def test_history_legacy_episode_links_need_a_known_owner(
     timeline_store, fixture_id, namespace, stamp, legacy_group,
 ) -> None:
     store, key = timeline_store, fixture_id
+    instant = "$instant" if build_graph_backend(store).dialect.native else "datetime($instant)"
     store.execute(
-        """
-        CREATE (v:Entity {uuid:$tag, namespace:$stamp, test_tag:$tag})
-        CREATE (:Episodic {uuid:$same, group_id:$legacy_group, test_tag:$tag})
-        CREATE (:Episodic {uuid:$other, namespace:'Different', test_tag:$tag})
-        CREATE (:TurnEvidence {turn_id:$turn, namespace:'Different', test_tag:$tag})
+        f"""
+        CREATE (v:Entity {{uuid:$tag, namespace:$stamp, test_tag:$tag}})
+        CREATE (:Episodic {{uuid:$same, group_id:$legacy_group, test_tag:$tag}})
+        CREATE (:Episodic {{uuid:$other, namespace:'Different', test_tag:$tag}})
+        CREATE (:TurnEvidence {{turn_id:$turn, namespace:'Different', test_tag:$tag}})
         WITH v
         UNWIND $ids AS row
-        CREATE (a:TypedAssertion {assertion_id:row.id, episode_uuid:row.source,
-                                  namespace:$stamp, value:row.ordinal, test_tag:$tag})
-        CREATE (v)-[:HISTORY_ENTRY {operation:'absolute', ordinal:row.ordinal}]->(a)
+        CREATE (a:TypedAssertion {{assertion_id:row.id, episode_uuid:row.source,
+                                   namespace:$stamp, value:row.ordinal, test_tag:$tag,
+                                   valid_at: {instant}}})
+        CREATE (v)-[:HISTORY_ENTRY {{operation:'absolute', ordinal:row.ordinal}}]->(a)
         """,
-        {"tag": key, "stamp": stamp, "legacy_group": legacy_group,
+        {"tag": key, "stamp": stamp, "legacy_group": legacy_group, "instant": _ASSERTION_INSTANT,
          "same": f"{key}-episode", "other": f"{key}-other", "turn": f"{key}-turn",
          "ids": [
             {"id": f"{key}-{ordinal}", "ordinal": ordinal, "source": f"{key}-{suffix}"}
@@ -240,8 +303,8 @@ def test_history_legacy_episode_links_need_a_known_owner(
     views = build_graph_backend(store).views()
     for scope in (namespace, None):
         page = views.list_scalar_history_entries(view_uuid=key, namespace=scope, limit=4)
-        assert page["total"] == 4 and page["next_offset"] is None
+        assert page["total"] == 1 and page["next_offset"] is None
         assert [(r["ordinal"], r["source_episode_uuid"], r["turn_id"]) for r in page["entries"]] == [
-            (0, f"{key}-episode", ""), (1, "", ""), (2, "", ""), (3, "", ""),
+            (0, f"{key}-episode", ""),
         ]
-        assert [r["episode_uuid"] for r in page["entries"]] == [f"{key}-episode", "", "", ""]
+        assert [r["episode_uuid"] for r in page["entries"]] == [f"{key}-episode"]
