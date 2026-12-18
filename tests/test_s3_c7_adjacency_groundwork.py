@@ -11,6 +11,9 @@ from tests.test_scalar_history_recall import _build_svc, _setup_search_and_metad
 
 pytestmark = pytest.mark.unit
 
+# Raised through a name so traceback source lines (now logged) never contain the marker text.
+MARKER = "private-fixture-marker"
+
 
 def _row(source="a", target="b", weight=1.0, edge_uuid="e"):
     return dict(source=source, target=target, weight=weight, edge_uuid=edge_uuid)
@@ -25,13 +28,13 @@ def _support(**adapter_methods):
 
 @pytest.mark.asyncio
 async def test_malformed_rows_do_not_abort_valid_adjacency(caplog):
-    adapter_rows = [None, ["private-fixture-marker"], _row(target=4), {}, _row()]
+    adapter_rows = [None, [MARKER], _row(target=4), {}, _row()]
     service = _support(fetch_adjacency_pairs=lambda *_: adapter_rows)
     scores, edges = await service._compute_adjacency(["a", "b"], None)
     assert scores == {"a": 1.0, "b": 1.0}
     assert edges == {("a", "b"): ["e"]}
-    assert "malformed adjacency rows (count=4)" in caplog.text
-    assert "private-fixture-marker" not in caplog.text
+    assert "malformed adjacency rows (count=4 missing_endpoint=2 not_a_row=2)" in caplog.text
+    assert MARKER not in caplog.text
 
 
 @pytest.mark.parametrize("rows", [None, {}, "not a row collection"])
@@ -79,19 +82,19 @@ async def test_recall_update_steps_are_independent_and_pending_is_not_written(fa
     def touch(ids):
         calls.append(("touch", ids))
         if failing == "touch":
-            raise RuntimeError("private-fixture-marker")
+            raise RuntimeError(MARKER)
         return len(ids)
 
     def edge(ids):
         calls.append(("edge", ids))
         if failing == "edge":
-            raise RuntimeError("private-fixture-marker")
+            raise RuntimeError(MARKER)
         return len(ids)
 
     def rehydrate(uuid):
         calls.append(("rehydrate", uuid))
         if failing == "rehydrate" and uuid == "a":
-            raise RuntimeError("private-fixture-marker")
+            raise RuntimeError(MARKER)
 
     service = _support(touch_retrieved_nodes=touch, increment_edge_weights=edge)
     service.lifecycle_service = object()
@@ -104,7 +107,8 @@ async def test_recall_update_steps_are_independent_and_pending_is_not_written(fa
     assert await service._post_recall_updates(results, metadata, edges) == (0 if failing == "touch" else 2)
     assert calls == [("touch", ["a", "b"]), ("edge", ["kept"]), ("rehydrate", "a"), ("rehydrate", "b")]
     assert "RuntimeError" in caplog.text
-    assert "private-fixture-marker" not in caplog.text
+    assert "Traceback" in caplog.text
+    assert MARKER not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -163,3 +167,40 @@ async def test_public_recall_reports_successful_touches_if_edge_reinforcement_fa
     assert {row.uuid for row in result.results} == {"entity-1", "entity-2"}
     assert result.nodes_touched == stub_memory_graph_adapter.touch_count == 2
     assert edge_calls == [["edge"]]
+
+
+@pytest.mark.asyncio
+async def test_skip_reasons_are_counted_without_row_data(caplog):
+    rows = [_row("a", "a", 1.0, "loop"), _row(weight=-1), _row(weight=MARKER), _row()]
+    service = _support(fetch_adjacency_pairs=lambda *_: rows)
+    await service._compute_adjacency(["a", "b"], None)
+    assert "(count=3 bad_weight=2 self_loop=1)" in caplog.text
+    assert MARKER not in caplog.text
+
+
+class _DriverError(Exception):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
+@pytest.mark.parametrize(("code", "logged"), [
+    ("Neo.TransientError.Transaction.DeadlockDetected", "code=Neo.TransientError.Transaction.DeadlockDetected"),
+    (MARKER, "code=None"),
+    (42, "code=None"),
+])
+@pytest.mark.asyncio
+async def test_write_failure_log_keeps_stack_and_status_code_but_not_messages(code, logged, caplog):
+    def touch(_):
+        try:
+            raise OSError(MARKER)
+        except OSError as cause:
+            raise _DriverError(MARKER, code) from cause
+
+    service = _support(touch_retrieved_nodes=touch)
+    results = [SimpleNamespace(uuid="a", memory_type="SEMANTIC")]
+    assert await service._post_recall_updates(results, {}, {}) == 0
+    assert logged in caplog.text
+    assert "Traceback" in caplog.text and "in touch" in caplog.text
+    assert "_DriverError <- OSError" in caplog.text
+    assert MARKER not in caplog.text

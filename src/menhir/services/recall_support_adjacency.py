@@ -9,9 +9,12 @@ from menhir.domain.temporal import RecallTemporalContext
 
 import asyncio
 import math
+import re
+from collections import Counter
 from collections.abc import Callable, Mapping
 from typing import Any
 from menhir.domain.models import FreshnessState
+from menhir.domain.query_privacy import withheld_exc_info
 from menhir.domain.recall import ScoredMemory
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.retrieval_trace_models import AssertionShadowRow, AssertionShadowTrace
@@ -19,28 +22,42 @@ from menhir.services.recall_policies import _oracle_similarity
 from menhir.services.recall_support_core import logger
 
 
-def _parse_adjacency_row(row: object) -> tuple[str, str, float, str | None] | None:
+# Neo4j status codes (``Neo.<Classification>.<Category>.<Title>``) are fixed strings that
+# name the failure class and never carry graph data, so they are safe to log.
+_NEO4J_STATUS_CODE = re.compile(r"Neo(\.[A-Za-z]+){3}")
+
+
+def _safe_error_code(exc: BaseException) -> str | None:
+    """Return the exception's Neo4j status code, or None when it has no recognisable one."""
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) and _NEO4J_STATUS_CODE.fullmatch(code) else None
+
+
+def _parse_adjacency_row(row: object) -> tuple[str, str, float, str | None] | str:
+    """Return a parsed row, or a data-free reason code naming why the row was skipped."""
     if not isinstance(row, Mapping):
-        return None
+        return "not_a_row"
     source, target = row.get("source"), row.get("target")
     if not isinstance(source, str) or not isinstance(target, str):
-        return None
+        return "missing_endpoint"
     source, target = source.strip(), target.strip()
+    if not source or not target:
+        return "missing_endpoint"
     # The graph producer excludes self-loops. Defend that contract at this boundary.
-    if not source or not target or source == target:
-        return None
+    if source == target:
+        return "self_loop"
     raw_weight = row.get("weight")
     if isinstance(raw_weight, bool) or (
         raw_weight is not None and not isinstance(raw_weight, (int, float, str))
     ):
-        return None
+        return "bad_weight"
     try:
         # An absent graph weight means the default positive weight, not zero.
         weight = 1.0 if raw_weight is None else float(raw_weight)
     except (ValueError, OverflowError):
-        return None
+        return "bad_weight"
     if not math.isfinite(weight) or weight <= 0:
-        return None
+        return "bad_weight"
     edge_uuid = row.get("edge_uuid")
     # Legacy edges without a durable ID still rank; they cannot be reinforced.
     indexed_uuid = edge_uuid if isinstance(edge_uuid, str) and edge_uuid.strip() else None
@@ -79,12 +96,13 @@ async def _try_reinforcement_step(
     try:
         return await asyncio.to_thread(callback, uuids)
     except Exception as exc:
+        # Stack frames and exception class names only: messages can echo graph data.
         logger.warning(
-            "Recall %s failed for %d identifiers (%s); returning results unchanged",
-            operation, len(uuids), type(exc).__name__,
+            "Recall %s failed for %d identifiers (%s, code=%s); returning results unchanged",
+            operation, len(uuids), type(exc).__name__, _safe_error_code(exc),
+            exc_info=withheld_exc_info(exc),
         )
         return 0
-
 
 
 class RecallAdjacencyMixin:
@@ -131,12 +149,12 @@ class RecallAdjacencyMixin:
             return {}, {}
 
         rows = []
-        malformed_count = 0
+        skipped: Counter[str] = Counter()
         edge_index: dict[tuple[str, str], list[str]] = {}
         for raw_row in adjacency_rows:
             row = _parse_adjacency_row(raw_row)
-            if row is None:
-                malformed_count += 1
+            if isinstance(row, str):
+                skipped[row] += 1
                 continue
             source, target, _, edge_uuid = row
             rows.append(row)
@@ -144,8 +162,12 @@ class RecallAdjacencyMixin:
                 pair = (min(source, target), max(source, target))
                 edge_index.setdefault(pair, []).append(edge_uuid)
 
-        if malformed_count:
-            logger.warning("Recall skipped malformed adjacency rows (count=%d)", malformed_count)
+        if skipped:
+            logger.warning(
+                "Recall skipped malformed adjacency rows (count=%d %s)",
+                skipped.total(),
+                " ".join(f"{reason}={n}" for reason, n in sorted(skipped.items())),
+            )
         eligible = set(eligible_uuids)
         adjacency_map = _sum_adjacency(rows, eligible)
         max_adj = max(adjacency_map.values(), default=0.0)
@@ -192,8 +214,9 @@ class RecallAdjacencyMixin:
                         self._schedule_rehydration(result.uuid)
                     except Exception as exc:
                         logger.warning(
-                            "Recall rehydration scheduling failed (%s); continuing",
-                            type(exc).__name__,
+                            "Recall rehydration scheduling failed (%s, code=%s); continuing",
+                            type(exc).__name__, _safe_error_code(exc),
+                            exc_info=withheld_exc_info(exc),
                         )
 
         return nodes_touched
