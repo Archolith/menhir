@@ -24,6 +24,7 @@ Menhir architecture decisions and proposals, in sequence:
 | [0018](0018-erasure-fences-every-writer.md) | Accepted retrospectively | An erase seals a per-namespace fence that every writer of memory text checks in its own transaction; a lint keeps writers registered. |
 | [0019](0019-shared-facts-re-derived-after-erase.md) | Accepted retrospectively | Facts other memories support survive an erase, hidden until re-derived from the remaining sources; unknown provenance is reported. |
 | [0020](0020-erasure-keeps-no-copy.md) | Accepted retrospectively | The erase record holds ids only; sidecar content is blanked, compacted out of the file and blocked from being written back. |
+| [0021](0021-one-logical-default-silo.md) | Accepted; staged, not cut over | The default silo keeps the logical name `default` and moves to one stored spelling, an explicit empty string; public input is unchanged. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
