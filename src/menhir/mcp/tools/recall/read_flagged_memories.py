@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.domain.structural_memory import is_structural_memory_row
 from menhir.mcp.formatters import (
     _flagged_pin_counts,
@@ -11,9 +10,10 @@ from menhir.mcp.formatters import (
     _workspace_pin_fields,
     session_start_warning_lines,
 )
-from menhir.mcp.lifecycle import _remember_flagged_bootstrap_read
+from menhir.mcp.lifecycle import _remember_flagged_bootstrap_read, bootstrap_selection_key
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 
 async def read_flagged_memories(
@@ -45,7 +45,7 @@ class ReadFlaggedMemoriesTool(BaseJsonTool):
     required_tier = "readonly"
     title = "Read Flagged Memories"
     oauth_scopes = ("menhir:read",)
-    # Not purely read-only: this endpoint records a durable bootstrap receipt
+    # Not purely read-only: this endpoint records a process-local bootstrap receipt
     # (_remember_flagged_bootstrap_read) that gates recall_context_memories.
     read_only_hint = False
     destructive_hint = False
@@ -76,13 +76,15 @@ class ReadFlaggedMemoriesTool(BaseJsonTool):
         counts that workspace's own pins (null if it could not be counted), and
         workspace_notice explains a count of zero.
         """
-        backend = self.get_backend()
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise McpToolRefusal("limit must be an integer from 1 to 50")
         normalized_reader_id = _normalize_reader_id(reader_id)
         # CF-238: normalized once here so the record side and `recall_context_memories`
         # derive the receipt key from byte-identical values.
         ws = workspace.strip() or None
         ns = namespace.strip() or None
-        selection_key, _ = bootstrap_selection(ws)
+        selection_key = bootstrap_selection_key(ws)
+        backend = self.get_backend()
         rows = await backend.fetch_flagged_memories(
             limit=limit, workspace=ws, namespace=ns
         )

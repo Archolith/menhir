@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.domain.temporal import InvalidTemporalCutoff
-from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.domain.structural_memory import is_structural_memory_row
 from menhir.mcp.formatters import (
     _compact_memory_item,
     _normalize_reader_id,
     session_start_warning_lines,
 )
-from menhir.mcp.lifecycle import _has_recent_flagged_bootstrap_read
+from menhir.mcp.lifecycle import _has_recent_flagged_bootstrap_read, bootstrap_selection_key
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.namespace_note import namespace_note
@@ -83,7 +82,6 @@ class RecallContextMemoriesTool(BaseJsonTool):
     ) -> str:
         """Read non-flagged startup context memories (recent + relevant)."""
         normalized_reader_id = _normalize_reader_id(reader_id)
-        backend = self.get_backend()
         # CF-238: this folded the namespace into the workspace and then computed the version
         # with NO namespace, while `read_flagged_memories` keys on the raw workspace and
         # versions WITH the namespace. Both halves of the comparison diverged, so a pinned
@@ -91,7 +89,8 @@ class RecallContextMemoriesTool(BaseJsonTool):
         # values are kept separate and passed identically on both sides.
         ws = workspace.strip() or None
         ns = namespace.strip() or None
-        selection_key, _ = bootstrap_selection(ws)
+        selection_key = bootstrap_selection_key(ws)
+        backend = self.get_backend()
         flagged_version = await backend.fetch_flagged_memory_bootstrap_version(
             workspace=ws, namespace=ns
         )
