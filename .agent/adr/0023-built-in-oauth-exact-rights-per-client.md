@@ -54,7 +54,7 @@ records where the access boundary is instead: the verified client and its exact 
 6. **Restrictions need a verified identity.** Owner decision 2026-11-15: if per-client
    restrictions (`MENHIR_CLIENT_NAMESPACES` / `MENHIR_CLIENT_TOOLS`) are configured while the
    server is keyless, it refuses to start with a fix-it message, because a keyless client name
-   is self-declared ("Labels are cooperative", `api/auth_dispatch.py`).
+   is self-declared ("Labels are cooperative", `api/auth_dispatch.py`). Not yet built (#1446).
 7. **Local stdio is the owner.** The stdio bridge binds operator tier explicitly; its real
    boundary is filesystem access to the stores (§6). Keyless local agents see a reduced tool
    profile by default (#439).
@@ -89,8 +89,9 @@ Rejected 2026-11-15: a warning leaves a restriction that looks enforced but is n
 
 ## Open owner decisions
 
-- The keyless-restriction refusal (item 6) is recorded as decided. This review did not find the
-  startup check in the code at `2f852f81`; whether it has shipped should be confirmed.
+- The keyless-restriction refusal (item 6) is decided (first comment on #637) but not built.
+  At `2f852f81` a keyless server starts with restrictions set, and the CF-32 identity refusal
+  skips keyless requests, so pins and allowlists there are labels only. Tracked in #1446.
 
 ## Evidence in the repository
 
