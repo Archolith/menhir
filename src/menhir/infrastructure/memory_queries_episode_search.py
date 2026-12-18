@@ -21,7 +21,7 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.base.graph_reads import entity_not_tombstoned_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import episode_erasure_filter_cypher
 from menhir.infrastructure.vector_indexes import EPISODIC_CONTENT_EMBEDDING
 from menhir.infrastructure.cypher import (
@@ -170,9 +170,10 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         subject_uuid: str | None,
         resolved_only: bool,
         include_retired: bool,
-        native: bool,
+        dialect: CypherDialect,
     ) -> tuple[str, str]:
         """Build the post-match fence and optional joins shared by scan and ANN hydration."""
+        native = dialect.native
         evidence_lookup = episode_erasure_filter_cypher("n")
         if native:
             evidence_lookup += (
@@ -263,7 +264,8 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         )
         evidence_lookup, retired_label = self._episode_embedding_join_filters(
             where=where, params=params, namespace=namespace, subject_uuid=subject_uuid,
-            resolved_only=resolved_only, include_retired=include_retired, native=native,
+            resolved_only=resolved_only, include_retired=include_retired,
+            dialect=FALKOR if native else NEO4J,
         )
         tail = f"""
             {evidence_lookup}
