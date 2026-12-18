@@ -31,6 +31,12 @@ behavior, not graph selection or deployment usage.
 | [Claude Code, Codex and OpenCode TurnEvidence producers](../../scripts/hooks/menhir_turn_evidence_common.py) | A missing or blank `MENHIR_TURN_NAMESPACE` falls back to the working-directory basename, or to literal `default` when no basename is available. | The shared producer always includes `namespace` in its `/api/turn-evidence` JSON body. Nonblank overrides are trimmed; no omitted, null or blank namespace is generated from these paths. | Source trace of the common producer and synthetic [Codex](../../tests/test_codex_turn_evidence.py) and [OpenCode](../../tests/test_opencode_turn_evidence.py) hook tests. This is separate from the CLI context hook and does not describe the hosts’ MCP clients. |
 | [Explorer Recall Lab UI](../../src/menhir/explorer/static/recall-lab.js) | The textbox starts blank; whitespace is trimmed and sent as JSON null. | Typing literal `default` sends `default`. The [lab request model](../../src/menhir/explorer/recall_lab.py) independently normalizes empty/whitespace to `None`. | Source trace only; no browser or deployed lab service exercised. |
 
+Since [#1428](https://github.com/Archolith/menhir/pull/1428), an unpinned server answers
+`POST /api/bootstrap/context` with 409 when `namespace` is set only in the body and the
+`X-Menhir-Namespace` header (or server pin) used for `GET /api/bootstrap/flagged` differs. The Bench
+revision above sends the namespace only in the body, so its bootstrap-hygiene run needs to send the
+matching header on both calls.
+
 ## Generated and external clients
 
 - The named REST OpenAPI components tested for recall, context, and timeline

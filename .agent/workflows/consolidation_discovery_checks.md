@@ -71,10 +71,12 @@ can also create missing `CountingFlagState` rows; it is not read-only.
 The counted-View subject sweep uses an exact View `group_id` separately from
 its scoped assertion arm.
 
-**Decision pending:** Before altering scheduled membership, choose one
-shared scheduling boundary that emits at most one logical target per silo (preserving an omitted override
-versus an explicit empty list). Verify it across discovery sources and both
-backends while retaining the existing lock key. Reconcile parallel cursor or
+**Decided (#1420):** The shared scheduling boundary is `plan_counting_targets` in
+[domain/counting_targets.py](../../src/menhir/domain/counting_targets.py). It emits at most
+one logical target per silo under the existing `default` lock key and keeps an omitted
+override distinct from an explicit empty list. It is not wired into the counting runner yet.
+Before altering scheduled membership, verify it across discovery sources and both
+backends. Reconcile parallel cursor or
 flag state and the independent counter watermark before changing storage or
 lease identity. Validate paging and owned results on disposable Neo4j and
 Falkor before rollout. Startup pins, pending episodes, timeline, entity merge

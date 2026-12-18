@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -172,6 +172,64 @@ def namespace_spellings(namespace: str | None) -> list[str] | None:
     if namespace in (DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID):
         return [DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID]
     return [namespace]
+
+
+class TurnEvidenceKeyFormat(Enum):
+    """A historical key-format cohort established by the caller, not inferred here."""
+
+    PRE_NAMESPACE_SCOPING = "pre-namespace-scoping"
+    NAMESPACE_SCOPED = "namespace-scoped"
+
+
+class TurnEvidenceSeedUnavailable(Enum):
+    """Why no historical namespace seed candidates can be provided."""
+
+    UNVERIFIED = "unverified"
+    UNSUPPORTED = "unsupported"
+
+
+# Frozen seed strings for the scoped identity format, not live scope/stamp bindings.
+_TURN_EVIDENCE_DEFAULT_SEEDS = frozenset(("", "default"))
+
+
+def turn_evidence_historical_namespace_seeds(
+    *,
+    key_format: TurnEvidenceKeyFormat | None,
+    verified_logical_namespace: str | None,
+    repository_namespace: str | None,
+    repository_namespace_verified: bool,
+) -> frozenset[str] | TurnEvidenceSeedUnavailable:
+    """Return unordered namespace seed candidates for the scoped TurnEvidence format.
+
+    The caller supplies trusted evidence of the format, concrete logical silo
+    and original repository argument. A verified null argument means an omitted
+    or explicitly null namespace; an unverified argument is never an omission.
+    A null logical silo provides no concrete scope. This slice only accepts
+    plain strings for exact ordinary named silos and the documented default
+    seeds; it does not coerce values or call comparison methods on text wrappers.
+    No candidate identifies a row, implies a lookup order or sets a write seed.
+    """
+    if (
+        key_format is None or verified_logical_namespace is None
+        or repository_namespace_verified is not True
+    ):
+        return TurnEvidenceSeedUnavailable.UNVERIFIED
+    if (
+        key_format is not TurnEvidenceKeyFormat.NAMESPACE_SCOPED
+        or type(verified_logical_namespace) is not str
+    ):
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if repository_namespace is not None and type(repository_namespace) is not str:
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if verified_logical_namespace == DEFAULT_NAMESPACE:
+        if repository_namespace is None or repository_namespace in _TURN_EVIDENCE_DEFAULT_SEEDS:
+            return _TURN_EVIDENCE_DEFAULT_SEEDS
+    elif (
+        repository_namespace == verified_logical_namespace
+        and _GROUP_ID_SAFE_PATTERN.fullmatch(verified_logical_namespace)
+    ):
+        return frozenset((verified_logical_namespace,))
+    return TurnEvidenceSeedUnavailable.UNSUPPORTED
 
 
 #: Watermark key for :TurnEvidence stored with no namespace (pre-#170 writes). Contains NUL, so
@@ -386,6 +444,34 @@ def namespace_to_group_ids(namespace: str | None) -> list[str] | None:
     if namespace == DEFAULT_NAMESPACE:
         return [_GRAPHITI_DEFAULT_GROUP_ID]
     return [namespace]
+
+
+def edge_create_scope_params(namespace: str | None) -> dict[str, str | list[str]]:
+    """Bind an explicitly supplied, valid write scope; missing is never the default."""
+    if namespace is None or not isinstance(namespace, str) or namespace_group_id_error(namespace):
+        return {"edge_write_namespace": "", "edge_write_namespaces": []}
+    return {
+        "edge_write_namespace": stamped_namespace(namespace),
+        "edge_write_namespaces": namespace_spellings(namespace) or [],
+    }
+
+
+def edge_create_namespace_cypher(*participants: str) -> str:
+    """Stamp a new edge only when every participant agrees with the explicit operation scope.
+
+    A missing stamp can be backed by a stored group, not by a double-NULL default.
+    When both fields exist, both must be in scope to rule out conflicting ownership.
+    This expression belongs on CREATE, never on a retry/upsert over a pre-existing edge.
+    """
+    if not participants or any(not v.isidentifier() for v in participants):
+        raise ValueError("edge scope requires one or more Cypher variable names")
+    check = " AND ".join(
+        f"({v}.namespace IS NOT NULL OR {v}.group_id IS NOT NULL) "
+        f"AND ({v}.namespace IS NULL OR {v}.namespace IN $edge_write_namespaces) "
+        f"AND ({v}.group_id IS NULL OR {v}.group_id IN $edge_write_namespaces)"
+        for v in participants
+    )
+    return f"CASE WHEN {check} THEN $edge_write_namespace ELSE null END"
 
 
 def namespace_group_id_error(namespace: str | None) -> str | None:

@@ -210,3 +210,19 @@ def test_current_lookup_projects_independent_stored_scope_fields():
     assert view["namespace"] == projected_memory_scope(view) == "default"
     assert projected_memory_scope({}) is None
     assert set(params["tenant_namespaces"]) == {"", "default"}
+
+
+def test_retired_view_source_does_not_switch_off_the_whole_view():
+    """Retiring one of a View's sources leaves it eligible; erased or quarantined sources do not."""
+    from menhir.infrastructure.scalar_read_guards import (
+        scalar_episode_visible,
+        scalar_view_sources_check,
+    )
+
+    check = scalar_view_sources_check("n")
+    assert "src.memory_retired" not in check
+    assert "_r6_source_marker IS NOT NULL" in check
+    assert "src.evidence_quarantined" in check
+    assert "coalesce(src.scope, 'PERSISTENT') <> 'CANDIDATE'" in check
+    # Drill-down rows still leave out contributions from a retired source.
+    assert "ep.memory_retired" in scalar_episode_visible("ep")

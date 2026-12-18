@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 
 from tests._temp_cleanup import close_test_log_handlers, remove_test_dir
 from menhir.domain.models import FreshnessState, NodeScope, ProcessingState
+from menhir.domain.namespace import namespace_spellings
+from menhir.services.embedding_identity import LEGACY_EMBEDDING_MODELS
 from menhir.infrastructure import LLMAdapter, PhaseOneSchemaResult, PolicyStampResult
 from menhir.infrastructure import operation_owner as _operation_owner
 from menhir.infrastructure.memory_graph_adapter import is_context_window_error_text
@@ -670,12 +673,40 @@ class StubMemoryGraphAdapter:
         *,
         limit: int = 10,
         namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Sequence[str] | None = None,
         include_retired: bool = False,
     ) -> list[dict[str, object]]:
-        self.episode_embedding_calls.append(
-            {"query_vector": query_vector, "limit": limit, "namespace": namespace}
-        )
-        return self.episode_embedding_results
+        self.episode_embedding_calls.append({
+            "query_vector": query_vector,
+            "limit": limit,
+            "namespace": namespace,
+            "model": model,
+            "subject_uuid": subject_uuid,
+            "resolved_only": resolved_only,
+            "sources": sources,
+            "include_retired": include_retired,
+        })
+        scope = namespace_spellings(namespace)
+        allowed_models = (model, *LEGACY_EMBEDDING_MODELS)
+        # Fixture rows start in graph relevance order. Model only the declared
+        # result filters, not the backend's graph joins or erasure guarantees.
+        rows = [
+            row for row in self.episode_embedding_results
+            if (scope is None or (
+                row.get("namespace") if row.get("namespace") is not None else row.get("group_id")
+            ) in scope)
+            and (include_retired or not row.get("memory_retired"))
+            and (model is None or row.get("content_embedding_model") in allowed_models)
+            and (sources is None or row.get("source") in sources)
+            and (not resolved_only or bool(row.get("resolved_episode_uuid")))
+            and (subject_uuid is None or (
+                bool(row.get("resolved_episode_uuid")) and row.get("subject_uuid") == subject_uuid
+            ))
+        ]
+        return rows[:max(1, min(limit, 50))]
 
     def episode_has_content_embedding(self, episode_uuid: str) -> bool:
         return episode_uuid in self.episode_embeddings_written
@@ -701,7 +732,9 @@ class StubMemoryGraphAdapter:
     ) -> list[dict[str, object]]:
         return self.temporal_fact_rows
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         return self.candidate_provenance_rows
 
     def fetch_result_provenance(self, uuids: list[str], namespace=None) -> list[dict[str, object]]:

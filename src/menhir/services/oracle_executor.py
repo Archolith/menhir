@@ -182,10 +182,12 @@ class OracleExecutor:
         of which task finished first."""
         if not candidates:
             return {}
-        if self.prefetch is not None:
-            candidates = await self.prefetch(query, _unique_candidates(candidates))
-
         candidates = _unique_candidates(candidates)
+        if self.prefetch is not None:
+            requested = {c.id for c in candidates}
+            enriched = await self.prefetch(query, candidates)
+            # Prefetch enriches or drops requested rows; it cannot add new candidates.
+            candidates = _unique_candidates([c for c in enriched if c.id in requested])
         if not candidates:
             return {}
 

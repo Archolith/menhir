@@ -137,6 +137,8 @@ class CorrelationService(CorrelationChecksMixin):
         source_uuid: str,
         target_uuid: str,
         rrf_score: float,
+        *,
+        write_namespace: str | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
         """Classify one entity pair, execute the routed action, and return the result.
 
@@ -182,9 +184,10 @@ class CorrelationService(CorrelationChecksMixin):
             return "none", {"reason": "below_similarity_floor"}
 
         if action == "related":
+            write_scope = {} if write_namespace is None else {"write_namespace": write_namespace}
             created = await asyncio.to_thread(
                 self._repo.create_related_to_edge,
-                source_uuid, target_uuid, similarity=similarity,
+                source_uuid, target_uuid, similarity=similarity, **write_scope,
             )
             if created:
                 logger.info(

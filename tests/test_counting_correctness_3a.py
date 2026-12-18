@@ -640,7 +640,9 @@ def _counted_view_meta(uuid="counted-view-1"):
         "content": "gym visits: 5 (counted)", "summary": None,
         "last_accessed": datetime.now(timezone.utc), "edge_count": 1,
         "freshness": "ACTIVE", "user_flagged": False,
-        "view_kind": "scalar_state", "view_current": True, "scalar_basis": "counted",
+        "is_view": True, "view_kind": "scalar_state", "view_class": "FACT",
+        "view_audience": "RECALL", "view_current": True, "retired": False,
+        "view_provenance_live": True, "scalar_basis": "counted",
     }
 
 
@@ -671,7 +673,8 @@ async def test_counted_scalar_state_view_is_recalled_only_when_counting_enabled(
     _seed_pool(stub_graphiti_client, stub_memory_graph_adapter)
     svc = RecallService(
         graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(), counting_enabled=counting_enabled)
+        scoring_service=ScoringService(), scalar_view_authority_enabled=True,
+        counting_enabled=counting_enabled)
     res = await svc.recall("how many times did I go to the gym")
     uuids = [r.uuid for r in res.results]
     assert ("counted-view-1" in uuids) is expected

@@ -12,7 +12,10 @@ signals produced by Oracles) and returns a WardenVerdict. It does NOT score (Ora
 does NOT write (Mutator). The concrete wardens wrap the policies already built as pure
 functions:
 
-    ExhaustionWarden  <- exhaustion.exhaustion_decision (unproductive loop -> attenuate/refuse)
+    ExhaustionWarden       <- exhaustion.exhaustion_decision
+    ScopeWarden            <- candidate identity scope
+    OracleAdmissionWarden  <- temporal and oracle evidence
+    ContradictionWarden    <- recorded and oracle conflict evidence
 
 Multiple wardens compose through WardenChain (most-restrictive-wins), the way Oracles
 compose through a combiner.
@@ -27,7 +30,12 @@ from enum import Enum
 from typing import Protocol, runtime_checkable
 
 from menhir.domain.belief import QueryIntent
-from menhir.domain.exhaustion import ExhaustionDecision, RetrievalStats, exhaustion_decision
+from menhir.domain.exhaustion import (
+    DEFAULT_EXHAUSTION_ATTENUATION,
+    ExhaustionDecision,
+    RetrievalStats,
+    exhaustion_decision,
+)
 from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleResult, OracleTarget
 from menhir.domain.scope import MemoryScope, scope_conflict
 from menhir.domain.temporal import TemporalRole
@@ -91,7 +99,7 @@ class ExhaustionWarden:
     """Guards against unproductive retrieval loops (session-local exhaustion)."""
 
     name: str = "exhaustion"
-    attenuation: float = 0.4
+    attenuation: float = DEFAULT_EXHAUSTION_ATTENUATION
 
     def evaluate(self, ctx: WardenContext) -> WardenVerdict:
         stats = ctx.retrieval_stats
@@ -278,10 +286,14 @@ class WardenChain:
     """Run several wardens over a candidate; the most restrictive verdict wins.
 
     Mirrors the oracle combiner but for decisions, not scores: REFUSE beats ATTENUATE
-    beats FLAG beats ADMIT. ATTENUATE factors multiply across wardens. The contributing
-    verdicts are kept for explainability."""
+    beats FLAG beats ADMIT. ATTENUATE factors multiply across wardens without erasing
+    the first qualifier in a tied decision class. The summary contains warden names and
+    decisions, not extension-supplied reason text."""
 
     wardens: list[Warden] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.wardens = list(self.wardens)
 
     def evaluate(self, ctx: WardenContext) -> WardenVerdict:
         verdicts = [w.evaluate(ctx) for w in self.wardens]
@@ -292,7 +304,10 @@ class WardenChain:
         for v in verdicts:
             factor *= v.factor
         reason = "; ".join(f"{v.warden}:{v.decision.value}" for v in verdicts)
+        label = winner.label
+        if winner.decision is WardenDecision.ATTENUATE and label is None:
+            label = next((v.label for v in verdicts if v.decision is WardenDecision.FLAG and v.label is not None), None)
         return WardenVerdict(
             decision=winner.decision, warden="chain", reason=reason,
-            label=winner.label, factor=round(factor, 6),
+            label=label, factor=round(factor, 6),
         )

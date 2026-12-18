@@ -44,7 +44,7 @@ _SVM = "ScalarViewRepositoryMixin."
 #: (module, enclosing function, target) -> classification.
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
-    (_ELP, "EpisodeProcessingMixin.fetch_episode_processing", VISIBILITY): "DEFAULT",
+    (_ELP, "EpisodeProcessingMixin._fetch_episode_processing_rows", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_twin_exclusion_cypher", VISIBILITY): "DEFAULT",
     (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
@@ -71,7 +71,6 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_ELC, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
-    (_TL, _TLM + "_timeline_anchor_neo4j", VISIBILITY): "HISTORICAL",
     (_I + "neo4j_backend/pending_reads.py", "PendingReadMixin.resolve_timeline_subject", VISIBILITY): "HISTORICAL",
     ("services/recall_pipeline_history.py", "run_recall_history", SEARCH): "HISTORICAL",
     ("services/timeline_service.py", "run_recall_timeline", SEARCH): "HISTORICAL",

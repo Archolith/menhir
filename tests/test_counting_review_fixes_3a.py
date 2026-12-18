@@ -267,13 +267,15 @@ async def test_generic_candidate_history_view_with_occurrences_hidden_when_count
         "type": "SEMANTIC", "content": "history content", "summary": None,
         "last_accessed": __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
         "edge_count": 1, "freshness": "ACTIVE", "user_flagged": False,
-        "view_kind": "scalar_history", "view_current": True,
+        "is_view": True, "view_kind": "scalar_history", "view_class": "FACT",
+        "view_audience": "RECALL", "view_current": True, "retired": False,
+        "view_provenance_live": True,
         "sh_op_counts": json.dumps({"delta": 1, "occurrence": 2}, sort_keys=True),
     })
     svc = RecallService(
         graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(), scalar_history_enabled=True,
-        counting_enabled=counting_enabled)
+        scoring_service=ScoringService(), scalar_view_authority_enabled=True,
+        scalar_history_enabled=True, counting_enabled=counting_enabled)
     res = await svc.recall("postcards")
     assert ("history-view-1" in [r.uuid for r in res.results]) is counting_enabled
 

@@ -9,6 +9,7 @@ import hashlib
 import logging
 import re
 
+from menhir.domain.namespace import edge_create_namespace_cypher
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import (
@@ -111,6 +112,7 @@ def bridge_cypher(
     removed: str = "n",
     neighbor_filters: tuple[str, ...] = (),
     pair_filters: tuple[str, ...] = (),
+    has_write_scope: bool = False,
 ) -> str:
     """Cypher block that bridges the neighbours of the bound node ``removed``.
 
@@ -130,6 +132,13 @@ def bridge_cypher(
     """
     adjacency = adjacency_edge_pattern()
     where = _bridge_neighbour_filter_cypher(removed, "neighbor", excluded, neighbor_filters)
+    # The conflict-resolution caller can prove a write scope, unlike the decay sweep.
+    # Retain the still-bound removed node until the pair is locked and the edge is created.
+    removed_binding = f", {removed}" if has_write_scope else ""
+    owner_stamp = (
+        f",\n                                  r.namespace = {edge_create_namespace_cypher(removed, 'a', 'b')}"
+        if has_write_scope else ""
+    )
     pair_where = "".join(f"\n                  AND {f}" for f in pair_filters)
     return f"""
             CALL {{
@@ -141,23 +150,23 @@ def bridge_cypher(
                     WITH DISTINCT neighbor LIMIT {MAX_BRIDGE_NEIGHBOURS + 1}
                     RETURN collect(neighbor) AS neighbors
                 }}
-                WITH {removed}.uuid AS removed_uuid, neighbors,
+                WITH {removed}.uuid AS removed_uuid, neighbors{removed_binding},
                      size(neighbors) > {MAX_BRIDGE_NEIGHBOURS} AS hub
                 CALL {{
-                    WITH removed_uuid, neighbors, hub
-                    WITH removed_uuid, CASE WHEN hub THEN [] ELSE neighbors END AS pool
+                    WITH removed_uuid, neighbors, hub{removed_binding}
+                    WITH removed_uuid{removed_binding}, CASE WHEN hub THEN [] ELSE neighbors END AS pool
                     UNWIND pool AS locked
-                    WITH removed_uuid, locked ORDER BY locked.uuid
+                    WITH removed_uuid, locked{removed_binding} ORDER BY locked.uuid
                     SET locked._bridge_lock = true
                     REMOVE locked._bridge_lock
-                    WITH removed_uuid, locked
+                    WITH removed_uuid, locked{removed_binding}
                     WHERE coalesce(locked.freshness, '') <> 'GONE'
                       AND NOT coalesce(locked.rederive_pending, false)
                       AND NOT {memory_retired_cypher("locked", native=False)}
-                    WITH removed_uuid, collect(locked) AS pool
+                    WITH removed_uuid{removed_binding}, collect(locked) AS pool
                     UNWIND pool AS a
                     UNWIND pool AS b
-                    WITH removed_uuid, a, b
+                    WITH removed_uuid, a, b{removed_binding}
                     WHERE a.uuid < b.uuid{pair_where}
                       AND NOT EXISTS {{ (a)-[:{adjacency}]-(b) }}
                     MERGE (a)-[r:RELATES_TO]-(b)
@@ -168,7 +177,7 @@ def bridge_cypher(
                                   r.source = 'system-derived',
                                   r.scope = 'PERSISTENT',
                                   r.created_at = datetime.statement(),
-                                  r.last_traversed = datetime()
+                                  r.last_traversed = datetime(){owner_stamp}
                     RETURN count(CASE WHEN r.created_at = datetime.statement()
                                        AND r.bridged_from = removed_uuid THEN 1 END) AS edges_bridged,
                            collect(CASE WHEN r.created_at = datetime.statement()

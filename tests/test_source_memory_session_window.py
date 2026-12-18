@@ -167,7 +167,30 @@ async def test_build_source_memories_expands_top1_when_starved_and_caps_neighbor
     assert [sm.uuid for sm in sec_on] == ["u-other", "u-nb1", "u-top"]
     nb = [sm for sm in sec_on if sm.uuid == "u-nb1"][0]
     assert nb.content.endswith("…")
-    assert len(nb.content) == 201  # 200 chars + ellipsis
+    assert len(nb.content) == 200  # Includes the trailing ellipsis
     graph_adapter.get_session_episode_neighbors.assert_called_once_with(
         "s43", "u-top", window=2, namespace="lme-51a45a95", sources=None
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_source_memories_keeps_direct_hits_without_optional_neighbor_support():
+    from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+
+    graph_adapter = MagicMock()
+    graph_adapter.search_episode_embeddings.return_value = [
+        {"uuid": "top", "session_id": "s1", "content": "top result"},
+        {"uuid": "second", "session_id": "s2", "content": "another result"},
+    ]
+    graph_adapter.get_session_episode_neighbors.side_effect = GraphOperationNotImplemented("synthetic", "neighbors")
+
+    async def embed(_query):
+        return [0.1, 0.2]
+
+    service = SimpleNamespace(graphiti_client=SimpleNamespace(embed_query=embed), graph_adapter=graph_adapter)
+    tuning = RetrievalTuningConfig(source_memory_limit=2, source_memory_session_window=2)
+    section, note, _ = await _build_source_memories(service, "query", "garden", tuning, None, include_session=True)
+    assert note is None
+    assert {memory.uuid for memory in section} == {"top", "second"}
+    graph_adapter.get_session_episode_neighbors.assert_called_once()
