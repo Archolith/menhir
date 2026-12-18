@@ -8,7 +8,12 @@ from __future__ import annotations
 from itertools import combinations
 from typing import Any
 from uuid import uuid4
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    edge_create_namespace_cypher,
+    edge_create_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
@@ -243,8 +248,24 @@ def resolve_conflict_group_falkor(
             "k.content = $keep_content",
             "k.absorbed_from = coalesce(k.absorbed_from, []) + $new_absorbed_targets",
         ]
+        bridge_scope_params = edge_create_scope_params(namespace_value)
+        has_bridge_scope = bool(bridge_scope_params["edge_write_namespaces"])
+        # Read the removed member from the already validated transaction row, not
+        # a second UUID lookup or an owner inferred from the two endpoints.
+        bind_bridge_owner = (
+            "WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b, can_bridge, "
+            "[x IN rem_list WHERE x.uuid = bridge.source] AS bridge_owners "
+            "WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b, can_bridge, "
+            "CASE WHEN size(bridge_owners) = 1 THEN head(bridge_owners) END AS bridge_owner"
+            if has_bridge_scope else ""
+        )
+        bridge_owner_prop = (
+            f", namespace: {edge_create_namespace_cypher('bridge_owner', 'a', 'b')}"
+            if has_bridge_scope else ""
+        )
         atomic_params: dict[str, Any] = {
             **group_params,
+            **bridge_scope_params,
             "keep_uuid": keep_uuid,
             "remove_uuids": remove_uuids,
             "resolution_status": resolution_status,
@@ -346,11 +367,12 @@ def resolve_conflict_group_falkor(
             WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b,
                  can_apply AND bridge IS NOT NULL AND a IS NOT NULL AND b IS NOT NULL
                      AND adjacent = 0 AS can_bridge
+            {bind_bridge_owner}
             FOREACH (_ IN CASE WHEN can_bridge THEN [1] ELSE [] END |
                 CREATE (a)-[:RELATES_TO {{
                     uuid: bridge.uuid, type: 'bridged', bridged_from: bridge.source,
                     weight: 1.0, source: 'system-derived', scope: 'PERSISTENT',
-                    created_at: $bridge_now, last_traversed: $bridge_now
+                    created_at: $bridge_now, last_traversed: $bridge_now{bridge_owner_prop}
                 }}]->(b)
             )
             RETURN can_apply, bridges_match,

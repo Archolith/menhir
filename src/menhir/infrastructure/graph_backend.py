@@ -500,7 +500,9 @@ class GraphBackend(ABC):
         """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
         raise GraphOperationNotImplemented(self.name, "fetch_assertion_candidate_metadata")
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         raise GraphOperationNotImplemented(self.name, "fetch_candidate_provenance")
 

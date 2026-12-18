@@ -446,6 +446,34 @@ def namespace_to_group_ids(namespace: str | None) -> list[str] | None:
     return [namespace]
 
 
+def edge_create_scope_params(namespace: str | None) -> dict[str, str | list[str]]:
+    """Bind an explicitly supplied, valid write scope; missing is never the default."""
+    if namespace is None or not isinstance(namespace, str) or namespace_group_id_error(namespace):
+        return {"edge_write_namespace": "", "edge_write_namespaces": []}
+    return {
+        "edge_write_namespace": stamped_namespace(namespace),
+        "edge_write_namespaces": namespace_spellings(namespace) or [],
+    }
+
+
+def edge_create_namespace_cypher(*participants: str) -> str:
+    """Stamp a new edge only when every participant agrees with the explicit operation scope.
+
+    A missing stamp can be backed by a stored group, not by a double-NULL default.
+    When both fields exist, both must be in scope to rule out conflicting ownership.
+    This expression belongs on CREATE, never on a retry/upsert over a pre-existing edge.
+    """
+    if not participants or any(not v.isidentifier() for v in participants):
+        raise ValueError("edge scope requires one or more Cypher variable names")
+    check = " AND ".join(
+        f"({v}.namespace IS NOT NULL OR {v}.group_id IS NOT NULL) "
+        f"AND ({v}.namespace IS NULL OR {v}.namespace IN $edge_write_namespaces) "
+        f"AND ({v}.group_id IS NULL OR {v}.group_id IN $edge_write_namespaces)"
+        for v in participants
+    )
+    return f"CASE WHEN {check} THEN $edge_write_namespace ELSE null END"
+
+
 def namespace_group_id_error(namespace: str | None) -> str | None:
     """Return an error message if *namespace* cannot become a valid graphiti group_id.
 

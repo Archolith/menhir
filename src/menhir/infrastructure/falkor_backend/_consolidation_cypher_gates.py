@@ -8,7 +8,12 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 from uuid import uuid4
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    edge_create_namespace_cypher,
+    edge_create_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import RETENTION_SOURCE_RELATIONSHIP, same_tenant_cypher
@@ -145,10 +150,23 @@ def _create_bridges_for_removed_falkor(
     neighbors: list[str],
     *,
     max_bridge_neighbours: int,
+    write_namespace: str | None = None,
 ) -> tuple[int, list[str], bool]:
     if len(neighbors) > max_bridge_neighbours:
         return 0, [], True
     now = falkor_now()
+    scope_params = edge_create_scope_params(write_namespace)
+    has_write_scope = bool(scope_params["edge_write_namespaces"])
+    scope_match = (
+        "OPTIONAL MATCH (removed:Entity {uuid: $removed_uuid}) "
+        "WITH a, b, collect(removed) AS removed_matches "
+        "WITH a, b, CASE WHEN size(removed_matches) = 1 THEN head(removed_matches) END AS removed"
+        if has_write_scope else ""
+    )
+    owner_stamp = (
+        f"SET r.namespace = {edge_create_namespace_cypher('removed', 'a', 'b')}"
+        if has_write_scope else ""
+    )
     created_uuids: list[str] = []
     for i in range(len(neighbors)):
         for j in range(i + 1, len(neighbors)):
@@ -166,6 +184,7 @@ def _create_bridges_for_removed_falkor(
             repo.execute(
                 """
                 MATCH (a:Entity {uuid: $a}), (b:Entity {uuid: $b})
+                __SCOPE_MATCH__
                 CREATE (a)-[r:RELATES_TO {
                     uuid: $edge_uuid,
                     type: 'bridged',
@@ -176,12 +195,14 @@ def _create_bridges_for_removed_falkor(
                     created_at: $now,
                     last_traversed: $now
                 }]->(b)
+                __OWNER_STAMP__
                 RETURN r.uuid AS uuid
-                """,
+                """.replace("__SCOPE_MATCH__", scope_match).replace("__OWNER_STAMP__", owner_stamp),
                 params={
                     "a": a_uuid,
                     "b": b_uuid,
                     "edge_uuid": edge_uuid,
+                    **scope_params,
                     "removed_uuid": removed_uuid,
                     "now": now,
                 },
