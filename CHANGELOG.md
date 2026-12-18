@@ -19,9 +19,6 @@
 - Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
 - Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
 
-## 2026-12-17 - Test: pin scalar projection hashes across default-silo spellings
-
-- Check folded and installed-state hashes against fixed digests for both stored default spellings and a named scope. Keep an absent View distinct from a null namespace in the target identity.
 ## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
 
 - A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
