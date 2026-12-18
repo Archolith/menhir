@@ -1071,7 +1071,11 @@ async def _run_recall(
                                     "namespace": scalar_scope,
                                     "view_kind": "scalar_state", "view_current": True,
                                     "scalar_expiry": True, "expired_value": exp.expired_value,
-                                    "valid_at": exp.valid_at, "has_foundation": e_founded,
+                                    # No invalid_at/expired_at: this row's own claim ("current
+                                    # value UNKNOWN") is current. The fold date ends the OLD value,
+                                    # which the verdict text and authority layer carry.
+                                    "valid_at": exp.valid_at,
+                                    "has_foundation": e_founded,
                                 }
                                 contributor_payload = await _assertion_contributor_payload(
                                     list(exp.contributor_ids),
@@ -1197,6 +1201,7 @@ async def _run_recall(
                 else:
                     candidate_inputs.append(authority_candidate)
                 metadata_by_uuid[vuuid] = {
+                    **metadata_by_uuid.get(vuuid, {}),
                     "name": vname, "content": vname, "namespace": view.get("namespace"),
                     "view_kind": "scalar_state", "view_current": True,
                     "ss_value": view.get("value"), "valid_at": view.get("valid_at"),
@@ -1295,7 +1300,7 @@ async def _run_recall(
             from menhir.domain.scalar_view_suppression import authority_query_intent
             _sh_intent = authority_query_intent(query)
             _sh_wants_history = (
-                _query_wants_history(query)
+                _query_wants_history(query, enabled=tuning.enable_intent_lens)
                 or _sh_intent in (QueryIntent.COMPARISON, QueryIntent.PREVIOUS_VALUE)
             )
             _sh_existing = {str(c["uuid"]) for c in candidate_inputs}

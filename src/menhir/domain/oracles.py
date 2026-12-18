@@ -19,11 +19,13 @@ from __future__ import annotations
 import math
 from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import cached_property
 from numbers import Real
 from enum import Enum
 from types import MappingProxyType
 from typing import Mapping, Protocol, runtime_checkable
 
+from menhir.domain.query_intent import IntentConfidence, IntentHit, classify_intent
 from menhir.domain.temporal_lens import TemporalLens
 from menhir.domain.temporal import RecallTemporalContext
 
@@ -80,6 +82,12 @@ class QueryContext:
 
     def __post_init__(self) -> None:
         TemporalLens(self.intent)  # Do not silently treat an invalid lens as current.
+
+    @cached_property
+    def task_intents(self) -> tuple[tuple[IntentHit, ...], IntentConfidence]:
+        """Classify once per query snapshot; retain no query text beyond its lifetime."""
+        hits, confidence = classify_intent(self.text)
+        return tuple(hits), confidence
 
 
 @dataclass(frozen=True)

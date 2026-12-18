@@ -21,6 +21,7 @@ from typing import Protocol
 
 from menhir.domain.artifact_role import derive_content_role
 from menhir.domain.intent_affinity import affinity_to_weight, resolve_affinity
+from menhir.domain.metadata_strings import metadata_strings
 from menhir.domain.oracles import (
     CandidateMemory,
     OraclePolarity,
@@ -29,7 +30,8 @@ from menhir.domain.oracles import (
     QueryContext,
     RetrievalOracle,
 )
-from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
+from menhir.domain.query_intent import IntentConfidence
+from menhir.domain.temporal_lens import TemporalLens
 from menhir.domain.scope import MemoryScope, scope_conflict, scope_shared
 from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
 from menhir.domain.truth.kinds import DEFAULT_EVIDENCE_KIND_REGISTRY
@@ -96,18 +98,19 @@ class SemanticOracle:
 class StructureOracle:
     """File/symbol/test overlap — structural relevance independent of wording.
 
-    Kept pending #566/#579 (ingest/recall wiring for file/symbol/test inputs) and #659."""
+    File anchors are hydrated in recall. Symbols/tests are opt-in QueryContext inputs
+    for callers with those snapshots; no separate production hydration is implied."""
 
     name = "structure"
     source_family = "structure"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         q = set(query.files) | set(query.symbols) | set(query.tests)
-        c = (
-            set(candidate.metadata.get("files", ()))
-            | set(candidate.metadata.get("symbols", ()))
-            | set(candidate.metadata.get("tests", ()))
-        )
+        c = {
+            item
+            for key in ("files", "symbols", "tests")
+            for item in metadata_strings(candidate.metadata.get(key))
+        }
         score = _overlap_coefficient(q, c) if q and c else 0.0
         return OracleResult(
             oracle=self.name, probability=score, confidence=1.0,
@@ -148,9 +151,9 @@ class TemporalOracle:
     """Currentness/historicality — consumes domain/temporal.temporal_role (the one producer).
 
     Builds a FactTemporal from the candidate's bitemporal metadata and routes the role to a
-    target by intent. Directness is graded: an explicit timestamp role is direct (1.0); a
-    belief-bucket-only inference is softer (0.6). Node-level supersession (superseded_by or
-    artifact_status=historical, no expired_at) is HISTORICALITY support so the warden flags it."""
+    target by intent. Timestamp-backed roles are direct; a missing anchor has reduced
+    directness. Node-level supersession is HISTORICALITY support for the admission label.
+    The ANY lens uses that same label for past evidence, without a historical ranking boost."""
 
     name = "temporal"
     source_family = "temporal"
@@ -189,13 +192,19 @@ class TemporalOracle:
             return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                 polarity=OraclePolarity.SUPPORT, target=OracleTarget.HISTORICALITY,
                                 directness=1.0, source_family=meta,
-                                note="node_superseded_answers_historical" if intent == "historical"
-                                else "node_superseded_under_current_intent")
+                                note={
+                                    TemporalLens.HISTORICAL: "node_superseded_answers_historical",
+                                    TemporalLens.ANY: "node_superseded_for_drift_check",
+                                }.get(intent, "node_superseded_under_current_intent"))
         if role in (TemporalRole.HISTORICAL, TemporalRole.EXPIRED_WORLD):
-            if intent == "historical":
+            if intent in (TemporalLens.HISTORICAL, TemporalLens.ANY):
+                # ANY ranks by relevance, not historicality. This signal labels old evidence
+                # without turning it into a current assertion or weakening other guards.
+                note = ("superseded_for_drift_check" if intent == TemporalLens.ANY
+                        else "superseded_answers_historical")
                 return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                     polarity=OraclePolarity.SUPPORT, target=OracleTarget.HISTORICALITY,
-                                    directness=directness, source_family=meta, note="superseded_answers_historical")
+                                    directness=directness, source_family=meta, note=note)
             return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
                                 directness=directness, source_family=meta, note="superseded_under_current_intent")
@@ -209,15 +218,7 @@ class TemporalOracle:
                                 directness=directness, source_family=meta, note="valid_at_as_of")
         return OracleResult(oracle=self.name, probability=0.0, confidence=0.4,
                             polarity=OraclePolarity.MISSING, target=OracleTarget.CURRENTNESS,
-                            directness=directness, source_family=meta, note="no_temporal_anchor")
-
-
-def _normalise_kind(value: object) -> str | None:
-    """Normalize a candidate evidence kind; non-strings and blanks are dropped."""
-    if not isinstance(value, str):
-        return None
-    normalized = value.strip().lower()
-    return normalized or None
+                            directness=0.5, source_family=meta, note="no_temporal_anchor")
 
 
 class EvidenceOracle:
@@ -225,23 +226,15 @@ class EvidenceOracle:
 
     A non-self anchor (git/test/user/log/...) is strong; anything without an external anchor
     (agent_inference, llm_summary, graphiti, unknown kinds) is weak. This oracle is
-    intentionally excluded from ``default_oracles``: admission trust lives in
-    domain/truth/admission_gate.py and no EvidenceAnchorWarden exists yet, so provenance must
-    not act as query relevance. Missing evidence raises uncertainty (MISSING), never
-    contradiction. Kept outside default_oracles pending #566/#579/#659."""
+    intentionally excluded from the default oracle set: admission trust lives in the
+    domain truth gate, and provenance strength is not query relevance. Missing evidence
+    raises uncertainty (MISSING), never contradiction."""
 
     name = "evidence"
     source_family = "evidence"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
-        raw_kinds = candidate.metadata.get("evidence_kinds", ())
-        if isinstance(raw_kinds, str):
-            raw_kinds = (raw_kinds,)
-        kinds = {
-            normalized
-            for raw_kind in raw_kinds
-            if (normalized := _normalise_kind(raw_kind)) is not None
-        }
+        kinds = {kind.lower() for kind in metadata_strings(candidate.metadata.get("evidence_kinds"))}
         if not kinds:
             return OracleResult(oracle=self.name, probability=0.0, confidence=0.3,
                                 polarity=OraclePolarity.MISSING, target=OracleTarget.RELEVANCE,
@@ -267,7 +260,7 @@ class IntentOracle:
     content role (`artifact_role.derive_content_role`) and emits a RELEVANCE result whose
     probability is the intent->role affinity (`intent_affinity`). It NEVER contradicts: a
     wrong-role-for-task hit is less *helpful*, not *unsafe* — so it lifts the relevance band
-    of task-appropriate artifacts and lets the other oracles order within it. That is why
+    of task-appropriate artifacts and gives PENALIZE or IGNORE no ranking lift. That is why
     intent is an oracle and gets no paired warden (only invariant dimensions —
     scope/currentness/anchoring — do).
 
@@ -285,7 +278,7 @@ class IntentOracle:
     source_family = "intent"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
-        hits, confidence = classify_intent(query.text)
+        hits, confidence = query.task_intents
         if confidence is IntentConfidence.LOW:
             # Unclassifiable -> stay neutral, never distort baseline (missing != falsity).
             return OracleResult(
@@ -293,7 +286,7 @@ class IntentOracle:
                 polarity=OraclePolarity.NEUTRAL, target=OracleTarget.RELEVANCE,
                 source_family=self.source_family, note="low-confidence intent -> neutral",
             )
-        intents: list[TaskIntent] = [h.intent for h in hits]
+        intents = [hit.intent for hit in hits]
         roles = derive_content_role(candidate.metadata)
         aff, win_intent, win_role = resolve_affinity(intents, roles)
         weight = affinity_to_weight(aff)

@@ -26,7 +26,6 @@ from dataclasses import dataclass, field, replace
 from menhir.domain.belief import QueryIntent
 from menhir.domain.intent_affinity import task_intents_to_lens
 from menhir.domain.oracles import CandidateMemory, OraclePacket, QueryContext
-from menhir.domain.query_intent import classify_intent
 from menhir.domain.scope import MemoryScope
 from menhir.domain.temporal import RecallTemporalContext, temporal_fact_metadata, temporal_role
 from menhir.domain.temporal_intent import capture_recall_temporal
@@ -44,7 +43,9 @@ from menhir.domain.warden import (
 from menhir.services.oracle_executor import OracleExecutor
 from menhir.services.retrieval_oracles import default_oracles
 
-# Map the oracle QueryContext intent string to the warden QueryIntent enum.
+# ANY changes temporal evidence labeling, not the policy for unsafe/contradicted
+# current assertions. Keep the current guard here; TemporalOracle emits historical
+# support (rather than a currentness contradiction) for eligible past evidence.
 _INTENT = {"current": QueryIntent.CURRENT, "historical": QueryIntent.HISTORICAL, "any": QueryIntent.CURRENT}
 
 
@@ -103,7 +104,7 @@ class AssertionPipeline:
         cue; a no-cue query classifies LOW and the lens stays "current" (no change)."""
         if not self.auto_intent or query.intent != "current":
             return query
-        hits, _ = classify_intent(query.text)
+        hits, _ = query.task_intents
         lens = task_intents_to_lens([h.intent for h in hits])
         return query if lens == "current" else replace(query, intent=lens)
 
