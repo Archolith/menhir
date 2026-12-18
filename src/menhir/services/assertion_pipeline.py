@@ -190,14 +190,16 @@ class AssertionPipeline:
             candidate = by_id[cid]
             packet = packets[cid]
             group_id = candidate.metadata.get("conflict_group_id")
-            status = candidate.metadata.get("conflict_status") if isinstance(group_id, str) and group_id.strip() else None
+            status = candidate.metadata.get("conflict_status")
+            active_group = isinstance(group_id, str) and bool(group_id.strip())
             ctx = WardenContext(
                 candidate_id=cid, intent=intent,
                 query_scope=q_scope, candidate_scope=MemoryScope.from_candidate_metadata(candidate.metadata),
                 oracle_packet=packet,
                 temporal_role=temporal_role(temporal_fact_metadata(candidate.metadata), context=query.temporal),
-                recorded_conflict=status == "unresolved",
-                pending_conflict=status == "pending_llm_review",
+                recorded_conflict=active_group and status == "unresolved",
+                pending_conflict=active_group and status == "pending_llm_review",
+                # Both aging writers clear the group ID but keep this state for the #652 warning.
                 unsettled_conflict=status == "auto-resolved",
             )
             verdict = _apply_temporal_verdict(ctx, self.chain.evaluate(ctx))

@@ -82,15 +82,28 @@ async def test_temporal_fallback_qualifies_without_undoing_attenuation() -> None
     assert out.flagged[0].score == 0.25
 
 
-@pytest.mark.parametrize("group,label", [(None, None), (" ", None), ("group", WardenLabel.UNSETTLED_CONFLICT)])
+@pytest.mark.parametrize("group", [None, " ", "group"])
 @pytest.mark.asyncio
-async def test_unsettled_status_requires_an_actual_group(group, label) -> None:
+async def test_auto_resolved_warning_survives_cleared_active_group(group) -> None:
     pipe = AssertionPipeline(
         LogSpaceOracleCombiner(), executor=OracleExecutor([_Score()]), contradiction_interrupt=True,
     )
     c = CandidateMemory("a", "a", {"conflict_group_id": group, "conflict_status": "auto-resolved"})
     out = await pipe.run(QueryContext("sample"), [c])
-    assert out.ranked[0].label is label
+    assert not out.refused
+    assert out.ranked[0].label is WardenLabel.UNSETTLED_CONFLICT
+
+
+@pytest.mark.parametrize("status", ["unresolved", "pending_llm_review"])
+@pytest.mark.asyncio
+async def test_active_conflict_status_requires_a_nonblank_group(status) -> None:
+    pipe = AssertionPipeline(
+        LogSpaceOracleCombiner(), executor=OracleExecutor([_Score()]), contradiction_interrupt=True,
+    )
+    row = CandidateMemory("a", "a", {"conflict_group_id": " ", "conflict_status": status})
+    out = await pipe.run(QueryContext("sample"), [row])
+    assert not out.refused
+    assert out.ranked[0].label is None
 
 
 @pytest.mark.asyncio
