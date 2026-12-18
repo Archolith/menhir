@@ -26,11 +26,10 @@ def scalar_assertion_visible(variable: str) -> str:
 
 def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
     """Keep eligible ordinary provenance rows using the captured world-time cutoff."""
+    cutoff = dialect.instant_parameter("scalar_read_cutoff")
+    has_instant_type = dialect.is_stored_instant_type("a.valid_at")
     if not dialect.native:
-        return (
-            "WITH r, v, a WHERE a.valid_at IS :: ZONED DATETIME NOT NULL "
-            "AND a.valid_at <= datetime($scalar_read_cutoff)"
-        )
+        return f"WITH r, v, a WHERE {has_instant_type} AND a.valid_at <= {cutoff}"
 
     # Falkor writes UTC ISO with either zero or six fractional digits. Guard that stored shape
     # before lexical comparison rather than interpreting arbitrary legacy text as an instant.
@@ -41,12 +40,12 @@ def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
         for position, separator in ((4, "-"), (7, "-"), (10, "T"), (13, ":"), (16, ":"))
     )
     return (
-        f"WITH r, v, a, CASE WHEN {dialect.is_string_not_null('a.valid_at')} "
+        f"WITH r, v, a, CASE WHEN {has_instant_type} "
         f"THEN a.valid_at ELSE NULL END AS {stamp} "
         f"WHERE {shape} "
         f"AND {stamp} ENDS WITH '+00:00' "
         f"AND (size({stamp}) = 25 OR (size({stamp}) = 32 AND substring({stamp}, 19, 1) = '.')) "
-        f"AND {stamp} <= $scalar_read_cutoff"
+        f"AND {stamp} <= {cutoff}"
     )
 
 
