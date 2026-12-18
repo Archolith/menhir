@@ -1,7 +1,3 @@
-## 2026-12-17 - Prepare historical TurnEvidence identity checks
-
-- Check namespace-scoped derived and caller-supplied TurnEvidence keys, operation IDs and scope bindings for both backends with synthetic fixtures. No writer, identity or lock behavior changed.
-- Add an unwired namespace seed builder for verified historical inputs. It does not select replay matches or change storage.
 ## 2026-12-17 - Stabilize the Windows recall-query ownership check
 
 - Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
