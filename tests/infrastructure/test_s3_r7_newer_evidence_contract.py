@@ -88,3 +88,37 @@ def test_newer_evidence_requires_an_actual_effective_time_ceiling():
             subject_uuids=["subject"], value_kind="count", before=CUTOFF.replace(tzinfo=None),
         )
     assert store.calls == []
+
+
+@pytest.mark.parametrize("store_factory", [_Recorder, _FalkorRecorder])
+def test_same_slot_proof_uses_exact_scoped_snapshot_and_projects_only_id(store_factory):
+    store = store_factory()
+    snapshot = {"assertion_id": "a", "subject_uuid": "s", "attribute": "postcard_count",
+                "value_kind": "count", "operation": "occurrence", "valid_at": CUTOFF.isoformat(),
+                "stated_span": "An ordinary observation"}
+    assert _Views(store).verify_scalar_observation_sources([snapshot], namespace="") == set()
+    [(query, args)] = store.calls
+    assert args["namespace"] == "" and args["default_silo_spellings"] == ["default", ""]
+    assert args["tenant_namespaces"] == ["default", ""]
+    assert "$tenant_namespaces" in query
+    assert args["observations"][0]["valid_at"] == snapshot["valid_at"]
+    assert "stated_span" not in args["observations"][0]
+    assert "a.namespace = $namespace" in query and "size(matches) = 1" in query
+    assert "a.subject_uuid = observed.subject_uuid" in query
+    assert "toString(a.valid_at) = observed.valid_at" in query
+    assert 'coalesce(a.count_family' in query
+    assert "_assertion_marker IS NULL AND _subject_marker IS NULL" in query
+    assert "WHERE turn IS NOT NULL OR episode IS NOT NULL" in query
+    assert "coalesce(a.episode_uuid, '') = ''" not in query
+    assert "RETURN DISTINCT a.assertion_id AS assertion_id" in query
+    assert "turn.text" not in query and "a.stated_span" not in query
+
+
+def test_same_slot_proof_never_reads_more_than_the_observation_page():
+    store = _Recorder()
+    repo = _Views(store)
+    assert repo.verify_scalar_observation_sources([], namespace="proj") == set()
+    with pytest.raises(ValueError, match="observation page"):
+        repo.verify_scalar_observation_sources([{"assertion_id": str(i)} for i in range(11)],
+                                               namespace="proj")
+    assert store.calls == []

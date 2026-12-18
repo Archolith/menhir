@@ -100,9 +100,11 @@ def test_ordinary_drilldown_captures_one_effective_cutoff_per_operation(
 
 @pytest.mark.parametrize("factory", [_RecordingStore, _FalkorRecorder])
 def test_synthetic_contributor_hydration_keeps_verified_source_and_preselected_time_lens(factory):
-    store = factory([{"assertion_id": "A1", "episode_uuid": "verified-turn", "ordinal": 0}])
+    store = factory([{"assertion_id": "A1", "episode_uuid": "verified-turn", "ordinal": 1,
+                      "verified_total": 1}])
     result = TypedAssertionWriteMixin(store).fetch_assertion_contributors(
-        assertion_ids=["A1"], relations={"A1": "CURRENT_ANCHOR"}, namespace="Case",
+        assertion_ids=["omitted", "A1", "A1"], relations={"A1": "CURRENT_ANCHOR"}, namespace="Case",
+        limit=1,
     )
 
     (query, params), = store.calls
@@ -110,13 +112,37 @@ def test_synthetic_contributor_hydration_keeps_verified_source_and_preselected_t
     assert "coalesce(a.episode_uuid, '') = '' OR turn IS NOT NULL OR episode IS NOT NULL" in query
     assert "_r6_turn.namespace IN $default_silo_spellings" in query
     assert "coalesce(turn.turn_id, episode.uuid, '') AS episode_uuid" in query
+    assert params["ids"] == ["omitted", "A1"] and params["limit"] == 1
+    assert query.index("AS verified_total") < query.index("[0..$limit]") < query.index("turn.text")
+    for key in ("episode_uuid", "assertion_id", "subject_uuid"):
+        assert query.index(f"subject_uuid: a.{key}") < query.index("AS verified_total")
     assert "$scalar_read_cutoff" not in query and "scalar_read_cutoff" not in params
     assert result == {
         "contributors": [{"assertion_id": "A1", "episode_uuid": "verified-turn",
                           "relation": "CURRENT_ANCHOR"}],
         "total": 1,
+        "truncated": False,
         "next_offset": None,
     }
+
+
+def test_synthetic_contributor_limit_keeps_visible_total_but_has_no_cursor():
+    store = _RecordingStore([{"assertion_id": "a1", "ordinal": 0, "verified_total": 2}])
+    result = TypedAssertionWriteMixin(store).fetch_assertion_contributors(
+        assertion_ids=["a1", "a2", "omitted"], limit=1,
+    )
+    assert result == {"contributors": [{"assertion_id": "a1", "relation": "CONTRIBUTOR"}],
+                      "total": 2, "truncated": True, "next_offset": None}
+
+
+def test_long_synthetic_contributor_history_keeps_verified_rows_but_withholds_total():
+    store = _RecordingStore([{"assertion_id": "id-3", "ordinal": 3, "verified_total": 1}])
+    ids = [f"id-{i}" for i in range(70)]
+    result = TypedAssertionWriteMixin(store).fetch_assertion_contributors(assertion_ids=ids)
+    (_, params), = store.calls
+    assert params["ids"] == ids[:50]
+    assert result == {"contributors": [{"assertion_id": "id-3", "relation": "CONTRIBUTOR"}],
+                      "total": None, "truncated": True, "next_offset": None}
 
 
 @pytest.mark.parametrize("factory", [_RecordingStore, _FalkorRecorder])
@@ -148,10 +174,22 @@ def test_suppression_has_own_scope_eligibility_and_same_clock(factory):
     assert "subject_uuid: epi.uuid" in query and "subject_uuid: n.uuid" in query
     assert "view_count = 1 AND eligible_view_count = 1" in query
     assert "a.activation_pending" in query and "subject_uuid: a.episode_uuid" in query
+    assert params["scalar_read_cutoff"].endswith("+00:00")
     if factory is _FalkorRecorder:
-        assert "$scalar_read_cutoff" in query and params["scalar_read_cutoff"].endswith("+00:00")
+        assert query.count("_r6_valid_at <= $scalar_read_cutoff") == 2
     else:
-        assert "a.valid_at <= datetime()" in query
+        assert "c.valid_at <= datetime($scalar_read_cutoff)" in query
+        assert "a.valid_at <= datetime($scalar_read_cutoff)" in query
+    latest = query.index("ORDER BY a.valid_at DESC")
+    assert query.index("NOT coalesce(a.superseded, false)") < latest
+    assert query.index("a.activation_pending") < latest
+    assert (query.index("coalesce(a.assertion_id, '') DESC LIMIT 1")
+            < query.index("a.erased_at IS NULL") < query.index("subject_uuid: a.episode_uuid"))
+    for key in ("assertion_id", "subject_uuid"):
+        assert query.index(f"subject_uuid: c.{key}") < latest
+        assert query.index(f"subject_uuid: a.{key}") > latest
+    assert query.index("turn IS NOT NULL OR episode IS NOT NULL") > latest
+    assert "peer.valid_at = a.valid_at" in query and "conflicting_peers = 0" in query
 
 
 def test_current_lookup_projects_independent_stored_scope_fields():

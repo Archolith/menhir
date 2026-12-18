@@ -100,6 +100,27 @@ async def test_approximate_in_another_slot_has_no_effect(
     assert verdict.newer_approximate == ()
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("verified", "status"), [(False, "leads"), (True, "advisory")])
+async def test_only_verified_same_slot_peers_supply_freshness_evidence(
+    stub_graphiti_client, stub_memory_graph_adapter, verified, status,
+):
+    checked = []
+
+    def prove(observations, *, namespace):
+        checked.append((namespace, [row["assertion_id"] for row in observations]))
+        return {"obs-approx-2"} if verified else set()
+
+    stub_memory_graph_adapter.verify_scalar_observation_sources = prove
+    hits = _postcard_observation_hit() + [_approx_hit(), _approx_hit(assertion_id="obs-approx-2")]
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, hits, gate=True)
+    verdict = _postcard_verdict(res)
+    assert verdict.status == status
+    assert [row.assertion_id for row in verdict.newer_approximate] == (["obs-approx-2"] if verified else [])
+    assert checked == [("proj", ["obs-approx-1", "obs-approx-2"])]
+
+
 # ---- rendering and response model --------------------------------------------------------------
 
 

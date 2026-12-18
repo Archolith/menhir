@@ -240,3 +240,21 @@ def test_gate_is_on_by_default_and_retired_as_a_setting(monkeypatch):
     assert not hasattr(MemorySettings(), "personal_memory_scalar_view_freshness_gate")
     monkeypatch.setenv("MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_FRESHNESS_GATE", "false")
     assert MemorySettings.from_env().retrieval_tuning().scalar_view_freshness_gate is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_same_slot_outage_keeps_otherwise_sourced_view_advisory(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    def unavailable(observations, *, namespace):
+        assert namespace == "proj"
+        assert [row["assertion_id"] for row in observations] == ["obs-bought-1"]
+        raise RuntimeError("fixture read unavailable")
+
+    stub_memory_graph_adapter.verify_scalar_observation_sources = unavailable
+    hits = _postcard_observation_hit() + [_newer_occurrence_hit()]
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, hits, gate=True)
+    verdict = _postcard_verdict(res)
+    assert verdict.status == "advisory" and verdict.has_foundation
+    assert not verdict.newer_approximate

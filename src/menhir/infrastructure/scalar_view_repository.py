@@ -479,6 +479,48 @@ class ScalarViewRepositoryMixin:
             RETURN count(te) > 0 AS founded
             """
 
+    def verify_scalar_observation_sources(
+        self, observations: list[dict[str, object]], *, namespace: str,
+    ) -> set[str]:
+        """Recheck a bounded observation batch without returning source text or identity."""
+        if not observations:
+            return set()
+        if len(observations) > 10:
+            raise ValueError("scalar freshness proof expects one observation page")
+        dialect = self._scalar_view_dialect
+        # A binding or occurrence family can change after embedding retrieval. Verify
+        # exactly the metadata that produced the slot and its effective-time comparison.
+        identity_fields = ("assertion_id", "subject_uuid", "attribute", "scope",
+                           "value_kind", "unit", "operation", "valid_at", "count_object", "count_family")
+        snapshots = [{key: row.get(key) for key in identity_fields} for row in observations]
+        optional_fields = ("scope", "unit", "count_object", "count_family")
+        same_options = " AND ".join(
+            f"coalesce(a.{key}, '') = coalesce(observed.{key}, '')" for key in optional_fields
+        )
+        rows = self._execute(
+            f"""
+            UNWIND $observations AS observed
+            MATCH (a:TypedAssertion)
+            WHERE a.assertion_id = observed.assertion_id AND a.namespace = $namespace
+            WITH observed, collect(DISTINCT a) AS matches
+            WHERE size(matches) = 1
+            WITH observed, matches[0] AS a
+            WHERE {verified_memory_scope_cypher("a")} AND {scalar_assertion_visible("a")}
+              AND NOT coalesce(a.superseded, false)
+              AND a.subject_uuid = observed.subject_uuid AND a.attribute = observed.attribute
+              AND a.value_kind = observed.value_kind AND a.operation = observed.operation
+              AND toString(a.valid_at) = observed.valid_at AND {same_options}
+            {scalar_assertion_erasure_gate()}
+            {scalar_source_lookup(dialect)}
+            WITH a, turn, episode
+            WHERE turn IS NOT NULL OR episode IS NOT NULL
+            RETURN DISTINCT a.assertion_id AS assertion_id
+            """,
+            {"observations": snapshots, "namespace": namespace, **tenant_scope_params(namespace),
+             **same_memory_scope_params()},
+        )
+        return {str(row["assertion_id"]) for row in rows}
+
     def newer_subject_assertions(
         self, *, subject_uuids: list[str], value_kind: str, before: datetime,
         namespace: str | None = None, limit: int = 500, include_occurrences: bool = False,

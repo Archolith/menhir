@@ -27,6 +27,7 @@ from menhir.services.recall_pipeline_core import (
 from menhir.services.recall_pipeline_history import _drop_counted_occurrence_observations, _memory_admitted
 from menhir.services.recall_pipeline_notes import _count_unavailable_note, embed_breaker_note
 from menhir.services.recall_pipeline_sources import _build_source_memories
+from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
 import asyncio
 import math
@@ -52,7 +53,6 @@ from menhir.domain.recall_provenance import derive_recall_provenance
 from menhir.domain.scalar_view_freshness import (
     ObservationTime,
     effective_evidence_time,
-    newer_unfolded_evidence,
 )
 from menhir.domain.stale_lead import DEMOTABLE_VALUE_KINDS, RelatedEvidencePage
 from menhir.domain.recall import (
@@ -687,6 +687,11 @@ async def _run_recall(
             from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent
             from menhir.domain.scalar_view_suppression import authority_query_intent
             _now = temporal.now
+            _same_slot = SameSlotEvidence(
+                observations=_obs_times, hits=[*_approx_hits, *obs_hits], before=_now,
+                verify=lambda hits: service.graph_adapter.verify_scalar_observation_sources(
+                    hits, namespace=scalar_scope),
+            )
             _authority_by_subject: dict[str, dict[tuple[str, str, str, str], str]] = {}
             # G13: an EXPIRED slot has NO current View by design; for a current-state (or bare) query
             # the recall must surface the EXPIRY VERDICT (last-known + date + current-UNKNOWN) so the
@@ -783,7 +788,7 @@ async def _run_recall(
                         assertion_ids=assertion_ids, relations=relations, limit=8, namespace=scalar_scope)
                 except Exception:
                     logger.exception("structured assertion provenance unavailable; returning head only")
-                    return {"contributors": [], "total": len(assertion_ids), "next_offset": None}
+                    return {"contributors": [], "total": None, "truncated": True, "next_offset": None}
 
             async def _view_contributor_payload(view_uuid: str) -> dict[str, Any]:
                 try:
@@ -934,10 +939,8 @@ async def _run_recall(
                                 valid_at=st.valid_at, view_uuid=None,
                                 has_foundation=a_founded,
                                 contributors=_authority_contributors(contributor_payload),
-                                contributors_total=int(contributor_payload.get("total", 0)),
-                                contributors_truncated=(
-                                    contributor_payload.get("next_offset") is not None),
-                                next_offset=contributor_payload.get("next_offset"),
+                                contributors_total=contributor_payload.get("total"),
+                                contributors_truncated=bool(contributor_payload.get("truncated")),
                             ))
                             _authority_audit.audit(
                                 "authority_annotation", "leads" if a_leads else "advisory",
@@ -975,17 +978,17 @@ async def _run_recall(
                                     logger.exception(
                                         "expiry foundation read failed slot=%r; advisory",
                                         (subj, attr))
-                                expiry_stale_by: tuple[str, ...] = ()
+                                expiry_stale_by: tuple[str, ...] | None = ()
                                 e_time = effective_evidence_time(exp.valid_at, _now)
                                 e_leads = bool(e_founded) and e_time is not None
                                 if e_leads and tuning.scalar_view_freshness_gate:
-                                    expiry_stale_by = newer_unfolded_evidence(
-                                        (subj, attr, scp, vk, un), exp.valid_at, _obs_times, before=_now)
+                                    expiry_stale_by = await _same_slot.newer(
+                                        (subj, attr, scp, vk, un), exp.valid_at)
                                 # Same slot (freshness gate) and related slot (stale-lead check).
                                 e_related_by: list[str] | None = []
-                                if e_leads and not expiry_stale_by and e_time is not None:
+                                if e_leads and expiry_stale_by == () and e_time is not None:
                                     e_related_by = await _newer_related(subj, attr, vk, e_time, before=_now)
-                                e_leads = e_leads and not expiry_stale_by and e_related_by == []
+                                e_leads = e_leads and expiry_stale_by == () and e_related_by == []
                                 ename = (
                                     f"{exp.subject_display or 'user'}'s {attr}: EXPIRED. last known "
                                     f"{exp.expired_value} as of {exp.valid_at}; current {attr} UNKNOWN.")
@@ -1022,12 +1025,10 @@ async def _run_recall(
                                     valid_at=exp.valid_at, view_uuid=None,
                                     has_foundation=e_founded,
                                     contributors=_authority_contributors(contributor_payload),
-                                    contributors_total=int(contributor_payload.get("total", 0)),
-                                    contributors_truncated=(
-                                        contributor_payload.get("next_offset") is not None),
-                                    next_offset=contributor_payload.get("next_offset"),
+                                    contributors_total=contributor_payload.get("total"),
+                                    contributors_truncated=bool(contributor_payload.get("truncated")),
                                     newer_approximate=_listed_approximate(
-                                        expiry_stale_by, _approx_by_id),
+                                        expiry_stale_by or (), _approx_by_id),
                                 ))
                                 _authority_audit.audit(
                                     "authority_annotation", "leads" if e_leads else "advisory",
@@ -1035,7 +1036,7 @@ async def _run_recall(
                                     slot=[attr, scp, vk, un],
                                     details={"kind": "expiry", "expired_value": str(exp.expired_value),
                                              "valid_at": exp.valid_at, "user_foundation": e_founded,
-                                             "stale_by": list(expiry_stale_by),
+                                             "stale_by": list(expiry_stale_by) if expiry_stale_by is not None else None,
                                              "related_stale_by": e_related_by})
                                 auth_added += 1
                     continue
@@ -1095,11 +1096,11 @@ async def _run_recall(
                 )
                 # Freshness gate: a newer same-slot occurrence (unfolded) keeps the View advisory.
                 # Not for counted Views: those are built from occurrences.
-                view_stale_by: tuple[str, ...] = ()
+                view_stale_by: tuple[str, ...] | None = ()
                 if view_leads and not view_counted and tuning.scalar_view_freshness_gate:
-                    view_stale_by = newer_unfolded_evidence(
-                        (subj, attr, scp, vk, un), view.get("valid_at"), _obs_times, before=_now)
-                    view_leads = not view_stale_by
+                    view_stale_by = await _same_slot.newer(
+                        (subj, attr, scp, vk, un), view.get("valid_at"))
+                    view_leads = view_stale_by == ()
                 # Stale-lead check: a newer count in a related slot keeps the View advisory too.
                 view_related_by: list[str] | None = []
                 if view_leads and view_time is not None:
@@ -1160,7 +1161,7 @@ async def _run_recall(
                     count_uncertain=view.get("count_uncertain"),
                     count_actions=view.get("count_actions"),
                     count_items=view.get("count_items"),
-                    newer_approximate=_listed_approximate(view_stale_by, _approx_by_id),
+                    newer_approximate=_listed_approximate(view_stale_by or (), _approx_by_id),
                 ))
                 if _counted_authority_only and view.get("scalar_basis") == "counted":
                     _counted_verdicts_emitted += 1
@@ -1171,7 +1172,7 @@ async def _run_recall(
                     details={"kind": "current", "value": str(view.get("value")),
                              "effective_tier": tier, "tier_foundation": tier_foundation,
                              "user_foundation": user_foundation,
-                             "stale_by": list(view_stale_by),
+                             "stale_by": list(view_stale_by) if view_stale_by is not None else None,
                              "related_stale_by": view_related_by})
                 auth_added += 1
             logger.debug("scalar-authority injection query=%s added=%d", query_ref(query), auth_added)
