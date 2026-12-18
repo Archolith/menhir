@@ -29,6 +29,8 @@ Menhir architecture decisions and proposals, in sequence:
 | [0023](0023-built-in-oauth-exact-rights-per-client.md) | Accepted retrospectively | One auth mode per request; an opt-in embedded OAuth server; each client gets exact scopes, tier cap and tools from a digest-bound policy. |
 | [0024](0024-oracles-observe-wardens-guard-mutators-write.md) | Accepted retrospectively | Oracles score read-only, Wardens admit/flag/attenuate/refuse with the strictest verdict winning, and only the write path changes memory. |
 | [0025](0025-view-authority-six-gates.md) | Accepted retrospectively; tier question open | A typed View hides an older fact only through six provenance-linked gates, and leads only on a user or trusted foundation. |
+| [0026](0026-graphiti-soft-fork-with-native-hooks.md) | Accepted retrospectively; Graphiti 1.x move open | Graphiti changes go natively into the Archolith fork, released and adopted by a pin bump; Menhir never patches `graphiti_core`. |
+| [0027](0027-falkordblite-opt-in-embedded-graph-backend.md) | Accepted; parity with Neo4j open | Neo4j stays the default; FalkorDBLite is opt-in on Linux and WSL2, runs through the same seams, and is not forked. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
