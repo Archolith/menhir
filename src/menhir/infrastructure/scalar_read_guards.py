@@ -24,12 +24,14 @@ def scalar_assertion_visible(variable: str) -> str:
     return f"({scalar_row_visible(variable)} AND NOT coalesce({variable}.binding_pending, false))"
 
 
-def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
-    """Keep eligible ordinary provenance rows using the captured world-time cutoff."""
-    cutoff = dialect.instant_parameter("scalar_read_cutoff")
+def scalar_effective_by_cutoff(
+    dialect: CypherDialect, *, bindings: str = "r, v, a", parameter: str = "scalar_read_cutoff",
+) -> str:
+    """Keep assertion rows effective by the caller's captured world-time cutoff."""
+    cutoff = dialect.instant_parameter(parameter)
     has_instant_type = dialect.is_stored_instant_type("a.valid_at")
     if not dialect.native:
-        return f"WITH r, v, a WHERE {has_instant_type} AND a.valid_at <= {cutoff}"
+        return f"WITH {bindings} WHERE {has_instant_type} AND a.valid_at <= {cutoff}"
 
     # Falkor writes UTC ISO with either zero or six fractional digits. Guard that stored shape
     # before lexical comparison rather than interpreting arbitrary legacy text as an instant.
@@ -40,7 +42,7 @@ def scalar_effective_by_cutoff(dialect: CypherDialect) -> str:
         for position, separator in ((4, "-"), (7, "-"), (10, "T"), (13, ":"), (16, ":"))
     )
     return (
-        f"WITH r, v, a, CASE WHEN {has_instant_type} "
+        f"WITH {bindings}, CASE WHEN {has_instant_type} "
         f"THEN a.valid_at ELSE NULL END AS {stamp} "
         f"WHERE {shape} "
         f"AND {stamp} ENDS WITH '+00:00' "
@@ -85,6 +87,18 @@ def scalar_erasure_gate(variable: str, bindings: str, *, id_prop: str = "uuid") 
         f"WITH {bindings}, _r6_marker, _r6_fence WHERE {SCALAR_ERASURE_CLEAR}\n"
         f"WITH {bindings}"
     )
+
+
+def scalar_assertion_erasure_gate() -> str:
+    """Use the assertion, its subject and its source IDs from the erasure inventory."""
+    return f"""
+        {scalar_erasure_gate("a", "a", id_prop="episode_uuid")}
+        {marker_native_match_cypher("a", "_assertion_marker", id_prop="assertion_id")}
+        {marker_native_match_cypher("a", "_subject_marker", id_prop="subject_uuid")}
+        WITH a, _assertion_marker, _subject_marker
+        WHERE _assertion_marker IS NULL AND _subject_marker IS NULL
+        WITH a
+        """
 
 
 SCALAR_SOURCE_VERIFIED_OR_ABSENT = (

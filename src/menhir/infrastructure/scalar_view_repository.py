@@ -34,6 +34,7 @@ from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.scalar_read_guards import (
     SCALAR_ERASURE_CLEAR,
     SCALAR_SOURCE_VERIFIED_OR_ABSENT,
+    scalar_assertion_erasure_gate,
     scalar_assertion_visible,
     scalar_effective_by_cutoff,
     scalar_episode_visible,
@@ -62,6 +63,7 @@ def _operation_filter(operation: str, listed_ops_cypher: str) -> str:
 
 _PROVENANCE_OPERATION_FILTER = _operation_filter("a.operation", VALUE_CLAIM_OPS_CYPHER)
 _HISTORY_OPERATION_FILTER = _operation_filter("r.operation", HISTORY_VALUE_OPS_CYPHER)
+_RELATED_EVIDENCE_OCCURRENCE = f"a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}"
 
 #: Placeholder for the supporting-event count inside a kind's `summary_template`. The unchanged-value
 #: provenance refresh (plan D2) computes the count INSIDE Cypher (the union must be atomic), so the
@@ -478,28 +480,49 @@ class ScalarViewRepositoryMixin:
             """
 
     def newer_subject_assertions(
-        self, *, subject_uuids: list[str], value_kind: str, after: str, before: str | None = None,
-        namespace: str | None = None, limit: int = 500,
+        self, *, subject_uuids: list[str], value_kind: str, before: datetime,
+        namespace: str | None = None, limit: int = 500, include_occurrences: bool = False,
+        count_match: bool = False,
     ) -> list[dict[str, Any]]:
-        """One row per attribute that has a materializable assertion about any of these subjects
-        (one human's self tiers, or a single subject) and value kind with valid_at after ``after`` (and at or before ``before`` when given), carrying its
-        newest valid_at. The stale-lead check filters these to related slots; superseded and
-        unbound rows never count as newer evidence. A full page (len == limit) may be truncated."""
+        """Newest effective assertion per attribute and optional occurrence family.
+
+        A page serves all leads about these subjects, not just one lead's timestamp.
+        Order by newest world time first so callers can detect whether a full page
+        may have omitted evidence after their lead. Shape families in Python with the
+        same tokenizer as the count fold; do not infer claims from unknown operations.
+        """
+        if not subject_uuids:
+            return []
+        if not isinstance(before, datetime) or before.utcoffset() is None:
+            raise ValueError("newer scalar evidence requires a valid effective-time cutoff")
+        dialect = self._scalar_view_dialect
+        effective = scalar_effective_by_cutoff(dialect, bindings="a", parameter="before")
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion {{value_kind: $vk}})
-            WHERE a.subject_uuid IN $us
-              AND NOT coalesce(a.superseded, false) AND NOT coalesce(a.binding_pending, false)
-              AND a.valid_at > {self._instant_expression('after')}
-              AND ($before IS NULL OR a.valid_at <= {self._instant_expression('before')})
-              AND {tenant_scope_cypher('a')}
-            WITH a.attribute AS attribute, max(a.valid_at) AS newest
-            RETURN attribute, toString(newest) AS valid_at
-            ORDER BY attribute
+            WHERE a.subject_uuid IN $us AND {scalar_assertion_visible("a")}
+              AND NOT coalesce(a.superseded, false) AND a.attribute IS NOT NULL
+              AND {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+              AND {_PROVENANCE_OPERATION_FILTER}
+            {effective}
+            {scalar_assertion_erasure_gate()}
+            {scalar_source_lookup(dialect)}
+            WITH a, turn, episode
+            WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+            WITH a, ($count_match AND {_RELATED_EVIDENCE_OCCURRENCE}) AS reshape
+            WITH a.attribute AS attribute,
+                 CASE WHEN reshape THEN a.count_family END AS count_family,
+                 CASE WHEN reshape THEN a.count_object END AS count_object,
+                 max(a.valid_at) AS newest
+            RETURN attribute, count_family, count_object, toString(newest) AS valid_at
+            ORDER BY newest DESC, attribute, count_family, count_object
             LIMIT $limit
             """,
-            {"us": list(subject_uuids), "vk": value_kind, "after": after, "before": before,
-             "limit": max(1, int(limit)), **tenant_scope_params(namespace)},
+            {"us": list(subject_uuids), "vk": value_kind,
+             "before": before.astimezone(timezone.utc).isoformat(),
+             "limit": max(1, int(limit)), "include_occurrences": include_occurrences,
+             "count_match": count_match and include_occurrences,
+             **tenant_scope_params(namespace), **same_memory_scope_params()},
         )
         return [dict(r) for r in rows]
 

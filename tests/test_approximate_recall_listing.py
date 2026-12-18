@@ -13,6 +13,7 @@ from menhir.domain.scalar_view_freshness import ObservationTime, newer_unfolded_
 from menhir.services.context_builder import ContextBuilderService
 from tests.test_scalar_history_recall import _postcard_observation_hit
 from tests.test_scalar_view_freshness import (
+    CUTOFF,
     SLOT,
     VIEW_AT,
     _newer_occurrence_hit,
@@ -38,12 +39,13 @@ def _approx_hit(*, at=NEWER, **overrides):
 
 @pytest.mark.unit
 def test_gate_keeps_view_advisory_for_newer_approximate_only():
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("a1", op="approximate")]) == ("a1",)
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("a1", op="approximate")], before=CUTOFF) == ("a1",)
     assert newer_unfolded_evidence(
-        SLOT, VIEW_AT, [_obs("a1", op="approximate", at="2026-05-01T00:00:00Z")]) == ()
+        SLOT, VIEW_AT, [_obs("a1", op="approximate", at="2026-05-01T00:00:00Z")],
+        before=CUTOFF) == ()
     other = ("ent-postcards", "postcards_bought", "collection", "count", "postcards")
     assert newer_unfolded_evidence(
-        SLOT, VIEW_AT, [ObservationTime("a2", other, "approximate", NEWER)]) == ()
+        SLOT, VIEW_AT, [ObservationTime("a2", other, "approximate", NEWER)], before=CUTOFF) == ()
 
 
 # ---- pipeline ----------------------------------------------------------------------------------

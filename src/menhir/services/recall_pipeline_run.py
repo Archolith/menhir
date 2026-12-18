@@ -31,6 +31,7 @@ from menhir.services.recall_pipeline_sources import _build_source_memories
 import asyncio
 import math
 from dataclasses import replace
+from datetime import datetime
 from functools import partial
 from time import perf_counter
 from typing import Any
@@ -48,7 +49,12 @@ from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.recall_provenance import derive_recall_provenance
-from menhir.domain.scalar_view_freshness import ObservationTime, newer_unfolded_evidence
+from menhir.domain.scalar_view_freshness import (
+    ObservationTime,
+    effective_evidence_time,
+    newer_unfolded_evidence,
+)
+from menhir.domain.stale_lead import DEMOTABLE_VALUE_KINDS, RelatedEvidencePage
 from menhir.domain.recall import (
     MAX_EXPLICIT_RECALL_RESULTS,
     CandidateData,
@@ -789,45 +795,42 @@ async def _run_recall(
                     logger.exception("structured View provenance unavailable; returning head only")
                     return {"contributors": [], "total": 0, "next_offset": None}
 
-            from menhir.domain.stale_lead import DEMOTABLE_VALUE_KINDS, related_attributes
             _stale_check = bool(getattr(service, "stale_lead_demotion", True))
+            _newer_by_subject: dict[tuple[tuple[str, ...], str, datetime], RelatedEvidencePage | None] = {}
 
             async def _newer_related(
-                subject_uuid: str, attribute: str, value_kind: str, after: Any,
-                before: str | None = None,
+                subject_uuid: str, attribute: str, value_kind: str, after: datetime, *, before: datetime,
             ) -> list[str] | None:
-                """Attributes of newer related count assertions that make a lead stale.
-
-                [] = the lead stands. None = the read failed; the caller keeps the lead advisory,
-                like every other authority read failure here. Required because a later statement
-                can land in another slot (bike_purchase_count) and never update the lead
-                (owned_bike_count); test_stale_lead_demotion covers it."""
-                if not _stale_check or value_kind not in DEMOTABLE_VALUE_KINDS or not after:
+                """[] means the lead stands; None means its freshness could not be verified."""
+                if not _stale_check or value_kind not in DEMOTABLE_VALUE_KINDS:
                     return []
-                # Both self tiers are the same human whenever recall reads both (the subject gate
-                # above admits either); a newer count on the other tier is newer evidence too.
-                subjects = [subject_uuid]
-                _selves = (self_uuid_for_namespace(namespace),
-                           inferred_self_uuid_for_namespace(namespace))
-                if _inferred_self_on(service) and subject_uuid in _selves:
-                    subjects = sorted(set(_selves))
-                try:
-                    rows = await asyncio.to_thread(
-                        service.graph_adapter.newer_subject_assertions,
-                        subject_uuids=subjects, value_kind=value_kind, after=str(after),
-                        before=before, namespace=scalar_scope,
-                        limit=_STALE_LEAD_ATTR_LIMIT)
-                except Exception:
-                    logger.exception(
-                        "stale-lead read failed slot=%r; advisory", (subject_uuid, attribute))
+                subjects = (subject_uuid,)
+                selves = (self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace))
+                if _inferred_self_on(service) and subject_uuid in selves:
+                    subjects = tuple(sorted(set(selves)))
+                key = (subjects, value_kind, before)
+                if key not in _newer_by_subject:
+                    try:
+                        rows = await asyncio.to_thread(
+                            service.graph_adapter.newer_subject_assertions,
+                            subject_uuids=list(subjects), value_kind=value_kind, before=before,
+                            namespace=scalar_scope, limit=_STALE_LEAD_ATTR_LIMIT,
+                            include_occurrences=bool(service.counting_enabled), count_match=_count_match,
+                        )
+                        _newer_by_subject[key] = RelatedEvidencePage.from_rows(
+                            rows, before=before, limit=_STALE_LEAD_ATTR_LIMIT, value_kind=value_kind,
+                        )
+                    except Exception:
+                        logger.exception("stale-lead read failed subject=%r; advisory", subject_uuid)
+                        _newer_by_subject[key] = None
+                page = _newer_by_subject[key]
+                if page is None:
                     return None
-                if len(rows) >= _STALE_LEAD_ATTR_LIMIT:
-                    logger.warning(
-                        "stale-lead read hit its attribute limit slot=%r; advisory",
-                        (subject_uuid, attribute))
-                    return None
-                return sorted({str(r.get("attribute") or "") for r in rows
-                               if related_attributes(attribute, str(r.get("attribute") or ""))})
+                related = page.newer_attributes(attribute, after=after)
+                if related is None:
+                    logger.warning("stale-lead read hit its attribute limit slot=%r; advisory",
+                                   (subject_uuid, attribute))
+                return related
 
             auth_added = 0
             _counted_verdicts_emitted = 0
@@ -881,11 +884,14 @@ async def _run_recall(
                                 logger.exception(
                                     "as-of foundation read failed slot=%r; advisory", (subj, attr))
                             a_stale_by: list[str] | None = []
-                            if a_founded:
-                                # Same fold bound as the as-of value: newer evidence up to <date>.
+                            a_time = effective_evidence_time(st.valid_at, _as_of_dt)
+                            if a_founded and a_time is not None and _as_of_dt <= _now:
+                                # Use the fold's explicit world-time cutoff, never receipt time.
                                 a_stale_by = await _newer_related(
-                                    subj, attr, vk, st.valid_at, before=_as_of_dt.isoformat())
-                            a_leads = a_founded and a_stale_by == [] and _as_of_dt <= temporal.now
+                                    subj, attr, vk, a_time, before=_as_of_dt)
+                            a_leads = (
+                                a_founded and a_time is not None and a_stale_by == [] and _as_of_dt <= _now
+                            )
                             aname = (f"{st.subject_display or 'user'}'s {attr} as of {_as_of_str} = "
                                      f"{st.value}.")
                             candidate_inputs.append({
@@ -970,14 +976,16 @@ async def _run_recall(
                                         "expiry foundation read failed slot=%r; advisory",
                                         (subj, attr))
                                 expiry_stale_by: tuple[str, ...] = ()
-                                if e_founded and tuning.scalar_view_freshness_gate:
+                                e_time = effective_evidence_time(exp.valid_at, _now)
+                                e_leads = bool(e_founded) and e_time is not None
+                                if e_leads and tuning.scalar_view_freshness_gate:
                                     expiry_stale_by = newer_unfolded_evidence(
-                                        (subj, attr, scp, vk, un), exp.valid_at, _obs_times)
+                                        (subj, attr, scp, vk, un), exp.valid_at, _obs_times, before=_now)
                                 # Same slot (freshness gate) and related slot (stale-lead check).
                                 e_related_by: list[str] | None = []
-                                if e_founded and not expiry_stale_by:
-                                    e_related_by = await _newer_related(subj, attr, vk, exp.valid_at)
-                                e_leads = bool(e_founded) and not expiry_stale_by and e_related_by == []
+                                if e_leads and not expiry_stale_by and e_time is not None:
+                                    e_related_by = await _newer_related(subj, attr, vk, e_time, before=_now)
+                                e_leads = e_leads and not expiry_stale_by and e_related_by == []
                                 ename = (
                                     f"{exp.subject_display or 'user'}'s {attr}: EXPIRED. last known "
                                     f"{exp.expired_value} as of {exp.valid_at}; current {attr} UNKNOWN.")
@@ -1080,8 +1088,9 @@ async def _run_recall(
                     getattr(service, "counting_wording_enabled", True))
                 # A history question ("did I have before") is not answered by the current value, so
                 # the current View is shown but never leads it (#170).
+                view_time = effective_evidence_time(view.get("valid_at"), _now)
                 view_leads = (
-                    has_foundation and not count_wording
+                    has_foundation and view_time is not None and not count_wording
                     and _intent != QueryIntent.PREVIOUS_VALUE
                 )
                 # Freshness gate: a newer same-slot occurrence (unfolded) keeps the View advisory.
@@ -1089,12 +1098,12 @@ async def _run_recall(
                 view_stale_by: tuple[str, ...] = ()
                 if view_leads and not view_counted and tuning.scalar_view_freshness_gate:
                     view_stale_by = newer_unfolded_evidence(
-                        (subj, attr, scp, vk, un), view.get("valid_at"), _obs_times)
+                        (subj, attr, scp, vk, un), view.get("valid_at"), _obs_times, before=_now)
                     view_leads = not view_stale_by
                 # Stale-lead check: a newer count in a related slot keeps the View advisory too.
                 view_related_by: list[str] | None = []
-                if view_leads:
-                    view_related_by = await _newer_related(subj, attr, vk, view.get("valid_at"))
+                if view_leads and view_time is not None:
+                    view_related_by = await _newer_related(subj, attr, vk, view_time, before=_now)
                     view_leads = view_related_by == []
                 authority_candidate = {
                     "uuid": vuuid, "name": vname, "content": vname,
