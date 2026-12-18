@@ -171,7 +171,8 @@ async def test_scalar_history_view_not_excluded_when_flag_on(
         "type": "SEMANTIC", "content": "history content", "summary": None,
         "last_accessed": datetime.now(timezone.utc), "edge_count": 1,
         "freshness": "ACTIVE", "user_flagged": False,
-        "view_kind": "scalar_history", "view_current": True,
+        "view_kind": "scalar_history", "view_current": True, "is_view": True,
+        "view_class": "FACT", "view_audience": "RECALL", "view_provenance_live": True,
     })
     svc = _build_svc(stub_graphiti_client, stub_memory_graph_adapter,
                      scalar_history_enabled=True)
