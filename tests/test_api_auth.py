@@ -1206,7 +1206,11 @@ def test_control_character_path_is_refused_with_valid_bearer_key(path):
 
 
 def test_starlette_route_dollar_matches_before_trailing_newline():
-    """The reason for the refusal: a route regex matches a path this gate does not recognise."""
+    """The reason for the refusal: a route regex can match a path this gate does not recognise.
+
+    Starlette up to 1.11.0 matched '/mcp-http\\n' against Route('/mcp-http'); 1.11.1 stopped.
+    The supported range still allows the older behaviour, so the refusal stays either way.
+    """
     from starlette.routing import Match, Route
 
     async def endpoint(request):
@@ -1215,10 +1219,13 @@ def test_starlette_route_dollar_matches_before_trailing_newline():
     route = Route("/mcp-http", endpoint)
     match, _ = route.matches({"type": "http", "path": "/mcp-http\n", "method": "GET"})
 
-    assert match == Match.FULL, (
-        "Starlette no longer matches '/mcp-http\\n' against Route('/mcp-http'); "
-        "the control-character refusal in BearerAuthMiddleware may no longer be needed"
-    )
+    assert match in (Match.FULL, Match.NONE)
+    if match == Match.NONE:
+        # A newer router refuses the path itself; the gate's own refusal must still hold.
+        seen, client = _control_char_client("static-key")
+        resp = client.get("/mcp-http%0A", headers={"Authorization": "Bearer static-key"})
+        assert resp.status_code == 400 and resp.json()["code"] == "invalid_path"
+        assert seen == []
 
 
 def test_ordinary_percent_encoded_paths_are_not_refused():
