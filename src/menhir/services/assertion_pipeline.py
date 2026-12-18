@@ -87,6 +87,13 @@ def _marked_erased(candidate: CandidateMemory) -> bool:
     )
 
 
+def _active_conflict_group(group_id: object) -> bool:
+    # A blank ID is a cleared group; any other present ID, numeric included, still marks one.
+    if isinstance(group_id, str):
+        return bool(group_id.strip())
+    return group_id is not None and group_id is not False
+
+
 def _apply_temporal_verdict(ctx: WardenContext, verdict: WardenVerdict) -> WardenVerdict:
     """Add a fallback temporal qualifier without undoing a refusal or damping."""
     if verdict.decision is WardenDecision.REFUSE:
@@ -191,7 +198,7 @@ class AssertionPipeline:
             packet = packets[cid]
             group_id = candidate.metadata.get("conflict_group_id")
             status = candidate.metadata.get("conflict_status")
-            active_group = isinstance(group_id, str) and bool(group_id.strip())
+            active_group = _active_conflict_group(group_id)
             ctx = WardenContext(
                 candidate_id=cid, intent=intent,
                 query_scope=q_scope, candidate_scope=MemoryScope.from_candidate_metadata(candidate.metadata),

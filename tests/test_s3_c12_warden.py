@@ -140,6 +140,17 @@ async def test_active_conflict_status_requires_a_nonblank_group(status) -> None:
     assert out.ranked[0].label is None
 
 
+@pytest.mark.parametrize("group", ["group", 7, 0])
+@pytest.mark.asyncio
+async def test_unresolved_conflict_with_any_present_group_is_refused(group) -> None:
+    pipe = AssertionPipeline(
+        LogSpaceOracleCombiner(), executor=OracleExecutor([_Score()]), contradiction_interrupt=True,
+    )
+    row = CandidateMemory("a", "a", {"conflict_group_id": group, "conflict_status": "unresolved"})
+    out = await pipe.run(QueryContext("sample"), [row])
+    assert [r.candidate_id for r in out.refused] == ["a"]
+
+
 @pytest.mark.asyncio
 async def test_assertion_filters_extra_results_and_uses_first_consistent_snapshot() -> None:
     class _Executor:
