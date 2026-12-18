@@ -9,12 +9,26 @@ from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
     TenancyScheme,
     normalize_namespace,
+    same_memory_scope_params,
     silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.typed_assertion import (
     TypedAssertion,
+)
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.scalar_read_guards import (
+    SCALAR_ERASURE_CLEAR,
+    SCALAR_SOURCE_VERIFIED_OR_ABSENT,
+    scalar_assertion_visible,
+    scalar_episode_visible,
+    scalar_erasure_gate,
+    scalar_erasure_lookups,
+    scalar_row_visible,
+    scalar_source_lookup,
+    scalar_view_visible,
 )
 from menhir.infrastructure.typed_assertion_models import (
     _RECORD_CYPHER,
@@ -325,33 +339,32 @@ class TypedAssertionWriteMixin:
 
     def fetch_assertion_contributors(
         self, *, assertion_ids: list[str], relations: dict[str, str] | None = None,
-        limit: int = 8,
+        limit: int = 8, namespace: str | None = None,
     ) -> dict[str, Any]:
-        """Hydrate a bounded contributor list for synthetic expiry/as-of verdicts (7.J)."""
+        """Hydrate already-selected expiry/as-of contributors (7.J), without a new time lens."""
         ordered_ids = list(dict.fromkeys(str(a) for a in assertion_ids if a))
         total = len(ordered_ids)
         bounded = ordered_ids[:max(1, min(int(limit), 50))]
         if not bounded:
             return {"contributors": [], "total": 0, "next_offset": None}
         rows = self._execute(
-            """
+            f"""
             UNWIND range(0, size($ids) - 1) AS ordinal
-            MATCH (a:TypedAssertion {assertion_id: $ids[ordinal]})
-            CALL {
-                WITH a
-                OPTIONAL MATCH (t:TurnEvidence {turn_id: a.episode_uuid})
-                WHERE t.namespace = a.namespace
-                RETURN t.text AS turn_text
-                LIMIT 1
-            }
+            MATCH (a:TypedAssertion {{assertion_id: $ids[ordinal]}})
+            WHERE {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+              AND {scalar_assertion_visible("a")}
+            {scalar_erasure_gate("a", "a, ordinal", id_prop="episode_uuid")}
+            {scalar_source_lookup(dialect_for(self._neo4j))}
+            WITH a, ordinal, turn, episode
+            WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
             RETURN a.assertion_id AS assertion_id, a.operation AS operation,
                    coalesce(a.value, a.value_json) AS value, a.stated_span AS stated_span,
                    toString(a.valid_at) AS valid_at, a.evidence_tier AS evidence_tier,
-                   a.episode_uuid AS episode_uuid, a.time_basis AS time_basis,
-                   turn_text AS turn_text, ordinal
+                   coalesce(turn.turn_id, episode.uuid, '') AS episode_uuid, a.time_basis AS time_basis,
+                   turn.text AS turn_text, ordinal
             ORDER BY ordinal
             """,
-            params={"ids": bounded},
+            params={"ids": bounded, **tenant_scope_params(namespace), **same_memory_scope_params()},
         )
         by_id = {str(r.get("assertion_id")): dict(r) for r in rows}
         hydrated: list[dict[str, Any]] = []
@@ -409,28 +422,38 @@ class TypedAssertionWriteMixin:
         set -> no query."""
         if not candidate_uuids:
             return []
+        dialect = dialect_for(self._neo4j)
+        now = dialect.now("scalar_read_cutoff")
         rows = self._execute(
             f"""
             MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity)
             WHERE n.uuid IN $uuids
+              AND {verified_memory_scope_cypher("n")} AND {verified_memory_scope_cypher("epi")}
+              AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
+            {scalar_erasure_gate("epi", "epi, n")}
+            {scalar_erasure_gate("n", "epi, n")}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
-              AND NOT coalesce(c.binding_pending, false)
+              AND {scalar_assertion_visible("c")} AND c.valid_at <= {now}
               AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = epi.uuid
             CALL {{
                 WITH c
                 MATCH (v:Entity {{view_kind: 'scalar_state',
                                  view_subject_uuid: c.subject_uuid}})
                 WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
+                  AND {verified_memory_scope_cypher("v")}
                   AND v.ss_attribute = c.attribute
                   AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
                   AND v.ss_kind = c.value_kind
                   AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
                   AND coalesce(v.view_current, true)
-                RETURN count(v) AS view_count
+                {scalar_erasure_lookups("v")}
+                RETURN count(DISTINCT v) AS view_count,
+                       count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
+                                           THEN v END) AS eligible_view_count
             }}
             WITH n, c, view_count
-            WHERE view_count >= 1
+            WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
                 MATCH (a:TypedAssertion)
@@ -440,9 +463,15 @@ class TypedAssertionWriteMixin:
                   AND a.subject_uuid = c.subject_uuid AND a.attribute = c.attribute
                   AND coalesce(a.scope, '') = coalesce(c.scope, '')
                   AND a.value_kind = c.value_kind AND coalesce(a.unit, '') = coalesce(c.unit, '')
+                WITH a ORDER BY a.valid_at DESC LIMIT 1
+                WITH a WHERE {scalar_assertion_visible("a")} AND a.valid_at <= {now}
+                    AND NOT coalesce(a.superseded, false)
+                {scalar_erasure_gate("a", "a", id_prop="episode_uuid")}
+                {scalar_source_lookup(dialect)}
+                WITH a, turn, episode
+                WHERE turn IS NOT NULL OR episode IS NOT NULL
                 RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
                        coalesce(a.evidence_tier, '') AS lt
-                ORDER BY a.valid_at DESC LIMIT 1
             }}
             RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
                    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
@@ -451,6 +480,9 @@ class TypedAssertionWriteMixin:
                    true AS view_current, (view_count = 1) AS is_sole_current,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
-            params={**tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids)},
+            params={
+                **tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids),
+                **dialect.now_params("scalar_read_cutoff"), **same_memory_scope_params(),
+            },
         )
         return [dict(r) for r in rows]

@@ -22,13 +22,28 @@ from menhir.domain.namespace import (
     TenancyScheme,
     memory_scope_projection_cypher,
     optional_recall_namespace,
+    projected_memory_scope,
     same_memory_scope_cypher,
     same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
+from menhir.infrastructure.scalar_read_guards import (
+    SCALAR_ERASURE_CLEAR,
+    SCALAR_SOURCE_VERIFIED_OR_ABSENT,
+    scalar_assertion_visible,
+    scalar_effective_by_cutoff,
+    scalar_episode_visible,
+    scalar_erasure_gate,
+    scalar_erasure_lookups,
+    scalar_row_visible,
+    scalar_source_lookup,
+    scalar_view_sources_check,
+    scalar_view_visible,
+)
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -46,7 +61,7 @@ def _operation_filter(operation: str, listed_ops_cypher: str) -> str:
 
 
 _PROVENANCE_OPERATION_FILTER = _operation_filter("a.operation", VALUE_CLAIM_OPS_CYPHER)
-_HISTORY_OPERATION_FILTER = _operation_filter("he.operation", HISTORY_VALUE_OPS_CYPHER)
+_HISTORY_OPERATION_FILTER = _operation_filter("r.operation", HISTORY_VALUE_OPS_CYPHER)
 
 #: Placeholder for the supporting-event count inside a kind's `summary_template`. The unchanged-value
 #: provenance refresh (plan D2) computes the count INSIDE Cypher (the union must be atomic), so the
@@ -291,13 +306,18 @@ class ScalarViewRepositoryMixin:
             WHERE coalesce(n.view_current, true) AND {tenant_scope_cypher('n')}
               AND coalesce(n.ss_scope, '') = $scope AND coalesce(n.ss_unit, '') = $unit
             {self._view_evidence_lookup}
+            {scalar_view_sources_check("n")}
+            {scalar_erasure_lookups("n")}
             RETURN n.uuid AS uuid, n.ss_value AS value,
+                   {memory_scope_projection_cypher("n")},
                    coalesce(n['view_name'], n.name) AS name, n.view_key AS view_key,
                    n.ss_attribute AS attribute, n.view_subject_uuid AS subject_uuid,
                    toString(n.valid_at) AS valid_at, n.scalar_basis AS scalar_basis,
                    n.count_uncertain AS count_uncertain, n.count_actions AS count_actions,
                    n.count_items AS count_items,
-                   CASE WHEN {self._view_visibility}
+                   CASE WHEN {self._view_visibility} AND {scalar_row_visible("n")}
+                                  AND {verified_memory_scope_cypher("n")}
+                                  AND {SCALAR_ERASURE_CLEAR} AND withheld_view_sources = 0
                         THEN true ELSE false END AS recall_eligible
             // '' and 'default' key separate Views, so one slot can have both: the caller's wins.
             ORDER BY CASE WHEN n.view_key STARTS WITH $silo_prefix THEN 0 ELSE 1 END, n.view_key
@@ -307,7 +327,35 @@ class ScalarViewRepositoryMixin:
              "scope": scope or "", "unit": unit or "", "silo_prefix": f"{(namespace or '').strip()}::",
              **tenant_scope_params(namespace)},
         )
-        return dict(rows[0]) if rows else None
+        if not rows:
+            return None
+        row = dict(rows[0])
+        row["namespace"] = projected_memory_scope(row)
+        return row
+
+    def _scalar_provenance_read(self, relationship: str, operation_filter: str) -> str:
+        """Use identical eligibility for total/page at one effective-time cutoff.
+
+        Use the assertion's world-time stamp, not receipt time, or an end-of-validity gate:
+        already-ended assertions can be legitimate history. The edge's display time is unchanged.
+        """
+        dialect = self._scalar_view_dialect
+        effective = scalar_effective_by_cutoff(dialect)
+        owner = same_memory_scope_cypher(
+            "v", "a", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
+        )
+        return f"""
+            MATCH (v:Entity {{uuid: $view_uuid}})-[{relationship}]->(a:TypedAssertion)
+            WHERE {verified_memory_scope_cypher("v")} AND {owner}
+              AND {scalar_view_visible("v")} AND {scalar_assertion_visible("a")}
+              AND {operation_filter}
+            {effective}
+            {scalar_erasure_gate("v", "r, v, a")}
+            {scalar_erasure_gate("a", "r, a", id_prop="episode_uuid")}
+            {scalar_source_lookup(dialect)}
+            WITH r, a, turn, episode
+            WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+        """
 
     def fetch_scalar_authority_contributors(
         self, *, view_uuid: str, limit: int = 8, offset: int = 0,
@@ -323,30 +371,18 @@ class ScalarViewRepositoryMixin:
         """
         safe_limit = max(1, min(int(limit), 50))
         safe_offset = max(0, int(offset))
-        # CF-113: push SKIP/LIMIT into the row stream BEFORE collect(), so the database bounds what
-        # it materialises instead of collecting every contributor then slicing in memory. The order
-        # below is TOTAL: relation_rank, then valid_at (directional), then `a.assertion_id` as a
-        # unique tiebreaker, so a page boundary can never duplicate or skip a row. `total` comes
-        # from a separate count() aggregation, not size(all_rows).
-        total_rows = self._execute(
-            """
-            MATCH (v:Entity {uuid: $view_uuid})
-                  -[r:CURRENT_ANCHOR|CONTRIBUTED_TO|SUPERSEDED_ANCHOR]->(a:TypedAssertion)
-            WHERE """ + tenant_scope_cypher("v") + """
-              AND """ + _PROVENANCE_OPERATION_FILTER + """
-            RETURN count(*) AS total
-            """,
-            params={"view_uuid": view_uuid, **tenant_scope_params(namespace),
-                    "include_occurrences": bool(include_occurrences)},
+        eligibility = self._scalar_provenance_read(
+            "r:CURRENT_ANCHOR|CONTRIBUTED_TO|SUPERSEDED_ANCHOR", _PROVENANCE_OPERATION_FILTER,
         )
+        params = {"view_uuid": view_uuid, "include_occurrences": bool(include_occurrences),
+                  "scalar_read_cutoff": datetime.now(timezone.utc).isoformat(),
+                  **tenant_scope_params(namespace), **same_memory_scope_params()}
+        total_rows = self._execute(eligibility + " RETURN count(*) AS total", params=params)
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
+        # CF-113: page the eligible rows before materialising their content.
         rows = self._execute(
-            """
-            MATCH (v:Entity {uuid: $view_uuid})
-                  -[r:CURRENT_ANCHOR|CONTRIBUTED_TO|SUPERSEDED_ANCHOR]->(a:TypedAssertion)
-            WHERE """ + tenant_scope_cypher("v") + """
-              AND """ + _PROVENANCE_OPERATION_FILTER + """
-            WITH r, a,
+            eligibility + """
+            WITH r, a, turn, episode,
                  CASE type(r) WHEN 'CURRENT_ANCHOR' THEN 0
                               WHEN 'CONTRIBUTED_TO' THEN 1 ELSE 2 END AS relation_rank
             ORDER BY relation_rank ASC,
@@ -355,24 +391,16 @@ class ScalarViewRepositoryMixin:
                      a.assertion_id ASC
             SKIP $offset
             LIMIT $limit
-            CALL {
-                WITH a
-                OPTIONAL MATCH (t:TurnEvidence {turn_id: a.episode_uuid})
-                WHERE t.namespace = a.namespace
-                RETURN t.text AS turn_text
-                LIMIT 1
-            }
             WITH collect({
                 assertion_id: a.assertion_id, relation: type(r), operation: a.operation,
                 value: coalesce(a.value, a.value_json), stated_span: a.stated_span,
                 valid_at: toString(a.valid_at), evidence_tier: a.evidence_tier,
-                episode_uuid: a.episode_uuid,
-                time_basis: a.time_basis, turn_text: turn_text
+                episode_uuid: coalesce(turn.turn_id, episode.uuid, ''),
+                time_basis: a.time_basis, turn_text: turn.text
             }) AS contributors
             RETURN contributors
             """,
-            params={"view_uuid": view_uuid, "limit": safe_limit, "offset": safe_offset,
-                    **tenant_scope_params(namespace), "include_occurrences": bool(include_occurrences)},
+            params={**params, "limit": safe_limit, "offset": safe_offset},
         )
         row = dict(rows[0]) if rows else {}
         end = safe_offset + len(row.get("contributors") or [])
@@ -396,14 +424,20 @@ class ScalarViewRepositoryMixin:
         an `agent` extraction with no user admission (e.g. an Episodic fixture, no FOUNDS edge) does NOT.
         Namespace-scoped so a foundation never leaks across tenants. Returns False when the View has no
         CURRENT_ANCHOR (edges undrawn) or no user FOUNDS -- the safe advisory default."""
+        dialect = self._scalar_view_dialect
+        same_assertion_owner = same_memory_scope_cypher(
+            "v", "a", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
+        )
         rows = self._execute(
             f"""
             MATCH (v:Entity {{uuid: $view_uuid}})-[:CURRENT_ANCHOR]->(a:TypedAssertion)
-            MATCH (te:TurnEvidence {{declarant: 'user'}})-[:FOUNDS]->(a)
-            WHERE replace(toLower(trim(coalesce(te.source_kind, ''))), '-', '_') <> 'agent_quoted' AND {tenant_scope_cypher('te')}
-            RETURN count(te) > 0 AS founded
+            WHERE {verified_memory_scope_cypher("v")} AND {same_assertion_owner}
+              AND {scalar_view_visible("v")} AND {scalar_assertion_visible("a")}
+              AND NOT coalesce(a.superseded, false)
+            {scalar_erasure_gate("v", "v, a")}
+            {self._user_foundation_match}
             """,
-            {"view_uuid": view_uuid, **tenant_scope_params(namespace)},
+            {"view_uuid": view_uuid, **tenant_scope_params(namespace), **same_memory_scope_params()},
         )
         return bool(rows and rows[0].get("founded"))
 
@@ -419,15 +453,29 @@ class ScalarViewRepositoryMixin:
             return False
         rows = self._execute(
             f"""
-            MATCH (te:TurnEvidence {{declarant: 'user'}})-[:FOUNDS]->(a:TypedAssertion)
-            WHERE a.assertion_id IN $ids
-                  AND replace(toLower(trim(coalesce(te.source_kind, ''))), '-', '_') <> 'agent_quoted'
-                  AND {tenant_scope_cypher('te')}
-            RETURN count(te) > 0 AS founded
+            MATCH (a:TypedAssertion)
+            WHERE a.assertion_id IN $ids AND {scalar_assertion_visible("a")}
+              AND {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+            {self._user_foundation_match}
             """,
-            {"ids": list(assertion_ids), **tenant_scope_params(namespace)},
+            {"ids": list(assertion_ids), **tenant_scope_params(namespace), **same_memory_scope_params()},
         )
         return bool(rows and rows[0].get("founded"))
+
+    @property
+    def _user_foundation_match(self) -> str:
+        """Require a same-owner user foundation, not merely a matching positional edge."""
+        turn_scope = same_memory_scope_cypher(
+            "a", "te", dialect=self._scalar_view_dialect,
+            right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
+        )
+        return f"""
+            MATCH (te:TurnEvidence {{declarant: 'user'}})-[:FOUNDS]->(a)
+            WHERE te.turn_id = a.episode_uuid AND {turn_scope} AND {scalar_row_visible("te")}
+              AND replace(toLower(trim(coalesce(te.source_kind, ''))), '-', '_') <> 'agent_quoted'
+            {scalar_erasure_gate("te", "te", id_prop="turn_id")}
+            RETURN count(te) > 0 AS founded
+            """
 
     def newer_subject_assertions(
         self, *, subject_uuids: list[str], value_kind: str, after: str, before: str | None = None,
@@ -717,73 +765,44 @@ class ScalarViewRepositoryMixin:
         ``include_occurrences=False`` (counting off) hides occurrence entries of a stale View."""
         safe_limit = max(1, min(int(limit), 50))
         safe_offset = max(0, int(offset))
-        dialect = self._scalar_view_dialect
-        history_scope = (
-            f"{tenant_scope_cypher('v')} AND {same_memory_scope_cypher('v', 'a', dialect=dialect)}"
-        )
         scope_params = {
-            **tenant_scope_params(optional_recall_namespace(namespace)), **same_memory_scope_params()
+            **tenant_scope_params(optional_recall_namespace(namespace)), **same_memory_scope_params(),
         }
-        turn_scope = same_memory_scope_cypher(
-            "a", "candidate", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY
-        )
-        source_scope = same_memory_scope_cypher("a", "source_ep", dialect=dialect)
-        legacy_scope = same_memory_scope_cypher("a", "legacy_ep", dialect=dialect)
-        # A.episode_uuid is historically overloaded. Match a real, same-owner Episodic before
-        # presenting an unbound TurnEvidence reference as an episode link.
-        # CF-113: push SKIP/LIMIT before collect() so only the page is materialised. `he.ordinal` is
-        # unique per View (one HISTORY_ENTRY edge per ordinal), so `ORDER BY he.ordinal ASC` is a
-        # TOTAL order within the fixed view_uuid -- a page boundary can never duplicate or skip a row.
-        total_rows = self._execute(
-            """
-            MATCH (v:Entity {uuid: $view_uuid})
-                  -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE """ + history_scope + """
-              AND """ + _HISTORY_OPERATION_FILTER + """
-            RETURN count(*) AS total
-            """,
-            {"view_uuid": view_uuid, **scope_params,
-             "include_occurrences": bool(include_occurrences)},
-        )
+        eligibility = self._scalar_provenance_read("r:HISTORY_ENTRY", _HISTORY_OPERATION_FILTER)
+        source_scope = same_memory_scope_cypher("a", "source_ep", dialect=self._scalar_view_dialect)
+        params = {"view_uuid": view_uuid, **scope_params, "include_occurrences": bool(include_occurrences),
+                  "scalar_read_cutoff": datetime.now(timezone.utc).isoformat()}
+        total_rows = self._execute(eligibility + " RETURN count(*) AS total", params)
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
+        # Historical operation semantics are unchanged. Link hydration follows the page cap.
         rows = self._execute(
-            """
-            MATCH (v:Entity {uuid: $view_uuid})
-                  -[he:HISTORY_ENTRY]->(a:TypedAssertion)
-            WHERE """ + history_scope + """
-              AND """ + _HISTORY_OPERATION_FILTER + """
-            WITH he, a ORDER BY he.ordinal ASC
+            eligibility + f"""
+            WITH r AS he, a, turn AS te, episode AS legacy_ep ORDER BY he.ordinal ASC
             SKIP $offset
             LIMIT $limit
-            OPTIONAL MATCH (candidate:TurnEvidence {turn_id: a.episode_uuid})
-            WHERE """ + turn_scope + """
-            WITH he, a, collect(DISTINCT candidate) AS turns
-            WITH he, a, CASE WHEN size(turns) = 1 THEN turns[0] END AS te
-            OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
-            WHERE te IS NOT NULL AND """ + source_scope + """
-            WITH he, a, te, source_ep ORDER BY source_ep.uuid ASC
-            WITH he, a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
-            OPTIONAL MATCH (legacy_ep:Episodic {uuid: a.episode_uuid})
-            WHERE te IS NULL AND """ + legacy_scope + """
-            WITH he, a, te, admitted_episode_uuids, collect(DISTINCT legacy_ep) AS legacy_episodes
-            WITH he, a, te, admitted_episode_uuids,
-                 CASE WHEN size(legacy_episodes) = 1 THEN legacy_episodes[0].uuid END AS legacy_uuid
-            ORDER BY he.ordinal ASC
-            WITH collect({
+            CALL {{
+                WITH a, te
+                MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
+                WHERE {source_scope} AND {scalar_episode_visible("source_ep")}
+                {scalar_erasure_gate("source_ep", "source_ep")}
+                WITH DISTINCT source_ep.uuid AS source_uuid ORDER BY source_uuid ASC
+                RETURN collect(source_uuid) AS admitted_episode_uuids
+            }}
+            WITH he, a, te, legacy_ep, admitted_episode_uuids ORDER BY he.ordinal ASC
+            WITH collect({{
                 assertion_id: a.assertion_id, ordinal: he.ordinal,
                 operation: he.operation, value: coalesce(a.value, a.value_json),
                 stated_span: a.stated_span, valid_at: he.valid_at,
                 evidence_tier: a.evidence_tier,
-                episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_uuid, '')
-                                   ELSE coalesce(admitted_episode_uuids[0], CASE WHEN coalesce(te.evidence_finalized, false) AND NOT coalesce(te.evidence_quarantined, false) THEN te.turn_id END, '') END,
-                source_episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_uuid, '')
+                episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_ep.uuid, '')
+                                   ELSE coalesce(admitted_episode_uuids[0], CASE WHEN coalesce(te.evidence_finalized, false) THEN te.turn_id END, '') END,
+                source_episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_ep.uuid, '')
                                           ELSE coalesce(admitted_episode_uuids[0], '') END,
                 turn_id: CASE WHEN te IS NULL THEN '' ELSE coalesce(te.turn_id, '') END
-            }) AS entries
+            }}) AS entries
             RETURN entries
             """,
-            {"view_uuid": view_uuid, "offset": safe_offset, "limit": safe_limit,
-             **scope_params, "include_occurrences": bool(include_occurrences)},
+            {**params, "offset": safe_offset, "limit": safe_limit},
         )
         row = dict(rows[0]) if rows else {}
         end = safe_offset + len(row.get("entries") or [])

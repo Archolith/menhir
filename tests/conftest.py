@@ -596,7 +596,7 @@ class StubMemoryGraphAdapter:
         return {"contributors": rows[offset:offset + limit], "total": len(rows),
                 "next_offset": None}
 
-    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8):
+    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8, namespace=None):
         rows = [{
             "assertion_id": assertion_id,
             "relation": (relations or {}).get(assertion_id, "CONTRIBUTOR"),

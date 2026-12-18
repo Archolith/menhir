@@ -774,7 +774,7 @@ async def _run_recall(
                 try:
                     return await asyncio.to_thread(
                         service.graph_adapter.fetch_assertion_contributors,
-                        assertion_ids=assertion_ids, relations=relations, limit=8)
+                        assertion_ids=assertion_ids, relations=relations, limit=8, namespace=scalar_scope)
                 except Exception:
                     logger.exception("structured assertion provenance unavailable; returning head only")
                     return {"contributors": [], "total": len(assertion_ids), "next_offset": None}

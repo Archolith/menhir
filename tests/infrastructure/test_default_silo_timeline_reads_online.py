@@ -15,6 +15,7 @@ from menhir.services.timeline_service import run_recall_timeline
 
 pytestmark = [pytest.mark.online]
 _INSTANT = "2026-12-15T00:00:00+00:00"
+_ASSERTION_INSTANT = "2025-11-01T00:00:00+00:00"
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -95,29 +96,32 @@ def test_timeline_pages_and_facts_see_both_default_spellings(timeline_store, fix
 
 
 def _seed_history(store: Any, key: str) -> None:
+    instant = "$instant" if build_graph_backend(store).dialect.native else "datetime($instant)"
     store.execute(
-        """
-        CREATE (v:Entity {uuid: $view, test_tag: $tag, view_kind: 'scalar_history',
-                          namespace: 'default', group_id: '', is_view: true, view_current: true,
-                          view_class: 'FACT', view_audience: 'RECALL', view_subject_uuid: $tag,
-                          episode_uuids: [$source]})
-        CREATE (a:TypedAssertion {assertion_id: 'a', test_tag: $tag, namespace: '',
-                                  value: 1, episode_uuid: $turn})
-        CREATE (b:TypedAssertion {assertion_id: 'b', test_tag: $tag, namespace: 'default', value: 2})
-        CREATE (c:TypedAssertion {assertion_id: 'c', test_tag: $tag, namespace: 'Team', value: 3})
-        CREATE (d:TypedAssertion {assertion_id: 'd', test_tag: $tag, value: 4})
-        CREATE (t:TurnEvidence {turn_id: $turn, test_tag: $tag, namespace: 'default',
-                                evidence_finalized: true})
-        CREATE (e:Episodic {uuid: $source, test_tag: $tag, group_id: ''})-[:ADMITTED_ON]->(t)
+        f"""
+        CREATE (v:Entity {{uuid: $view, test_tag: $tag, view_kind: 'scalar_history',
+                           namespace: 'default', group_id: '', is_view: true, view_current: true,
+                           view_class: 'FACT', view_audience: 'RECALL', view_subject_uuid: $tag,
+                           episode_uuids: [$source]}})
+        CREATE (a:TypedAssertion {{assertion_id: 'a', test_tag: $tag, namespace: '',
+                                   value: 1, episode_uuid: $turn, valid_at: {instant}}})
+        CREATE (b:TypedAssertion {{assertion_id: 'b', test_tag: $tag, namespace: 'default',
+                                   value: 2, valid_at: {instant}}})
+        CREATE (c:TypedAssertion {{assertion_id: 'c', test_tag: $tag, namespace: 'Team',
+                                   value: 3, valid_at: {instant}}})
+        CREATE (d:TypedAssertion {{assertion_id: 'd', test_tag: $tag, value: 4, valid_at: {instant}}})
+        CREATE (t:TurnEvidence {{turn_id: $turn, test_tag: $tag, namespace: 'default',
+                                 evidence_finalized: true}})
+        CREATE (e:Episodic {{uuid: $source, test_tag: $tag, group_id: ''}})-[:ADMITTED_ON]->(t)
         CREATE (e)-[:MENTIONS]->(v)
-        CREATE (f:Episodic {uuid: $wrong, test_tag: $tag, group_id: 'Team'})-[:ADMITTED_ON]->(t)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 0}]->(a)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 1}]->(c)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 2}]->(d)
-        CREATE (v)-[:HISTORY_ENTRY {operation: 'absolute', ordinal: 3}]->(b)
+        CREATE (f:Episodic {{uuid: $wrong, test_tag: $tag, group_id: 'Team'}})-[:ADMITTED_ON]->(t)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 0}}]->(a)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 1}}]->(c)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 2}}]->(d)
+        CREATE (v)-[:HISTORY_ENTRY {{operation: 'absolute', ordinal: 3}}]->(b)
         """,
         {"view": f"view-{key}", "tag": key, "turn": f"turn-{key}",
-         "source": f"source-{key}", "wrong": f"0-wrong-{key}"},
+         "source": f"source-{key}", "wrong": f"0-wrong-{key}", "instant": _ASSERTION_INSTANT},
     )
 
 
@@ -218,19 +222,21 @@ def test_history_legacy_episode_links_need_a_known_owner(
     timeline_store, fixture_id, namespace, stamp, legacy_group,
 ) -> None:
     store, key = timeline_store, fixture_id
+    instant = "$instant" if build_graph_backend(store).dialect.native else "datetime($instant)"
     store.execute(
-        """
-        CREATE (v:Entity {uuid:$tag, namespace:$stamp, test_tag:$tag})
-        CREATE (:Episodic {uuid:$same, group_id:$legacy_group, test_tag:$tag})
-        CREATE (:Episodic {uuid:$other, namespace:'Different', test_tag:$tag})
-        CREATE (:TurnEvidence {turn_id:$turn, namespace:'Different', test_tag:$tag})
+        f"""
+        CREATE (v:Entity {{uuid:$tag, namespace:$stamp, test_tag:$tag}})
+        CREATE (:Episodic {{uuid:$same, group_id:$legacy_group, test_tag:$tag}})
+        CREATE (:Episodic {{uuid:$other, namespace:'Different', test_tag:$tag}})
+        CREATE (:TurnEvidence {{turn_id:$turn, namespace:'Different', test_tag:$tag}})
         WITH v
         UNWIND $ids AS row
-        CREATE (a:TypedAssertion {assertion_id:row.id, episode_uuid:row.source,
-                                  namespace:$stamp, value:row.ordinal, test_tag:$tag})
-        CREATE (v)-[:HISTORY_ENTRY {operation:'absolute', ordinal:row.ordinal}]->(a)
+        CREATE (a:TypedAssertion {{assertion_id:row.id, episode_uuid:row.source,
+                                   namespace:$stamp, value:row.ordinal, test_tag:$tag,
+                                   valid_at: {instant}}})
+        CREATE (v)-[:HISTORY_ENTRY {{operation:'absolute', ordinal:row.ordinal}}]->(a)
         """,
-        {"tag": key, "stamp": stamp, "legacy_group": legacy_group,
+        {"tag": key, "stamp": stamp, "legacy_group": legacy_group, "instant": _ASSERTION_INSTANT,
          "same": f"{key}-episode", "other": f"{key}-other", "turn": f"{key}-turn",
          "ids": [
             {"id": f"{key}-{ordinal}", "ordinal": ordinal, "source": f"{key}-{suffix}"}
@@ -240,8 +246,8 @@ def test_history_legacy_episode_links_need_a_known_owner(
     views = build_graph_backend(store).views()
     for scope in (namespace, None):
         page = views.list_scalar_history_entries(view_uuid=key, namespace=scope, limit=4)
-        assert page["total"] == 4 and page["next_offset"] is None
+        assert page["total"] == 1 and page["next_offset"] is None
         assert [(r["ordinal"], r["source_episode_uuid"], r["turn_id"]) for r in page["entries"]] == [
-            (0, f"{key}-episode", ""), (1, "", ""), (2, "", ""), (3, "", ""),
+            (0, f"{key}-episode", ""),
         ]
-        assert [r["episode_uuid"] for r in page["entries"]] == [f"{key}-episode", "", "", ""]
+        assert [r["episode_uuid"] for r in page["entries"]] == [f"{key}-episode"]
