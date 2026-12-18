@@ -98,17 +98,16 @@ def test_same_slot_proof_uses_exact_scoped_snapshot_and_projects_only_id(store_f
                 "stated_span": "An ordinary observation"}
     assert _Views(store).verify_scalar_observation_sources([snapshot], namespace="") == set()
     [(query, args)] = store.calls
-    assert args["namespace"] == "" and args["default_silo_spellings"] == ["default", ""]
-    assert args["tenant_namespaces"] == ["default", ""]
-    assert "$tenant_namespaces" in query
+    assert args["tenant_namespaces"] == [""]  # Do not widen the exact default spelling.
+    assert args["default_silo_spellings"] == ["default", ""]
     assert args["observations"][0]["valid_at"] == snapshot["valid_at"]
     assert "stated_span" not in args["observations"][0]
-    assert "a.namespace = $namespace" in query and "size(matches) = 1" in query
+    assert "a.namespace IN $tenant_namespaces" in query and "size(matches) = 1" in query
     assert "a.subject_uuid = observed.subject_uuid" in query
     assert "toString(a.valid_at) = observed.valid_at" in query
     assert 'coalesce(a.count_family' in query
     assert "_assertion_marker IS NULL AND _subject_marker IS NULL" in query
-    assert "WHERE turn IS NOT NULL OR episode IS NOT NULL" in query
+    assert "WHERE (turn IS NOT NULL OR episode IS NOT NULL)" in query
     assert "coalesce(a.episode_uuid, '') = ''" not in query
     assert "RETURN DISTINCT a.assertion_id AS assertion_id" in query
     assert "turn.text" not in query and "a.stated_span" not in query
