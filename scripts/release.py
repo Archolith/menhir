@@ -17,7 +17,7 @@ Checks (all mandatory; there is no flag that skips one and still allows `--tag`)
   2. branch      on `main`, HEAD pushed and equal to `origin/main` after a fetch
   3. version     pyproject version == requested tag, tag does not exist locally or on
                  the remote, and version is greater than the newest existing v* tag
-  4. changelog   CHANGELOG.md has a heading naming the release version
+  4. changelog   CHANGELOG.md has a heading naming the release version; changelog.d/ is empty
   5. deps        no dependency resolved from a repository (mirrors publish-pypi.yml)
   6. lint        the exact two ruff commands tests.yml runs
   7. offline     `pytest -p no:cacheprovider` (the offline job)
@@ -384,6 +384,13 @@ def changelog_heading(version: str) -> str | None:
 
 
 def check_changelog(ctx: Context) -> str:
+    pending = sorted((REPO / "changelog.d").glob("*.md"))
+    if pending:
+        names = ", ".join(p.name for p in pending[:5])
+        raise CheckFailed(
+            f"changelog.d/ has {len(pending)} unfolded fragment(s) ({names}); "
+            "run `python scripts/changelog_fold.py` and commit the result first"
+        )
     heading = changelog_heading(ctx.version)
     if heading is None:
         raise CheckFailed(f"CHANGELOG.md has no '## ... v{ctx.version}' heading")

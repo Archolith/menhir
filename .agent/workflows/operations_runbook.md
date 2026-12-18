@@ -36,6 +36,38 @@ serve-watch` if a local restart watchdog is desired. If readiness fails, run
 and server logs before retrying. The local Docker test-stack guidance is in
 [deploy/README.md](../../deploy/README.md).
 
+## Default-silo recovery rehearsal (disposable FalkorDBLite)
+
+Run the graph-only Stage 0 rehearsal in an isolated Linux test environment with the pinned
+`falkordblite` extra installed. Use no production configuration, mounts, backups, credentials,
+or network routes to live services. If using a container, run it with an init process that reaps
+FalkorDBLite child processes.
+
+```bash
+python -m pytest --run-online -q tests/infrastructure/test_default_silo_falkor_restore.py
+```
+
+The test creates all three roles under pytest's temporary directory: a synthetic source, a
+frozen backup, and fresh restore targets. It never starts Menhir, schema repair, scheduled work
+or delivery. Check these results before accepting this rehearsal:
+
+- The closed source and offline backup have the same SHA-256 before restore and after rollback.
+- A fresh restore on the same engine preserves its store identity and exact node properties,
+  default spellings, named/structure records, a provenance edge, and ingest retry keys and digests.
+- A restore without offline attestation is refused without creating a destination.
+- An injected interruption after saving changes affects only the first restore. After a graceful
+  close and reopen, only the fixture's claimed ingest row differs, including its lease.
+  Restoring onto that existing path is refused without changing it. A second fresh restore
+  matches the frozen baseline.
+
+Record the reviewed commit, engine version, UTC rehearsal time, fixture scope, and result. A skipped
+test is not evidence. This is **not** an operational restore receipt or authorization to migrate. It
+does not cover Neo4j, SQLite sidecars, other durable queues or outboxes, deployment configuration,
+external checkpoints, whole-service restart, or power-loss recovery. A separately authorized
+release rehearsal must verify the real frozen generation and its manifest, exact deployed
+versions, every dependent store and the pre-cutover baselines on a fenced clone. A refreshed,
+verified restore point remains required immediately before any cutover.
+
 ## Stranded saga rows
 
 A merge, unmerge, delete, erasure or metric write that failed ambiguously (the connection dropped
@@ -59,6 +91,47 @@ token, then `resolve`. On a single-PID-namespace host, `MENHIR_HOST_PID_NAMESPAC
 a dead PID prove this without an attestation. `resolve` takes the reconciliation gate (briefly
 pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure:
 complete a partial erasure with live replay instead. Rows with no owner token need direct repair.
+
+
+## Default-silo recovery rehearsal (disposable Neo4j Community)
+
+Run from the checkout on a dedicated disposable Linux fixture host, not a shared or
+production Docker daemon. The command uses its local Unix socket and an empty Docker client
+configuration, ignoring the selected Docker context. Do not substitute a remote context
+if the local socket is unavailable. The exact Neo4j Community base image pinned in
+[the Neo4j Dockerfile](../../deploy/neo4j-base.Dockerfile) must already be present on that
+fixture host. The container uses no host data mounts, published ports, existing database,
+credentials, or production configuration.
+
+```bash
+(
+  set -eu
+  docker_config=$(mktemp -d)
+  trap 'rmdir -- "$docker_config"' EXIT
+  image=neo4j@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
+  env -u DOCKER_HOST -u DOCKER_CONTEXT docker --config "$docker_config" \
+    --host unix:///var/run/docker.sock run --rm --pull=never --init --network=none \
+    --hostname localhost --user neo4j --cap-drop=ALL --security-opt=no-new-privileges \
+    --tmpfs /data --tmpfs /logs --entrypoint bash \
+    -i "$image" -s < tests/infrastructure/neo4j_stage0_restore_rehearsal.sh
+)
+```
+
+This is a standalone test, not part of the pytest or shared Neo4j CI lanes. It creates,
+stops, dumps and restores only its own synthetic user database. It verifies exact scopes,
+constraints, provenance and retry state; reopens the first restore after saving a claimed row;
+checks native no-overwrite refusal; and loads a second fresh target for rollback. A
+receipt ending in `result=passed` records the fixture scope, engine version, UTC freeze time
+and SHA-256 checksums for the dump, source store and manifest. Keep the reviewed commit with
+the receipt. No fixture files need to leave the container.
+
+[Offline dump](https://neo4j.com/docs/operations-manual/current/backup-restore/offline-backup/)
+and [load](https://neo4j.com/docs/operations-manual/current/backup-restore/restore-dump/) test
+Community's offline path only. This uses the upstream base image, not a verified deployed
+image or Enterprise online backup, and does not cover system data, configuration, other
+stores, Menhir services, or crash and power-loss recovery. A synthetic receipt does not
+replace a separately authorized restore of the real frozen generation on a fenced clone.
+
 
 ## Projection work held after an upgrade
 

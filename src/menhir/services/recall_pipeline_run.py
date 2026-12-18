@@ -70,6 +70,7 @@ from menhir.domain.retrieval_tuning import (
     RANKER_ORACLE_COMBINED,
     RANKER_ORACLE_ONLY,
     CandidateSource,
+    KeywordOnlyEntityHits,
     RetrievalTuningConfig,
 )
 from menhir.domain.retrieval_trace_models import (
@@ -201,10 +202,10 @@ async def _run_recall(
             )
         _t_phases["pending_wait"] = int((perf_counter() - _t) * 1000)
 
-    # --- Phase 1: candidate generation (vector) ---
-    # source_map records each candidate's origin so the scoring floor can be
-    # source-aware. A single fused vector+BM25 search whose hits are all
-    # attributed VECTOR.
+    # --- Phase 1: candidate generation (hybrid, or keyword-only if cosine is unavailable) ---
+    # Preserve the existing opaque attribution for healthy fused results.
+    entity_search_source = CandidateSource.VECTOR
+    entity_search_note: str | None = None
     _t = perf_counter()
     group_ids = recall_group_ids(namespace)
     source_map: dict[str, CandidateSource] = {}
@@ -239,9 +240,12 @@ async def _run_recall(
         contributing_source_map = {}
         score_kind_map = {}
     else:
-        source_map = {uuid: CandidateSource.VECTOR for uuid, _, _ in search_results}
+        if isinstance(search_results, KeywordOnlyEntityHits):
+            entity_search_source = CandidateSource.BM25
+            entity_search_note = "Recall used keyword-only entity search; semantic matches may be missing."
+        source_map = {uuid: entity_search_source for uuid, _, _ in search_results}
         contributing_source_map = {
-            uuid: frozenset({CandidateSource.VECTOR})
+            uuid: frozenset({entity_search_source})
             for uuid, _, _ in search_results
         }
         score_kind_map = {
@@ -251,7 +255,10 @@ async def _run_recall(
             try:
                 ranked = await service.graphiti_client.search_ranked_by_method(
                     query,
-                    methods=["bm25", "cosine_similarity"],
+                    methods=(
+                        ["bm25"] if entity_search_source == CandidateSource.BM25
+                        else ["bm25", "cosine_similarity"]
+                    ),
                     num_results=candidate_k,
                     group_ids=group_ids,
                 )
@@ -295,7 +302,7 @@ async def _run_recall(
                 fused = weighted_rrf_multi(
                     [
                         FusionLane(
-                            CandidateSource.VECTOR,
+                            entity_search_source,
                             [(uuid, name) for uuid, name, _score in search_results],
                         ),
                         FusionLane(
@@ -1445,7 +1452,7 @@ async def _run_recall(
     # Read after every lane ran so refusals during this recall are reflected.
     breaker_note = embed_breaker_note(service.graphiti_client)
     shared_note = " | ".join(n for n in (
-        limit_note, breaker_note, source_memory_note, observation_lane_note, history_lane_note,
+        limit_note, breaker_note or entity_search_note, source_memory_note, observation_lane_note, history_lane_note,
         *adjacency_notes,
     ) if n) or None
 

@@ -8,6 +8,11 @@ from __future__ import annotations
 import asyncio
 from time import perf_counter
 from menhir.domain.models import NodeScope, ProcessingState
+from menhir.domain.namespace import (
+    EPISODE_RECALL_NAMESPACE_FIELD,
+    effective_memory_namespace,
+    optional_recall_namespace,
+)
 from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.domain.recall import QueryPreset, ScoredMemory
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
@@ -88,21 +93,29 @@ class RecallPendingMixin:
         """
         if self.ingest_service is None:
             return [], []
+        scope = optional_recall_namespace(namespace)
+
+        def admitted(row: dict[str, object]) -> bool:
+            # Both query paths project the effective stored owner without a default
+            # fallback. Keep the session check and the omitted/global behavior.
+            owner = row.get(EPISODE_RECALL_NAMESPACE_FIELD)
+            return (
+                (scope is None or effective_memory_namespace(owner) == scope)
+                and self._session_scope_admitted(
+                    str(row.get("scope") or NodeScope.SESSION), row.get("session_id"),
+                    include_session=include_session, session_id=session_id,
+                )
+            )
 
         pending_candidates = await asyncio.to_thread(
             self.graph_adapter.fetch_relevant_pending_episodes,
             query,
             limit=3,
-            namespace=namespace,
+            namespace=scope,
             include_session=include_session,
             session_id=session_id,
         )
-        pending_candidates = [
-            row for row in pending_candidates if self._session_scope_admitted(
-                str(row.get("scope") or NodeScope.SESSION), row.get("session_id"),
-                include_session=include_session, session_id=session_id,
-            )
-        ]
+        pending_candidates = [row for row in pending_candidates if admitted(row)]
         if not pending_candidates:
             return [], []
 
@@ -150,10 +163,7 @@ class RecallPendingMixin:
             if refreshed is None:
                 refreshed = effective_processing_row(
                     await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, row_uuid))
-            if refreshed is not None and self._session_scope_admitted(
-                str(refreshed.get("scope") or NodeScope.SESSION), refreshed.get("session_id"),
-                include_session=include_session, session_id=session_id,
-            ):
+            if refreshed is not None and admitted(refreshed):
                 refreshed_pending_rows.append(refreshed)
 
         visible_pending_rows = [
