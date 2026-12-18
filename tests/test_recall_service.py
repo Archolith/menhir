@@ -1056,6 +1056,40 @@ async def test_recall_prepends_pending_fallback_even_when_search_has_results(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_many_pending_matches_cannot_displace_every_ranked_result(
+    stub_graphiti_client, stub_memory_graph_adapter
+) -> None:
+    # Pending rows lead the list unscored and unchecked; a busy queue must leave ranked room.
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    for i in range(6):
+        stub_memory_graph_adapter.pending_episode_rows[f"pending-{i}"] = {
+            "uuid": f"pending-{i}", "name": f"pending memory {i}", "content": "miso lantern bridge",
+            "scope": "PERSISTENT", "processing_state": "PENDING",
+        }
+
+    class StubIngestService:
+        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
+            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
+
+    svc = RecallService(
+        graphiti_client=stub_graphiti_client,
+        graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(),
+        ingest_service=StubIngestService(),
+    )
+
+    result = await svc.recall(
+        "miso lantern", wait_for_pending=True, include_session=True, limit=5,
+        pending_wait_timeout_s=0.01,
+    )
+
+    kinds = [memory.memory_type for memory in result.results]
+    assert kinds.count("EPISODIC_PENDING") == 3
+    assert {"entity-1", "entity-2"}.issubset({memory.uuid for memory in result.results})
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_recall_merges_linked_entities_from_just_ready_pending_episode(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:

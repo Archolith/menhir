@@ -44,14 +44,30 @@ def _bound_source_memories(entries: list) -> tuple[list, bool]:
     return kept, cut
 
 
+def _is_session_neighbor(entry: object) -> bool:
+    """Session-window neighbors are the lane's only entries projected with cosine exactly 0.0."""
+    if not isinstance(entry, dict):
+        return False
+    cosine = entry.get("cosine")
+    return isinstance(cosine, int | float) and float(cosine) == 0.0
+
+
 def _compact_sources(entries: list, limit: int) -> dict:
-    """Keep the closest entries in the backend's display order; report actual cuts only."""
-    count_reduced = len(entries) > limit
+    """Keep the closest direct hits in the backend's display order; report actual cuts only.
+
+    The count cap applies to direct hits only: session-window neighbors stay additive to the
+    source-memory limit, as documented for compact mode, and are only cut for length.
+    """
+    direct = [i for i, entry in enumerate(entries) if not _is_session_neighbor(entry)]
+    count_reduced = len(direct) > limit
     if count_reduced:
-        closest = sorted(
-            range(len(entries)), key=lambda i: -float(entries[i].get("cosine") or 0.0),
-        )[:limit]
-        entries = [entries[i] for i in sorted(closest)]
+        closest = set(sorted(
+            direct, key=lambda i: -float((entries[i] or {}).get("cosine") or 0.0),
+        )[:limit])
+        entries = [
+            entry for i, entry in enumerate(entries)
+            if i in closest or _is_session_neighbor(entry)
+        ]
     entries, cut = _bound_source_memories(entries)
     payload = {"source_memories": entries}
     if count_reduced or cut:

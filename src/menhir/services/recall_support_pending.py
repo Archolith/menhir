@@ -22,6 +22,9 @@ from menhir.infrastructure.telemetry import record_mcp_event
 
 _log = logging.getLogger(__name__)
 _IN_FLIGHT = frozenset({ProcessingState.PENDING, ProcessingState.ENRICHING})
+#: Pending fallback rows lead the result list, unscored and unchecked, so they must never fill it.
+#: A smaller caller limit still applies; a larger one leaves the remaining slots to ranked results.
+MAX_PENDING_FALLBACK = 3
 
 
 def _record_pending_wait(
@@ -132,6 +135,7 @@ class RecallPendingMixin:
                 )
             )
 
+        limit = min(limit, MAX_PENDING_FALLBACK)
         pending_candidates = await asyncio.to_thread(
             self.graph_adapter.fetch_relevant_pending_episodes,
             query,

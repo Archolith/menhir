@@ -57,6 +57,18 @@ async def test_vanished_episode_does_not_abort_later_waits(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_pending_fallback_never_exceeds_its_ceiling(monkeypatch):
+    rows = [_row(f"p{i}") for i in range(8)]
+    service = _service(rows, wait=lambda uuid, timeout_s: _row(uuid), batch=lambda ids: [_row(i) for i in ids])
+    monkeypatch.setattr(recall_support_pending, "record_mcp_event", Mock())
+
+    pending, _ = await service._wait_for_pending_episodes("garden notes", 10, 1, namespace="garden")
+
+    assert service.graph_adapter.fetch_relevant_pending_episodes.call_args.kwargs["limit"] == 3
+    assert [row["uuid"] for row in pending] == ["p0", "p1", "p2"]
+
+
+@pytest.mark.asyncio
 async def test_timeout_batches_unpolled_status_once_and_telemetry_cannot_fail_wait(monkeypatch):
     seen = []
     a, b, c = [_row(uuid) for uuid in ("a", "b", "c")]

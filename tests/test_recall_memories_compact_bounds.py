@@ -291,3 +291,33 @@ async def test_session_telemetry_reads_off_loop_and_accepts_naive_utc(monkeypatc
     monkeypatch.setattr(rm, "get_request_session", lambda: SimpleNamespace(session_id="session-1"))
     monkeypatch.setattr(telemetry_store, "get_session_last_accessed", read)
     assert await rm._elapsed_since_last_access(datetime(2026, 1, 1, 12, tzinfo=timezone.utc)) == "30m"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [{}, {"source_memory_limit": 3}])
+async def test_session_window_neighbors_stay_additive_in_compact_mode(params) -> None:
+    direct = _sources(params.get("source_memory_limit", 5) + 2, 100)
+    neighbors = [
+        {"content": "n" * 1500, "cosine": 0.0, "reference_time": "2026-07-22T00:00:00Z",
+         "source": "claude-code", "uuid": f"nb-{i}"}
+        for i in range(2)
+    ]
+    payload, _ = await _recall(direct + neighbors, compact=True, **params)
+    got = [m["uuid"] for m in payload["source_memories"]]
+    cap = params.get("source_memory_limit", 5)
+    assert got == [f"src-{i}" for i in range(cap)] + ["nb-0", "nb-1"]
+    assert all(m["truncated"] is True for m in payload["source_memories"] if m["uuid"].startswith("nb-"))
+    assert f"at most {cap} source memories" in payload["source_memories_note"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_neighbors_alone_never_count_as_a_count_cut() -> None:
+    sources = _sources(5, 100) + [
+        {"content": "n", "cosine": 0.0, "reference_time": "2026-07-22T00:00:00Z",
+         "source": "claude-code", "uuid": "nb-0"},
+    ]
+    payload, _ = await _recall(sources, compact=True)
+    assert len(payload["source_memories"]) == 6
+    assert "source_memories_note" not in payload

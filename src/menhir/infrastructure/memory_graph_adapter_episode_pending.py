@@ -273,6 +273,5 @@ class PendingEpisodeMixin:
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
         return self._episodes.fetch_episode_processing(episode_uuid)
 
-
     def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
         return self._episodes.fetch_episode_processing_batch(episode_uuids)
