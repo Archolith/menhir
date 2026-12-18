@@ -64,7 +64,9 @@ _ARTIFACT_TYPE: dict[str, ContentRole] = {
 }
 
 
-_BENCHMARK_MARKERS = frozenset({"bench", "benches", "benchmark", "benchmarks"})
+_BENCHMARK_MARKERS = frozenset({"bench", "benches", "benchmark", "benchmarks", "benchmarking"})
+# Whole words, including camelCase parts (BenchmarkRunner), but not substrings (workbench).
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 
 
 def _anchor_roles(anchors: tuple[str, ...]) -> set[ContentRole]:
@@ -74,7 +76,7 @@ def _anchor_roles(anchors: tuple[str, ...]) -> set[ContentRole]:
         name = parts[-1]
         if "plans" in parts[:-1] or name.endswith("-plan.md"):
             roles.add(ContentRole.PLAN)
-        if _BENCHMARK_MARKERS.intersection(re.split(r"[^a-z0-9]+", "/".join(parts))):
+        if _BENCHMARK_MARKERS.intersection(word.lower() for word in _WORD.findall(anchor)):
             roles.add(ContentRole.BENCHMARK)
         if "runbook" in "/".join(parts):
             roles.add(ContentRole.RUNBOOK)

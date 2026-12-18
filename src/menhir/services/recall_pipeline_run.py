@@ -178,7 +178,6 @@ async def _run_recall(
         state="not_run" if configured_guards else "disabled",
     )
     authority_layer: list[ScalarAuthorityVerdict] = []
-    expiry_verdict_uuids: set[str] = set()
 
     # --- Pending episode wait ---
     visible_pending_rows: list[dict[str, object]] = []
@@ -960,7 +959,6 @@ async def _run_recall(
                                 scalar_scope, subj, attr, scp, vk, un)
                             if euuid not in existing_uuids:
                                 existing_uuids.add(euuid)
-                                expiry_verdict_uuids.add(euuid)
                                 e_founded = False
                                 try:
                                     e_founded = await asyncio.to_thread(
@@ -1002,9 +1000,10 @@ async def _run_recall(
                                     "namespace": scalar_scope,
                                     "view_kind": "scalar_state", "view_current": True,
                                     "scalar_expiry": True, "expired_value": exp.expired_value,
-                                    # The fold date ends world validity; it does not tell us
-                                    # when a belief was withdrawn (expired_at/known-at).
-                                    "valid_at": exp.valid_at, "invalid_at": exp.valid_at,
+                                    # No invalid_at/expired_at: this row's own claim ("current
+                                    # value UNKNOWN") is current. The fold date ends the OLD value,
+                                    # which the verdict text and authority layer carry.
+                                    "valid_at": exp.valid_at,
                                     "has_foundation": e_founded,
                                 }
                                 contributor_payload = await _assertion_contributor_payload(
@@ -1670,12 +1669,7 @@ async def _run_recall(
     scored = [
         replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
-            replace(
-                row, warden_label=WardenLabel.HISTORICAL,
-                # An injected expiry verdict may still lead with "current value unknown";
-                # an ordinary world-ended value can never retain current-value authority.
-                is_scalar_authority=row.is_scalar_authority and row.uuid in expiry_verdict_uuids,
-            )
+            replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
             if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
         )
         for row in scored
