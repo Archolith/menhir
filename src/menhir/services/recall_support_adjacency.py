@@ -5,7 +5,9 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 
 from __future__ import annotations
 
-from menhir.domain.temporal import RecallTemporalContext
+from menhir.domain.temporal import (
+    RecallTemporalContext, TemporalRole, temporal_fact_metadata, temporal_role,
+)
 
 import asyncio
 import math
@@ -78,6 +80,31 @@ def _sum_adjacency(
     return scores
 
 
+def _current_adjacency_rows(
+    adjacency_rows: list[object] | tuple[object, ...], temporal: RecallTemporalContext,
+) -> tuple[list[tuple[str, str, float, str | None]], dict[tuple[str, str], list[str]], Counter[str]]:
+    """Parse rows once, keeping only edges valid at the recall's captured time."""
+    rows: list[tuple[str, str, float, str | None]] = []
+    skipped: Counter[str] = Counter()
+    edge_index: dict[tuple[str, str], list[str]] = {}
+    for raw_row in adjacency_rows:
+        row = _parse_adjacency_row(raw_row)
+        if isinstance(row, str):
+            skipped[row] += 1
+            continue
+        # Edges that were not valid at this recall's captured time do not shape its ranking.
+        if temporal_role(temporal_fact_metadata(raw_row), context=temporal) not in (
+            TemporalRole.CURRENT, TemporalRole.UNKNOWN,
+        ):
+            continue
+        source, target, _, edge_uuid = row
+        rows.append(row)
+        if edge_uuid is not None:
+            pair = (min(source, target), max(source, target))
+            edge_index.setdefault(pair, []).append(edge_uuid)
+    return rows, edge_index, skipped
+
+
 def _traversed_edges(
     result_uuid_set: set[str], edge_index: dict[tuple[str, str], list[str]],
 ) -> list[str]:
@@ -115,6 +142,7 @@ class RecallAdjacencyMixin:
         namespace: str | None = None,
         *,
         degradation_notes: list[str] | None = None,
+        temporal: RecallTemporalContext | None = None,
     ) -> tuple[dict[str, float], dict[tuple[str, str], list[str]]]:
         """Fetch and normalize adjacency scores; return (adjacency_map, edge_index).
 
@@ -148,20 +176,9 @@ class RecallAdjacencyMixin:
                     "Graph adjacency unavailable; results were ranked without adjacency scores.")
             return {}, {}
 
-        rows = []
-        skipped: Counter[str] = Counter()
-        edge_index: dict[tuple[str, str], list[str]] = {}
-        for raw_row in adjacency_rows:
-            row = _parse_adjacency_row(raw_row)
-            if isinstance(row, str):
-                skipped[row] += 1
-                continue
-            source, target, _, edge_uuid = row
-            rows.append(row)
-            if edge_uuid is not None:
-                pair = (min(source, target), max(source, target))
-                edge_index.setdefault(pair, []).append(edge_uuid)
-
+        rows, edge_index, skipped = _current_adjacency_rows(
+            adjacency_rows, temporal or RecallTemporalContext.capture(),
+        )
         if skipped:
             logger.warning(
                 "Recall skipped malformed adjacency rows (count=%d %s)",

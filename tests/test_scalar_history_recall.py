@@ -201,7 +201,8 @@ async def test_history_lane_injects_advisory_for_delta_only_slot(
         row["namespace"] = "proj"
     requests = []
 
-    def provenance(ids):
+    def provenance(ids, *, namespace=None):
+        assert namespace == "proj"
         requests.append(ids)
         return [{"uuid": uuid, "evidence_node_kinds": ["user"]} for uuid in ids if uuid.startswith("entity-")]
 

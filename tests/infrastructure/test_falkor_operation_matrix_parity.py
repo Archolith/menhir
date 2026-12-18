@@ -79,6 +79,54 @@ def _iso_param(backend_name: str, dt: datetime) -> str:
     return encode_instant(dt.astimezone(UTC))
 
 
+@pytest.mark.online
+def test_scoped_adjacency_accepts_new_correlation_from_writer(matrix_store) -> None:
+    """Use the real writer on a normal same-project pair, not a pre-stamped edge fixture."""
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    namespace = f"r3-writer-{uuid4().hex}"
+    a, b = sorted((uuid4().hex, uuid4().hex))
+    matrix_store.execute(
+        """
+        CREATE (:Entity {uuid: $a, group_id: $namespace, namespace: $namespace})
+        CREATE (:Entity {uuid: $b, group_id: $namespace, namespace: $namespace})
+        """,
+        params={"a": a, "b": b, "namespace": namespace},
+    )
+    writer = CorrelationRepository(matrix_store)
+    assert writer.create_related_to_edge(a, b, similarity=0.75, write_namespace=namespace)
+    assert not writer.create_related_to_edge(b, a, similarity=0.5, write_namespace=namespace)
+    rows = MemoryQueryRepository(matrix_store).fetch_adjacency_pairs([a, b], namespace=namespace)
+    assert [(row["source"], row["target"], row["weight"]) for row in rows] == [(a, b, 0.75)]
+
+
+@pytest.mark.online
+def test_scoped_adjacency_accepts_new_conflict_bridge_from_writer(matrix_store) -> None:
+    """The normal scoped conflict path creates a bridge readable without fixture ownership."""
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    namespace = f"r3-bridge-{uuid4().hex}"
+    a, b = sorted((uuid4().hex, uuid4().hex))
+    former = uuid4().hex
+    matrix_store.execute(
+        """
+        CREATE (a:Entity {uuid: $a, namespace: $namespace, group_id: $namespace})
+        CREATE (b:Entity {uuid: $b, namespace: $namespace, group_id: $namespace})
+        CREATE (n:Entity {uuid: $former, namespace: $namespace, group_id: $namespace, freshness: 'GONE'})
+        CREATE (n)-[:RELATES_TO]->(a)
+        CREATE (n)-[:RELATES_TO]->(b)
+        """,
+        params={"a": a, "b": b, "former": former, "namespace": namespace},
+    )
+    result = build_graph_backend(matrix_store).consolidation().bridge_edges_for_nodes_detailed(
+        [former], namespace=namespace,
+    )
+    assert result["edges_bridged"] == 1
+    rows = MemoryQueryRepository(matrix_store).fetch_adjacency_pairs([a, b], namespace=namespace)
+    assert [(row["source"], row["target"], row["weight"]) for row in rows] == [(a, b, 1.0)]
+
+
 # ---------------------------------------------------------------------------
 # Group 1: Schema, Introspection & Namespace Inventory
 # ---------------------------------------------------------------------------
@@ -949,6 +997,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                             content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (a:Entity {{uuid: $ea, name: 'Router', summary: 'edge router',
+                           is_artifact: true, artifact_id: $ea,
                            namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (b:Entity {{uuid: $eb, name: 'Gateway', summary: 'api gateway',
@@ -956,7 +1005,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (st:Entity {{uuid: $st, name: 'router.py', structure_role: 'file',
                             structure_project: 'net', structure_path: 'src/router.py'}})
-        CREATE (ev:Evidence {{uuid: $ev, kind: 'doc', ref: 'docs/net.md'}})
+        CREATE (ev:Evidence {{uuid: $ev, artifact_id: $ea, kind: 'doc', ref: 'docs/net.md'}})
         CREATE (wa:WorkArtifact {{artifact_uuid: $wa, namespace: $ns, status: 'active',
                                   artifact_type: 'plan'}})
         CREATE (e1)-[:MENTIONS]->(a)

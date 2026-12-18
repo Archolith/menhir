@@ -1464,7 +1464,9 @@ async def _run_recall(
     adjacency_notes: list[str] = []
     adjacency_map, edge_index = (
         await service._compute_adjacency(
-            eligible_uuids, context_node_ids, namespace, degradation_notes=adjacency_notes)
+            eligible_uuids, context_node_ids, namespace,
+            degradation_notes=adjacency_notes, temporal=temporal,
+        )
         if eligible_uuids else ({}, {})
     )
     _t_phases["adjacency"] = int((perf_counter() - _t) * 1000)
@@ -1619,7 +1621,7 @@ async def _run_recall(
         graph_candidate_ids = set(candidate_uuids)
         provenance_ids = [uuid for uuid in eligible_uuids if uuid in graph_candidate_ids]
         await service._attach_frontier_metadata(
-            provenance_ids, metadata_by_uuid, warden_status=guard_status,
+            provenance_ids, metadata_by_uuid, warden_status=guard_status, namespace=namespace,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
         )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
