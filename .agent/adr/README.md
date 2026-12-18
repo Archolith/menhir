@@ -15,6 +15,8 @@ Menhir architecture decisions and proposals, in sequence:
 | [0009](0009-source-bound-admission-authority.md) | Accepted core contract; adoption open | Cap claims by exact source grants and domain-owned authority semantics. |
 | [0010](0010-deterministic-canonical-self-identity.md) | Accepted target; activation open | Give each logical namespace one evidence-bound deterministic human identity. |
 | [0011](0011-deterministic-versioned-replayable-ingestion.md) | Accepted target; implementation open | Version ingestion stages, preserve compatible work, and require graph migration readiness before release. |
+| [0012](0012-store-first-extract-later.md) | Accepted retrospectively | Store the raw episode before any model call; extraction and everything derived from it are downstream and rebuildable. |
+| [0013](0013-retire-dont-delete.md) | Accepted; automatic retirement open | Retire old memories (visibility only, reversible); delete only junk and must-not-keep content. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
