@@ -224,12 +224,15 @@ def test_rest_context_without_any_receipt_is_still_refused(rest_client) -> None:
     made the key comparison always succeed would satisfy every test above."""
     client, _backend = rest_client
 
+    # The header matches the body, so this reaches the receipt gate rather than the scope check.
     context = client.post(
         "/api/bootstrap/context",
+        headers={"X-Menhir-Namespace": "tenant-a"},
         json={"reader_id": "never-bootstrapped", "namespace": "tenant-a"},
     )
 
     assert context.status_code == 409
+    assert "bootstrap receipt required" in context.json()["detail"]
 
 
 def test_rest_a_receipt_from_another_tenant_does_not_open_the_gate(
@@ -413,6 +416,7 @@ async def test_context_supporting_reads_keep_effective_namespace(
     )
     graph.list_todos.assert_called_once_with(status="open", limit=200, namespace=effective)
 
+
 def test_bootstrap_key_keeps_omitted_scope_distinct_from_explicit_empty_scope() -> None:
     assert _bootstrap_receipt_key("reader", "", None) != _bootstrap_receipt_key("reader", "", "")
 
@@ -442,6 +446,7 @@ def test_rest_rejects_invalid_workspace_before_flagged_or_context_reads(rest_cli
     backend.fetch_flagged_memory_bootstrap_version.assert_not_awaited()
     backend.recall.assert_not_awaited()
     backend.fetch_recent_memories.assert_not_awaited()
+
 
 def test_rest_bootstrap_header_scopes_every_step(rest_client, pinned_to) -> None:
     client, backend = rest_client

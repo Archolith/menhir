@@ -13,13 +13,12 @@ from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.services import MaintenanceScheduler
 
-
-_BootstrapReceiptKey = tuple[str, str, str | None]
-
 if TYPE_CHECKING:
     from menhir.core.bootstrap import BuildArtifacts
     from menhir.domain.session import MemorySession
     from menhir.extensions import RuntimeExtensions
+
+_BootstrapReceiptKey = tuple[str, str, str | None]
 
 
 @dataclass
