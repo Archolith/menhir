@@ -20,6 +20,10 @@ Menhir architecture decisions and proposals, in sequence:
 | [0014](0014-scrub-credentials-at-intake.md) | Accepted | Scrub recognised credentials at intake, before storage, queue, embedding or LLM; redact by default. |
 | [0015](0015-human-facts-not-ended-by-non-human-sources.md) | Accepted retrospectively | A non-human source never ends a stored fact first written by a human source; fail closed. |
 | [0016](0016-scan-where-the-checkout-lives.md) | Accepted; receive mode default off | Clients scan their checkout and send structure; the server validates and publishes for hosted repositories. |
+| [0017](0017-namespaces-organize-not-isolate.md) | Accepted; corrects 0005's framing | A namespace organizes memory and scopes recall; it is not tenancy or an access boundary. |
+| [0018](0018-erasure-fences-every-writer.md) | Accepted retrospectively | An erase seals a per-namespace fence that every writer of memory text checks in its own transaction; a lint keeps writers registered. |
+| [0019](0019-shared-facts-re-derived-after-erase.md) | Accepted retrospectively | Facts other memories support survive an erase, hidden until re-derived from the remaining sources; unknown provenance is reported. |
+| [0020](0020-erasure-keeps-no-copy.md) | Accepted retrospectively | The erase record holds ids only; sidecar content is blanked, compacted out of the file and blocked from being written back. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
