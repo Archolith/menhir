@@ -34,8 +34,9 @@ from menhir.infrastructure.memory_queries import (
     admission_provenance_state,
 )
 
-# _canonical_instant also normalizes cursor inputs. Use its stored-time spelling
-# for missing created_at so a cursor taken from that row compares equal.
+# Timeline cursor keys are normalized with encode_instant (_canonical_timeline_instant).
+# Use its stored-time spelling for missing created_at so a cursor taken from that row
+# compares equal.
 _EPOCH = encode_instant("1970-01-01T00:00:00Z")
 
 _NEIGHBOR_RETURN = (
