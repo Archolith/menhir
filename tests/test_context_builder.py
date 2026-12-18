@@ -656,18 +656,34 @@ class TestTodoBudgetContract:
 
     @pytest.mark.asyncio
     async def test_todo_lookup_receives_caller_namespace(self):
-        """#401: the todo section must be scoped to the caller's namespace."""
+        """Scoped context always uses the separately verified TODO lookup."""
         mock_adapter = MagicMock()
-        mock_adapter.list_todos_matching_query.return_value = []
+        mock_adapter.list_scoped_context_todos.return_value = []
         mock_recall = AsyncMock()
         mock_recall.recall = AsyncMock(return_value=_recall_result([]))
         svc = ContextBuilderService(recall_service=mock_recall, graph_adapter=mock_adapter)
 
         await svc.build_context("auth middleware", namespace="ns-a")
 
-        mock_adapter.list_todos_matching_query.assert_called_once_with(
+        mock_adapter.list_scoped_context_todos.assert_called_once_with(
             "auth middleware", limit=3, namespace="ns-a"
         )
+        mock_adapter.list_todos_matching_query.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_scoped_todo_lookup_unavailable_does_not_fall_back(self):
+        recall = AsyncMock(return_value=_recall_result([_mem("a", "Fact", "content", 0.9)]))
+        legacy_lookup = MagicMock(return_value=[])
+        svc = ContextBuilderService(
+            recall_service=SimpleNamespace(recall=recall),
+            graph_adapter=SimpleNamespace(list_todos_matching_query=legacy_lookup),
+        )
+
+        result = await svc.build_context("query", namespace="ns-a", max_tokens=500)
+
+        assert "Fact" in result.context
+        assert "Related open TODOs" not in result.context
+        legacy_lookup.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_no_todos_no_section(self):

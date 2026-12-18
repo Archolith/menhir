@@ -420,8 +420,12 @@ class ContextBuilderService:
         )
         if self.graph_adapter is not None and query.strip():
             try:
+                lookup = (
+                    self.graph_adapter.list_todos_matching_query if namespace is None
+                    else self.graph_adapter.list_scoped_context_todos
+                )
                 todos = await asyncio.to_thread(
-                    self.graph_adapter.list_todos_matching_query,
+                    lookup,
                     query,
                     limit=3 + len(exclude_todo_uuids),
                     namespace=namespace,

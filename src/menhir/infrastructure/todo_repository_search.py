@@ -9,12 +9,20 @@ from datetime import datetime, timezone
 from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
+from menhir.infrastructure.todo_context_search import search_context_todos
 from menhir.infrastructure.todo_repository_core import (
     TODO_AGE_DAYS_CYPHER, _SEARCH_SCAN_CAP, _query_words,
 )
 
 class TodoSearchMixin:
     """Todo search and stale closing."""
+
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]:
+        return search_context_todos(
+            self.neo4j.execute, query, _query_words(query), limit=limit, namespace=namespace
+        )
 
     def search_by_query(
         self,
