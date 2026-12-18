@@ -39,6 +39,10 @@ def test_adjacency_read_has_scoped_relationship_and_one_orientation(dialect, nam
     _Query(store).fetch_adjacency_pairs(["alpha", "beta"], ["gamma"], namespace=namespace)
     assert store.params["tenant_namespaces"] == owners
     assert store.params["candidate_uuids"] == ["alpha", "beta"]
+    # A legacy link with no stamp of its own counts only between same-silo endpoints.
+    assert store.params["default_silo_spellings"]
+    assert "OR (r.namespace IS NULL AND r.group_id IS NULL" in store.query
+    assert "$default_silo_spellings" in store.query
     assert "a.uuid < b.uuid" in store.query
     assert "WITH DISTINCT a, b, r" in store.query
     for name in ("a", "b", "r"):

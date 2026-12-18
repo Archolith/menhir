@@ -6,6 +6,8 @@ Composed by menhir.infrastructure.memory_queries.
 from __future__ import annotations
 
 from menhir.domain.namespace import (
+    same_memory_scope_cypher,
+    same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
     verified_memory_scope_cypher,
@@ -302,7 +304,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         """Read each eligible physical edge once; no write/reinforcement policy here.
 
         Explicitly scoped reads require known membership for both endpoints and the
-        relationship. An omitted scope keeps the established unscoped traversal.
+        relationship. A legacy relationship with no stamp of its own counts when both
+        endpoints are in the same silo. An omitted scope keeps the established unscoped
+        traversal.
         """
         all_uuids = list(dict.fromkeys(candidate_uuids + (context_uuids or [])))
         if not candidate_uuids or len(all_uuids) < 2:
@@ -317,7 +321,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
               AND a.uuid < b.uuid
               AND {verified_memory_scope_cypher("a")}
               AND {verified_memory_scope_cypher("b")}
-              AND {verified_memory_scope_cypher("r")}
+              AND ({verified_memory_scope_cypher("r")}
+                   OR (r.namespace IS NULL AND r.group_id IS NULL
+                       AND {same_memory_scope_cypher("a", "b", dialect=self._dialect)}))
               AND {entity_not_withheld_cypher("a")}
               AND {entity_not_withheld_cypher("b")}
               AND {entity_not_withheld_cypher("r")}
@@ -351,5 +357,6 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             "all_uuids": all_uuids,
             "candidate_uuids": list(dict.fromkeys(candidate_uuids)),
             **tenant_scope_params(namespace),
+            **same_memory_scope_params(),
         }
         return self.neo4j.execute(query, params=params)
