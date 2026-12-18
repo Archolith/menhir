@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from time import perf_counter
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.models import NodeScope, ProcessingState
 from menhir.domain.namespace import (
     EPISODE_RECALL_NAMESPACE_FIELD,
@@ -163,7 +164,13 @@ class RecallPendingMixin:
             if refreshed is None:
                 refreshed = effective_processing_row(
                     await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, row_uuid))
-            if refreshed is not None and admitted(refreshed):
+            # A pending candidate may have become hidden during the wait. Status
+            # reads still serve it to workers, so require a new positive read decision.
+            if (
+                refreshed is not None
+                and refreshed.get(EPISODE_RECALL_VISIBLE_FIELD) is True
+                and admitted(refreshed)
+            ):
                 refreshed_pending_rows.append(refreshed)
 
         visible_pending_rows = [

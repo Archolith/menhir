@@ -68,7 +68,8 @@ def test_pending_query_bindings_keep_scope_and_visibility_guards(
 ) -> None:
     from menhir.domain.episode_nodes import menhir_queue_episode_cypher
     from menhir.domain.namespace import tenant_scope_cypher
-    from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
+    from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
+    from menhir.infrastructure.erasure_fence_cypher import EPISODE_ERASURE_CLEAR
     from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
 
     calls: list[tuple[str, dict[str, Any]]] = []
@@ -86,7 +87,8 @@ def test_pending_query_bindings_keep_scope_and_visibility_guards(
     query, params = calls[0]
     assert params["tenant_namespaces"] == expected
     assert EPISODE_NOT_ERASED in query
-    assert EPISODE_NOT_MARKED in query
+    assert '_episode_marker.subject_uuid = n.uuid' in query
+    assert query.index(EPISODE_ERASURE_CLEAR) < query.index('LIMIT')
     assert menhir_queue_episode_cypher("n") in query
     assert tenant_scope_cypher("n") in query
     if dialect == "falkor":

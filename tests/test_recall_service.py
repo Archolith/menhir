@@ -224,6 +224,7 @@ async def test_pending_fallback_obeys_session_admission_at_every_assembly_path(
             for row in stub_memory_graph_adapter.candidate_metadata:
                 row["scope"] = "CANDIDATE"
     stub_memory_graph_adapter.pending_episode_rows["pending"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending", "content": "pending fact", "scope": scope,
         "session_id": owner, "processing_state": "PENDING",
     }
@@ -256,6 +257,7 @@ async def test_pending_refresh_cannot_change_session_owner_and_remain_admitted(
 ) -> None:
     stub_graphiti_client.search_scored_results = []
     stub_memory_graph_adapter.pending_episode_rows["pending"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending", "content": "pending fact", "scope": "SESSION",
         "session_id": "A", "processing_state": "PENDING",
     }
@@ -917,6 +919,7 @@ async def test_recall_waits_for_relevant_pending_episode(
 ) -> None:
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending-1",
         "name": "pending memory",
         "content": "test query pending memory",
@@ -951,6 +954,7 @@ async def test_recall_ignores_unrelated_pending_episode(
 ) -> None:
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending-1",
         "name": "different memory",
         "content": "unrelated content",
@@ -984,6 +988,7 @@ async def test_recall_returns_pending_fallback_when_wait_times_out(
 ) -> None:
     stub_graphiti_client.search_scored_results = []
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending-1",
         "name": "pending memory",
         "content": "remember this pending fact",
@@ -1024,6 +1029,7 @@ async def test_recall_prepends_pending_fallback_even_when_search_has_results(
 ) -> None:
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending-1",
         "name": "pending memory",
         "content": "miso lantern bridge",
@@ -1061,6 +1067,7 @@ async def test_recall_merges_linked_entities_from_just_ready_pending_episode(
 ) -> None:
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
+        "_episode_recall_visible": True,
         "uuid": "pending-1",
         "name": "pending memory",
         "content": "miso lantern bridge",

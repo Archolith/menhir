@@ -10,7 +10,9 @@ from typing import Any
 
 from menhir.domain.namespace import (
     namespace_spellings,
-    tenant_scope_cypher,
+    same_memory_scope_cypher,
+    same_memory_scope_params,
+    verified_memory_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
 )
@@ -18,10 +20,12 @@ from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.infrastructure.base.graph_reads import entity_not_tombstoned_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.erasure_fence_cypher import episode_erasure_filter_cypher
 from menhir.infrastructure.vector_indexes import EPISODIC_CONTENT_EMBEDDING
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
-    EPISODE_NOT_MARKED,
     non_derived_view_cypher,
 )
 from menhir.services.embedding_identity import LEGACY_EMBEDDING_MODELS
@@ -101,20 +105,19 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             "coalesce(g.processing_state, '') <> 'FAILED'",
             non_structural_memory_cypher("g"),
             g_visibility,
-            tenant_scope_cypher("g"),
+            verified_memory_scope_cypher("g"),
+            same_memory_scope_cypher("n", "g", dialect=FALKOR if native else NEO4J),
+            entity_not_tombstoned_cypher("g"),
         ])
-        if native:
-            return (
-                evidence_lookup
-                + f" CALL {{ WITH n OPTIONAL MATCH {episode_pattern} "
-                f"WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} "
-                "RETURN count(g) > 0 AS _has_resolved }"
-            )
-        where.append(
-            f"EXISTS {{ MATCH {episode_pattern}"
-            f" WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} }}"
+        # Aggregate even when the matching twin is absent or withheld, so a missing
+        # twin cannot remove an unrelated row or occupy a slot in the bounded search.
+        return (
+            evidence_lookup
+            + f" CALL {{ WITH n MATCH {episode_pattern} "
+            f"WHERE g.uuid = n.resolved_episode_uuid AND {resolved_predicates} "
+            f"{episode_erasure_filter_cypher('g')} "
+            "RETURN count(g) > 0 AS _has_resolved }"
         )
-        return evidence_lookup
 
     @staticmethod
     def _finalize_native_episode_lookup(
@@ -130,7 +133,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         if vis in where:
             where.remove(vis)
         extra_vars: list[str] = []
-        extra_checks = ["_em IS NULL", "_vis"]
+        extra_checks = ["_vis"]
         if include_retired:
             extra_vars.append("_rt_retired")
         if require_resolved:
@@ -139,27 +142,65 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         extra_with = (", " + ", ".join(extra_vars)) if extra_vars else ""
         return (
             evidence_lookup
-            + f" WITH n, _em{extra_with}, ({vis}) AS _vis WHERE {' AND '.join(extra_checks)}"
+            + f" WITH n{extra_with}, ({vis}) AS _vis WHERE {' AND '.join(extra_checks)}"
         )
 
     @staticmethod
     def _episode_retired_lookup(
         *, evidence_lookup: str, include_retired: bool, native: bool
     ) -> tuple[str, str]:
-        if include_retired and native:
+        if include_retired:
+            same_owner = same_memory_scope_cypher("n", "_rt", dialect=FALKOR if native else NEO4J)
             evidence_lookup += (
-                " CALL { WITH n OPTIONAL MATCH (_rt:Episodic) "
+                " CALL { WITH n MATCH (_rt:Episodic) "
                 "WHERE _rt.uuid = n.resolved_episode_uuid AND coalesce(_rt.memory_retired, false) "
+                f"AND {same_owner} AND {entity_not_tombstoned_cypher('_rt')} "
+                f"{episode_erasure_filter_cypher('_rt')} "
                 "RETURN count(_rt) > 0 AS _rt_retired }"
             )
             return evidence_lookup, "(coalesce(n.memory_retired, false) OR _rt_retired)"
-        if include_retired:
-            return (
-                evidence_lookup,
-                "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rt:Episodic) "
-                "WHERE rt.uuid = n.resolved_episode_uuid AND coalesce(rt.memory_retired, false) })",
-            )
         return evidence_lookup, "coalesce(n.memory_retired, false)"
+
+    def _episode_embedding_join_filters(
+        self,
+        *,
+        where: list[str],
+        params: dict[str, Any],
+        namespace: str | None,
+        subject_uuid: str | None,
+        resolved_only: bool,
+        include_retired: bool,
+        native: bool,
+    ) -> tuple[str, str]:
+        """Build the post-match fence and optional joins shared by scan and ANN hydration."""
+        evidence_lookup = episode_erasure_filter_cypher("n")
+        if native:
+            evidence_lookup += (
+                " CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) "
+                "RETURN collect(e) AS view_evidence }"
+            )
+        # History alone needs a retired label; ordinary source recall stays index-backed.
+        evidence_lookup, retired_label = self._episode_retired_lookup(
+            evidence_lookup=evidence_lookup, include_retired=include_retired, native=native,
+        )
+        needs_resolved = resolved_only or subject_uuid is not None
+        if include_retired or needs_resolved:
+            params.update(same_memory_scope_params())
+        if needs_resolved:
+            evidence_lookup = self._append_resolved_episode_filter(
+                where=where, params=params, evidence_lookup=evidence_lookup,
+                namespace=namespace, subject_uuid=subject_uuid,
+                include_retired=include_retired, native=native,
+            )
+        if native:
+            evidence_lookup = self._finalize_native_episode_lookup(
+                where=where, evidence_lookup=evidence_lookup,
+                include_retired=include_retired, require_resolved=needs_resolved,
+            )
+        elif needs_resolved:
+            carry = ", _rt_retired" if include_retired else ""
+            evidence_lookup += f" WITH n{carry}, _has_resolved WHERE _has_resolved"
+        return evidence_lookup, retired_label
 
     def _search_episode_embeddings_impl(
         self,
@@ -175,11 +216,6 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         native: bool = False,
     ) -> list[dict[str, object]]:
         safe_limit = max(1, min(limit, 50))
-        evidence_lookup = (
-            "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence } "
-            "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid}) WITH n, view_evidence, _em"
-            if native else ""
-        )
         where = [
             "n.content_embedding IS NOT NULL",
             # Episodic.content_embedding is stored as a plain List on both Neo4j and FalkorDBLite,
@@ -191,7 +227,6 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             # (also FAILED, substage deleted_by_user) is not, nor is an episode whose erase is
             # sealed but not yet applied.
             EPISODE_NOT_ERASED,
-            *([] if native else [EPISODE_NOT_MARKED]),
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher(
                 "n",
@@ -200,11 +235,6 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
                 native=native,
             ),
         ]
-        # The twin lookup labels history rows only; the default lane hides retired rows already and
-        # must read memory nodes through the vector index alone (#574 index-only plan).
-        evidence_lookup, retired_label = self._episode_retired_lookup(
-            evidence_lookup=evidence_lookup, include_retired=include_retired, native=native
-        )
         params: dict[str, Any] = {
             "query_vector": query_vector,
             "limit": safe_limit,
@@ -220,37 +250,24 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         if sources is not None:
             where.append("n.source IN $sources")
             params["sources"] = list(sources)
-        if resolved_only or subject_uuid is not None:
-            evidence_lookup = self._append_resolved_episode_filter(
-                where=where,
-                params=params,
-                evidence_lookup=evidence_lookup,
-                namespace=namespace,
-                subject_uuid=subject_uuid,
-                include_retired=include_retired,
-                native=native,
-            )
         # menhir #171: when scoped, lead with the index-friendly prefilter so the planner can
         # seek the :Episodic(namespace)/:Episodic(group_id) RANGE indexes. It is a superset;
         # tenant_scope_cypher below still decides membership. Unscoped (None) is unchanged.
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         cosine = (
             "1 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))"
             if native
             else "vector.similarity.cosine(n.content_embedding, $query_vector)"
         )
-        if native:
-            evidence_lookup = self._finalize_native_episode_lookup(
-                where=where,
-                evidence_lookup=evidence_lookup,
-                include_retired=include_retired,
-                require_resolved=resolved_only or subject_uuid is not None,
-            )
+        evidence_lookup, retired_label = self._episode_embedding_join_filters(
+            where=where, params=params, namespace=namespace, subject_uuid=subject_uuid,
+            resolved_only=resolved_only, include_retired=include_retired, native=native,
+        )
         tail = f"""
             {evidence_lookup}
-            WITH n{', _rt_retired' if (native and include_retired) else ''}, {cosine} AS cosine
+            WITH n{', _rt_retired' if include_retired else ''}, {cosine} AS cosine
             WHERE cosine IS NOT NULL
             RETURN n.uuid AS uuid, n.content AS content, n.source AS source,
                    n.session_id AS session_id,
@@ -426,7 +443,6 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             # Same erase fences as search_episode_embeddings: a neighbor must not leak erased or
             # marker-sealed episode text (S3.1.4/F02).
             EPISODE_NOT_ERASED,
-            EPISODE_NOT_MARKED,
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher("n", native=False),
         ]
@@ -441,13 +457,14 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             params["sources"] = list(sources)
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         base_where = " AND ".join(where)
 
         anchor_where = [
             "anchor.uuid = $anchor_uuid",
             "anchor.session_id = $session_id",
-            tenant_scope_cypher("anchor"),
+            verified_memory_scope_cypher("anchor"),
+            entity_not_tombstoned_cypher("anchor"),
         ]
         if namespace_spellings(namespace) is not None:
             anchor_where.insert(0, tenant_scope_prefilter_cypher("anchor"))
@@ -455,6 +472,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         query = f"""
         MATCH (anchor:Episodic)
         WHERE {" AND ".join(anchor_where)}
+        {episode_erasure_filter_cypher("anchor")}
         WITH anchor, coalesce(anchor.created_at, anchor.reference_time) AS anchor_ts
         CALL (anchor, anchor_ts) {{
             MATCH (n:Episodic)
@@ -463,6 +481,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
                   coalesce(n.created_at, n.reference_time) < anchor_ts
                   OR (coalesce(n.created_at, n.reference_time) = anchor_ts AND n.uuid < anchor.uuid)
               )
+            {episode_erasure_filter_cypher("n")}
             WITH n
             ORDER BY coalesce(n.created_at, n.reference_time) DESC, n.uuid DESC
             LIMIT $window
@@ -475,6 +494,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
                   coalesce(n.created_at, n.reference_time) > anchor_ts
                   OR (coalesce(n.created_at, n.reference_time) = anchor_ts AND n.uuid > anchor.uuid)
               )
+            {episode_erasure_filter_cypher("n")}
             WITH n
             ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
             LIMIT $window
