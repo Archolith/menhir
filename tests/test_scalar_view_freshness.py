@@ -8,6 +8,8 @@ coin count.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from menhir.config.settings_model import MemorySettings
@@ -24,6 +26,7 @@ from tests.test_scalar_view_collapse_drilldown import QUERY, _state_view
 
 SLOT = ("ent-postcards", "postcard_count", "collection", "count", "postcards")
 VIEW_AT = "2026-07-01T00:00:00+00:00"
+CUTOFF = datetime(2026, 8, 1, tzinfo=timezone.utc)
 
 
 def _obs(aid, *, slot=SLOT, op="absolute", at="2026-08-01T00:00:00Z"):
@@ -35,13 +38,13 @@ def _obs(aid, *, slot=SLOT, op="absolute", at="2026-08-01T00:00:00Z"):
 
 @pytest.mark.unit
 def test_newer_same_slot_occurrence_is_unfolded_evidence():
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o1", op="occurrence")]) == ("o1",)
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o1", op="occurrence")], before=CUTOFF) == ("o1",)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("op", ["absolute", "delta", "expire"])
 def test_newer_same_slot_folded_operations_are_not_evidence(op):
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o1", op=op)]) == ()
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o1", op=op)], before=CUTOFF) == ()
 
 
 @pytest.mark.unit
@@ -53,7 +56,7 @@ def test_newer_same_slot_folded_operations_are_not_evidence(op):
 ])
 @pytest.mark.parametrize("op", ["occurrence", "absolute"])
 def test_other_slots_never_demote(slot, op):
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o3", slot=slot, op=op)]) == ()
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o3", slot=slot, op=op)], before=CUTOFF) == ()
 
 
 @pytest.mark.unit
@@ -66,18 +69,18 @@ def test_e2e17_newer_statement_about_another_count_does_not_demote():
         ObservationTime("cats-gone", ("self", "cat_count", "", "count", ""), "expire",
                         "2026-07-12T10:00:00+00:00"),
     ]
-    assert newer_unfolded_evidence(coins, "2026-07-03T10:00:00+00:00", later) == ()
+    assert newer_unfolded_evidence(coins, "2026-07-03T10:00:00+00:00", later, before=CUTOFF) == ()
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("at", ["2026-07-01T00:00:00Z", "2026-06-01T00:00:00Z", None, "not a date"])
 def test_older_equal_or_unknown_times_never_demote(at):
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o4", op="occurrence", at=at)]) == ()
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("o4", op="occurrence", at=at)], before=CUTOFF) == ()
 
 
 @pytest.mark.unit
 def test_unknown_verdict_time_never_demotes():
-    assert newer_unfolded_evidence(SLOT, None, [_obs("o5", op="occurrence")]) == ()
+    assert newer_unfolded_evidence(SLOT, None, [_obs("o5", op="occurrence")], before=CUTOFF) == ()
 
 
 @pytest.mark.unit
@@ -85,7 +88,18 @@ def test_neo4j_zone_suffix_and_offsets_compare_as_instants():
     # 2026-07-01T01:00+02:00 is 2026-06-30T23:00Z: older than the View.
     older = _obs("o6", op="occurrence", at="2026-07-01T01:00:00+02:00")
     newer = _obs("o7", op="occurrence", at="2026-07-01T00:00:01Z[UTC]")
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [older, newer]) == ("o7",)
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [older, newer], before=CUTOFF) == ("o7",)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("op", ["occurrence", "approximate"])
+def test_same_slot_world_time_ceiling_does_not_promote_future_observations(op):
+    boundary = _obs("boundary", op=op, at="2026-08-01T01:00:00+01:00")
+    future = _obs("future", op=op, at="2026-08-01T01:00:00.000001+01:00")
+    date_without_instant = _obs("undated", op=op, at="2026-07-31")
+    assert newer_unfolded_evidence(
+        SLOT, VIEW_AT, [boundary, future, date_without_instant], before=CUTOFF,
+    ) == ("boundary",)
 
 
 # ---- recall pipeline ---------------------------------------------------------------------
@@ -226,3 +240,21 @@ def test_gate_is_on_by_default_and_retired_as_a_setting(monkeypatch):
     assert not hasattr(MemorySettings(), "personal_memory_scalar_view_freshness_gate")
     monkeypatch.setenv("MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_FRESHNESS_GATE", "false")
     assert MemorySettings.from_env().retrieval_tuning().scalar_view_freshness_gate is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_same_slot_outage_keeps_otherwise_sourced_view_advisory(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    def unavailable(observations, *, namespace):
+        assert namespace == "proj"
+        assert [row["assertion_id"] for row in observations] == ["obs-bought-1"]
+        raise RuntimeError("fixture read unavailable")
+
+    stub_memory_graph_adapter.verify_scalar_observation_sources = unavailable
+    hits = _postcard_observation_hit() + [_newer_occurrence_hit()]
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, hits, gate=True)
+    verdict = _postcard_verdict(res)
+    assert verdict.status == "advisory" and verdict.has_foundation
+    assert not verdict.newer_approximate

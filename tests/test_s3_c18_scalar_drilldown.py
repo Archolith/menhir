@@ -22,7 +22,7 @@ class _RecordedPage:
     def execute(self, query, params=None):
         self.calls.append((query, params))
         count = "RETURN count(*) AS total" in query
-        is_history = "[he:HISTORY_ENTRY]" in query
+        is_history = "[r:HISTORY_ENTRY]" in query
         selected = self.history == is_history
         if count:
             return [{"total": self.count_total if selected else 0}]
@@ -94,7 +94,8 @@ def test_scalar_drilldown_uses_observed_page(route, key, history, item_count, ne
         )
         if "SKIP $offset" in query:
             assert params["offset"] == 2 and params["limit"] == 2
-            assert query.index("LIMIT $limit") < query.index("OPTIONAL MATCH")
+            hydration = "[:ADMITTED_ON]" if "[r:HISTORY_ENTRY]" in query else "turn.text"
+            assert query.index("LIMIT $limit") < query.index(hydration)
 
 
 @pytest.mark.parametrize("history", [False, True])

@@ -576,6 +576,10 @@ class StubMemoryGraphAdapter:
         # default). Tests that exercise the leads path override this attribute with a lambda.
         return False
 
+    def verify_scalar_observation_sources(self, observations, *, namespace):
+        # These fixture observations are ordinary same-silo assertions.
+        return {row["assertion_id"] for row in observations}
+
     def newer_subject_assertions(self, **kwargs) -> list[dict]:
         # Stale-lead demotion is on by default (#168 freeze): no newer related assertion by default.
         return []
@@ -596,7 +600,7 @@ class StubMemoryGraphAdapter:
         return {"contributors": rows[offset:offset + limit], "total": len(rows),
                 "next_offset": None}
 
-    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8):
+    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8, namespace=None):
         rows = [{
             "assertion_id": assertion_id,
             "relation": (relations or {}).get(assertion_id, "CONTRIBUTOR"),
@@ -605,7 +609,7 @@ class StubMemoryGraphAdapter:
             "episode_uuid": "ep-current",
         } for assertion_id in assertion_ids[:limit]]
         return {"contributors": rows, "total": len(assertion_ids),
-                "next_offset": len(rows) if len(rows) < len(assertion_ids) else None}
+                "truncated": len(rows) < len(assertion_ids), "next_offset": None}
 
     def flag_memory(self, node_uuid: str) -> bool:
         self.flagged_nodes.append(node_uuid)

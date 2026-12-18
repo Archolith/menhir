@@ -52,28 +52,30 @@ def _emitted(fake):
     return "\n".join(q for q, _ in fake.calls)
 
 
-def test_both_queries_push_skip_limit_before_collect_and_drop_the_slice() -> None:
-    """The finding: SKIP/LIMIT must precede collect() and the `all_rows[$offset..` slice is gone."""
+def test_both_queries_prove_eligibility_before_paging_and_hydrate_only_the_page() -> None:
+    """Count and page share proof; SKIP/LIMIT precede narrative materialisation."""
     fake = _RecordingNeo4j(_page_routes(total=1, contributors=[], entries=[]))
     repo = _Repo(fake)
     repo.fetch_scalar_authority_contributors(view_uuid="v1", limit=8, offset=2, namespace="ns")
     repo.list_scalar_history_entries(view_uuid="v1", limit=8, offset=2, namespace="ns")
 
-    for query, _ in fake.calls:
-        assert "all_rows[$offset" not in query
-        assert "size(all_rows)" not in query
-        if "SKIP" in query:
-            # Both the projection and provenance traversal run on the page, not the full history.
-            skip = query.index("SKIP $offset")
-            limit = query.index("LIMIT $limit")
-            collect = query.index("collect(")
-            assert skip < collect and limit < collect, "SKIP/LIMIT must precede collect()"
-            assert limit < query.index("OPTIONAL MATCH"), "Bound the page before provenance joins"
-            # Both pagination tokens survive on the page query.
-            assert "SKIP $offset" in query and "LIMIT $limit" in query
-
     # Every call is either the count query or the paged query.
     assert len(fake.calls) == 4
+    for count_index, narrative in [(0, "turn.text"), (2, "[:ADMITTED_ON]")]:
+        count, count_params = fake.calls[count_index]
+        page, page_params = fake.calls[count_index + 1]
+        proof, suffix = count.rsplit(" RETURN count(*) AS total", maxsplit=1)
+        assert not suffix and page.startswith(proof)
+        assert count_params == {k: v for k, v in page_params.items() if k not in ("offset", "limit")}
+        assert "scalar_read_cutoff" in count_params
+        assert "all_rows[$offset" not in page
+        assert "size(all_rows)" not in page
+        assert narrative not in count
+        # Source ownership and erasure can determine eligibility, so their joins are
+        # allowed before paging. Only the returned text/link hydration is page-bound.
+        assert "OPTIONAL MATCH" in proof and "ErasureMarker" in proof
+        assert page.index("SKIP $offset") < page.index("LIMIT $limit") < page.index(narrative)
+        assert page.index("LIMIT $limit") < page.index("WITH collect({")
 
 
 def test_total_is_a_real_count_not_the_size_of_the_collected_list() -> None:
