@@ -124,7 +124,7 @@ A version PyPI already has is not uploaded again, and the GitHub release carries
 
 Publish the fork release first, then, from a clean `main`:
 
-    python scripts/bump.py fork 0.31.2.postN --commit <full fork commit> --summary "what changed" --pr
+    python scripts/bump.py fork X.Y.Z.postN --commit <full fork commit> --summary "what changed" --pr
 
 The script reads the file URLs, hashes and sizes from PyPI and updates the pin, `uv.lock`, and every
 file that names the fork version. The `--commit` value isn't checked against the fork repository, so
