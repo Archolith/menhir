@@ -27,7 +27,6 @@ from menhir.infrastructure.cypher import (
     MEMORY_RETURN_FIELDS,
     memory_recency_cypher,
 )
-from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.consolidation_queries import (
     automatic_lifecycle_protection_cypher,
 )
@@ -232,7 +231,7 @@ class MemoryOverviewMixin(MemoryQueryBase):
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
             EPISODE_NOT_ERASED,
-            startup_memory_effective_cypher("n", native=native),
+            startup_memory_effective_cypher("n", dialect=self._dialect),
             *([] if native else [default_recall_visibility_cypher("n", native=False)]),
             # Legacy raw-capture copies duplicate a source episode's text (#662).
             "NOT coalesce(n['raw_capture'], false)",
@@ -243,8 +242,7 @@ class MemoryOverviewMixin(MemoryQueryBase):
             # rows resolve the same way as every other read), not a raw namespace compare.
             where.append(verified_memory_scope_cypher("n"))
         params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
-        if native:
-            params.update(FALKOR.now_params(STARTUP_READ_CLOCK))
+        params.update(self._dialect.now_params(STARTUP_READ_CLOCK))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(

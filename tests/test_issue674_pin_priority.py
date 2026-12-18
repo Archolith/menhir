@@ -79,7 +79,7 @@ def test_pin_counts_use_the_same_filter_as_the_pin_list() -> None:
     clauses, expected_params = _flagged_pin_filter("ws", "tenant-a")
     assert expected_params["tenant_namespaces"] == ["tenant-a"]
     assert "group_ids" not in expected_params
-    twin_clause = _flagged_twin_exclusion_cypher(render_native=False)
+    twin_clause = _flagged_twin_exclusion_cypher()
     for query, params in neo4j.calls:
         assert all(clause in query for clause in clauses)
         assert {k: v for k, v in params.items() if k != "limit"} == expected_params

@@ -26,7 +26,7 @@ from menhir.infrastructure.cypher import (
     MEMORY_RETURN_FIELDS,
     memory_recency_cypher,
 )
-from menhir.infrastructure.cypher_dialect import FALKOR
+from menhir.infrastructure.cypher_dialect import CypherDialect, NEO4J
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.startup_memory_reads import (
     STARTUP_READ_CLOCK,
@@ -78,7 +78,7 @@ _LISTABLE_KINDS: dict[str, dict[str, Any]] = {
 
 def _flagged_pin_filter(
     workspace: str | None, namespace: str | None, *, include_visibility: bool = True,
-    native: bool = False,
+    dialect: CypherDialect = NEO4J,
 ) -> tuple[list[str], dict[str, Any]]:
     """WHERE clauses and params selecting a bootstrap read's startup pins.
 
@@ -101,18 +101,17 @@ def _flagged_pin_filter(
              "n.bootstrap_scope IN $allowed_scopes",
              non_structural_memory_cypher("n"),
              EPISODE_NOT_ERASED,
-             startup_memory_effective_cypher("n", native=native)]
+             startup_memory_effective_cypher("n", dialect=dialect)]
     if include_visibility:
         where.append(default_recall_visibility_cypher("n", native=False))
     params: dict[str, Any] = {"allowed_scopes": allowed_scopes}
     where.append(verified_memory_scope_cypher("n"))
     params.update(tenant_scope_params(namespace))
-    if native:
-        params.update(FALKOR.now_params(STARTUP_READ_CLOCK))
+    params.update(dialect.now_params(STARTUP_READ_CLOCK))
     return where, params
 
 
-def _flagged_twin_exclusion_cypher(render_native=False) -> str:
+def _flagged_twin_exclusion_cypher(dialect: CypherDialect = NEO4J) -> str:
     """Suppress a Graphiti twin only when its queue twin would itself be returned.
 
     Both twins may be flagged, so without this the same memory is listed twice;
@@ -129,8 +128,8 @@ def _flagged_twin_exclusion_cypher(render_native=False) -> str:
     node is rejected. ``collect`` skips nulls, so ``size(_qs) = 0`` means
     "no qualifying queue twin".
     """
-    q_visibility = default_recall_visibility_cypher("_q", native=render_native)
-    q_effective = startup_memory_effective_cypher("_q", native=render_native)
+    q_visibility = default_recall_visibility_cypher("_q", native=dialect.native)
+    q_effective = startup_memory_effective_cypher("_q", dialect=dialect)
     return (
         startup_queue_twin_erasure_cypher()
         + " WITH n, _q, _qerased, "
@@ -173,7 +172,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 50))
         where, params = _flagged_pin_filter(
-            workspace, namespace, include_visibility=not native, native=native
+            workspace, namespace, include_visibility=not native, dialect=self._dialect
         )
         params["limit"] = safe_limit
         builder = Cypher().match("(n)").where(*where)
@@ -182,7 +181,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
         builder.raw(entity_read_fence_cypher("n"))
-        builder.raw(_flagged_twin_exclusion_cypher(render_native=native))
+        builder.raw(_flagged_twin_exclusion_cypher(self._dialect))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS, "n.pin_priority AS pin_priority")
@@ -218,7 +217,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
         native: bool = False,
     ) -> dict[str, int]:
         where, params = _flagged_pin_filter(
-            workspace, namespace, include_visibility=not native, native=native
+            workspace, namespace, include_visibility=not native, dialect=self._dialect
         )
         vis_clause = (
             f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"
@@ -230,7 +229,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
             WHERE {" AND ".join(where)}
             {vis_clause}
             {entity_read_fence_cypher('n')}
-            {_flagged_twin_exclusion_cypher(render_native=native)}
+            {_flagged_twin_exclusion_cypher(self._dialect)}
             RETURN n.bootstrap_scope AS bootstrap_scope, count(n) AS pins
             """,
             params=params,
@@ -263,7 +262,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
     ) -> str:
         selection_key, _allowed_scopes = bootstrap_selection(workspace)
         where, params = _flagged_pin_filter(
-            workspace, namespace, include_visibility=not native, native=native
+            workspace, namespace, include_visibility=not native, dialect=self._dialect
         )
         vis_clause = (
             f"WITH n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis WHERE _vis"
@@ -275,7 +274,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
             WHERE {" AND ".join(where)}
             {vis_clause}
             {entity_read_fence_cypher('n')}
-            {_flagged_twin_exclusion_cypher(render_native=native)}
+            {_flagged_twin_exclusion_cypher(self._dialect)}
             WITH n ORDER BY n.uuid
             RETURN collect(n.uuid) AS uuids
             """,

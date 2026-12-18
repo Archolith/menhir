@@ -2,15 +2,15 @@
 
 from menhir.domain.namespace import verified_memory_scope_cypher
 from menhir.domain.retention import same_tenant_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import ERASURE_MARKER_LABEL
 
 STARTUP_READ_CLOCK = "startup_read_now"
 
 
-def startup_memory_effective_cypher(variable: str, *, native: bool) -> str:
+def startup_memory_effective_cypher(variable: str, *, dialect: CypherDialect) -> str:
     """Undated memories still qualify; do not substitute a creation/recency timestamp."""
-    now = (FALKOR if native else NEO4J).now(STARTUP_READ_CLOCK)
+    now = dialect.now(STARTUP_READ_CLOCK)
     return (
         f"NOT coalesce({variable}.activation_pending, false) "
         f"AND NOT coalesce({variable}.rederive_pending, false) "

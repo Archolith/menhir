@@ -66,13 +66,14 @@ async def test_context_memories_logs_actual_similarity_and_default_limit(monkeyp
         recall=AsyncMock(return_value={
             "results": [{"uuid": "a", "breakdown": {"semantic_similarity": 0.0}}],
         }),
-        fetch_memory_by_uuid=AsyncMock(return_value=None),
+        fetch_memory_by_uuid=AsyncMock(return_value={"uuid": "a", "user_flagged": False}),
         list_todos=AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(tool, "get_backend", lambda: backend)
     monkeypatch.setattr("menhir.mcp.tools.recall.recall_context_memories._has_recent_flagged_bootstrap_read", lambda *a, **k: True)
     monkeypatch.setattr("menhir.mcp.tools.recall.recall_context_memories.session_start_warning_lines", AsyncMock(return_value=[]))
     await tool.endpoint(query="subject", namespace="work", recent_limit=0)
+    backend.fetch_memory_by_uuid.assert_awaited_once_with("a", namespace="work")
     logged = recall_log.call_args.kwargs
     assert logged["result_ids"] == ["a"]
     assert logged["result_scores"] == [0.0]
