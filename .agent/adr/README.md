@@ -17,6 +17,9 @@ Menhir architecture decisions and proposals, in sequence:
 | [0011](0011-deterministic-versioned-replayable-ingestion.md) | Accepted target; implementation open | Version ingestion stages, preserve compatible work, and require graph migration readiness before release. |
 | [0012](0012-store-first-extract-later.md) | Accepted retrospectively | Store the raw episode before any model call; extraction and everything derived from it are downstream and rebuildable. |
 | [0013](0013-retire-dont-delete.md) | Accepted; automatic retirement open | Retire old memories (visibility only, reversible); delete only junk and must-not-keep content. |
+| [0014](0014-scrub-credentials-at-intake.md) | Accepted | Scrub recognised credentials at intake, before storage, queue, embedding or LLM; redact by default. |
+| [0015](0015-human-facts-not-ended-by-non-human-sources.md) | Accepted retrospectively | A non-human source never ends a stored fact first written by a human source; fail closed. |
+| [0016](0016-scan-where-the-checkout-lives.md) | Accepted; receive mode default off | Clients scan their checkout and send structure; the server validates and publishes for hosted repositories. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
