@@ -577,7 +577,7 @@ Read non-flagged startup context (relevant + recent) after flagged bootstrap.
 - **`limit`** (int, optional): Max relevant results to return (default: 5).
 - **`recent_limit`** (int, optional): Max recent context rows to include (default: 5).
 - **`namespace`** (str, optional): Exact recent/relevant memory silo. Recent retrieval excludes every structural node.
-- **`workspace`** (str, optional): Explicit bootstrap selection; defaults to `namespace` when omitted.
+- **`workspace`** (str, optional): Explicit bootstrap selection; empty selects `general` pins only. It is never taken from `namespace`.
 - Requires a matching `read_flagged_memories(reader_id=..., workspace=...)` receipt for the current scoped flagged-memory version.
 - Returns compact JSON with `relevant[]` and `recent[]` arrays using summary-sized memory items; `relevant[]` also includes similarity for scored hits.
 

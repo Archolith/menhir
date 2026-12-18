@@ -169,6 +169,7 @@ async def recall_history(request: Request, body: RecallHistoryRequest) -> Recall
                 reference_time=m.get("reference_time"),
                 cosine=float(m.get("cosine") or 0.0),
                 source=m.get("source"),
+                retired=bool(m.get("retired")),
             )
             for m in result.get("memories", []) or []
         ],

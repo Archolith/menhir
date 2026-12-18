@@ -4,6 +4,10 @@ Use this file when the work is about how memories enter the system, move through
 
 ## Common Tasks
 
+For the default-silo migration, see the
+[TurnEvidence historical identity checks](workflows/turn_evidence_identity_checks.md)
+before changing retry keys or storage bindings.
+
 ### Plan a versioned ingest migration ([ADR 0011](https://github.com/Archolith/menhir/pull/1040))
 
 Slice 1 of [#469](https://github.com/Archolith/menhir/issues/469) delivers a file-only operator

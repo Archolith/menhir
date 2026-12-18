@@ -96,3 +96,40 @@ Rejected. An availability problem would silently become a split-brain runtime.
 
 This ADR does not make the internal backend endpoint a public compatibility promise, require remote
 MCP to expose resources, or authorize a second scheduler for redundancy.
+
+## Amendment 2026-12-18: one scheduler, revocable work, background passes
+
+**Context.** Decision 1 makes `menhir serve` the runtime owner, but more than one process can
+still start (a second `serve`, a restart overlapping the old process). Owner decision
+2026-11-10: the owner runs a single `menhir serve`, and workers and lease recovery run only in
+the lease holder. Incidents showed that a lease renewed only between jobs let a long job outlive
+it (AR-02), and that a displaced owner kept writing after a forced takeover (FC-02).
+
+**Decision.**
+
+1. **One scheduler holds a SQLite lease.** `SchedulerLeaseStore` (`services/scheduler_lease.py`)
+   holds a singleton lease with heartbeat and expiry; other processes stand by. Enrichment
+   workers run only in the lease holder (`enrichment_allowed`, strict wherever this runtime
+   starts the scheduler).
+2. **The lease is renewed independently of jobs and proven by the clock.** A heartbeat loop
+   renews it on a fixed cadence, and ownership counts only while a successful renewal still
+   covers the present moment, so a blocked loop or suspended process loses it (CF-99/CF-100).
+3. **Losing the lease stops work, including work already in Neo4j.** Losing the lease sets the
+   stop event, and the run loop publishes a revocation predicate (`revocation_scope` in
+   `infrastructure/neo4j.py`) that every graph `execute` checks, so a displaced owner's
+   transaction attempts are refused rather than finished.
+4. **Long passes run as background jobs, not in startup.** Startup only publishes; work such as
+   retained projection work is resolved by a lane job in time slices after the lane starts and
+   stops between items (`services/projection_upgrade.py`, #1145). Owner decisions 2026-12-02:
+   a startup time budget was rejected in favour of the background lane (#1145), malformed rows
+   are quarantined rather than blocking (#1146), and the pass report is persisted in Neo4j
+   (#1154).
+
+**Consequences.** Redundancy is still not a goal (see Non-goals): a standby process only takes
+over once the lease expires or is force-taken. Operators can force a takeover from MCP for
+troubleshooting. Scheduler start no longer waits on backlog size.
+
+**Evidence.** `src/menhir/services/scheduler_lease.py`,
+`src/menhir/services/maintenance_scheduler_lease.py`,
+`src/menhir/services/maintenance_scheduler_runloop.py`, `src/menhir/infrastructure/neo4j.py`,
+`src/menhir/services/projection_upgrade.py`, `src/menhir/core/runtime_init.py`.

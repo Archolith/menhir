@@ -119,3 +119,52 @@ def test_multi_is_deterministic() -> None:
     first = [c.uuid for c in weighted_rrf_multi(lanes)]
     second = [c.uuid for c in weighted_rrf_multi(lanes)]
     assert first == second
+
+
+@pytest.mark.unit
+def test_multi_deduplicates_with_dense_ranks_and_first_name() -> None:
+    hits = [("a", "first"), ("a", "duplicate"), ("b", "second")]
+    candidates = weighted_rrf_multi([FusionLane(CandidateSource.VECTOR, hits)])
+    assert [(c.uuid, c.name, c.similarity) for c in candidates] == [
+        ("a", "first", 2.0), ("b", "second", 1.0),
+    ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("weight", [-1.0, float("nan"), float("inf"), float("-inf")])
+def test_multi_rejects_invalid_weights(weight: float) -> None:
+    with pytest.raises(ValueError, match="weights.*finite and nonnegative"):
+        weighted_rrf_multi([FusionLane(CandidateSource.FACET, [], weight)])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("k", [0, -1, False, 1.5])
+def test_multi_rejects_invalid_k(k: int) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        weighted_rrf_multi([], k=k)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("limit", [-1, False, 1.5])
+def test_multi_rejects_invalid_limit(limit: int) -> None:
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        weighted_rrf_multi([], limit=limit)
+
+
+@pytest.mark.unit
+def test_multi_zero_weight_keeps_membership_and_zero_limit_is_empty() -> None:
+    lanes = [FusionLane(CandidateSource.FACET, [("x", "name")], 0.0)]
+    candidate, = weighted_rrf_multi(lanes)
+    assert candidate.similarity == 0.0
+    assert candidate.contributing_sources == frozenset({CandidateSource.FACET})
+    assert weighted_rrf_multi(lanes, limit=0) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("weight", [1.0e308, 5.0e-324])
+def test_multi_extreme_finite_weights_stay_normalized(weight: float) -> None:
+    lanes = [
+        FusionLane(CandidateSource.VECTOR, [("x", "x")], weight),
+        FusionLane(CandidateSource.FACET, [("x", "x")], weight),
+    ]
+    assert weighted_rrf_multi(lanes)[0].similarity == 2.0

@@ -8,10 +8,11 @@ import logging
 import math
 import re
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.assertion_operations import is_counting_occurrence, is_value_claim
+from menhir.domain.context_packing import CONTEXT_DEFAULT_TOKENS
 from menhir.domain.recall import (
     QueryPreset,
     RecallResult,
@@ -102,60 +103,52 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(union)
 
 
+def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
+    """Only combine rows when doing so cannot discard a visible qualification."""
+    return (
+        memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
+        memory.is_superseded_view, memory.is_scalar_authority, memory.warden_label,
+        memory.stale_anchor_info, memory.needs_review, memory.review_reason,
+        # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
+        memory.verifier_evidence, memory.temporal_facts, provenance_label(memory.provenance),
+        memory.breakdown.conflict_bonus == 1.0,
+    )
+
+
 def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
-    """Remove near-duplicate memories, keeping the highest scorer.
-
-    Never collapses memories with different claim shapes (view_kind values) —
-    a View may only dedup against another View with the same view_kind.
-    """
-    if not memories:
-        return memories
-
-    # Pre-compute normalized text and word sets
-    norm_map: dict[str, str] = {}
-    words_map: dict[str, set[str]] = {}
-    for m in memories:
-        raw = m.content or m.name
-        norm = _normalize(raw)
-        norm_map[m.uuid] = norm
-        words_map[m.uuid] = set(norm.split())
-
-    # Exact-match collapse (skip if different claim shapes)
-    seen_norms: dict[tuple[str, str | None, str | None, str | None, str | None], ScoredMemory] = {}
-    unique: list[ScoredMemory] = []
-    for m in memories:
-        norm = norm_map[m.uuid]
-        # Preserve distinct lifecycle states even when the original instruction is identical.
-        dedup_key = (norm, m.view_kind, m.status, m.artifact_status, m.superseded_by)
-        existing = seen_norms.get(dedup_key)
-        if existing is not None:
-            if m.final_score > existing.final_score:
-                unique = [u if u.uuid != existing.uuid else m for u in unique]
-                seen_norms[dedup_key] = m
-        else:
-            seen_norms[dedup_key] = m
-            unique.append(m)
-
-    # Jaccard overlap collapse (skip if different claim shapes)
-    kept: list[ScoredMemory] = []
-    for m in unique:
-        words_m = words_map[m.uuid]
-        redundant = False
-        for position, k in enumerate(kept):
-            # Only dedup if both have same view_kind (or both are None)
-            same_state = (m.status, m.artifact_status, m.superseded_by) == (
-                k.status, k.artifact_status, k.superseded_by,
-            )
-            if m.view_kind == k.view_kind and same_state and _jaccard(words_m, words_map[k.uuid]) > 0.8:
-                redundant = True
-                if m.final_score > k.final_score:
-                    kept[position] = m  # keep the highest scorer, as the docstring promises
+    """Remove near-duplicates with equal annotations, keeping the highest scorer."""
+    # Track by row rather than UUID: repeated UUIDs can carry different evidence.
+    unique: list[tuple[ScoredMemory, set[str], tuple[object, ...]]] = []
+    exact: dict[str, list[int]] = {}
+    for memory in memories:
+        normalized = _normalize(memory.content or memory.name)
+        annotations = _dedup_annotations(memory)
+        entry = (memory, set(normalized.split()), annotations)
+        if not normalized:
+            unique.append(entry)
+            continue
+        slots = exact.setdefault(normalized, [])
+        for position in slots:
+            winner, _, previous = unique[position]
+            if annotations == previous:
+                if memory.final_score > winner.final_score:
+                    unique[position] = entry
                 break
-        if not redundant:
-            kept.append(m)
+        else:
+            slots.append(len(unique))
+            unique.append(entry)
 
-    return kept
-
+    kept: list[tuple[ScoredMemory, set[str], tuple[object, ...]]] = []
+    for entry in unique:
+        memory, words, annotations = entry
+        for position, (winner, prior_words, prior_annotations) in enumerate(kept):
+            if words and annotations == prior_annotations and _jaccard(words, prior_words) > 0.8:
+                if memory.final_score > winner.final_score:
+                    kept[position] = entry
+                break
+        else:
+            kept.append(entry)
+    return [entry[0] for entry in kept]
 
 def _source_time_lines(memory: ScoredMemory) -> list[str]:
     """Render source/world time without guessing from Menhir's belief-time clock."""
@@ -246,7 +239,7 @@ SOURCE_MEMORY_HEADER = "Source memories (raw episodes, oldest first):"
 
 
 def _source_line(sm: SourceMemory) -> str:
-    return f"  - {sm.reference_time or 'unknown time'} | {sm.content}"
+    return _one_block(f"  - {sm.reference_time or 'unknown time'} | {sm.content}")
 
 
 def _pack_source_memories(
@@ -286,6 +279,85 @@ def _pack_source_memories(
     return block, tokens, len(admitted) < len(sources)
 
 
+def _one_block(text: str) -> str:
+    """Only the packer may create entry separators used by the hook."""
+    return _BLANK_LINES.sub("\n", text.replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
+
+
+@dataclass
+class _ContextBudget:
+    limit: int
+    mode: str
+    lines: list[str] = field(default_factory=list)
+    todo_section: str = ""
+    reserved: int = 0
+    used: int = 0
+    truncated: bool = False
+
+    def text(self, *extra: str) -> str:
+        blocks = [*self.lines, *extra]
+        if self.todo_section:
+            blocks.append(self.todo_section)
+        return ENTRY_SEPARATOR.join(blocks)
+
+    def cost(self, block: str) -> int:
+        # Charge the separator conservatively; retain the per-block dense-text
+        # safety margin for heuristic mode.
+        with_separator = block + ENTRY_SEPARATOR
+        tokens = estimate_tokens(with_separator)[0]
+        if self.mode == "heuristic" and _is_structurally_dense(with_separator):
+            tokens = math.ceil(tokens * 1.3)
+        return tokens
+
+    def _fits(self, cost: int, rendered: str) -> bool:
+        return cost <= self.limit and estimate_tokens(rendered)[0] <= self.limit
+
+    def offer(self, *blocks: str) -> bool:
+        cost = sum(self.cost(block) for block in blocks)
+        if self._fits(self.reserved + self.used + cost, self.text(*blocks)):
+            self.lines.extend(blocks)
+            self.used += cost
+            return True
+        self.truncated = True
+        return False
+
+    def source_cost(self, block: str) -> int:
+        remaining = self.limit - self.reserved - self.used
+        cost = self.cost(block)
+        if cost <= remaining and estimate_tokens(self.text(block))[0] > self.limit:
+            return remaining + 1
+        return cost
+
+    def reserve_todos(self, candidates: Sequence[str]) -> None:
+        lines: list[str] = []
+        for candidate in candidates:
+            block = "\n".join(("**Related open TODOs:**", *lines, candidate))
+            cost = self.cost(block)
+            if self._fits(cost, block):
+                self.todo_section = block
+                self.reserved = cost
+                lines.append(candidate)
+            else:
+                self.truncated = True
+
+
+def _render_todo(todo: dict[str, Any]) -> str:
+    tag = (todo.get("priority") or "normal").upper()
+    ref = f" {todo['code_ref']} -" if todo.get("code_ref") else " -"
+    snippet = todo.get("content") or ""
+    if len(snippet) > 80:
+        snippet = snippet[:80] + "..."
+    return _one_block(f"- [{tag}]{ref} {snippet}")
+
+
+def _empty_context_message(result: RecallResult, *, truncated: bool) -> str:
+    if result.search_error:
+        return "Memory: search unavailable; this is not a confirmed zero-match result."
+    if truncated and (result.results or result.authority_layer or result.source_memories):
+        return "Memory: no entries fit the context budget."
+    return "Memory: nothing relevant found for this query."
+
+
 @dataclass
 class ContextBuilderService:
     recall_service: RecallService
@@ -301,7 +373,7 @@ class ContextBuilderService:
         self,
         query: str,
         *,
-        max_tokens: int = 2000,
+        max_tokens: int = CONTEXT_DEFAULT_TOKENS,
         preset: QueryPreset = QueryPreset.KNOWLEDGE,
         session_id: str | None = None,
         include_scores: bool = False,
@@ -342,82 +414,40 @@ class ContextBuilderService:
         # Redundancy filter
         memories = _deduplicate(memories)
 
-        # Fetch matching TODOs early so their cost is reflected in the budget.
-        todo_section: str = ""
-        todo_tokens: int = 0
+        # Reserve the bounded TODO block without changing which rows the adapter selects.
+        mode = _ESTIMATION_MODE
+        budget = _ContextBudget(
+            max_tokens if mode == "tokenizer" else math.floor(max_tokens * 0.5), mode
+        )
         if self.graph_adapter is not None and query.strip():
             try:
-                matching_todos = await asyncio.to_thread(
-                    self.graph_adapter.list_todos_matching_query,
+                lookup = (
+                    self.graph_adapter.list_todos_matching_query if namespace is None
+                    else self.graph_adapter.list_scoped_context_todos
+                )
+                todos = await asyncio.to_thread(
+                    lookup,
                     query,
                     limit=3 + len(exclude_todo_uuids),
                     namespace=namespace,
                 )
-                matching_todos = [
-                    t for t in matching_todos if t.get("uuid") not in exclude_todo_uuids
-                ][:3]
-                if matching_todos:
-                    todo_lines = []
-                    for t in matching_todos:
-                        tag = (t.get("priority") or "normal").upper()
-                        ref = f" {t['code_ref']} —" if t.get("code_ref") else " —"
-                        snippet = t.get("content") or ""
-                        if len(snippet) > 80:
-                            snippet = snippet[:80] + "..."
-                        todo_lines.append(f"- [{tag}]{ref} {snippet}")
-                    todo_section = "\n\n**Related open TODOs:**\n" + "\n".join(
-                        todo_lines
-                    )
-                    todo_tokens, _ = estimate_tokens(todo_section)
+                eligible = [t for t in todos if t.get("uuid") not in exclude_todo_uuids][:3]
+                budget.reserve_todos([_render_todo(t) for t in eligible])
             except Exception:
                 logger.warning(
                     "build_context: TODO search failed; continuing without TODOs",
                     exc_info=True,
                 )
 
-        # Determine effective budget using the process-wide estimation mode constant.
-        # Reserve tokens for the TODO section so the total stays within max_tokens.
-        mode = _ESTIMATION_MODE
-        effective_budget = (
-            max_tokens if mode == "tokenizer" else math.floor(max_tokens * 0.5)
-        )
-        effective_budget = max(0, effective_budget - todo_tokens)
-
-        # Pack in score order (already sorted by recall)
-        lines: list[str] = []
         memory_ids: list[str] = []
-        running_tokens = 0
-        truncated = False
-
-        def _tokens_for(text: str) -> int:
-            candidate_text = text + "\n\n"
-            tokens, _ = estimate_tokens(candidate_text)
-            if mode == "heuristic" and _is_structurally_dense(candidate_text):
-                tokens = math.ceil(tokens * 1.3)
-            return tokens
-
-        # Reserve a brief coverage notice before ranked memories. If it cannot fit, suppress
-        # that lane rather than return unchecked memories with their notice dropped.
-        ranked_notice_fits = True
-        if recall_result.warden_notice:
-            notice_line = "Memory checks: " + recall_result.warden_notice
-            cost = _tokens_for(notice_line)
-            if cost <= effective_budget:
-                lines.append(notice_line)
-                running_tokens += cost
-            else:
-                ranked_notice_fits = False
-                truncated = True
+        # Never emit the ranked lane without its notice when one is required.
+        if recall_result.warden_notice and not budget.offer(
+            _one_block("Memory checks: " + recall_result.warden_notice)
+        ):
+            memories = []
         if include_warden_status and recall_result.warden_status is not None:
             diagnostic = "Warden status: " + json.dumps(asdict(recall_result.warden_status), separators=(",", ":"))
-            cost = _tokens_for(diagnostic)
-            if running_tokens + cost <= effective_budget:
-                lines.append(diagnostic)
-                running_tokens += cost
-            else:
-                truncated = True
-        if not ranked_notice_fits:
-            memories = []
+            budget.offer(diagnostic)
 
         # Phase 4c/7.J: authority is a distinct verdict layer, packed BEFORE ranked memories. The
         # bounded contributors carry relation labels + user wording so the consuming LLM can narrate
@@ -490,26 +520,13 @@ class ContextBuilderService:
                     f"  - provenance truncated: {verdict.contributors_total} total; "
                     f"continue at offset {verdict.next_offset} for View {verdict.view_uuid or 'synthetic'}"
                 )
-            authority_block = "\n".join(authority_lines)
-            authority_tokens = _tokens_for(authority_block)
-            if running_tokens + authority_tokens > effective_budget:
-                truncated = True
+            if not budget.offer(_one_block("\n".join(authority_lines))):
                 break
-            lines.append(authority_block)
-            running_tokens += authority_tokens
 
-        # Query hint goes after the authority blocks and before the ranked memories: the shape
-        # the #168 replay A/B tested.
-        hint_line = None
-        hint_at = len(lines)
-        if recall_result.query_hint:
-            candidate = f"Query note: {recall_result.query_hint}"
-            hint_tokens = _tokens_for(candidate)
-            if running_tokens + hint_tokens <= effective_budget:
-                hint_line = candidate
-                running_tokens += hint_tokens
-            else:
-                truncated = True
+        # Preserve the replay-tested hint ordering while budgeting its separator.
+        hint_line = _one_block(f"Query note: {recall_result.query_hint}") if recall_result.query_hint else None
+        hint_only = not budget.lines
+        hint_admitted = bool(hint_line and budget.offer(hint_line))
 
         # Relevance-ranked list first — recall order is the load-bearing signal (an A/B
         # showed a Timeline-first brief buries the answer, which is usually the top-relevance,
@@ -564,8 +581,7 @@ class ContextBuilderService:
                 line += "\n" + "\n".join(e.context_line() for e in mem.verifier_evidence)
             # Collapse blank lines across the whole entry (temporal facts, review reason and
             # verifier evidence included), so the hook's cut at blank lines cannot split it.
-            line = _BLANK_LINES.sub("\n", line)
-            tokens = _tokens_for(line)
+            line = _one_block(line)
 
             # Stale-anchor advisory: atomic with the memory line.
             # If the memory is stale, check memory + advisory combined budget.
@@ -601,23 +617,11 @@ class ContextBuilderService:
                         f"memory was anchored. Before relying on this memory, inspect "
                         f"the current file. If outdated, update or supersede it."
                     )
-                advisory_tokens = _tokens_for(advisory_line)
-                total_tokens = tokens + advisory_tokens
+                accepted = budget.offer(line, _one_block(advisory_line))
             else:
-                total_tokens = tokens
-                advisory_line = None
-                advisory_tokens = 0
-
-            if running_tokens + total_tokens > effective_budget:
-                truncated = True
-                continue
-
-            lines.append(line)
-            memory_ids.append(mem.uuid)
-            running_tokens += tokens
-            if is_stale:
-                lines.append(advisory_line)
-                running_tokens += advisory_tokens
+                accepted = budget.offer(line)
+            if accepted:
+                memory_ids.append(mem.uuid)
 
         # Source-memory lane (additive):
         # the session's most similar raw episode memories (up to the limit) with their own time, packed AFTER the
@@ -626,53 +630,41 @@ class ContextBuilderService:
         # all-or-nothing. A per-request knob-off (or lane failure) adds no lines and
         # preserves the context byte-for-byte.
         if recall_result.source_memories:
-            source_block, source_tokens, source_cut = _pack_source_memories(
+            source_block, _, source_cut = _pack_source_memories(
                 recall_result.source_memories,
-                effective_budget - running_tokens,
-                _tokens_for,
+                budget.limit - budget.used - budget.reserved,
+                budget.source_cost,
             )
             if source_block is not None:
-                lines.append(source_block)
-                running_tokens += source_tokens
+                budget.offer(source_block)
             if source_cut:
-                truncated = True
+                budget.truncated = True
 
-        # Track actual memory count — advisory lines are not memories.
-        # memory_ids was populated only for actual memory entries, so its
-        # length is the correct count regardless of advisory lines.
-        actual_memory_count = len(memory_ids)
-
-        # Abstention honesty: render explicit message when recall found nothing
-        if not lines:
-            lines.append("Memory: nothing relevant found for this query.")
+        # When a hint is the only primary block, place it after the abstention.
+        if hint_admitted and hint_only and len(budget.lines) == 1:
+            budget.lines.clear()
+            budget.used = 0
+        if not budget.lines:
+            budget.offer(_empty_context_message(recall_result, truncated=budget.truncated))
             if recall_result.note:
-                lines.append(f"Memory note: {recall_result.note}")
-            if hint_line is not None:
-                lines.append(hint_line)
-            running_tokens = _tokens_for(ENTRY_SEPARATOR.join(lines))
+                budget.offer(_one_block(f"Memory note: {recall_result.note}"))
+            if hint_line is not None and hint_admitted:
+                budget.offer(hint_line)
         else:
-            if hint_line is not None:
-                lines.insert(hint_at, hint_line)
-            if recall_result.note:
-                # Append note if results exist and note is present
-                note_line = f"Memory note: {recall_result.note}"
-                note_tokens = _tokens_for(note_line)
-                if running_tokens + note_tokens <= effective_budget:
-                    lines.append(note_line)
-                    running_tokens += note_tokens
+            note = recall_result.note
+            if not note and recall_result.search_error:
+                note = "Memory search was unavailable; these results may be incomplete."
+            if note:
+                budget.offer(_one_block(f"Memory note: {note}"))
 
-        context = ENTRY_SEPARATOR.join(lines)
-        if todo_section:
-            context += todo_section
-            running_tokens += todo_tokens
-
+        context = budget.text()
         return ContextResult(
             query=query,
             context=context,
-            token_estimate=running_tokens,
+            token_estimate=estimate_tokens(context)[0],
             estimation_mode=mode,
-            memory_count=actual_memory_count,
+            memory_count=len(memory_ids),
             memory_ids=memory_ids,
-            truncated=truncated,
+            truncated=budget.truncated,
             preset=preset.value,
         )

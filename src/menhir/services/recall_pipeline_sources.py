@@ -41,7 +41,7 @@ async def _build_source_memories(
     include_session: bool,
     sources: tuple[str, ...] | None = None,
 ) -> tuple[tuple[SourceMemory, ...] | None, str | None, int]:
-    """Run the additive source-memory lane; never raises.
+    """Run the additive source-memory lane; expected backend failures degrade.
 
     Returns ``(section, failure_note, elapsed_ms)``. Effective limit: ``None`` -> the tuning
     default when the deployment flag is on, else 0; ``0`` -> off for this call; ``>0`` ->
@@ -100,9 +100,11 @@ async def _build_source_memories(
                         sources=sources,
                     )
                 except GraphOperationNotImplemented:
-                    raise
+                    logger.debug("Source-memory session-window expansion unsupported")
+                    neighbors = []
                 except Exception as exc:
-                    logger.warning("Source-memory session-window expansion skipped: %s", exc)
+                    logger.warning(
+                        "Source-memory session-window expansion skipped: %s", type(exc).__name__)
                     neighbors = []
                 seen_uuids = {str(r.get("uuid") or "").strip() for r in rows}
                 seen_texts = {
@@ -128,7 +130,7 @@ async def _build_source_memories(
             else:
                 max_chars = max(0, tuning.source_memory_max_chars)
             if len(text) > max_chars:
-                text = text[:max_chars] + "…"
+                text = text[: max_chars - 1] + "…" if max_chars else ""
             section.append(SourceMemory(
                 uuid=uuid,
                 content=text,
@@ -150,7 +152,7 @@ async def _build_source_memories(
             # Expected while the embed breaker refuses, and recall already carries its note.
             logger.info(
                 "Source-memory lane skipped: embedding unavailable (%s)", _circuit_open_cause(exc))
-            return None, "Source-memory lane unavailable", int((perf_counter() - started) * 1000)
+            return None, "Source-memory lane unavailable (embedding unavailable)", int((perf_counter() - started) * 1000)
         logger.error(
             "Source-memory lane unavailable: %s",
             exc.__class__.__name__,

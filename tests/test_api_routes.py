@@ -319,11 +319,11 @@ class TestRecall:
 
     def test_bootstrap_flagged_receipt_unlocks_scoped_context(self, client):
         flagged = client.get(
-            "/api/bootstrap/flagged",
+            "/api/bootstrap/flagged", headers={"X-Menhir-Namespace": "alpha"},
             params={"reader_id": "scoped-reader", "workspace": "alpha"},
         )
         context = client.post(
-            "/api/bootstrap/context",
+            "/api/bootstrap/context", headers={"X-Menhir-Namespace": "alpha"},
             json={"reader_id": "scoped-reader", "workspace": "alpha", "namespace": "alpha"},
         )
 
@@ -353,11 +353,11 @@ class TestRecall:
             },
         ]
         flagged = client.get(
-            "/api/bootstrap/flagged",
+            "/api/bootstrap/flagged", headers={"X-Menhir-Namespace": "alpha"},
             params={"reader_id": "legacy-filter-reader", "workspace": "alpha"},
         )
         context = client.post(
-            "/api/bootstrap/context",
+            "/api/bootstrap/context", headers={"X-Menhir-Namespace": "alpha"},
             json={
                 "reader_id": "legacy-filter-reader",
                 "workspace": "alpha",
@@ -963,9 +963,13 @@ def test_rest_bootstrap_context_keeps_lifecycle_state(client, fake_backend):
     state = {"artifact_status": "historical", "superseded_by": "replacement"}
     fake_backend.recall.return_value["results"][0].update(state)
     fake_backend.fetch_recent_memories.return_value[0].update(status="completed")
-    flagged = client.get("/api/bootstrap/flagged", params={"reader_id": "history-reader", "workspace": "alpha"})
+    headers = {"X-Menhir-Namespace": "alpha"}
+    flagged = client.get(
+        "/api/bootstrap/flagged", headers=headers,
+        params={"reader_id": "history-reader", "workspace": "alpha"},
+    )
     assert flagged.status_code == 200
-    response = client.post("/api/bootstrap/context", json={
+    response = client.post("/api/bootstrap/context", headers=headers, json={
         "reader_id": "history-reader", "workspace": "alpha", "namespace": "alpha", "query": "report",
     })
     assert response.status_code == 200
