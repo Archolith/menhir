@@ -40,6 +40,7 @@ def test_adjacency_read_has_scoped_relationship_and_one_orientation(dialect, nam
         assert f"{name}.rederive_pending" in store.query
         assert f"subject_uuid: {name}.uuid" in store.query
     assert "a.memory_retired" in store.query and "b.memory_retired" in store.query
+    assert "AND NOT coalesce(r.memory_retired, false)" in store.query
     assert "coalesce(size(_efa.erasing_ops), 0) = 0" in store.query
     assert "coalesce(size(_efb.erasing_ops), 0) = 0" in store.query
     assert "OPTIONAL MATCH (_efr:EvidenceNamespaceFence)" in store.query
@@ -59,13 +60,22 @@ def test_provenance_query_preserves_positive_owner_and_lifecycle_contract(reader
     q = store.query
     assert store.params["tenant_namespaces"] == ["project"]
     assert store.params["default_silo_spellings"] == ["default", ""]
-    for v in ("n", "epi", "q", "t", "ev"):
+    for v in ("n", "epi", "t", "ev"):
         key = "turn_id" if v == "t" else "uuid"
         assert f"subject_uuid: {v}.{key}" in q
+    for v in ("n", "epi", "q", "t", "ev"):
         assert f"{v}.rederive_pending" in q
+    for v in ("epi", "q", "t", "ev"):
+        assert f"AND NOT coalesce({v}.memory_retired, false)" in q
+    # Falkor must not evaluate a correlated property-map key against the absent
+    # optional receipt node. Its UUID is available as a nullable scalar binding.
+    assert "WITH n, epi, q.uuid AS receipt_uuid" in q
+    assert "OPTIONAL MATCH (_receipt_marker:ErasureMarker)" in q
+    assert "_receipt_marker.subject_uuid = receipt_uuid" in q
+    assert "subject_uuid: q.uuid" not in q
     assert "t.namespace IN $default_silo_spellings" in q
     assert "ev.artifact_id = n.artifact_id" in q
-    assert "WHEN receipt_withheld THEN null" in q
+    assert "WHEN receipt_inactive OR _receipt_marker IS NOT NULL THEN null" in q
     assert "OR _turn_marker IS NOT NULL" in q
     assert "AS evidence_node_kinds" in q and "AS episode_sources" in q
 

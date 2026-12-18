@@ -11,6 +11,7 @@ from menhir.domain.namespace import (
     verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
@@ -324,7 +325,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                  NOT {memory_retired_cypher("a", native=self._dialect.native)} AS a_active,
                  NOT {memory_retired_cypher("b", native=self._dialect.native)} AS b_active
             WHERE a_active AND b_active
-              AND NOT coalesce(r.memory_retired, false)
+              AND NOT {stored_memory_retired_cypher("r")}
               AND coalesce(a.scope, 'PERSISTENT') <> 'CANDIDATE'
               AND coalesce(b.scope, 'PERSISTENT') <> 'CANDIDATE'
               AND coalesce(a.freshness, 'ACTIVE') <> 'GONE'
