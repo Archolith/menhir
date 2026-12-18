@@ -135,7 +135,9 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 raw_row = await backend.fetch_memory_by_uuid(
                     str(scored.get("uuid") or ""), namespace=ns
                 )
-                if raw_row is not None and bool(raw_row.get("user_flagged", False)):
+                # A scoped hit must still resolve; don't reintroduce a missing row
+                # from the earlier search or repeat an already-shown startup pin.
+                if (ns is not None if raw_row is None else bool(raw_row.get("user_flagged"))):
                     continue
                 relevant_rows.append(
                     {
