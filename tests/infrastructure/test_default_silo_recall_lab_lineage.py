@@ -54,15 +54,26 @@ def test_public_recall_lab_request_is_not_a_storage_lineage_record() -> None:
     assert lowercase.namespace == "fixtureteam"
 
 
-def test_fresh_legacy_writer_and_insert_trigger_preserve_json_but_collapse_stamps(tmp_path: Path) -> None:
+def _seed_legacy_rows(conn: sqlite3.Connection) -> None:
+    # Model SQL-era historical rows without going through the current no-save boundary.
+    conn.executemany(
+        "INSERT INTO recall_lab_runs "
+        "(recorded_at, query, preset, namespace, judge_enabled, tied_ids_json, "
+        "arms_json, request_json, result_json) "
+        "VALUES ('fixture timestamp', 'fixture query', 'fixture preset', ?, 0, '[]', '[]', ?, ?)",
+        [(scope.get("namespace"), json.dumps(_REQUEST), json.dumps(scope)) for scope in _RESULT_SCOPES],
+    )
+    conn.commit()
+
+
+def test_fresh_legacy_insert_trigger_preserves_json_but_collapses_stamps(tmp_path: Path) -> None:
     path = tmp_path / "fresh-telemetry.sqlite"
     store = McpTelemetryStore(path)
-    run_ids = [
-        store.record_recall_lab_run(request_payload=_REQUEST, result_payload=scope)
-        for scope in _RESULT_SCOPES
-    ]
+    assert store.fetch_recall_lab_runs() == []
+    with closing(sqlite3.connect(path)) as conn:
+        _seed_legacy_rows(conn)
     initial = _rows(path)
-    assert [run_id for run_id, _, _, _ in initial] == run_ids == [1, 2, 3, 4, 5, 6]
+    assert [run_id for run_id, _, _, _ in initial] == [1, 2, 3, 4, 5, 6]
     assert [namespace for _, namespace, _, _ in initial] == _CURRENT_STAMPS
     assert [json.loads(request) for _, _, request, _ in initial] == [_REQUEST] * len(_RESULT_SCOPES)
     assert [json.loads(result) for _, _, _, result in initial] == list(_RESULT_SCOPES)
@@ -86,14 +97,7 @@ def test_legacy_reopen_rewrites_null_and_empty_even_with_trigger_already_install
     with closing(sqlite3.connect(path)) as conn:
         # Use the actual table shape, but deliberately seed an older fixture with no schema trigger.
         conn.execute(table_sql)
-        conn.executemany(
-            "INSERT INTO recall_lab_runs "
-            "(recorded_at, query, preset, namespace, judge_enabled, tied_ids_json, "
-            "arms_json, request_json, result_json) "
-            "VALUES ('fixture timestamp', 'fixture query', 'fixture preset', ?, 0, '[]', '[]', ?, ?)",
-            [(scope.get("namespace"), json.dumps(_REQUEST), json.dumps(scope)) for scope in _RESULT_SCOPES],
-        )
-        conn.commit()
+        _seed_legacy_rows(conn)
     before = _rows(path)
     assert [namespace for _, namespace, _, _ in before] == [None, None, "", "default", "FixtureTeam", "fixtureteam"]
 

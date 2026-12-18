@@ -283,14 +283,15 @@ persisted content. The separate query-only illustration receives its â€œcheckedâ
 status and scope entirely from the test fixture. It does not verify lineage,
 define a production provenance field or backfill rows.
 
-Before runtime D2, decide which server-side execution evidence proves that
-every persisted arm and derived payload belongs to one silo, and approve what
-to retain when that evidence is missing, ambiguous or from multiple silos.
-The current erasure inventory keys query, arms, request and result content
-only by namespace. Leaving unknown content in a NULL-owned row without
-minimization is not enough. Once the provenance and retention policy is
-approved, replace the installed INSERT trigger and retire the startup UPDATE
-together. `CREATE TRIGGER IF NOT EXISTS` cannot replace an installed trigger.
+Decided (owner, 2026-12-18, #1422): when server-side evidence that every
+persisted arm and derived payload belongs to one silo is missing, ambiguous or
+spans several silos, Recall Lab keeps nothing. It shows live results but saves
+no new run, not even a metadata row. Existing history stays readable.
+Still open before runtime D2 (#1448): which execution evidence provides that
+proof. The current erasure inventory keys query, arms, request and result
+content only by namespace. Once that provenance check exists, replace the
+installed INSERT trigger and retire the startup UPDATE together.
+`CREATE TRIGGER IF NOT EXISTS` cannot replace an installed trigger.
 These fixtures change neither the runtime schema nor stored data.
 
 ## Failure and unavailable-environment handling

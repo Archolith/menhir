@@ -784,9 +784,10 @@ auto-resolve skips any group that still holds a pending member. Conflicts are qu
 
 Concept id: `model.recall_lab_runs`
 
-Recall Lab persists each completed query to the telemetry sidecar's `recall_lab_runs` table. The
-stored `result_json` is the same privacy-filtered payload displayed to the operator; unredacted text
-used only inside a blinded judge prompt is not persisted when the Explorer is in hidden mode.
+Previously saved experiments remain readable in the telemetry sidecar's `recall_lab_runs` table.
+New runs still display results, but the Lab saves neither a payload nor a summary row: the
+requested namespace does not establish the scope of every contribution. The table below describes
+the existing history format, not a contract for new writes.
 
 | Column | Notes |
 |--------|-------|
