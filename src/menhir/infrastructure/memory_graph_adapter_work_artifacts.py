@@ -285,6 +285,11 @@ class WorkArtifactsMixin:
             older_than_days=older_than_days, dry_run=dry_run, namespace=namespace
         )
 
+    def list_scoped_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]:
+        return self._todos.search_context_todos(query, limit=limit, namespace=namespace)
+
     def list_todos_matching_query(
         self, query: str, *, limit: int = 3, namespace: str | None = None
     ) -> list[dict[str, Any]]:

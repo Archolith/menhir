@@ -193,6 +193,10 @@ class TodoRepositoryContract(Protocol):
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None: ...
 
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]: ...
+
     def search_by_query(
         self,
         query: str,

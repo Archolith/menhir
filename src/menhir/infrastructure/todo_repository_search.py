@@ -5,16 +5,32 @@ Part of TodoRepository; composed by menhir.infrastructure.todo_repository.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
+from menhir.infrastructure.todo_context_search import search_context_todos
 from menhir.infrastructure.todo_repository_core import (
     TODO_AGE_DAYS_CYPHER, _SEARCH_SCAN_CAP, _query_words,
 )
 
 class TodoSearchMixin:
     """Todo search and stale closing."""
+
+    @property
+    def _keyword_search_executor(
+        self,
+    ) -> Callable[[str, dict[str, Any]], list[dict[str, Any]]]:
+        """Share one graph execution boundary for both TODO keyword searches."""
+        return self.neo4j.execute
+
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]:
+        return search_context_todos(
+            self._keyword_search_executor, query, _query_words(query), limit=limit, namespace=namespace
+        )
 
     def search_by_query(
         self,
@@ -48,7 +64,7 @@ class TodoSearchMixin:
         # CF-299 (accepted): the scoped scan is capped at _SEARCH_SCAN_CAP across all silos
         # and filtered in Python, so a busy silo can crowd others out of the window. The
         # filter can only drop rows, never admit another silo's, so the failure is "fewer".
-        rows = self.neo4j.execute(
+        rows = self._keyword_search_executor(
             """
             WITH toLower($query_text) AS q, $words AS words
             MATCH (t:Todo {status: 'open'})
