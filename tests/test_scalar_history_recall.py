@@ -171,7 +171,8 @@ async def test_scalar_history_view_not_excluded_when_flag_on(
         "type": "SEMANTIC", "content": "history content", "summary": None,
         "last_accessed": datetime.now(timezone.utc), "edge_count": 1,
         "freshness": "ACTIVE", "user_flagged": False,
-        "view_kind": "scalar_history", "view_current": True,
+        "view_kind": "scalar_history", "view_current": True, "is_view": True,
+        "view_class": "FACT", "view_audience": "RECALL", "view_provenance_live": True,
     })
     svc = _build_svc(stub_graphiti_client, stub_memory_graph_adapter,
                      scalar_history_enabled=True)
@@ -195,7 +196,19 @@ async def test_history_lane_injects_advisory_for_delta_only_slot(
                            state_view=None)  # no current scalar_state
     svc = _build_svc(stub_graphiti_client, stub_memory_graph_adapter,
                      scalar_view_authority_enabled=True, scalar_history_enabled=True)
-    res = await svc.recall("how many postcards do I have", namespace="proj")
+    # The bounded graph reader can only produce provenance for the two Entity hits.
+    for row in stub_memory_graph_adapter.candidate_metadata:
+        row["namespace"] = "proj"
+    requests = []
+
+    def provenance(ids):
+        requests.append(ids)
+        return [{"uuid": uuid, "evidence_node_kinds": ["user"]} for uuid in ids if uuid.startswith("entity-")]
+
+    stub_memory_graph_adapter.fetch_candidate_provenance = provenance
+    res = await svc.recall("how many postcards do I have", namespace="proj", include_warden_status=True)
+    assert requests == [["entity-1", "entity-2"]]
+    assert "provenance_missing_rows" not in res.warden_status.metadata_gaps
     history_results = [r for r in res.results if r.view_kind == "scalar_history"]
     assert len(history_results) == 1
     h = history_results[0]

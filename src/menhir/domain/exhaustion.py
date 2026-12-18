@@ -64,7 +64,7 @@ class RetrievalStats:
 # the bench decides the values, these are a transparent starting point.
 _DEFAULT_ATTENUATE_AT = 2
 _DEFAULT_SUPPRESS_AT = 4
-_ATTENUATION_FACTOR = 0.4  # multiplicative score damp applied to an ATTENUATE decision
+DEFAULT_EXHAUSTION_ATTENUATION = 0.4  # multiplicative factor for an ATTENUATE decision
 
 
 def exhaustion_decision(
@@ -92,7 +92,7 @@ def exhaustion_factor(
     *,
     attenuate_at: int = _DEFAULT_ATTENUATE_AT,
     suppress_at: int = _DEFAULT_SUPPRESS_AT,
-    attenuation: float = _ATTENUATION_FACTOR,
+    attenuation: float = DEFAULT_EXHAUSTION_ATTENUATION,
 ) -> float:
     """Multiplicative score factor in [0, 1] implementing the decision.
 

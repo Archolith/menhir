@@ -74,6 +74,7 @@ from menhir.domain.retrieval_tuning import (
     RetrievalTuningConfig,
 )
 from menhir.domain.retrieval_trace_models import (
+    FacetReaderUnavailableTrace,
     FacetShadowTrace,
     RetrievalTrace,
     ScoringTrace,
@@ -106,6 +107,29 @@ from menhir.services.recall_policies import (
     _scalar_history_records_change,
     _select_candidate_content,
 )
+
+
+def _facet_shadow_from_active(
+    active: FacetShadowTrace, pool: list[str], extra: FacetShadowTrace | None = None,
+) -> FacetShadowTrace:
+    """Rank an observe-only view of a shared prefetch plus any distinct shadow-only rows."""
+    if isinstance(active, FacetReaderUnavailableTrace) or isinstance(extra, FacetReaderUnavailableTrace):
+        return FacetReaderUnavailableTrace(
+            pool=len(pool), candidates=0, query_facets=active.query_facets, rows=[],
+            note="observe-only: no facet graph reader on the graph adapter; facet shadow skipped.",
+        )
+    eligible = set(pool)
+    eligible_rows = [row for row in active.rows if row.candidate_id in eligible]
+    if extra is not None:
+        eligible_rows.extend(extra.rows)
+    eligible_rows.sort(key=lambda row: (-row.score, row.candidate_id))
+    rows = [replace(row, rank=i) for i, row in enumerate(eligible_rows, start=1)]
+    return replace(
+        active, pool=len(pool), candidates=len(rows), rows=rows,
+        note="observe-only: FACET candidate generation over the recall pool by facet "
+        "overlap + meet-point convergence; scope/stale discipline deferred to the "
+        "warden chain. Results unchanged.",
+    )
 
 
 async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
@@ -216,6 +240,19 @@ async def _run_recall(
     search_error: str | None = None
     facet_active_trace: FacetShadowTrace | None = None
     facet_active_warning: str | None = None
+    facet_active_pool: frozenset[str] = frozenset()
+    normalized_query_files: tuple[str, ...] | None = None
+
+    async def get_query_files() -> tuple[str, ...]:
+        nonlocal normalized_query_files
+        if normalized_query_files is None:
+            normalized = (
+                await service._normalize_file_context_path(file_context, file_context_project)
+                if file_context else ""
+            )
+            normalized_query_files = (normalized,) if normalized else ()
+        return normalized_query_files
+
     # Resolve and invoke the async adapter outside the recovery boundary. A missing
     # method or a bad call signature is a wiring error, not an outage. The provider
     # can throw different exceptions while awaiting (e.g. Graphiti decoding bad rows).
@@ -281,14 +318,19 @@ async def _run_recall(
     # convergence order with the existing best-first order so downstream scoring
     # and oracle ranking receive a real facet-influenced similarity signal.
     if tuning.enable_facet_candidates and search_results:
+        facet_started = perf_counter()
+        facet_pool = [uuid for uuid, _name, _score in search_results]
+        facet_status = "error"
         try:
             facet_active_trace = await service._run_facet_pass(
                 query,
                 namespace,
-                [uuid for uuid, _name, _score in search_results],
+                facet_pool,
                 query_project=file_context_project,
+                query_files=await get_query_files(),
                 active=True,
             )
+            facet_active_pool = frozenset(facet_pool)
             facet_name_map = {uuid: name for uuid, name, _score in search_results}
             facet_hits = [
                 (row.candidate_id, facet_name_map[row.candidate_id])
@@ -296,9 +338,13 @@ async def _run_recall(
                 if row.candidate_id in facet_name_map
             ]
             # The ordered rows in trace.facet_active already expose the lane's ranks.
-            if facet_hits and tuning.facet_weight > 0.0:
+            if isinstance(facet_active_trace, FacetReaderUnavailableTrace):
+                facet_active_warning = facet_active_trace.note
+                facet_status = "unavailable"
+            elif facet_hits and tuning.facet_weight > 0.0:
                 previous_sources = dict(source_map)
                 previous_contributors = dict(contributing_source_map)
+                base_scores = {uuid: score for uuid, _name, score in search_results}
                 fused = weighted_rrf_multi(
                     [
                         FusionLane(
@@ -313,7 +359,15 @@ async def _run_recall(
                     ],
                     limit=candidate_k,
                 )
-                search_results = [(row.uuid, row.name, row.similarity) for row in fused]
+                facet_matches = {
+                    row.uuid for row in fused if CandidateSource.FACET in row.contributing_sources
+                }
+                # Non-matches retain the real base score and its floor behavior. Rebuilding
+                # their score from rank alone could promote an unrelated low-similarity hit.
+                search_results = [
+                    (row.uuid, row.name, row.similarity if row.uuid in facet_matches else base_scores[row.uuid])
+                    for row in fused
+                ]
                 # FACET changes ranking but does not grant a new floor exemption;
                 # retain the original admission source and add FACET as provenance.
                 source_map = {
@@ -327,21 +381,36 @@ async def _run_recall(
                     )
                     for row in fused
                 }
-                score_kind_map = {
-                    row.uuid: RetrievalScoreKind.WEIGHTED_RRF_NORMALIZED
-                    for row in fused
-                }
+                score_kind_map.update({
+                    uuid: RetrievalScoreKind.WEIGHTED_RRF_NORMALIZED for uuid in facet_matches
+                })
                 facet_active_warning = "facet: active_rank_fusion"
+                facet_status = "fused"
             elif not facet_hits:
                 facet_active_warning = "active facet found no overlaps; base ranking retained."
+                facet_status = "no_overlap"
             else:
                 facet_active_warning = "active facet weight is zero; base ranking retained."
+                facet_status = "zero_weight"
+        except _PROGRAMMING_ERRORS:
+            facet_status = "programming_error"
+            raise
         except Exception as exc:
             facet_active_warning = f"active facet unavailable:{exc.__class__.__name__}"
             logger.error(
                 "Active FACET lane unavailable; retaining base ranking: %s",
                 exc.__class__.__name__,
                 exc_info=withheld_exc_info(exc),
+            )
+        finally:
+            record_mcp_event(
+                kind="background",
+                operation="facet_active",
+                payload={"pool": len(facet_pool)},
+                result={"status": facet_status},
+                duration_ms=int((perf_counter() - facet_started) * 1000),
+                success=facet_status in {"fused", "no_overlap", "zero_weight"},
+                namespace=namespace,
             )
     _t_phases["vector_search"] = int((perf_counter() - _t) * 1000)
 
@@ -368,7 +437,9 @@ async def _run_recall(
         # Pending entities are injected by provenance; their PENDING source
         # overrides any search attribution and exempts them from the floor.
         source_map[uuid] = CandidateSource.PENDING
-        contributing_source_map[uuid] = frozenset({CandidateSource.PENDING})
+        contributing_source_map[uuid] = (
+            contributing_source_map.get(uuid, frozenset()) | {CandidateSource.PENDING}
+        )
         score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- File context: inject file-linked semantic candidates ---
@@ -606,6 +677,10 @@ async def _run_recall(
                     # the raw observation or run scalar-state authority/suppression work.
                     if not service.scalar_view_authority_enabled:
                         continue
+                    # A hit can supply the subject label without injecting its raw quote.
+                    subject_display = str(hit.get("subject_display") or "").strip()
+                    if _subj and subject_display:
+                        obs_subject_displays.setdefault(_subj, subject_display)
                     if aid in obs_dedup_skip:
                         continue
                     if aid in existing_uuids:
@@ -616,8 +691,6 @@ async def _run_recall(
                     if _obs_recall_mode == "off" or (
                         _obs_recall_mode == "gated" and float(cos) < _obs_recall_min_sim
                     ):
-                        if _subj:
-                            obs_subject_displays[_subj] = str(hit.get("subject_display") or "")
                         continue
                     if (_counted_authority_only and is_counting_occurrence(hit.get("operation"))
                             and _subj and _attr and _value_kind):
@@ -650,8 +723,6 @@ async def _run_recall(
                         "ss_value_kind": hit.get("value_kind"), "ss_unit": hit.get("unit"),
                         "subject_uuid": hit.get("subject_uuid"),
                     }
-                    if _subj:
-                        obs_subject_displays[_subj] = str(hit.get("subject_display") or "")
                     obs_added += 1
                 except Exception as exc:
                     logger.error(
@@ -998,7 +1069,11 @@ async def _run_recall(
                                     "namespace": scalar_scope,
                                     "view_kind": "scalar_state", "view_current": True,
                                     "scalar_expiry": True, "expired_value": exp.expired_value,
-                                    "valid_at": exp.valid_at, "has_foundation": e_founded,
+                                    # No invalid_at/expired_at: this row's own claim ("current
+                                    # value UNKNOWN") is current. The fold date ends the OLD value,
+                                    # which the verdict text and authority layer carry.
+                                    "valid_at": exp.valid_at,
+                                    "has_foundation": e_founded,
                                 }
                                 contributor_payload = await _assertion_contributor_payload(
                                     list(exp.contributor_ids),
@@ -1122,6 +1197,7 @@ async def _run_recall(
                 else:
                     candidate_inputs.append(authority_candidate)
                 metadata_by_uuid[vuuid] = {
+                    **metadata_by_uuid.get(vuuid, {}),
                     "name": vname, "content": vname, "namespace": view.get("namespace"),
                     "view_kind": "scalar_state", "view_current": True,
                     "ss_value": view.get("value"), "valid_at": view.get("valid_at"),
@@ -1220,7 +1296,7 @@ async def _run_recall(
             from menhir.domain.scalar_view_suppression import authority_query_intent
             _sh_intent = authority_query_intent(query)
             _sh_wants_history = (
-                _query_wants_history(query)
+                _query_wants_history(query, enabled=tuning.enable_intent_lens)
                 or _sh_intent in (QueryIntent.COMPARISON, QueryIntent.PREVIOUS_VALUE)
             )
             _sh_existing = {str(c["uuid"]) for c in candidate_inputs}
@@ -1434,7 +1510,7 @@ async def _run_recall(
                 exc_info=True,
             )
 
-    # --- Source-memory lane (additive; default OFF) ---
+    # --- Source-memory lane (additive; enabled by deployment default) ---
     # AMA-Bench supersession A/B: the namespace's most similar episode memories (across sessions) by embedding
     # similarity, each with its time, NEXT TO the ranked results (never fused) fixed 41
     # answers and broke 19 (sign test p=0.006); "latest X" stale answers fell 9 -> 3.
@@ -1449,7 +1525,7 @@ async def _run_recall(
     breaker_note = embed_breaker_note(service.graphiti_client)
     shared_note = " | ".join(n for n in (
         limit_note, breaker_note or entity_search_note, source_memory_note, observation_lane_note, history_lane_note,
-        *adjacency_notes,
+        facet_active_warning, *adjacency_notes,
     ) if n) or None
 
     if not candidates:
@@ -1535,8 +1611,11 @@ async def _run_recall(
     guard_status = warden_status if warden_status.configured_guards else None
     if frontier_active and candidate_inputs:
         _t = perf_counter()
+        # Scalar/observation rows added by other lanes are not Entity graph hits.
+        graph_candidate_ids = set(candidate_uuids)
+        provenance_ids = [uuid for uuid in eligible_uuids if uuid in graph_candidate_ids]
         await service._attach_frontier_metadata(
-            eligible_uuids, metadata_by_uuid, warden_status=guard_status,
+            provenance_ids, metadata_by_uuid, warden_status=guard_status,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
         )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
@@ -1562,10 +1641,7 @@ async def _run_recall(
     candidates = [c for c in candidates if temporal_roles[c.uuid] not in excluded_roles]
     will_rerank = will_rerank and bool(candidates)
 
-    _fc_norm = (
-        await service._normalize_file_context_path(file_context, file_context_project) if file_context else ""
-    )
-    query_files: tuple[str, ...] = (_fc_norm,) if _fc_norm else ()
+    query_files = await get_query_files()
 
     # --- Cross-encoder rerank oracle (default on): replaces the RRF floor when it runs ---
     # Called once here: whether it succeeded decides the floor bypass and the result cap below,
@@ -1656,12 +1732,17 @@ async def _run_recall(
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
 
-    # The explicit future qualifier also applies when the optional Warden is off.
+    # The explicit future and historical qualifiers also apply when the optional Warden is off.
     scored = [
         replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
             replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
-            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
+            if row.warden_label is None and (
+                temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD
+                # An explicit date admits withdrawn beliefs under the historical lens; they
+                # come back as former beliefs, never as plain facts.
+                or (temporal.cutoff is not None and temporal_roles[row.uuid] is TemporalRole.HISTORICAL)
+            ) else row
         )
         for row in scored
     ]
@@ -1712,8 +1793,6 @@ async def _run_recall(
     if search_error:
         warning = "Recall search backend failed; fallback results may be incomplete."
         note = f"{note} | {warning}" if note else warning
-    if facet_active_warning:
-        note = f"{note} | {facet_active_warning}" if note else facet_active_warning
     if shared_note:
         note = f"{note} | {shared_note}" if note else shared_note
 
@@ -1946,18 +2025,30 @@ async def _run_recall(
         if tuning.enable_facet_shadow and candidate_inputs:
             _t = perf_counter()
             try:
-                facet_shadow = await service._run_facet_pass(
-                    query, namespace,
-                    [str(c["uuid"]) for c in candidate_inputs],
-                    query_project=file_context_project,
+                shadow_pool = [str(c["uuid"]) for c in candidate_inputs]
+                extra_pool = [uuid for uuid in shadow_pool if uuid not in facet_active_pool]
+                extra_trace = (
+                    await service._run_facet_pass(
+                        query, namespace, extra_pool,
+                        query_project=file_context_project, query_files=query_files,
+                    )
+                    if facet_active_trace is None or (
+                        extra_pool and not isinstance(facet_active_trace, FacetReaderUnavailableTrace)
+                    ) else None
                 )
+                facet_shadow = (
+                    _facet_shadow_from_active(facet_active_trace, shadow_pool, extra_trace)
+                    if facet_active_trace is not None else extra_trace
+                )
+                assert facet_shadow is not None  # an empty read still returns a trace
                 record_mcp_event(
                     kind="background",
                     operation="facet_shadow",
-                    payload={"query": query[:60], "pool": facet_shadow.pool},
+                    payload={"pool": facet_shadow.pool},
                     result={"candidates": facet_shadow.candidates},
                     duration_ms=int((perf_counter() - _t) * 1000),
-                    success=True,
+                    success=not isinstance(facet_shadow, FacetReaderUnavailableTrace),
+                    namespace=namespace,
                 )
             except Exception as exc:  # observe-only: never break recall
                 logger.error(
@@ -1967,10 +2058,11 @@ async def _run_recall(
                 record_mcp_event(
                     kind="background",
                     operation="facet_shadow",
-                    payload={"query": query[:60], "candidates": len(candidate_inputs)},
+                    payload={"candidates": len(candidate_inputs)},
                     result={"error": "facet_shadow_failed"},
                     duration_ms=int((perf_counter() - _t) * 1000),
                     success=False,
+                    namespace=namespace,
                 )
         # D0 view-reachability (trace-only, deterministic): where did the first
         # current View land in the shipped results? A View is query-sufficient

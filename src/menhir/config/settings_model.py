@@ -295,8 +295,8 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     personal_memory_scalar_state_perceiver_version: str = "v2"
     # Step 7 current-state-only authority canary. Always on (#168 freeze) while
     # personal_memory_scalar_state_enabled is on (config/authority_gates). While the scalar lane
-    # is off, a current scalar_state View is context only and NEVER suppresses an overlapping
-    # graph fact in recall. With the lane on, a View may suppress an older overlapping fact ONLY if all six
+    # is off, stored scalar_state Views (and legacy counters) are hidden from ranked recall, so a
+    # frozen View can neither appear nor suppress an overlapping graph fact. With the lane on, a View may suppress an older overlapping fact ONLY if all six
     # authority gates pass (current-state query + resolved subject + exact slot + grounded evidence +
     # unambiguous current View + complete overlap proof); every other case stays advisory. The
     # decision is computed by menhir.domain.scalar_view_authority.decide_view_authority.

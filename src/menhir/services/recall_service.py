@@ -91,6 +91,7 @@ class RecallService(RecallSupportMixin):
         source_memory_limit: int | None = None, counted_verdict_limit: int | None = None,
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
+        """Recall memories. Context IDs are explicit Python input; built-in callers omit them."""
         if limit <= 0:
             raise ValueError("limit must be positive")
         if candidate_k <= 0:

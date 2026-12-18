@@ -41,18 +41,24 @@ def _seed_timeline(store: Any, key: str) -> None:
     native = build_graph_backend(store).dialect.native
     instant = "$instant" if native else "datetime($instant)"
     store.execute("CREATE (:Entity {uuid: $id, name: $id, test_tag: $tag})", {"id": key, "tag": key})
+    for suffix, scope in (("default-subject", ""), ("team-subject", "Team")):
+        store.execute(
+            "CREATE (:Entity {uuid: $id, name: $id, group_id: $scope, test_tag: $tag})",
+            {"id": f"{key}-{suffix}", "tag": key, "scope": scope},
+        )
     for suffix, stamp, group in (("a", "default", ""), ("b", None, ""), ("c", "Team", "Team")):
         row = f"{key}-{suffix}"
         store.execute(
             f"""
-            MATCH (subject:Entity {{uuid: $subject}})
+            MATCH (subject:Entity {{uuid: $subject}}), (scoped:Entity {{uuid: $scoped}})
             CREATE (ep:Episodic {{uuid: $row, content: $row, test_tag: $tag,
                     group_id: $group, namespace: $stamp, valid_at: {instant}}})
             CREATE (:Episodic {{uuid: $receipt, resolved_episode_uuid: $row, test_tag: $tag,
                                group_id: $group, namespace: $stamp}})
-            CREATE (ep)-[:MENTIONS]->(subject), (ep)-[:MENTIONS]->(subject)
+            CREATE (ep)-[:MENTIONS]->(subject), (ep)-[:MENTIONS]->(scoped), (ep)-[:MENTIONS]->(scoped)
             """,
-            {"subject": key, "row": row, "receipt": f"receipt-{row}", "tag": key,
+            {"subject": key, "scoped": f"{key}-{'team' if group else 'default'}-subject",
+             "row": row, "receipt": f"receipt-{row}", "tag": key,
              "group": group, "stamp": stamp, "instant": _INSTANT},
         )
         facts = [("same", "" if suffix in ("a", "b") else "Team"),
@@ -74,25 +80,76 @@ def test_timeline_pages_and_facts_see_both_default_spellings(timeline_store, fix
     _seed_timeline(store, key)
     graph = build_graph_backend(store)
     ep_a, ep_b, ep_named = (f"{key}-{suffix}" for suffix in "abc")
-    page = graph.timeline_page(namespace="", subject_uuid=key, limit=1)
+    default_subject = f"{key}-default-subject"
+    page = graph.timeline_page(namespace="", subject_uuid=default_subject, limit=1)
     assert [row["uuid"] for row in page] == [ep_a]
     start = (page[0]["valid_at"], page[0]["created_at"], page[0]["uuid"])
     assert [row["uuid"] for row in graph.timeline_page(
-        namespace="default", subject_uuid=key, after=start, limit=2,
+        namespace="default", subject_uuid=default_subject, after=start, limit=2,
     )] == [ep_b]
     assert [row["uuid"] for row in graph.timeline_page(
         namespace=None, subject_uuid=key, limit=5,
     )] == [ep_a, ep_b, ep_named]
     assert [row["uuid"] for row in graph.timeline_page(
-        namespace="Team", subject_uuid=key, limit=5,
+        namespace="Team", subject_uuid=f"{key}-team-subject", limit=5,
     )] == [ep_named]
     assert graph.timeline_page(namespace="team", subject_uuid=key, limit=5) == []
+    assert graph.timeline_page(namespace="default", subject_uuid=key, limit=5) == []
+    assert graph.timeline_page(namespace="Team", subject_uuid=default_subject, limit=5) == []
+    assert graph.timeline_anchor(uuid=ep_a, namespace="default")["uuid"] == ep_a
     for scope in ("", "default", None):
         episode_ids = [ep_a, ep_b, ep_named] if scope is None else [ep_a, ep_b]
         facts = graph.timeline_facts(episode_uuids=episode_ids, namespace=scope)
         assert {eid: [f["fact"] for f in rows] for eid, rows in facts.items()} == {
             eid: ["same"] for eid in episode_ids
         }
+
+
+
+@pytest.mark.asyncio
+async def test_timeline_visible_receipts_keep_historical_label_and_one_order_key(
+    timeline_store, fixture_id,
+) -> None:
+    store, key = timeline_store, fixture_id
+    native = build_graph_backend(store).dialect.native
+    instant = "$instant" if native else "datetime($instant)"
+    store.execute(
+        f"""
+        CREATE (s:Entity {{uuid:$tag, name:$tag, group_id:$tag, test_tag:$tag}})
+        WITH s
+        UNWIND $episode_ids AS ep_id
+        CREATE (e:Episodic {{uuid:ep_id, group_id:$tag, content:'synthetic note',
+                            valid_at:{instant}, test_tag:$tag}})
+        CREATE (e)-[:MENTIONS]->(s)
+        CREATE (:Episodic {{uuid:ep_id + '-receipt', group_id:$tag,
+                           resolved_episode_uuid:ep_id, test_tag:$tag}})
+        """,
+        {"tag": key, "instant": _INSTANT, "episode_ids": [f"{key}-a", f"{key}-b"]},
+    )
+    store.execute(
+        """
+        CREATE (:Episodic {uuid:$tag + '-receipt-history', namespace:$tag,
+                           resolved_episode_uuid:$tag + '-a', memory_retired:true, test_tag:$tag})
+        """,
+        {"tag": key},
+    )
+    service = SimpleNamespace(graph_adapter=MemoryGraphAdapter(neo4j=store))
+    first = await run_recall_timeline(
+        service, namespace=key, subject=key, window_from=_INSTANT, limit=1,
+    )
+    assert [(e.uuid, e.retired) for e in first.entries] == [(f"{key}-a", True)]
+    assert first.next_cursor is not None
+    second = await run_recall_timeline(
+        service, namespace=key, subject=key, cursor=first.next_cursor, limit=1,
+    )
+    assert [(e.uuid, e.retired) for e in second.entries] == [(f"{key}-b", False)]
+    assert second.next_cursor is None
+    anchored = await run_recall_timeline(
+        service, namespace=key, subject=key, around=f"{key}-receipt-history", limit=1,
+    )
+    assert [(e.uuid, e.is_anchor, e.retired) for e in anchored.entries] == [
+        (f"{key}-a", True, True),
+    ]
 
 
 def _seed_history(store: Any, key: str) -> None:

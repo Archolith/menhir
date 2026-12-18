@@ -48,6 +48,9 @@ refuses it.
   - [endpoints.md](endpoints.md)
 - register and pass one stable explicit workspace key at project/session start; do not infer it from the current working directory
 - call `read_flagged_memories(reader_id=..., workspace=...)` and then `recall_context_memories` with the same reader/workspace; receipts do not cross workspace selections
+- For REST startup, use the same server pin or `X-Menhir-Namespace` header on both
+  `GET /api/bootstrap/flagged` and `POST /api/bootstrap/context`. The POST body can confirm
+  the scope, but setting a namespace only in the body does not match the receipt.
 
 ### Choose between recall tools
 

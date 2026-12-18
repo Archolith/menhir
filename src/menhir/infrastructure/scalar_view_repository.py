@@ -756,15 +756,15 @@ class ScalarViewRepositoryMixin:
         return {"history_entries": drawn}
 
     def list_scalar_history_entries(
-        self, *, view_uuid: str, offset: int = 0, limit: int = 16,
+        self, *, view_uuid: str, offset: int | None = 0, limit: int = 16,
         namespace: str | None = None, include_occurrences: bool = True,
     ) -> dict[str, Any]:
         """Paginated HISTORY_ENTRY contributors for one scalar_history View.
 
-        Ordered by ordinal (chronological). Returns {entries, total, next_offset}.
+        Ordered by ordinal (chronological); offset=None selects the latest page.
+        Returns {entries, total, next_offset}.
         ``include_occurrences=False`` (counting off) hides occurrence entries of a stale View."""
         safe_limit = max(1, min(int(limit), 50))
-        safe_offset = max(0, int(offset))
         scope_params = {
             **tenant_scope_params(optional_recall_namespace(namespace)), **same_memory_scope_params(),
         }
@@ -774,7 +774,8 @@ class ScalarViewRepositoryMixin:
                   "scalar_read_cutoff": datetime.now(timezone.utc).isoformat()}
         total_rows = self._execute(eligibility + " RETURN count(*) AS total", params)
         total = int(total_rows[0].get("total") or 0) if total_rows else 0
-        # Historical operation semantics are unchanged. Link hydration follows the page cap.
+        # offset=None selects the latest page. Link hydration follows the page cap.
+        safe_offset = max(0, total - safe_limit) if offset is None else max(0, int(offset))
         rows = self._execute(
             eligibility + f"""
             WITH r AS he, a, turn AS te, episode AS legacy_ep ORDER BY he.ordinal ASC

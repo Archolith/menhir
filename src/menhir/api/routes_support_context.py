@@ -7,6 +7,11 @@ from __future__ import annotations
 
 from typing import Any, Literal
 from pydantic import BaseModel, Field
+from menhir.domain.context_packing import (
+    CONTEXT_DEFAULT_TOKENS,
+    CONTEXT_MAX_PUBLIC_TOKENS,
+    CONTEXT_MIN_PUBLIC_TOKENS,
+)
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
 
 class BootstrapContextRequest(BaseModel):
@@ -21,7 +26,11 @@ class BootstrapContextRequest(BaseModel):
 class ContextRequest(BaseModel):
     include_warden_status: bool = False
     query: str
-    max_tokens: int = Field(default=2000, ge=100, le=10000)
+    max_tokens: int = Field(
+        default=CONTEXT_DEFAULT_TOKENS,
+        ge=CONTEXT_MIN_PUBLIC_TOKENS,
+        le=CONTEXT_MAX_PUBLIC_TOKENS,
+    )
     preset: str = "knowledge"
     include_scores: bool = False
     namespace: str | None = None

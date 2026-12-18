@@ -11,18 +11,19 @@ of task intents whose signature cue matched (multi-hit, design 4A), each with th
 cue for explainability. No LLM. Mirrors the proven `classify_temporal_intent` shape.
 
 Ported from archolith-bench `archolith_bench/intent/classifier.py` (the falsified
-prototype that graduated the promotion gate). Bench-gated: the IntentOracle that consumes
-this stays out of the production oracle set until a real-embedder run re-confirms the gate.
+prototype that graduated the promotion gate). The default IntentOracle uses it as a
+relevance input, not as admission evidence.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
+from typing import Sequence
 
 
-class TaskIntent(str, Enum):
+class TaskIntent(StrEnum):
     """What the caller is trying to accomplish (the task axis)."""
 
     DEBUG_FAILURE = "debug_failure"
@@ -43,7 +44,7 @@ class TaskIntent(str, Enum):
     UNDERSTAND_SYSTEM = "understand_system"  # default / orientation
 
 
-class IntentConfidence(str, Enum):
+class IntentConfidence(StrEnum):
     HIGH = "high"   # a signature cue matched
     LOW = "low"     # bare default; do not distort ranking
 
@@ -119,7 +120,11 @@ def _compile_cue(cue: str) -> re.Pattern[str]:
     non-word chars); internal whitespace matches any whitespace run."""
     body = r"\s+".join(re.escape(part) for part in cue.split())
     # Stems take any suffix; other word-final cues keep common inflections (diffs, formerly).
-    tail = r"\w*" if cue in _STEM_CUES else (_INFLECTION if cue.strip()[-1:].isalnum() else "")
+    # A space-terminated cue is an explicit phrase prefix (e.g. "when i "),
+    # never an inflectable suffix match such as "when is".
+    if cue[-1:].isspace():
+        return re.compile(r"(?<!\w)" + body + r"(?=\s)")
+    tail = r"\w*" if cue in _STEM_CUES else (_INFLECTION if cue[-1:].isalnum() else "")
     return re.compile(r"(?<!\w)" + body + tail + r"(?!\w)")
 
 
@@ -152,6 +157,6 @@ def classify_intent(text: str) -> tuple[list[IntentHit], IntentConfidence]:
     return hits, IntentConfidence.HIGH
 
 
-def primary_intent(hits: list[IntentHit]) -> TaskIntent:
+def primary_intent(hits: Sequence[IntentHit]) -> TaskIntent:
     """The highest-precedence matched intent (the display/log label)."""
     return hits[0].intent if hits else TaskIntent.UNDERSTAND_SYSTEM

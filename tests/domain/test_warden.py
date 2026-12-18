@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from menhir.domain.belief import QueryIntent
-from menhir.domain.exhaustion import RetrievalStats
+from menhir.domain.exhaustion import RetrievalStats, exhaustion_factor
 from menhir.domain.scope import MemoryScope
 from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleResult, OracleTarget
 from menhir.domain.warden import (
@@ -21,8 +21,10 @@ from menhir.domain.warden import (
 def test_exhaustion_admit_attenuate_refuse() -> None:
     w = ExhaustionWarden()
     assert w.evaluate(WardenContext("c", retrieval_stats=RetrievalStats(retrievals_since_progress=1))).decision is WardenDecision.ADMIT
-    att = w.evaluate(WardenContext("c", retrieval_stats=RetrievalStats(retrievals_since_progress=2)))
-    assert att.decision is WardenDecision.ATTENUATE and 0.0 < att.factor < 1.0
+    damped = RetrievalStats(retrievals_since_progress=2)
+    att = w.evaluate(WardenContext("c", retrieval_stats=damped))
+    assert att.decision is WardenDecision.ATTENUATE
+    assert att.factor == exhaustion_factor(damped) == 0.4
     assert w.evaluate(WardenContext("c", retrieval_stats=RetrievalStats(retrievals_since_progress=4))).decision is WardenDecision.REFUSE
 
 
