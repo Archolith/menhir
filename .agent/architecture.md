@@ -292,6 +292,7 @@ src/menhir/
 |   |- typed_assertion_repository.py  Composition facade over assertion writes, reconciliation, and repair
 |   |- typed_event_repository.py  Durable TypedEventAssertion append/audit log (Event History Phase 2); head/source-key
 |                                idempotency, strict-rank supersession, binding safety, lane read-back
+|   |- timeline_read_guards.py  Shared Neo4j/Falkor recorded-timeline read fences and verified receipt joins
 |   |- view_query_repository.py  event-lane timeline View methods: record/fetch/list/retire + exact EVENT_HISTORY_ENTRY draw
 |- services/          IngestService, RecallService, ScoringService, LifecycleService, MaintenanceScheduler
 |   |- scalar_consolidation.py  Typed-scalar backfill, cursor, retirement, and repair runner

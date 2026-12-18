@@ -8,24 +8,36 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.namespace import (
-    memory_scope_projection_cypher,
     namespace_spellings,
     same_memory_scope_cypher,
     same_memory_scope_params,
-    tenant_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
+    verified_memory_scope_cypher,
 )
-from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.domain.recall_visibility import default_recall_visibility_cypher, memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
+from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import NEO4J
+from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+from menhir.infrastructure.timeline_read_guards import (
+    timeline_anchor_prefix_cypher,
+    timeline_page_admission_cypher,
+    timeline_return_cypher,
+    timeline_subject_where_cypher,
+)
 from menhir.infrastructure.vector_indexes import (
     VectorIndexSpec,
     ann_call,
     index_backed_rows_sync,
 )
-from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+
+
+def _episode_retired(variable: str) -> str:
+    return memory_retired_cypher(
+        variable, protection_checked_by_caller=True, native=False,
+    )
 
 
 class MemoryTimelineMixin(MemoryQueryBase):
@@ -85,18 +97,13 @@ class MemoryTimelineMixin(MemoryQueryBase):
             non_structural_memory_cypher("n"),
             # Timelines are historical: retired memories stay, labelled (memory_retired).
             default_recall_visibility_cypher("n", include_retired=True, native=False),
-            # The memory still exists: a visible Menhir queue node resolves to this episode. Deleting
-            # or erasing a memory by its receipt (queue-node) uuid removes that twin, so the timeline
-            # stops showing the raw text even though Graphiti's episode survives (audit Q1 / #119).
-            # `episodic_resolved_episode_uuid_idx` backs the lookup. Evidence projections carry their
-            # flag on the queue node only, so the twin must also be non-structural (ADR 0001).
-            "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND "
-            + default_recall_visibility_cypher("q", include_retired=True, native=False) + " AND " + non_structural_memory_cypher("q") + " }",
+            entity_not_withheld_cypher("n"),
         ]
         params.update(tenant_scope_params(namespace))
+        params.update(same_memory_scope_params())
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         return where
 
     @staticmethod
@@ -105,16 +112,6 @@ class MemoryTimelineMixin(MemoryQueryBase):
         if subject_uuid:
             return "(s:Entity {uuid:$subject_uuid})<-[:MENTIONS]-(n:Episodic)"
         return "(n:Episodic)"
-
-    _TIMELINE_RETURN = (
-        "n.uuid AS uuid, toString(n.valid_at) AS valid_at, "
-        "toString(n.created_at) AS created_at, n.content AS content, "
-        "n.session_id AS session_id, n.source AS source, "
-        f"{memory_scope_projection_cypher('n')}, "
-        "(coalesce(n.memory_retired, false) OR EXISTS { MATCH (rq:Episodic) "
-        "WHERE rq.resolved_episode_uuid = n.uuid AND coalesce(rq.memory_retired, false) }) "
-        "AS memory_retired"
-    )
 
     def timeline_page(
         self,
@@ -165,6 +162,10 @@ class MemoryTimelineMixin(MemoryQueryBase):
             "subject_uuid": subject_uuid,
         }
         where = self._timeline_episode_where(namespace=namespace, params=params)
+        if subject_uuid:
+            where.extend((
+                non_derived_view_cypher("s"), timeline_subject_where_cypher(NEO4J),
+            ))
         if after is not None:
             where.append(
                 "(n.valid_at > datetime($after_valid_at) "
@@ -202,8 +203,8 @@ class MemoryTimelineMixin(MemoryQueryBase):
         query = f"""
             MATCH {self._timeline_match(subject_uuid)}
             WHERE {" AND ".join(where)}
-            WITH DISTINCT n
-            RETURN {self._TIMELINE_RETURN}
+            {timeline_page_admission_cypher(NEO4J, subject=bool(subject_uuid), retired_cypher=_episode_retired)}
+            RETURN {timeline_return_cypher(_episode_retired)}
             ORDER BY n.valid_at {direction},
                      coalesce(n.created_at, datetime($epoch)) {direction},
                      n.uuid {direction}
@@ -251,29 +252,22 @@ class MemoryTimelineMixin(MemoryQueryBase):
             "anchor_uuid": uuid,
             "epoch": "1970-01-01T00:00:00Z",
             "subject_uuid": subject_uuid,
-            **same_memory_scope_params(),
         }
         where = self._timeline_episode_where(namespace=namespace, params=params)
-        # Receipt uuid -> Graphiti episode uuid, resolved in-query so both kinds share
-        # one visibility/tenancy check on the anchor itself.
-        resolve = " AND ".join([
-            "a.uuid = $anchor_uuid",
-            menhir_queue_episode_cypher("a"),
-            "coalesce(a.processing_state, '') <> 'FAILED'",
-            default_recall_visibility_cypher("a", include_retired=True, native=False),
-            tenant_scope_cypher("a"),
-        ])
+        if subject_uuid:
+            where.extend((
+                non_derived_view_cypher("s"), timeline_subject_where_cypher(NEO4J),
+            ))
         where.append("n.uuid = target_uuid")
         where.append(
             f"(a.resolved_episode_uuid IS NULL OR {same_memory_scope_cypher('a', 'n', dialect=NEO4J)})"
         )
         query = f"""
-            OPTIONAL MATCH (a:Episodic) WHERE {resolve}
-            WITH a, coalesce(a.resolved_episode_uuid, $anchor_uuid) AS target_uuid
-            LIMIT 1
+            {timeline_anchor_prefix_cypher()}
             MATCH {self._timeline_match(subject_uuid)}
             WHERE {" AND ".join(where)}
-            RETURN {self._TIMELINE_RETURN}
+            {timeline_page_admission_cypher(NEO4J, subject=bool(subject_uuid), retired_cypher=_episode_retired)}
+            RETURN {timeline_return_cypher(_episode_retired)}
             LIMIT 1
         """
         rows = self.neo4j.execute(query, params=params)

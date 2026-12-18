@@ -164,28 +164,34 @@ class PendingReadMixin:
         """Resolve a subject thread anchor among visible non-View :Entity nodes in scope."""
         from menhir.domain.namespace import (
             namespace_spellings,
-            tenant_scope_cypher,
             tenant_scope_params,
             tenant_scope_prefilter_cypher,
+            verified_memory_scope_cypher,
         )
         from menhir.domain.recall_visibility import default_recall_visibility_cypher
         from menhir.infrastructure.cypher import non_derived_view_cypher
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         where = [
             "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
             non_derived_view_cypher("n"),
+            timeline_node_visible_cypher("n"),
             default_recall_visibility_cypher("n", include_retired=True, native=False),
         ]
         params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
         params.update(tenant_scope_params(namespace))
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         query = f"""
             MATCH (n:Entity)
             WHERE {" AND ".join(where)}
-            RETURN n.uuid AS uuid, n.name AS name
-            ORDER BY n.uuid
+            {timeline_read_fence_cypher("n", "n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name
+            ORDER BY uuid
             LIMIT $limit
         """
         return self._store.execute(query, params=params)
@@ -258,16 +264,28 @@ class PendingReadMixin:
             same_memory_scope_params,
             tenant_scope_cypher,
             tenant_scope_params,
+            verified_memory_scope_cypher,
         )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_eligible_twins_cypher,
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         safe_uuids = [u for u in episode_uuids if u][:50]
         if not safe_uuids:
             return {}
         query = f"""
             UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
+            MATCH (ep:Episodic {{uuid: episode_uuid}})
+            WHERE ep.valid_at IS NOT NULL AND coalesce(ep.processing_state, '') <> 'FAILED'
+              AND {verified_memory_scope_cypher("ep")}
+              AND {timeline_node_visible_cypher("ep")}
+            {timeline_read_fence_cypher("ep", "ep, episode_uuid")}
+            {timeline_eligible_twins_cypher(self.dialect, episode="ep", carrying="ep, episode_uuid")}
+            WITH DISTINCT ep, episode_uuid
+            MATCH (ep)-[:MENTIONS]->(:Entity)-[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
               AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}
