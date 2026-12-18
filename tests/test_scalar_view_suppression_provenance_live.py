@@ -1,7 +1,7 @@
-"""Live proof that Step-7 View suppression joins the RECALL-CANDIDATE uuid space.
+"""Live proof that scalar provenance joins the RECALL-CANDIDATE uuid space.
 
 Regression for the Step 7c uuid-space defect (plan menhir-scalar-view-enablement-sequence.md).
-`_plan_view_authority_suppression` passes RECALL candidate uuids -- `:Entity` semantic-memory nodes
+The repository accepts RECALL candidate uuids -- `:Entity` semantic-memory nodes
 recall surfaced -- into `suppressible_provenance`. The original query matched them against
 `TypedAssertion.episode_uuid` (an `:Episodic` uuid): a DISJOINT space, so `... IN $uuids` returned
 zero rows on every current-state query and the six-gate authority decision never ran. The fix bridges
@@ -101,19 +101,18 @@ def test_episode_uuid_space_no_longer_matches(seeded):
 
 
 @pytest.mark.online
-def test_end_to_end_current_state_query_suppresses_stale_candidate(seeded):
-    # Full path repo -> planner: a current-state query suppresses the STALE candidate entity and
-    # leaves the current one (same-value / not-strictly-older -> gate drops it), proving the six-gate
-    # decision now actually RUNS (it never fired under the disjoint-uuid defect).
+def test_provenance_rows_without_verified_query_subject_do_not_suppress(seeded):
+    # The repository can identify candidates in entity UUID space, but that does not
+    # independently verify the subject of a query.
     repo, ids = seeded
     rows = TypedAssertionRepository(repo).suppressible_provenance(
         namespace=ids["ns"], candidate_uuids=[ids["stale_mem"], ids["curr_mem"]]
     )
     plan = plan_view_suppression(
-        "How many rare coins do I own right now?", rows, {ids["stale_mem"], ids["curr_mem"]}
+        "How many rare coins do I own right now?", rows, {ids["stale_mem"], ids["curr_mem"]},
     )
     assert plan.intent is QueryIntent.CURRENT_STATE
-    assert plan.suppressed_uuids == frozenset({ids["stale_mem"]}), plan.decisions
+    assert not plan.any_suppressed
 
 
 @pytest.mark.online
@@ -146,7 +145,7 @@ def test_suppression_scopes_both_assertions_and_the_view(namespace: str) -> None
 
 @pytest.mark.online
 @pytest.mark.parametrize("legacy", ["staleA.namespace", "currA.namespace", "v.group_id"])
-def test_mixed_default_spellings_suppress_only_stale_memory(test_neo4j_repo, legacy):
+def test_mixed_default_spellings_read_scalar_provenance(test_neo4j_repo, legacy):
     """#1277: any one of the three records can predate namespace normalization."""
     ids = {key: uuidlib.uuid4().hex for key in ("subj", "stale_ep", "curr_ep", "stale_mem", "curr_mem")}
     test_neo4j_repo.execute(
@@ -156,6 +155,6 @@ def test_mixed_default_spellings_suppress_only_stale_memory(test_neo4j_repo, leg
     repo = TypedAssertionRepository(test_neo4j_repo)
     for namespace in ("default", ""):
         rows = repo.suppressible_provenance(namespace=namespace, candidate_uuids=candidates)
-        plan = plan_view_suppression("How many rare coins do I own right now?", rows, set(candidates))
-        assert plan.suppressed_uuids == {ids["stale_mem"]}
+        values = {r["candidate_uuid"]: str(r["stale_value"]) for r in rows}
+        assert values == {ids["stale_mem"]: "20", ids["curr_mem"]: "37"}
     assert repo.suppressible_provenance(namespace="other", candidate_uuids=candidates) == []

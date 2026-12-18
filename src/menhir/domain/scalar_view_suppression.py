@@ -1,14 +1,14 @@
 """Provenance-linked View suppression planner (Step 7b) -- pure, offline.
 
-Given the recall query's temporal intent and the DETERMINISTIC provenance rows linking a current
-scalar_state View to the source episode of the superseded predecessor it replaced, decide which
-recall candidates a current View is authorised to suppress. Every decision goes through the pure
+Given a recall query's temporal intent, an independently verified subject and slot, and
+independently verified exact predecessor rows, decide which candidates a current scalar_state
+View may suppress. Every decision goes through the pure
 six-gate :func:`menhir.domain.scalar_view_authority.decide_view_authority`; nothing here relaxes it.
 
 The suppression source is provenance-linked ONLY (owner decision): a candidate may be suppressed
-solely when it is the source episode of a superseded predecessor assertion whose current sibling
-carries a current View for the same slot. No fuzzy text/slot matching -- a candidate with no such
-provenance edge is never touched.
+solely when it is itself the superseded predecessor whose current sibling carries a current
+View for the same slot. An episode merely mentioning the candidate does not establish that
+identity. Ordinary recall does not currently carry either proof and does not invoke this planner.
 
 Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue.
 A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
@@ -16,10 +16,12 @@ A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping
 
 from menhir.domain.scalar_view_authority import (
+    AuthorityDecision,
+    AuthorityOutcome,
     AuthorityQuery,
     OverlappingFact,
     QueryIntent,
@@ -29,7 +31,18 @@ from menhir.domain.scalar_view_authority import (
 from menhir.domain.temporal import TemporalQuery
 from menhir.domain.temporal_intent import classify_temporal_intent
 
-__all__ = ["authority_query_intent", "SuppressionDecision", "SuppressionPlan", "plan_view_suppression"]
+__all__ = [
+    "authority_query_intent", "SuppressionDecision", "SuppressionPlan",
+    "SuppressionTarget", "plan_view_suppression",
+]
+
+
+@dataclass(frozen=True)
+class SuppressionTarget:
+    """Independently resolved query subject and exact slot, never derived from a backend row."""
+
+    subject_uuid: str
+    slot: tuple[str, str, str, str]
 
 
 def authority_query_intent(query_text: str) -> QueryIntent:
@@ -97,35 +110,46 @@ def plan_view_suppression(
     query_text: str,
     provenance_rows: Iterable[Mapping[str, Any]],
     candidate_uuids: Iterable[str],
+    *,
+    target: SuppressionTarget | None = None,
 ) -> SuppressionPlan:
-    """Decide which candidate uuids a current View may suppress. Pure; never raises.
+    """Decide which candidate uuids a current View may suppress, without side effects.
 
-    ``provenance_rows`` each describe one superseded predecessor: {candidate_uuid (its source
-    episode), subject_uuid, attribute, scope, value_kind, unit, view_value, view_valid_at,
-    evidence_tier, view_current, is_sole_current, stale_value, stale_valid_at}. Only rows whose
-    ``candidate_uuid`` is actually present in ``candidate_uuids`` are considered.
+    Caller must verify each candidate is itself the exact predecessor (not only co-mentioned)
+    before passing its row. Only rows for present candidates are considered. A missing query
+    target stays advisory; a provenance row or raw query text cannot establish query identity.
     """
     intent = authority_query_intent(query_text)
+    q = AuthorityQuery(intent=intent, subject_uuid=target.subject_uuid if target else None)
     present = {str(u) for u in candidate_uuids}
 
     suppressed: set[str] = set()
+    advisory: set[str] = set()
     decisions: list[SuppressionDecision] = []
     for row in provenance_rows:
         cand = str(row.get("candidate_uuid") or "")
         if not cand or cand not in present:
             continue
         subject_uuid = str(row.get("subject_uuid") or "")
-        q = AuthorityQuery(intent=intent, subject_uuid=subject_uuid)
         view = _view_from_row(row, subject_uuid)
         fact = _fact_from_row(row, subject_uuid)
         d = decide_view_authority(q, view, fact)
+        if d.suppress and target and (view.attribute, view.scope, view.value_kind, view.unit) != target.slot:
+            d = AuthorityDecision(AuthorityOutcome.ADVISORY, "slot", "row does not match the verified query slot")
         decisions.append(SuppressionDecision(
             candidate_uuid=cand, slot_attribute=view.attribute,
             outcome=d.outcome.value, gate=d.gate, reason=d.reason,
         ))
-        if d.suppress:
-            suppressed.add(cand)
+        (suppressed if d.suppress else advisory).add(cand)
 
+    # A memory implicated in a non-suppressible row must remain visible, even if it
+    # also has one matching predecessor. Do not hide the whole, potentially multi-slot candidate.
     return SuppressionPlan(
-        intent=intent, suppressed_uuids=frozenset(suppressed), decisions=tuple(decisions),
+        intent=intent,
+        suppressed_uuids=frozenset(suppressed - advisory),
+        decisions=tuple(
+            replace(d, outcome="advisory", gate="overlap", reason="candidate has another advisory row")
+            if d.candidate_uuid in advisory and d.outcome == "suppress" else d
+            for d in decisions
+        ),
     )
