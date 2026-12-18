@@ -26,9 +26,10 @@ def scalar_assertion_visible(variable: str) -> str:
 
 def scalar_effective_by_cutoff(
     dialect: CypherDialect, *, assertion: str = "a", bindings: str = "r, v, a",
+    parameter: str = "scalar_read_cutoff",
 ) -> str:
-    """Keep eligible ordinary provenance rows using the captured world-time cutoff."""
-    cutoff = dialect.instant_parameter("scalar_read_cutoff")
+    """Keep assertion rows effective by the caller's captured world-time cutoff."""
+    cutoff = dialect.instant_parameter(parameter)
     valid_at = f"{assertion}.valid_at"
     has_instant_type = dialect.is_stored_instant_type(valid_at)
     if not dialect.native:
