@@ -127,6 +127,9 @@ def test_normal_correlation_writer_binds_scope_only_on_create(backend, scope, al
     assert store.params["edge_write_namespaces"] == aliases
     assert store.params["edge_write_namespace"] == (scope if aliases else "")
     before, on_create = store.query.split("ON CREATE SET", 1)
+    if backend == "falkor":
+        assert "OPTIONAL MATCH (a)-[e:RELATES_TO {type: 'correlation'}]-(b)" in before
+        assert before.index("count(e) AS existing_count") < before.index("WHERE existing_count = 0")
     assert "r.namespace =" not in before
     assert "r.namespace = CASE WHEN" in on_create
     for owner in ("a", "b"):
