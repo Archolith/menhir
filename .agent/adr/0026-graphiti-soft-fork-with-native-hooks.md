@@ -96,8 +96,7 @@ traceable.
   move rides with Release A is still open.
 - **Stale wording.** `pyproject.toml` and `.agent/architecture.md` still describe the fork as
   based on Graphiti 0.31.2, while the pinned line is 0.32.1; project memory records an upstream
-  v0.32.1 sync (fork PR #35, 2026-11-25). The wording should be corrected the next time the bump
-  script touches those lines.
+  v0.32.1 sync (fork PR #35, 2026-11-25; adopted in #988). Corrected in #1447.
 
 ## Evidence in the repository
 

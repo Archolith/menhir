@@ -98,8 +98,9 @@ graph, and setup can choose it.
   bears on the one-command atomic writes in item 4.
 - **Stale references on `main`.** The runtime-stack paragraph in `.agent/architecture.md` still
   says the Falkor path "is not exposed by CLI/environment configuration", which setup and
-  `MENHIR_GRAPH_BACKEND` now do. The `cypher_dialect.py` docstring says the upstream reports are
-  tracked in #1221, but #1221 is an unrelated issue. Both need a correction.
+  `MENHIR_GRAPH_BACKEND` now do. The `cypher_dialect.py` docstring cites #1220 and #1221, which
+  are Forgejo numbers from before the move to GitHub; per #1245 they are #1216 and #1217. Both
+  are corrected in #1447.
 
 ## Evidence in the repository
 
