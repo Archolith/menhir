@@ -9,19 +9,6 @@ from menhir.domain.namespace import effective_memory_namespace
 
 
 @dataclass(frozen=True)
-class CountingScopeCandidate:
-    """A discovery candidate with independently verified persisted ownership.
-
-    Verification belongs to the future producer. The marker is not evidence
-    on its own; do not set it from a requested scope, a legacy normalized
-    selector result, or a guess from a missing stamp.
-    """
-
-    namespace: object
-    owner_verified: bool = False
-
-
-@dataclass(frozen=True)
 class CountingTargetPlan:
     """Logical job names only; no lease, cursor, credential or graph operations."""
 
@@ -39,13 +26,9 @@ def _logical_target(value: object) -> str | None:
     return effective_memory_namespace(value)
 
 
-def _verified_targets(
-    candidates: Iterable[CountingScopeCandidate], seen: set[str],
-) -> Iterator[str]:
+def _new_targets(candidates: Iterable[object], seen: set[str]) -> Iterator[str]:
     for candidate in candidates:
-        if candidate.owner_verified is not True:
-            continue
-        namespace = _logical_target(candidate.namespace)
+        namespace = _logical_target(candidate)
         if namespace is None or namespace in seen:
             continue
         seen.add(namespace)
@@ -53,21 +36,20 @@ def _verified_targets(
 
 
 def _take_targets(
-    candidates: Iterable[CountingScopeCandidate], seen: set[str], limit: int,
+    candidates: Iterable[object], seen: set[str], limit: int,
 ) -> tuple[str, ...]:
     # The bound is consumed first. At zero or after the last slot, do not
     # advance the candidate producer (which might be lazy). Unlike islice,
     # range accepts the full nonnegative int contract without preallocating.
-    return tuple(target for _, target in zip(range(limit), _verified_targets(candidates, seen), strict=False))
-
+    return tuple(target for _, target in zip(range(limit), _new_targets(candidates, seen), strict=False))
 
 
 def plan_counting_targets(
     *,
     namespaces: list[str] | tuple[str, ...] | None,
     max_namespaces: int,
-    pre_cap_dirty: Iterable[CountingScopeCandidate] = (),
-    pre_cap_pending: Iterable[CountingScopeCandidate] = (),
+    pre_cap_dirty: Iterable[object] = (),
+    pre_cap_pending: Iterable[object] = (),
 ) -> CountingTargetPlan:
     """Select at most one job per logical silo, preferring dirty to pending work.
 

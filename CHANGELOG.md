@@ -110,10 +110,6 @@
 - The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
 - World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
 
-## 2026-12-17 - Prepare counting target selection for default-silo cutover
-
-- Add a counting-only planner that folds the two verified default spellings before applying the job limit, keeps dirty work first, and skips unverified ownership. Omitted and empty overrides stay distinct.
-- The planner is not connected to the running scheduler. Before cutover, feed it verified discovery without a raw-spelling limit that can hide named work. Existing selection queries, leases, cursors, and other lanes are unchanged.
 ## 2026-12-17 - Rehearse restoring a frozen embedded graph
 
 - Verify an isolated FalkorDBLite backup, restart and rollback against synthetic mixed-scope data and pending ingest state. No runtime behavior or production recovery controls changed.
