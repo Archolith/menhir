@@ -33,7 +33,10 @@ Project maintenance rules for `menhir`.
 
 ## Changelog
 
-- Always add a CHANGELOG entry when finishing a session with meaningful changes.
+- When finishing a session with meaningful changes, add a fragment file `changelog.d/YYYY-MM-DD-<slug>.md` (or `.agent/changelog.d/` for agent-docs changes) instead of editing `CHANGELOG.md`. The file is the whole entry in the format below.
+- Never edit the top of `CHANGELOG.md` in a PR; it conflicts in the merge queue.
+- Fold fragments with `python scripts/changelog_fold.py` in its own commit/PR, and before any release (`scripts/release.py` enforces it). `--check` validates without writing.
+- Unreleased changes live in the fragment directories, so read them alongside the changelog.
 - Only log changes made to this project (`menhir`).
 - Never include changes from sibling projects.
 - Use the format: `## YYYY-MM-DD - <short description>` with bullet points per file changed.
