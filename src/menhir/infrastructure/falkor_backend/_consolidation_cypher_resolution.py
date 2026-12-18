@@ -204,7 +204,7 @@ def bridge_edges_for_nodes_detailed_falkor(
             namespace=namespace,
         )
         cnt, _uuids, hub = _create_bridges_for_removed_falkor(
-            repo, uid, neighbors, max_bridge_neighbours=max_bridge_neighbours
+            repo, uid, neighbors, max_bridge_neighbours=max_bridge_neighbours, write_namespace=namespace,
         )
         total += cnt
         if hub:

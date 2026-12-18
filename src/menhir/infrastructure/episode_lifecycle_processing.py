@@ -199,6 +199,18 @@ class EpisodeProcessingMixin:
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
+        rows = self._fetch_episode_processing_rows({"episode_uuid": episode_uuid}, single=True)
+        return rows[0] if rows else None
+
+    def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
+        """Read processing snapshots from the same projection in one database call."""
+        if not episode_uuids:
+            return []
+        return self._fetch_episode_processing_rows({"episode_uuids": episode_uuids}, single=False)
+
+    def _fetch_episode_processing_rows(
+        self, params: dict[str, Any], *, single: bool,
+    ) -> list[dict[str, Any]]:
         # MEMORY_RETURN_FIELDS already includes processing_substage/
         # processing_substage_started_at and the active LLM task/kind/model/endpoint
         # fields (SSOT-11, see cypher.py's _PROCESSING_DETAIL_FIELDS docstring). This
@@ -224,12 +236,12 @@ class EpisodeProcessingMixin:
             default_recall_visibility_cypher("n", native=native),
         ))
         source_eligible = f"n.processing_state IS NOT NULL AND {recall_visible}"
-        query = (
+        builder = (
             Cypher()
             .match("(n:Episodic)")
             # The status row is served even for an erased/marked episode (#662): the gates above
             # make source_search_eligible false for it, which is how readers learn it is hidden.
-            .where("n.uuid = $episode_uuid")
+            .where("n.uuid = $episode_uuid" if single else "n.uuid IN $episode_uuids")
             .raw(episode_erasure_lookup_cypher("n"))
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
@@ -242,11 +254,10 @@ class EpisodeProcessingMixin:
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
             )
-            .limit("1")
-            .build()
         )
-        rows = self._execute(query, params={"episode_uuid": episode_uuid})
-        return rows[0] if rows else None
+        if single:
+            builder.limit("1")
+        return self._execute(builder.build(), params=params)
 
     def fetch_relevant_pending_episodes(
         self, query: str, limit: int = 3, *, namespace: str | None = None,

@@ -9,8 +9,7 @@ per the owner ruling in the plan; `recall_history` is unchanged.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 from menhir.domain.namespace import (
     optional_recall_namespace,
@@ -26,6 +25,7 @@ from menhir.domain.timeline import (
     TypedHistoryEntry,
     decode_cursor_with_window,
     encode_cursor,
+    timeline_instant,
 )
 from menhir.services.recall_pipeline import (
     _RECALL_HISTORY_MAX_CHARS,
@@ -66,14 +66,7 @@ _HISTORY_TRUNCATION_NOTE = "Only the first {shown} typed histories are shown; {h
 
 def _validate_instant(name: str, value: Any) -> str:
     text = str(value).strip()
-    # Accept the tool's own recorded_at format: Neo4j renders zoned datetimes with a trailing
-    # `[Zone]` (e.g. `2026-01-01T01:20:00Z[UTC]`), which Cypher's datetime() parses but Python
-    # does not; validate without the suffix and pass the original through.
-    bare = text.split("[", 1)[0]
-    try:
-        datetime.fromisoformat(bare.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ValueError(f"{name} must be a valid ISO instant, got {value!r}") from exc
+    timeline_instant(name, text)
     return text
 
 
@@ -165,8 +158,66 @@ async def _probe_page(
     # Rows always arrive ASCENDING (the repository reverses its DESC `before` query
     # internally). The rows closest to the boundary key are the last ones for a
     # `before` page and the first ones for an `after` page.
-    trimmed = rows[-count:] if side == "before" else rows[:count]
+    trimmed = rows[-count:] if side == "before" and count else rows[:count]
     return list(trimmed), has_more
+
+
+class _TimelineProbeScope(TypedDict):
+    namespace: str | None
+    subject_uuid: str | None
+    key: tuple[str, str | None, str]
+
+
+async def _probe_side(
+    adapter: MemoryGraphAdapter,
+    *, side: str, count: int, probe_empty: bool, **kwargs: Unpack[_TimelineProbeScope],
+) -> tuple[list[dict[str, Any]], bool, bool]:
+    if not count and not probe_empty:
+        return [], False, False
+    rows, more = await _probe_page(adapter, side=side, count=count, **kwargs)
+    return rows, more, True
+
+
+def _split_page(limit: int, direction: str, *, anchor_slot: int) -> tuple[int, int]:
+    available = limit - anchor_slot
+    if direction == "before":
+        return available, 0
+    if direction == "after":
+        return 0, available
+    before = min(limit // 2, available)
+    return before, available - before
+
+
+async def _probe_sides(
+    adapter: MemoryGraphAdapter, *, limit: int, direction: str, anchor_slot: int,
+    **kwargs: Unpack[_TimelineProbeScope],
+) -> tuple[tuple[list[dict[str, Any]], bool, bool], tuple[list[dict[str, Any]], bool, bool]]:
+    before, after = _split_page(limit, direction, anchor_slot=anchor_slot)
+    if anchor_slot == 0 and limit == 1 and direction == "both":
+        # The at boundary includes equality on its before side. Check it first.
+        earlier = await _probe_side(adapter, side="before", count=1, probe_empty=False, **kwargs)
+        later = await _probe_side(
+            adapter, side="after", count=0 if earlier[0] else 1, probe_empty=True, **kwargs,
+        )
+        return earlier, later
+    earlier, later = await asyncio.gather(
+        _probe_side(adapter, side="before", count=before, probe_empty=bool(anchor_slot), **kwargs),
+        _probe_side(adapter, side="after", count=after, probe_empty=bool(anchor_slot), **kwargs),
+    )
+    return earlier, later
+
+
+def _require_direction(requested: str, supported: str, mode: str) -> None:
+    if requested not in ("both", supported):
+        raise ValueError(f"direction conflicts with {mode}; use '{supported}' or 'both'")
+
+
+def _validate_window(window_from: str | None, window_to: str | None) -> None:
+    if window_from is not None and window_to is not None:
+        earlier = timeline_instant("window_from", window_from)
+        later = timeline_instant("window_to", window_to)
+        if earlier > later:
+            raise ValueError("window_from must be at or before window_to")
 
 
 async def _typed_histories(
@@ -177,6 +228,7 @@ async def _typed_histories(
     history_view: str | None,
     history_offset: int | None,
     history_limit: int,
+    include_occurrences: bool | None = None,
 ) -> tuple[tuple[TypedHistory, ...], str | None]:
     """Page the subject's typed scalar histories beside the timeline (plan A5).
 
@@ -208,16 +260,16 @@ async def _typed_histories(
 
     histories: list[TypedHistory] = []
     for view_uuid, view_scope, label in unique[:_TYPED_HISTORY_CAP]:
-        reader = adapter.list_scalar_history_entries
-        first = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=0, limit=1, namespace=view_scope
+        occurrence_filter = (
+            {} if include_occurrences is None else {"include_occurrences": include_occurrences}
         )
-        total = int(first.get("total") or 0)
-        offset = history_offset if history_offset is not None else max(0, total - history_limit)
-        offset = max(0, int(offset))
         page = await asyncio.to_thread(
-            reader, view_uuid=view_uuid, offset=offset, limit=history_limit, namespace=view_scope
+            adapter.list_scalar_history_entries,
+            view_uuid=view_uuid, offset=history_offset, limit=history_limit,
+            namespace=view_scope, **occurrence_filter,
         )
+        total = int(page.get("total") or 0)
+        offset = max(0, total - history_limit if history_offset is None else history_offset)
         entries = tuple(
             TypedHistoryEntry(
                 valid_at=str(raw.get("valid_at") or ""),
@@ -309,6 +361,10 @@ async def run_recall_timeline(
         window_from = _validate_instant("window_from", window_from)
     if window_to is not None:
         window_to = _validate_instant("window_to", window_to)
+    _validate_window(window_from, window_to)
+    for name, value in (("subject", subject), ("around", around), ("cursor", cursor)):
+        if value is not None and not str(value).strip():
+            raise ValueError(f"{name} must not be blank")
 
     starts = [
         name for name, given in (
@@ -328,6 +384,11 @@ async def run_recall_timeline(
             "exactly one of at / window_from+window_to / around / cursor / query / subject "
             "is required"
         )
+
+    mode = starts[0] if starts else "subject"
+    fixed_direction = {"window": "after", "subject": "before"}.get(mode)
+    if fixed_direction is not None:
+        _require_direction(direction, fixed_direction, mode)
 
     namespace_key = timeline_cursor_scope_key(namespace)
     subject_uuid: str | None = None
@@ -352,24 +413,13 @@ async def run_recall_timeline(
     before_more = after_more = False
     before_probed = after_probed = False
     anchor_row: dict[str, Any] | None = None
-    mode = starts[0] if starts else "subject"
     if mode == "at":
-        boundary = (at, _MAX_INSTANT, _MAX_UUID)
-        count_before = safe_limit // 2 if direction == "both" else (
-            safe_limit if direction == "before" else 0)
-        count_after = safe_limit - count_before
-        if count_before:
-            before_probed = True
-            before_rows, before_more = await _probe_page(
-                adapter, namespace=namespace, subject_uuid=subject_uuid,
-                side="before", key=boundary, count=count_before,
-            )
-        if count_after:
-            after_probed = True
-            after_rows, after_more = await _probe_page(
-                adapter, namespace=namespace, subject_uuid=subject_uuid,
-                side="after", key=boundary, count=count_after,
-            )
+        (before_rows, before_more, before_probed), (
+            after_rows, after_more, after_probed,
+        ) = await _probe_sides(
+            adapter, namespace=namespace, subject_uuid=subject_uuid,
+            key=(at, _MAX_INSTANT, _MAX_UUID), limit=safe_limit, direction=direction, anchor_slot=0,
+        )
     elif mode == "window":
         after_probed = True
         after_rows, after_more = await _probe_page(
@@ -384,22 +434,6 @@ async def run_recall_timeline(
         )
         if anchor_row is None:
             raise ValueError("unknown or hidden memory")
-        anchor_key = _row_key(anchor_row)
-        count_before = safe_limit // 2
-        # The anchor occupies one slot of the page, so the split mirrors `at` minus one.
-        count_after = safe_limit - count_before - 1
-        if count_before:
-            before_probed = True
-            before_rows, before_more = await _probe_page(
-                adapter, namespace=namespace, subject_uuid=subject_uuid,
-                side="before", key=anchor_key, count=count_before,
-            )
-        if count_after:
-            after_probed = True
-            after_rows, after_more = await _probe_page(
-                adapter, namespace=namespace, subject_uuid=subject_uuid,
-                side="after", key=anchor_key, count=count_after,
-            )
     elif mode == "cursor":
         cursor_key, cursor_direction, window_from, window_to = decode_cursor_with_window(
             str(cursor), namespace_key=namespace_key, subject_uuid=subject_uuid
@@ -408,6 +442,8 @@ async def run_recall_timeline(
             window_from = _validate_instant("window_from", window_from)
         if window_to is not None:
             window_to = _validate_instant("window_to", window_to)
+        _validate_window(window_from, window_to)
+        _require_direction(direction, cursor_direction, "cursor")
         if cursor_direction == "after":
             after_probed = True
             after_rows, after_more = await _probe_page(
@@ -459,27 +495,19 @@ async def run_recall_timeline(
                     break
             if anchor_row is None:
                 note = _QUERY_NO_ANCHOR_NOTE
-        if anchor_row is not None:
-            anchor_key = _row_key(anchor_row)
-            count_before = safe_limit // 2
-            count_after = safe_limit - count_before - 1
-            if count_before:
-                before_probed = True
-                before_rows, before_more = await _probe_page(
-                    adapter, namespace=namespace, subject_uuid=subject_uuid,
-                    side="before", key=anchor_key, count=count_before,
-                )
-            if count_after:
-                after_probed = True
-                after_rows, after_more = await _probe_page(
-                    adapter, namespace=namespace, subject_uuid=subject_uuid,
-                    side="after", key=anchor_key, count=count_after,
-                )
     else:  # subject alone: the latest page of the subject thread
         before_probed = True
         before_rows, before_more = await _probe_page(
             adapter, namespace=namespace, subject_uuid=subject_uuid,
             side="before", key=(_MAX_INSTANT, _MAX_INSTANT, _MAX_UUID), count=safe_limit,
+        )
+
+    if anchor_row is not None:
+        (before_rows, before_more, before_probed), (
+            after_rows, after_more, after_probed,
+        ) = await _probe_sides(
+            adapter, namespace=namespace, subject_uuid=subject_uuid, key=_row_key(anchor_row),
+            limit=safe_limit, direction=direction, anchor_slot=1,
         )
 
     page_rows = before_rows + ([anchor_row] if anchor_row is not None else []) + after_rows
@@ -519,7 +547,7 @@ async def run_recall_timeline(
         )
 
     histories: tuple[TypedHistory, ...] = ()
-    if subject_uuid is not None:
+    if subject_uuid is not None and getattr(service, "scalar_history_enabled", False):
         histories, history_note = await _typed_histories(
             adapter,
             subject_uuid=subject_uuid,
@@ -527,6 +555,7 @@ async def run_recall_timeline(
             history_view=history_view,
             history_offset=history_offset,
             history_limit=safe_history_limit,
+            include_occurrences=None if getattr(service, "counting_enabled", False) else False,
         )
         if history_note is not None:
             note = f"{note} {history_note}" if note else history_note

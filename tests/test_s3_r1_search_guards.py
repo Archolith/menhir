@@ -138,7 +138,7 @@ def test_assertion_visibility_is_in_every_candidate_query(mode: str, monkeypatch
     candidate_queries = [call for call in queries if "$namespaces" in call[0]]
     assert len(candidate_queries) >= 1
     for query, params in candidate_queries:
-        assert "NOT coalesce(a.activation_pending, false)" in query
+        assert "coalesce(a.activation_pending, false) = false" in query
         # valid_at is no longer bounded in Cypher: future-dated facts are kept and labelled downstream.
         assert "a.valid_at <=" not in query and "datetime(" not in query
         assert "a.namespace IN $namespaces" in query and params["namespaces"] == ["named"]
@@ -207,7 +207,7 @@ def test_facet_world_time_does_not_use_belief_or_free_text_date() -> None:
 
     seen = []
     class Graph:
-        def execute(self, query, params):
+        def execute(self, query, params, *, timeout_s=None):
             seen.append((query, params))
             return [
                 {"uuid": "unknown", "namespace": "", "content": "module updated 2025-07-03",

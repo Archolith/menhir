@@ -164,3 +164,16 @@ def test_parameters_are_still_named_the_same() -> None:
     assert "offset" in page_params and "limit" in page_params
     assert page_params["offset"] == 2 and page_params["limit"] == 8
     assert "$offset" in page_query and "$limit" in page_query and "$view_uuid" in page_query
+
+
+def test_latest_history_page_uses_count_to_place_one_bounded_page() -> None:
+    fake = _RecordingNeo4j(_page_routes(total=17, entries=[{"ordinal": 15}, {"ordinal": 16}]))
+    result = _Repo(fake).list_scalar_history_entries(
+        view_uuid="v1", namespace="ns", limit=2, offset=None, include_occurrences=False,
+    )
+    assert result == {"entries": [{"ordinal": 15}, {"ordinal": 16}],
+                      "total": 17, "next_offset": None}
+    assert len(fake.calls) == 2
+    assert fake.calls[1][1]["offset"] == 15 and fake.calls[1][1]["limit"] == 2
+    assert all(params["include_occurrences"] is False for _, params in fake.calls)
+    assert all(tenant_scope_cypher("v") in query for query, _ in fake.calls)

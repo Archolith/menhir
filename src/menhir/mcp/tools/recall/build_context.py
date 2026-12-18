@@ -2,23 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timezone
+from typing import Annotated
+
+from pydantic import Field
+
+from menhir.domain.context_packing import (
+    CONTEXT_DEFAULT_TOKENS,
+    CONTEXT_MAX_PUBLIC_TOKENS,
+    CONTEXT_MIN_PUBLIC_TOKENS,
+)
 
 from menhir.domain.recall import InvalidQueryPresetError
-from menhir.domain.temporal import InvalidTemporalCutoff
+from menhir.domain.temporal import InvalidTemporalCutoff, parse_iso8601
 from menhir.mcp.service_access import get_mcp_session, get_request_session
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 
+logger = logging.getLogger(__name__)
 
-def _build_temporal_header() -> str | None:
-    """Return a temporal context line for the current caller, or None.
 
-    Keyed by session_id so each conversation/window has independent tracking.
-    """
+_PublicBudget = Annotated[int, Field(ge=CONTEXT_MIN_PUBLIC_TOKENS, le=CONTEXT_MAX_PUBLIC_TOKENS)]
+
+
+def _build_temporal_header(effective_session_id: str) -> str | None:
+    """Return a header only for the active, trusted session; never inspect another session."""
     session = get_request_session()
-    if session is None or not session.session_id:
+    if session is None or not session.session_id or session.session_id != effective_session_id:
         return None
     try:
         from menhir.mcp.telemetry import telemetry_store
@@ -27,23 +40,26 @@ def _build_temporal_header() -> str | None:
         now_str = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         if not last_accessed:
             return f"_{now_str} — first session_"
-        last_dt = datetime.fromisoformat(last_accessed)
-        delta = now - last_dt
-        hours = delta.total_seconds() / 3600
+        last_dt = parse_iso8601(last_accessed)
+        if last_dt is None:
+            return None
+        seconds = max(0.0, (now - last_dt).total_seconds())
+        hours = seconds / 3600
         if hours < 1:
-            elapsed = f"{int(delta.total_seconds() / 60)}m"
+            elapsed = f"{int(seconds / 60)}m"
         elif hours < 48:
             elapsed = f"{hours:.1f}h"
         else:
-            elapsed = f"{delta.days}d"
+            elapsed = f"{int(hours // 24)}d"
         return f"_{now_str} — {elapsed} since last session_"
-    except Exception:
+    except Exception as exc:
+        logger.debug("Could not build context temporal header (%s)", type(exc).__name__)
         return None
 
 
 async def build_context(
     query: str,
-    max_tokens: int = 2000,
+    max_tokens: _PublicBudget = CONTEXT_DEFAULT_TOKENS,
     preset: str = "knowledge",
     session_id: str | None = None,
     include_scores: bool = False,
@@ -54,7 +70,7 @@ async def build_context(
 
     Args:
         query: Natural language query to recall relevant memories.
-        max_tokens: Token budget for the returned context (default: 2000).
+        max_tokens: Token budget for the packed context (100–10,000; default 2000).
         preset: Recall preset — one of 'knowledge', 'recent', 'emotional', 'connected', or 'conflict' (default: 'knowledge').
         session_id: Optional session ID for session-scoped recall.
         include_scores: Include relevance scores in output (default: False).
@@ -87,14 +103,26 @@ class BuildContextTool(BaseTextTool):
     async def endpoint(
         self,
         query: str,
-        max_tokens: int = 2000,
+        max_tokens: _PublicBudget = CONTEXT_DEFAULT_TOKENS,
         preset: str = "knowledge",
         session_id: str | None = None,
         include_scores: bool = False,
         namespace: str = "",
         include_warden_status: bool = False,
     ) -> str:
-        """Build a token-budget-limited context string from recalled memories."""
+        """Build a token-budget-limited context string from recalled memories.
+
+        Args:
+            query: Natural language query for memory recall.
+            max_tokens: Token budget for the packed context (100–10,000; default 2000).
+            preset: Recall preset, such as knowledge or recent.
+            session_id: Optional session ID; defaults to the active session.
+            include_scores: Include relevance scores in the packed context.
+            namespace: Optional scope; an empty value keeps default behavior.
+            include_warden_status: Include detailed Warden checks if they fit the budget.
+        """
+        if type(max_tokens) is not int or not CONTEXT_MIN_PUBLIC_TOKENS <= max_tokens <= CONTEXT_MAX_PUBLIC_TOKENS:
+            raise McpToolRefusal("max_tokens must be an integer between 100 and 10000")
         backend = self.get_backend()
         effective_session_id = session_id or get_mcp_session().session_id
         try:
@@ -111,7 +139,7 @@ class BuildContextTool(BaseTextTool):
             raise McpToolRefusal(str(exc)) from exc
 
         # Temporal header — client-id-specific last_accessed lookup
-        temporal_header = _build_temporal_header()
+        temporal_header = await asyncio.to_thread(_build_temporal_header, effective_session_id)
 
         lines: list[str] = []
         if temporal_header:
@@ -134,7 +162,8 @@ class BuildContextTool(BaseTextTool):
             lines.append("(truncated to fit budget)")
         from menhir.mcp.feedback import recall_receipt_footer
 
-        footer = recall_receipt_footer(
+        footer = await asyncio.to_thread(
+            recall_receipt_footer,
             self.operation,
             payload={
                 "query": query,

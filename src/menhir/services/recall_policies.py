@@ -127,13 +127,15 @@ def _blend_oracle_order(
     return sorted(scored, key=fused)
 
 
-def _query_wants_history(query_text: str) -> bool:
+def _query_wants_history(query_text: str, *, enabled: bool = True) -> bool:
     """True when the query resolves to a history-wanting lens, using the same
     deterministic classifier the AssertionPipeline uses (query_intent -> lens). This
     gates fact-edge pointer hydration to episodic/personal-recall queries only."""
     from menhir.domain.query_intent import classify_intent
     from menhir.domain.intent_affinity import task_intents_to_lens
 
+    if not enabled:
+        return False
     hits, _ = classify_intent(query_text)
     return task_intents_to_lens([h.intent for h in hits]) in _FACT_EDGE_POINTER_LENSES
 

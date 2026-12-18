@@ -5,6 +5,7 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
+from menhir.domain.namespace import edge_create_namespace_cypher, edge_create_scope_params
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.falkor import FalkorLiteRepository
 
@@ -18,6 +19,7 @@ class CorrelationEdgeMixin:
         *,
         similarity: float,
         source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         """Create a RELATES_TO edge between two entities if none exists, in either direction.
 
@@ -32,6 +34,9 @@ class CorrelationEdgeMixin:
         refuses: the candidate search is scoped by group_id, and an entity whose namespace
         disagrees with its group can still pair across tenants.
 
+        An explicit write scope that agrees with both owners is stamped on new edges only.
+        Retrying a pre-existing edge never claims it for scoped recall.
+
         A new edge always points from the lower uuid to the higher, so checking the pair the
         other way round matches it instead of creating a reverse edge. Both nodes are write-locked
         (lower uuid first, so two callers cannot deadlock) before the existence check, which makes
@@ -44,7 +49,8 @@ class CorrelationEdgeMixin:
 
         if isinstance(self._neo4j, FalkorLiteRepository):
             return create_related_to_edge_falkor(
-                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
+                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source,
+                write_namespace=write_namespace,
             )
         rows = self._neo4j.execute(
             """
@@ -74,14 +80,18 @@ class CorrelationEdgeMixin:
                 r.scope = 'PERSISTENT',
                 r.weight = $similarity,
                 r.created_at = datetime(),
-                r.last_traversed = datetime()
+                r.last_traversed = datetime(),
+                r.namespace = __EDGE_WRITE_SCOPE__
             RETURN r.type AS edge_type
-            """.replace("__SAME_TENANT__", same_tenant_cypher("a", "b")),
+            """.replace(
+                "__SAME_TENANT__", same_tenant_cypher("a", "b"),
+            ).replace("__EDGE_WRITE_SCOPE__", edge_create_namespace_cypher("a", "b")),
             params={
                 "low_uuid": low_uuid,
                 "high_uuid": high_uuid,
                 "similarity": similarity,
                 "source": source,
+                **edge_create_scope_params(write_namespace),
             },
         )
         return bool(rows)

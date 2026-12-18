@@ -1062,6 +1062,40 @@ async def test_recall_prepends_pending_fallback_even_when_search_has_results(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_many_pending_matches_cannot_displace_every_ranked_result(
+    stub_graphiti_client, stub_memory_graph_adapter
+) -> None:
+    # Pending rows lead the list unscored and unchecked; a busy queue must leave ranked room.
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    for i in range(6):
+        stub_memory_graph_adapter.pending_episode_rows[f"pending-{i}"] = {
+            "uuid": f"pending-{i}", "name": f"pending memory {i}", "content": "miso lantern bridge",
+            "scope": "PERSISTENT", "processing_state": "PENDING", "_episode_recall_visible": True,
+        }
+
+    class StubIngestService:
+        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
+            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
+
+    svc = RecallService(
+        graphiti_client=stub_graphiti_client,
+        graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(),
+        ingest_service=StubIngestService(),
+    )
+
+    result = await svc.recall(
+        "miso lantern", wait_for_pending=True, include_session=True, limit=5,
+        pending_wait_timeout_s=0.01,
+    )
+
+    kinds = [memory.memory_type for memory in result.results]
+    assert kinds.count("EPISODIC_PENDING") == 3
+    assert {"entity-1", "entity-2"}.issubset({memory.uuid for memory in result.results})
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_recall_merges_linked_entities_from_just_ready_pending_episode(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
@@ -1348,7 +1382,7 @@ async def test_recall_facet_shadow_runs_when_enabled(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
     """enable_facet_shadow attaches an observe-only facet shadow; a stub adapter with no
-    Neo4j reader yields a graceful empty shadow (recall never breaks)."""
+    facet graph reader yields a graceful empty shadow (recall never breaks)."""
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
     result = await svc.recall(
@@ -1356,8 +1390,8 @@ async def test_recall_facet_shadow_runs_when_enabled(
     )
     shadow = result.trace.facet_shadow
     assert shadow is not None
-    assert shadow.candidates == 0                 # no Neo4j reader on the stub adapter
-    assert "no Neo4j reader" in shadow.note
+    assert shadow.candidates == 0                 # no facet graph reader on the stub adapter
+    assert "no facet graph reader" in shadow.note
 
 
 @pytest.mark.unit
@@ -1368,7 +1402,7 @@ async def test_recall_active_facet_fuses_convergence_order_into_ranking(
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
 
     class FacetNeo4j:
-        def execute(self, query, params=None):
+        def execute(self, query, params=None, *, timeout_s=None):
             assert set(params["uuids"]) == {"entity-1", "entity-2"}
             return [
                 {
@@ -2115,12 +2149,24 @@ def _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, *, foun
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("proof_state", ["complete", "bounded", "unavailable"])
 async def test_scalar_expiry_verdict_leads_on_user_foundation(
-    stub_graphiti_client, stub_memory_graph_adapter
+    stub_graphiti_client, stub_memory_graph_adapter, proof_state,
 ) -> None:
     # G13 slice A: a current-state query on an EXPIRED slot returns the EXPIRY VERDICT (last-known +
     # current UNKNOWN), never the old value as current; it LEADS when the "used to own" was user-founded.
     _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, founded=True)
+    fetch = stub_memory_graph_adapter.fetch_assertion_contributors
+
+    def contributor_receipts(**params):
+        if proof_state == "unavailable":
+            raise RuntimeError("Contributor read unavailable")
+        proof = fetch(**params)
+        if proof_state == "bounded":
+            proof.update(total=None, truncated=True)
+        return proof
+
+    stub_memory_graph_adapter.fetch_assertion_contributors = contributor_receipts
     svc = _build_recall_service(
         stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
 
@@ -2131,6 +2177,13 @@ async def test_scalar_expiry_verdict_leads_on_user_foundation(
     assert "current owned UNKNOWN" in verdict.name and "37" in verdict.name   # last-known, not current
     assert verdict.is_scalar_authority is True                                # user-founded -> leads
     assert "I used to own 37 rare coins" in {r.name for r in res.results}     # observation still present
+    structured = next(v for v in res.authority_layer if v.kind == "expired")
+    assert structured.contributors_total == (1 if proof_state == "complete" else None)
+    assert structured.contributors_truncated is (proof_state != "complete")
+    assert structured.next_offset is None
+    assert [row.assertion_id for row in structured.contributors] == (
+        [] if proof_state == "unavailable" else ["exp-aid"]
+    )
 
 
 @pytest.mark.unit
@@ -2240,3 +2293,184 @@ async def test_authority_annotation_recall_audit_event_emitted(
     assert ann[0][2]["user_foundation"] is False
     lane = [e for e in events if e[0] == "observation_lane"]
     assert lane and lane[0][2]["authority_annotations"] >= 1   # summary recorded the lane fired
+
+
+class _FacetResultStore:
+    def __init__(self, file_matches: set[str], *, namespace: str | None = None) -> None:
+        self.file_matches = file_matches
+        self.namespace = namespace
+        self.calls: list[tuple[str, ...]] = []
+
+    def execute(self, query, params=None, *, timeout_s=None):
+        assert timeout_s == 2.0
+        self.calls.append(tuple(params["uuids"]))
+        return [
+            {
+                "uuid": uuid,
+                "content": "",
+                "namespace": self.namespace,
+                "files": ["src/a.py"] if uuid in self.file_matches else [],
+                "projects": ["demo"],
+                "symbols": [],
+            }
+            for uuid in params["uuids"]
+        ]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_c3_scope_does_not_fuse_but_normalized_file_context_does(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    for row in stub_memory_graph_adapter.candidate_metadata:
+        row["namespace"] = "team"
+    store = _FacetResultStore({"entity-2"}, namespace="team")
+    stub_memory_graph_adapter.backend = build_graph_backend(store)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(svc, "_resolve_file_context", AsyncMock(return_value=[]))
+    tuning = RetrievalTuningConfig(enable_facet_candidates=True, enable_facet_shadow=True)
+    scope_only = await svc.recall(
+        "Which item?", trace=True, namespace="team", file_context_project="demo", tuning=tuning,
+    )
+    assert scope_only.trace.facet_active.candidates == 0
+    assert scope_only.trace.facet_shadow.candidates == 0
+    assert "no overlaps" in scope_only.note
+    assert len(store.calls) == 1
+
+    anchored = await svc.recall(
+        "Which item?", trace=True, namespace="team", file_context_project="demo",
+        file_context=r".\src\a.py", tuning=tuning,
+    )
+    assert len(store.calls) == 2  # active+shadow reuse one prefetch per recall
+    assert "file=src/a.py" in anchored.trace.facet_active.query_facets
+    assert "facet: active_rank_fusion" in anchored.note
+    assert [row.candidate_id for row in anchored.trace.facet_active.rows] == ["entity-2"]
+    assert anchored.trace.facet_active.rows[0].convergence["file"] == ["src/a.py"]
+    assert [row.candidate_id for row in anchored.trace.facet_shadow.rows] == ["entity-2"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_c3_nonmatches_keep_original_floor_and_score_kind(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    uuids = [f"entity-{idx}" for idx in range(1, 10)]
+    original = [0.90, 0.85, 0.80, 0.7, 0.6, 0.5, 0.12, 0.11, 0.10]
+    stub_graphiti_client.search_scored_results = [(uuid, uuid, n) for uuid, n in zip(uuids, original, strict=True)]
+    stub_memory_graph_adapter.candidate_metadata = [_meta(uuid, uuid) for uuid in uuids]
+    store = _FacetResultStore({uuids[0]})
+    stub_memory_graph_adapter.backend = build_graph_backend(store)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(svc, "_resolve_file_context", AsyncMock(return_value=[]))
+    result = await svc.recall(
+        "Which item?", trace=True, file_context="src/a.py",
+        tuning=RetrievalTuningConfig(enable_facet_candidates=True, facet_weight=0.25),
+    )
+    candidates = {row.uuid: row for row in result.trace.candidates}
+    for uuid, original_score in zip(uuids[1:], original[1:], strict=True):
+        assert candidates[uuid].similarity == original_score
+        assert candidates[uuid].survived_floor == (original_score >= 0.15)
+        assert candidates[uuid].contributing_sources == {CandidateSource.VECTOR}
+    results = {row.uuid: row for row in result.results}
+    assert results[uuids[0]].retrieval_score_kind is RetrievalScoreKind.WEIGHTED_RRF_NORMALIZED
+    assert results[uuids[1]].retrieval_score_kind is RetrievalScoreKind.GRAPHITI_RRF
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_c3_pending_keeps_keyword_and_facet_contributors_and_fetches_only_shadow_delta(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from menhir.domain.retrieval_tuning import KeywordOnlyEntityHits
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    stub_graphiti_client.search_scored = AsyncMock(return_value=KeywordOnlyEntityHits([
+        ("entity-1", "one", 0.10), ("entity-2", "two", 0.09),
+    ]))
+    stub_memory_graph_adapter.candidate_metadata.append(_meta("pending-only", "pending-only"))
+    store = _FacetResultStore({"entity-1", "pending-only"})
+    stub_memory_graph_adapter.backend = build_graph_backend(store)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(svc, "_resolve_file_context", AsyncMock(return_value=[]))
+    monkeypatch.setattr(svc, "_wait_for_pending_episodes", AsyncMock(return_value=([], [
+        "entity-1", "pending-only",
+    ])))
+    result = await svc.recall(
+        "Which item?", trace=True, file_context="src/a.py", wait_for_pending=True,
+        tuning=RetrievalTuningConfig(enable_facet_candidates=True, enable_facet_shadow=True),
+    )
+    candidates = {row.uuid: row for row in result.trace.candidates}
+    candidate = candidates["entity-1"]
+    assert candidate.source is CandidateSource.PENDING
+    assert candidate.contributing_sources == {
+        CandidateSource.PENDING, CandidateSource.BM25, CandidateSource.FACET,
+    }
+    assert candidates["pending-only"].contributing_sources == {CandidateSource.PENDING}
+    assert store.calls == [("entity-1", "entity-2"), ("pending-only",)]
+    assert [(row.candidate_id, row.rank) for row in result.trace.facet_shadow.rows] == [
+        ("entity-1", 1), ("pending-only", 2),
+    ]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("case", "reported"), [
+    ("absent", "active facet unavailable: no facet graph reader"),
+    ("outage", "active facet unavailable:TimeoutError"),
+    ("bug", None),
+])
+async def test_c3_active_reader_absence_and_outage_are_not_empty_matches(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, case, reported,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from menhir.services import recall_pipeline_run
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    if case == "outage":
+        monkeypatch.setattr(svc, "_run_facet_pass", AsyncMock(side_effect=TimeoutError("provider text")))
+    elif case == "bug":
+        monkeypatch.setattr(svc, "_run_facet_pass", AsyncMock(side_effect=TypeError("bad adapter signature")))
+    events = []
+    monkeypatch.setattr(recall_pipeline_run, "record_mcp_event", lambda **kw: events.append(kw))
+    tuning = RetrievalTuningConfig(enable_facet_candidates=True)
+    if case == "bug":
+        with pytest.raises(TypeError, match="adapter signature"):
+            await svc.recall("Which item?", tuning=tuning)
+    else:
+        result = await svc.recall("Which item?", tuning=tuning)
+        assert reported in result.note and "no overlaps" not in result.note
+        assert "provider text" not in result.note
+        assert len(result.results) == 2
+    event, = [event for event in events if event["operation"] == "facet_active"]
+    assert not event["success"]
+    assert event["payload"] == {"pool": 2}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_c3_zero_facet_weight_collects_trace_without_changing_scores(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    store = _FacetResultStore({"entity-2"})
+    stub_memory_graph_adapter.backend = build_graph_backend(store)
+    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(svc, "_resolve_file_context", AsyncMock(return_value=[]))
+    result = await svc.recall(
+        "Which item?", trace=True, file_context="src/a.py",
+        tuning=RetrievalTuningConfig(enable_facet_candidates=True, facet_weight=0.0),
+    )
+    assert "weight is zero" in result.note
+    assert result.trace.facet_active.candidates == 1
+    assert {row.uuid: row.similarity for row in result.trace.candidates} == {"entity-1": 0.85, "entity-2": 0.65}

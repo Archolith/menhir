@@ -25,16 +25,10 @@ could not see it -- it greps this function's SOURCE for the string "0.1" rather 
 query. Owner ruling 2026-08-22: fix it inside CF-75, accepting that live reinforcement now moves at
 the documented rate.
 
-**The query stays UNTYPED, and that was also ruled.** Naming relationship types would let the
-existing per-type `uuid` indexes turn the scan into an index seek -- 42,100 -> 351 dbHits at N=50,
-another ~120x. It is not taken, because `edge_index` is populated by `fetch_adjacency_pairs`, which
-is itself untyped: naming a list here and not there would make the producer say "any relationship
-establishes adjacency" while the consumer says "only these reinforce", and every edge outside the
-list would silently stop being reinforced with no error to notice it by. Ruled: define that
-allowlist on semantics or not at all. A census found **35+ relationship types** in this graph --
-including view machinery (`CURRENT`, `ANCHORED_TO`, `SUPERSEDED_ANCHOR`) where traversal
-reinforcement is meaningless, and provenance edges (`SUPERSEDES`) where it is arguably harmful --
-so the allowlist could not be defined honestly here. Filed as CF-247.
+**The query was UNTYPED when CF-75 landed.** The later CF-247 ruling defined a shared
+allowlist for both the adjacency producer and reinforcement consumer. The batched query still
+must make one round trip for the edges joining two returned results; neither the type ruling nor
+the batched access-update failures change that contract.
 """
 
 from __future__ import annotations

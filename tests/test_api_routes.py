@@ -264,6 +264,22 @@ class TestRecall:
         assert data["authority_layer"][0]["status"] == "leads"
         assert data["authority_layer"][0]["value"] == 37
 
+    def test_synthetic_authority_unavailable_total_remains_null(self, client, fake_backend):
+        fake_backend.recall.return_value["authority_layer"] = [{
+            "kind": "as_of", "status": "advisory", "subject_uuid": "ent-self",
+            "attribute": "owned", "scope": "", "value_kind": "count", "unit": "",
+            "value": 37, "has_foundation": True, "contributors": [], "contributors_total": None,
+            "contributors_truncated": True, "next_offset": None,
+        }]
+
+        response = client.post("/api/recall", json={"query": "how many at the time"})
+
+        assert response.status_code == 200
+        verdict = response.json()["authority_layer"][0]
+        assert verdict["contributors_total"] is None
+        assert verdict["contributors_truncated"] and "next_offset" not in verdict
+        assert "view_uuid" not in verdict
+
     def test_scalar_authority_contributor_expansion(self, client):
         response = client.get(
             "/api/scalar-authority/view-37/contributors",
@@ -319,11 +335,11 @@ class TestRecall:
 
     def test_bootstrap_flagged_receipt_unlocks_scoped_context(self, client):
         flagged = client.get(
-            "/api/bootstrap/flagged",
+            "/api/bootstrap/flagged", headers={"X-Menhir-Namespace": "alpha"},
             params={"reader_id": "scoped-reader", "workspace": "alpha"},
         )
         context = client.post(
-            "/api/bootstrap/context",
+            "/api/bootstrap/context", headers={"X-Menhir-Namespace": "alpha"},
             json={"reader_id": "scoped-reader", "workspace": "alpha", "namespace": "alpha"},
         )
 
@@ -353,11 +369,11 @@ class TestRecall:
             },
         ]
         flagged = client.get(
-            "/api/bootstrap/flagged",
+            "/api/bootstrap/flagged", headers={"X-Menhir-Namespace": "alpha"},
             params={"reader_id": "legacy-filter-reader", "workspace": "alpha"},
         )
         context = client.post(
-            "/api/bootstrap/context",
+            "/api/bootstrap/context", headers={"X-Menhir-Namespace": "alpha"},
             json={
                 "reader_id": "legacy-filter-reader",
                 "workspace": "alpha",
@@ -963,9 +979,13 @@ def test_rest_bootstrap_context_keeps_lifecycle_state(client, fake_backend):
     state = {"artifact_status": "historical", "superseded_by": "replacement"}
     fake_backend.recall.return_value["results"][0].update(state)
     fake_backend.fetch_recent_memories.return_value[0].update(status="completed")
-    flagged = client.get("/api/bootstrap/flagged", params={"reader_id": "history-reader", "workspace": "alpha"})
+    headers = {"X-Menhir-Namespace": "alpha"}
+    flagged = client.get(
+        "/api/bootstrap/flagged", headers=headers,
+        params={"reader_id": "history-reader", "workspace": "alpha"},
+    )
     assert flagged.status_code == 200
-    response = client.post("/api/bootstrap/context", json={
+    response = client.post("/api/bootstrap/context", headers=headers, json={
         "reader_id": "history-reader", "workspace": "alpha", "namespace": "alpha", "query": "report",
     })
     assert response.status_code == 200

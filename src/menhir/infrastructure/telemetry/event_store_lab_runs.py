@@ -31,63 +31,13 @@ class _EventStoreLabRunsMixin:
         request_payload: dict[str, Any],
         result_payload: dict[str, Any],
     ) -> int | None:
-        """Persist one Recall Lab result and return its run id.
+        """Skip saving a Recall Lab run and return no run id.
 
-        The payload is stored as the writer's reveal mode produced it, EXCEPT that recognised
-        credentials are always redacted first (S1 draft 032): a run written with reveal on holds
-        raw memory content and the raw query but never a credential. Privacy redaction of the
-        rest is applied at READ time by the explorer history routes
-        (``redact_recall_lab_history_row``). If the credential scan fails the run is not saved.
+        This boundary does not receive independent ownership evidence for every retained
+        contribution. Neither payload can supply that proof. Refuse before inspecting
+        content, initializing SQLite, or saving even a metadata-only row.
         """
-
-        scrubbed = _scrub_lab_payloads(request_payload, result_payload)
-        if scrubbed is None:
-            return None
-        request_payload, result_payload = scrubbed
-
-        judgment = result_payload.get("judgment") or {}
-        arm_summaries = [
-            {
-                "id": arm.get("id"),
-                "label": arm.get("label"),
-                "ok": arm.get("ok"),
-                "degraded": arm.get("degraded", False),
-                "hits": len(arm.get("results") or []),
-                "candidates_evaluated": arm.get("candidates_evaluated", 0),
-            }
-            for arm in result_payload.get("arms") or []
-        ]
-        try:
-            self._ensure_ready()
-            with self._connect() as conn:
-                cursor = conn.execute(
-                    """
-                    INSERT INTO recall_lab_runs (
-                        recorded_at, query, preset, namespace, judge_enabled,
-                        judge_ok, judge_model, winner_id, tied_ids_json,
-                        arms_json, request_json, result_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        _utc_now_iso(),
-                        str(result_payload.get("query") or request_payload.get("query") or ""),
-                        str(result_payload.get("preset") or request_payload.get("preset") or ""),
-                        result_payload.get("namespace"),
-                        1 if request_payload.get("judge") else 0,
-                        (1 if judgment.get("ok") else 0) if judgment else None,
-                        judgment.get("model"),
-                        judgment.get("winner_id"),
-                        json.dumps(judgment.get("tied_ids") or [], default=_json_default),
-                        json.dumps(arm_summaries, default=_json_default),
-                        json.dumps(request_payload, default=_json_default),
-                        json.dumps(result_payload, default=_json_default),
-                    ),
-                )
-                conn.commit()
-                return int(cursor.lastrowid)
-        except sqlite3.Error:
-            logger.warning("Failed to save Recall Lab run", exc_info=True)
-            return None
+        return None
 
     def fetch_recall_lab_runs(self, *, limit: int = 100) -> list[dict[str, Any]]:
         """Return recent Recall Lab run summaries, newest first."""
@@ -147,8 +97,7 @@ class _EventStoreLabRunsMixin:
     ) -> int | None:
         """Persist one Extraction Lab run and return its run id.
 
-        Mirrors record_recall_lab_run's shape; arms_json carries a per-arm summary of
-        gold scores + error state instead of retrieval-hit counts.
+        ``arms_json`` carries a per-arm summary of gold scores and error state.
 
         ``source_namespace`` is the production fixture's real Graphiti group id. Use it as
         durable erasure lineage when the caller does not explicitly supply ``namespace``.
