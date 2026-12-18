@@ -1669,7 +1669,7 @@ async def _run_recall(
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
 
-    # The explicit future qualifier also applies when the optional Warden is off.
+    # The explicit future and historical qualifiers also apply when the optional Warden is off.
     scored = [
         replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
@@ -1679,7 +1679,14 @@ async def _run_recall(
                 # an ordinary world-ended value can never retain current-value authority.
                 is_scalar_authority=row.is_scalar_authority and row.uuid in expiry_verdict_uuids,
             )
-            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
+            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else (
+                # An explicit date admits withdrawn beliefs under the historical lens; they
+                # come back as former beliefs, never as plain facts or scalar authority.
+                replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
+                if temporal.cutoff is not None
+                and temporal_roles[row.uuid] is TemporalRole.HISTORICAL
+                and row.warden_label is None else row
+            )
         )
         for row in scored
     ]

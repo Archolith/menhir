@@ -197,3 +197,65 @@ async def test_combined_report_keeps_rank_details_and_redacts_debug_query(
     assert set(explained["packets"]) == set(explained["decisions"]) == {"one", "two"}
     assert result[0].warden_label is not WardenLabel.HISTORICAL
     assert query_ref(query) in caplog.text and query not in caplog.text
+
+
+_WITHDRAWN_BELIEFS = {
+    "current": {"valid_at": "2024-01-01T00:00:00Z", "created_at": "2024-01-02T00:00:00Z"},
+    "withdrawn_after": {
+        "valid_at": "2024-01-01T00:00:00Z", "created_at": "2024-01-02T00:00:00Z",
+        "expired_at": "2025-06-01T00:00:00Z",
+    },
+    "withdrawn_before": {
+        "valid_at": "2023-01-01T00:00:00Z", "created_at": "2023-01-02T00:00:00Z",
+        "expired_at": "2024-06-01T00:00:00Z",
+    },
+    "superseded_undated": {
+        "valid_at": "2024-01-01T00:00:00Z", "created_at": "2024-01-02T00:00:00Z", "superseded": True,
+    },
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gate", [True, False])
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        # World time: a belief withdrawn by now is a former belief whatever its date.
+        (
+            "as of 2025-03-01 what was the plan",
+            {"current": None, "withdrawn_after": WardenLabel.HISTORICAL,
+             "withdrawn_before": WardenLabel.HISTORICAL, "superseded_undated": WardenLabel.HISTORICAL},
+        ),
+        # Knowledge time: only beliefs already withdrawn at the cutoff are former beliefs.
+        (
+            "what did we believe as of 2025-03-01 about the plan",
+            {"current": None, "withdrawn_after": None, "withdrawn_before": WardenLabel.HISTORICAL},
+        ),
+    ],
+)
+async def test_explicit_cutoff_labels_withdrawn_beliefs_historical(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, gate, query, expected,
+):
+    monkeypatch.setattr(temporal, "temporal_now", lambda: datetime(2026, 6, 20, tzinfo=timezone.utc))
+    stub_graphiti_client.search_scored_results = [
+        (uuid, f"plan {uuid}", 0.9 - i / 100) for i, uuid in enumerate(_WITHDRAWN_BELIEFS)
+    ]
+    stub_memory_graph_adapter.candidate_metadata = [
+        {
+            "uuid": uuid, "name": f"plan {uuid}", "content": f"the plan is {uuid}", "scope": "PERSISTENT",
+            "freshness": "ACTIVE", "type": "SEMANTIC", "namespace": "team", **stamps,
+        }
+        for uuid, stamps in _WITHDRAWN_BELIEFS.items()
+    ]
+    stub_memory_graph_adapter.candidate_provenance_rows = [
+        {"uuid": uuid, "evidence_node_kinds": ["user"]} for uuid in _WITHDRAWN_BELIEFS
+    ]
+    service = RecallService(
+        graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(), read_only=True,
+    )
+    result = await service.recall(query, namespace="team", tuning=RetrievalTuningConfig(enable_warden_gate=gate))
+    labels = {row.uuid: row.warden_label for row in result.results}
+    assert labels == expected
+    assert result.results[0].uuid == "current"
+    assert not any(row.is_scalar_authority for row in result.results if row.warden_label is WardenLabel.HISTORICAL)
