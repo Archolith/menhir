@@ -162,7 +162,7 @@ async def test_pending_scope_is_rechecked_after_each_status_read(
     }
     refreshed = {
         **row, "processing_state": state, "resolved_episode_uuid": "resolved",
-        "linked_entity_uuids": ["inline"],
+        "_episode_recall_visible": True, "linked_entity_uuids": ["inline"],
     }
     if updated is _MISSING_OWNER:
         refreshed.pop(EPISODE_RECALL_NAMESPACE_FIELD)

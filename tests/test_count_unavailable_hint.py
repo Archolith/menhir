@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from menhir.domain.count_anchor_hint import count_unavailable_hint
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 from menhir.domain.recall import RecallResult
 from menhir.services.recall_service import RecallService
@@ -223,7 +224,11 @@ async def test_count_question_answered_only_by_pending_memories_gets_note(
 
     class StubIngestService:
         async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
+            # The status read, not the discovery row, supplies fresh eligibility.
+            return {
+                **stub_memory_graph_adapter.pending_episode_rows[episode_uuid],
+                EPISODE_RECALL_VISIBLE_FIELD: True,
+            }
 
     svc = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
                         scoring_service=ScoringService(), ingest_service=StubIngestService(),

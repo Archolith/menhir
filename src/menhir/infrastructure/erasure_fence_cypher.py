@@ -43,6 +43,30 @@ def fence_idle_match_cypher(var: str, *, fence_var: str = "_ef") -> str:
     )
 
 
+def episode_erasure_lookup_cypher(var: str) -> str:
+    """Bind only markers and active silo erases for a positively matched episode.
+
+    Use a scalar comparison on the marker rather than a data-dependent pattern
+    map, which can fail when Falkor uses an index. Missing marker/fence stays
+    nullable. Filtering only active fences also fails closed if a silo has
+    both an idle and an active fence row.
+    """
+    return f"""
+OPTIONAL MATCH (_episode_marker:{ERASURE_MARKER_LABEL})
+WHERE _episode_marker.subject_uuid = {var}.uuid
+{fence_idle_match_cypher(var, fence_var="_episode_fence")}
+  AND NOT ({fence_idle_cypher("_episode_fence")})
+"""
+
+
+EPISODE_ERASURE_CLEAR = "_episode_marker IS NULL AND _episode_fence IS NULL"
+
+
+def episode_erasure_filter_cypher(var: str) -> str:
+    """Apply erase guards before row projection, ordering or a page limit."""
+    return f"{episode_erasure_lookup_cypher(var)}WITH {var}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}"
+
+
 def fence_idle_cypher(fence_var: str = "_ef") -> str:
     """True when no erase holds the fence matched by :func:`fence_idle_match_cypher`."""
     return f"coalesce(size({fence_var}.erasing_ops), 0) = 0"
