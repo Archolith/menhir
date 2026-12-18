@@ -109,7 +109,8 @@ def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
         memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
         memory.is_superseded_view, memory.is_scalar_authority, memory.warden_label,
         memory.stale_anchor_info, memory.needs_review, memory.review_reason,
-        memory.verifier_evidence, memory.temporal_facts, memory.provenance,
+        # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
+        memory.verifier_evidence, memory.temporal_facts, provenance_label(memory.provenance),
         memory.breakdown.conflict_bonus == 1.0,
     )
 

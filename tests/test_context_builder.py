@@ -805,6 +805,20 @@ def test_context_dedup_keeps_distinct_lifecycle_and_warning_annotations():
     assert len(_deduplicate([punctuation, replace(punctuation, uuid="other", content="!!!")])) == 2
 
 
+def test_context_dedup_ignores_provenance_details_that_are_not_shown():
+    def said(uuid: str, said_by: str, first_seen: str) -> object:
+        return replace(
+            _mem(uuid, "Task", "Submit report by Friday", 0.9),
+            provenance={"said_by": said_by, "sources": ["chat"], "first_seen_at": first_seen,
+                        "turn_evidence_ids": [f"turn-{uuid}"]},
+        )
+
+    copies = [said("a", "agent", "2024-06-01"), said("b", "agent", "2024-06-02"), said("c", "agent", "2024-06-03")]
+    assert [m.uuid for m in _deduplicate(copies)] == ["a"]
+    # A different visible label still keeps both rows.
+    assert [m.uuid for m in _deduplicate([copies[0], said("d", "mixed", "2024-06-01")])] == ["a", "d"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_tokens", [0, 99, 10001, True])
 async def test_public_mcp_budget_is_validated_before_backend(max_tokens):
