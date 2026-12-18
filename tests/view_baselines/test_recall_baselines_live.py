@@ -21,12 +21,9 @@ compared. Nothing is sorted to hide a tie.
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import dataclasses
 import datetime as datetime_module
-import gzip
-import hashlib
 import json
 import os
 import re
@@ -50,7 +47,7 @@ from tests.e2e._harness.providers import (
     local_provider_environment,
 )
 from tests.view_baselines import corpus
-from tests.view_baselines.golden import GOLDEN_DIR, UPDATE_ENV, assert_matches_golden, dump
+from tests.view_baselines.golden import GOLDEN_DIR, UPDATE_ENV, assert_matches_golden
 from tests.view_baselines.graph_fixture import export_graph, load_graph, read_graph, write_graph
 from tests.view_baselines.normalize import _UUID_RE, normalize
 from tests.view_baselines.test_stored_view_baselines_live import populate
@@ -318,40 +315,6 @@ def _graph_keep(data: dict[str, Any]) -> list[str]:
     return sorted(set(_UUID_RE.findall(json.dumps(data))) | set(KEEP))
 
 
-def _emit_c22_measurement(payload: dict[str, Any]) -> None:
-    """Temporary C22 capture: only the hosted, fixed synthetic graph and only a mismatch."""
-    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get(UPDATE_ENV) == "1":
-        return
-    baseline_path = GOLDEN_DIR / "recall_results.json"
-    if not baseline_path.exists():
-        return
-    baseline_bytes = baseline_path.read_bytes()
-    actual_bytes = dump(payload).encode("utf-8")
-    if actual_bytes == baseline_bytes:
-        return
-
-    def non_context_digest(value: dict[str, Any]) -> str:
-        outside = {**value, "queries": [
-            {key: item for key, item in query.items() if key != "context"}
-            for query in value["queries"]
-        ]}
-        return hashlib.sha256(dump(outside).encode("utf-8")).hexdigest()
-
-    # Normal pytest failure output clips the JSON diff; numbered short lines can be
-    # parsed from the failed job log, and the hash detects any omitted or altered line.
-    encoded = base64.b64encode(gzip.compress(actual_bytes, mtime=0)).decode("ascii")
-    pieces = [encoded[start:start + 512] for start in range(0, len(encoded), 512)]
-    print(
-        f"C22_MEASURE_V1 chunks={len(pieces)} bytes={len(actual_bytes)} "
-        f"sha256={hashlib.sha256(actual_bytes).hexdigest()} "
-        f"baseline_sha256={hashlib.sha256(baseline_bytes).hexdigest()} "
-        f"context_stripped_expected={non_context_digest(json.loads(baseline_bytes))} "
-        f"context_stripped_actual={non_context_digest(payload)}"
-    )
-    for number, piece in enumerate(pieces):
-        print(f"C22_MEASURE_PART {number:04d} {piece}")
-
-
 def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     from menhir.core.bootstrap import prepare_memory_runtime
 
@@ -398,9 +361,7 @@ def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     assert not any(verdicts.values()), verdicts
     after = export_graph(test_neo4j_repo)
     assert after == data, "recall mutated the fixed graph:\n" + "\n".join(_graph_changes(data, after))
-    payload = {"frozen_now": FROZEN_NOW.isoformat(), "queries": norm(first)}
-    _emit_c22_measurement(payload)
-    assert_matches_golden("recall_results", payload)
+    assert_matches_golden("recall_results", {"frozen_now": FROZEN_NOW.isoformat(), "queries": norm(first)})
 
 
 @pytest.mark.skipif(not os.environ.get("MENHIR_A0_RERANK_MODEL_DIR"),
