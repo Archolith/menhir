@@ -82,4 +82,4 @@ prompts are skipped before any remote request.
 - Provider-local README (install, configuration, privacy, validation).
 - `docs/post-install.md` (link to supported optional integration).
 - `.agent/architecture.md` (new external adapter surface).
-- `CHANGELOG.md` (new feature).
+- A `changelog.d/` fragment (new feature).

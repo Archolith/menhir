@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -43,6 +43,9 @@ DEFAULT_NAMESPACE = "default"
 #: ($namespace, $ns, $namespaces, $group_id, $group_ids, $ns_stamped, $namespace_norm); a builder
 #: that let callers choose would have made it eight.
 _TENANT_PARAM = "tenant_namespaces"
+
+#: Internal ownership evidence on a processing-status snapshot, not a public status field.
+EPISODE_RECALL_NAMESPACE_FIELD = "_episode_recall_namespace"
 
 # Mirrors graphiti_core.helpers.validate_group_id's character rule exactly. A namespace
 # that fails this becomes an invalid group_id and graphiti rejects it -- but only deep in
@@ -169,6 +172,64 @@ def namespace_spellings(namespace: str | None) -> list[str] | None:
     if namespace in (DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID):
         return [DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID]
     return [namespace]
+
+
+class TurnEvidenceKeyFormat(Enum):
+    """A historical key-format cohort established by the caller, not inferred here."""
+
+    PRE_NAMESPACE_SCOPING = "pre-namespace-scoping"
+    NAMESPACE_SCOPED = "namespace-scoped"
+
+
+class TurnEvidenceSeedUnavailable(Enum):
+    """Why no historical namespace seed candidates can be provided."""
+
+    UNVERIFIED = "unverified"
+    UNSUPPORTED = "unsupported"
+
+
+# Frozen seed strings for the scoped identity format, not live scope/stamp bindings.
+_TURN_EVIDENCE_DEFAULT_SEEDS = frozenset(("", "default"))
+
+
+def turn_evidence_historical_namespace_seeds(
+    *,
+    key_format: TurnEvidenceKeyFormat | None,
+    verified_logical_namespace: str | None,
+    repository_namespace: str | None,
+    repository_namespace_verified: bool,
+) -> frozenset[str] | TurnEvidenceSeedUnavailable:
+    """Return unordered namespace seed candidates for the scoped TurnEvidence format.
+
+    The caller supplies trusted evidence of the format, concrete logical silo
+    and original repository argument. A verified null argument means an omitted
+    or explicitly null namespace; an unverified argument is never an omission.
+    A null logical silo provides no concrete scope. This slice only accepts
+    plain strings for exact ordinary named silos and the documented default
+    seeds; it does not coerce values or call comparison methods on text wrappers.
+    No candidate identifies a row, implies a lookup order or sets a write seed.
+    """
+    if (
+        key_format is None or verified_logical_namespace is None
+        or repository_namespace_verified is not True
+    ):
+        return TurnEvidenceSeedUnavailable.UNVERIFIED
+    if (
+        key_format is not TurnEvidenceKeyFormat.NAMESPACE_SCOPED
+        or type(verified_logical_namespace) is not str
+    ):
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if repository_namespace is not None and type(repository_namespace) is not str:
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if verified_logical_namespace == DEFAULT_NAMESPACE:
+        if repository_namespace is None or repository_namespace in _TURN_EVIDENCE_DEFAULT_SEEDS:
+            return _TURN_EVIDENCE_DEFAULT_SEEDS
+    elif (
+        repository_namespace == verified_logical_namespace
+        and _GROUP_ID_SAFE_PATTERN.fullmatch(verified_logical_namespace)
+    ):
+        return frozenset((verified_logical_namespace,))
+    return TurnEvidenceSeedUnavailable.UNSUPPORTED
 
 
 #: Watermark key for :TurnEvidence stored with no namespace (pre-#170 writes). Contains NUL, so

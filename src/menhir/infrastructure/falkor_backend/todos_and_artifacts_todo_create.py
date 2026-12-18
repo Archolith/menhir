@@ -159,7 +159,7 @@ class FalkorTodoCreateMixin:
                 "code_ref": code_ref,
                 "priority": prio,
                 "source": source,
-                "namespace": ns,
+                "namespace": stamped_namespace(ns),
                 "due_date": due_date,
                 "now": now,
             },

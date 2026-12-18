@@ -24,6 +24,7 @@ from menhir.core.backend_impl import (
     _push_client_warning,
     drain_client_warnings,
 )
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.domain.session import new_session
 from menhir.mcp import service_access
@@ -588,6 +589,25 @@ class TestBackendRoundTrip:
         bc, ctx = backend_client_like_uvicorn
         result = await bc.fetch_episode_processing("ep-000")
         assert result is None
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("with_source_status", [False, True])
+    async def test_episode_processing_transport_preserves_display_without_internal_owner(
+        self, backend_client_like_uvicorn, with_source_status,
+    ):
+        bc, ctx = backend_client_like_uvicorn
+        status = {"uuid": "ep-status", "processing_state": "PENDING", "namespace": "default"}
+        snapshot = {**status, EPISODE_RECALL_NAMESPACE_FIELD: ""}
+        if with_source_status:
+            snapshot.update(
+                source_search_eligible=False, source_embedding_size=None, source_embedding_model=None,
+            )
+            status["source_search_status"] = "UNAVAILABLE"
+        ctx.built.graph_adapter.fetch_episode_processing.return_value = snapshot
+
+        assert await bc.fetch_episode_processing("ep-status") == status
+        assert EPISODE_RECALL_NAMESPACE_FIELD in snapshot
 
     @pytest.mark.unit
     @pytest.mark.asyncio

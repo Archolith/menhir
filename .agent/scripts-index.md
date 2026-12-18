@@ -43,6 +43,7 @@ Do not add a `_` script to answer a question one of the durable instruments alre
 | a batch of episodes is stuck FAILED, fix has landed | `retry_failed_episodes.py` | menhir |
 | does typed-scalar extraction ever propose value V? | `probe_scalar_extraction.py` | menhir |
 | would a different gate/fold flag change the committed Views? | `replay_gate_flags.py`, `replay_fold_flags.py` | menhir |
+| do the published Python SDK and pinned Bench client serialize omitted and explicit namespaces as recorded? | [probe_namespace_client_artifacts.py](../scripts/probe_namespace_client_artifacts.py) using local artifacts and mock HTTP | menhir |
 
 ## menhir/scripts
 
@@ -62,6 +63,7 @@ scripts are indexed in the private `Archolith/menhir-deploy` repository.
 | `.github/workflows/publish-pypi.yml` | Tag-triggered release: test gate, PyPI, release image, image version tag, GitHub release; finished stages are skipped on a re-run |
 | `deploy/release_pipeline.py` | Release decisions for `publish-pypi.yml`: derives inputs from the tag, detects finished stages, tags the image with the exact manifest bytes |
 | `bump.py` | Prepares a release PR: `version` or `fork` updates every file that states the version or pin, all or nothing, then checks `uv.lock` |
+| `changelog_fold.py` | Folds `changelog.d/` and `.agent/changelog.d/` fragments verbatim into the changelogs (`--check` validates only) |
 | `run_mcp_gateway.py` | stdio launcher for the MCP server |
 | `conflict_group_signal_survey.py` | read-only survey of existing conflict groups: member scope, shared episodes/anchors, stored-vector cosine, optional RRF (`--rrf`); plan `menhir-conflict-detection-signal-2026-08-09` |
 | `build_conflict_fixture.py` | re-embeds the names in `tests/fixtures/conflict_pairs.json` and rewrites their cosines and embedder stamp; review the diff, a moved cosine can move the floor; plan `menhir-conflict-similarity-floor-plan-2026-11-05` |
