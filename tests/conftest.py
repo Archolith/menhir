@@ -599,7 +599,7 @@ class StubMemoryGraphAdapter:
         return {"contributors": rows[offset:offset + limit], "total": len(rows),
                 "next_offset": None}
 
-    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8):
+    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8, namespace=None):
         rows = [{
             "assertion_id": assertion_id,
             "relation": (relations or {}).get(assertion_id, "CONTRIBUTOR"),
@@ -608,7 +608,7 @@ class StubMemoryGraphAdapter:
             "episode_uuid": "ep-current",
         } for assertion_id in assertion_ids[:limit]]
         return {"contributors": rows, "total": len(assertion_ids),
-                "next_offset": len(rows) if len(rows) < len(assertion_ids) else None}
+                "truncated": len(rows) < len(assertion_ids), "next_offset": None}
 
     def flag_memory(self, node_uuid: str) -> bool:
         self.flagged_nodes.append(node_uuid)

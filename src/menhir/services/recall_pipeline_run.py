@@ -845,10 +845,10 @@ async def _run_recall(
                 try:
                     return await asyncio.to_thread(
                         service.graph_adapter.fetch_assertion_contributors,
-                        assertion_ids=assertion_ids, relations=relations, limit=8)
+                        assertion_ids=assertion_ids, relations=relations, limit=8, namespace=scalar_scope)
                 except Exception:
                     logger.exception("structured assertion provenance unavailable; returning head only")
-                    return {"contributors": [], "total": len(assertion_ids), "next_offset": None}
+                    return {"contributors": [], "total": None, "truncated": True, "next_offset": None}
 
             async def _view_contributor_payload(view_uuid: str) -> dict[str, Any]:
                 try:
@@ -999,10 +999,8 @@ async def _run_recall(
                                 valid_at=st.valid_at, view_uuid=None,
                                 has_foundation=a_founded,
                                 contributors=_authority_contributors(contributor_payload),
-                                contributors_total=int(contributor_payload.get("total", 0)),
-                                contributors_truncated=(
-                                    contributor_payload.get("next_offset") is not None),
-                                next_offset=contributor_payload.get("next_offset"),
+                                contributors_total=contributor_payload.get("total"),
+                                contributors_truncated=bool(contributor_payload.get("truncated")),
                             ))
                             _authority_audit.audit(
                                 "authority_annotation", "leads" if a_leads else "advisory",
@@ -1089,10 +1087,8 @@ async def _run_recall(
                                     valid_at=exp.valid_at, view_uuid=None,
                                     has_foundation=e_founded,
                                     contributors=_authority_contributors(contributor_payload),
-                                    contributors_total=int(contributor_payload.get("total", 0)),
-                                    contributors_truncated=(
-                                        contributor_payload.get("next_offset") is not None),
-                                    next_offset=contributor_payload.get("next_offset"),
+                                    contributors_total=contributor_payload.get("total"),
+                                    contributors_truncated=bool(contributor_payload.get("truncated")),
                                     newer_approximate=_listed_approximate(
                                         expiry_stale_by, _approx_by_id),
                                 ))

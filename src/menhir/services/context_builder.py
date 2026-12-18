@@ -471,7 +471,7 @@ class ContextBuilderService:
                     )
             if verdict.kind == "history":
                 _history_n = (
-                    verdict.contributors_total if verdict.contributors_total > 0
+                    verdict.contributors_total if (verdict.contributors_total or 0) > 0
                     else len(verdict.contributors)
                 )
                 heading = (
@@ -508,12 +508,18 @@ class ContextBuilderService:
             if (
                 verdict.contributors_truncated
                 and not verdict.contributors
-                and verdict.contributors_total > 0
+                and (verdict.contributors_total or 0) > 0
                 and verdict.view_uuid
             ):
                 authority_lines.append(
                     f"  - built from {verdict.contributors_total} items; "
                     f"drill down: get_scalar_view_items(view_uuid={verdict.view_uuid})"
+                )
+            elif verdict.contributors_truncated and verdict.kind in {"as_of", "expired"}:
+                total = verdict.contributors_total
+                authority_lines.append(
+                    "  - provenance truncated: "
+                    + ("verified total unavailable" if total is None else f"{total} verified total")
                 )
             elif verdict.contributors_truncated:
                 authority_lines.append(

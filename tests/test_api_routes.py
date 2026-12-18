@@ -264,6 +264,22 @@ class TestRecall:
         assert data["authority_layer"][0]["status"] == "leads"
         assert data["authority_layer"][0]["value"] == 37
 
+    def test_synthetic_authority_unavailable_total_remains_null(self, client, fake_backend):
+        fake_backend.recall.return_value["authority_layer"] = [{
+            "kind": "as_of", "status": "advisory", "subject_uuid": "ent-self",
+            "attribute": "owned", "scope": "", "value_kind": "count", "unit": "",
+            "value": 37, "has_foundation": True, "contributors": [], "contributors_total": None,
+            "contributors_truncated": True, "next_offset": None,
+        }]
+
+        response = client.post("/api/recall", json={"query": "how many at the time"})
+
+        assert response.status_code == 200
+        verdict = response.json()["authority_layer"][0]
+        assert verdict["contributors_total"] is None
+        assert verdict["contributors_truncated"] and "next_offset" not in verdict
+        assert "view_uuid" not in verdict
+
     def test_scalar_authority_contributor_expansion(self, client):
         response = client.get(
             "/api/scalar-authority/view-37/contributors",

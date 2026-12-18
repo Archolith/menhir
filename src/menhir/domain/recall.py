@@ -268,7 +268,7 @@ class ScalarAuthorityVerdict:
     view_uuid: str | None
     has_foundation: bool
     contributors: tuple[ScalarAuthorityContributor, ...] = ()
-    contributors_total: int = 0
+    contributors_total: int | None = 0  # None: the exact verified total is unavailable.
     contributors_truncated: bool = False
     next_offset: int | None = None
     # The View's scalar_basis ("counted" for a counting-lane View), on current verdicts.

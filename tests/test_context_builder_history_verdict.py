@@ -77,3 +77,16 @@ async def test_current_verdict_heading_unchanged() -> None:
         "[Scalar authority: LEADS] postcard_count = 37 "
         "(current, valid 2023-11-30T00:00:00+00:00)"
     ) in text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("total", "message"), [(None, "verified total unavailable"), (2, "2 verified total")])
+async def test_synthetic_verdict_shows_verified_rows_without_a_fake_continue_cursor(total, message) -> None:
+    text = await _context(_verdict(
+        kind="as_of", value=1, view_uuid=None, contributors=(_contributor(1),),
+        contributors_total=total, contributors_truncated=True, next_offset=None,
+    ))
+    assert "HISTORY_ENTRY: 1 postcards" in text
+    assert f"provenance truncated: {message}" in text
+    assert "continue at offset" not in text
