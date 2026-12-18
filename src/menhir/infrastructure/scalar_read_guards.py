@@ -59,13 +59,13 @@ def scalar_view_visible(variable: str) -> str:
     )
 
 
-def scalar_episode_visible(variable: str) -> str:
+def scalar_episode_visible(variable: str, *, include_retired: bool = False) -> str:
     """Admitted source episodes may be Graphiti episodes or Menhir queue rows."""
+    retired = "" if include_retired else f" AND NOT {stored_memory_retired_cypher(variable)}"
     return (
         f"({scalar_row_visible(variable)} "
         f"AND coalesce({variable}.scope, 'PERSISTENT') <> 'CANDIDATE' "
-        f"AND coalesce({variable}.freshness, 'ACTIVE') <> 'GONE' "
-        f"AND NOT {stored_memory_retired_cypher(variable)})"
+        f"AND coalesce({variable}.freshness, 'ACTIVE') <> 'GONE'{retired})"
     )
 
 
@@ -131,7 +131,11 @@ def scalar_source_lookup(dialect: CypherDialect) -> str:
 
 
 def scalar_view_sources_check(variable: str) -> str:
-    """Count known-withheld receipt endpoints without dropping the direct inspection row."""
+    """Count known-withheld receipt endpoints without dropping the direct inspection row.
+
+    A retired source does not count here: retiring one of several sources must not switch off
+    the whole View, and the recall visibility rule already retires a View whose sources all are.
+    """
     return f"""
         CALL {{
             WITH {variable}
@@ -140,7 +144,7 @@ def scalar_view_sources_check(variable: str) -> str:
             WHERE _r6_source_marker.subject_uuid =
                 CASE WHEN src:TurnEvidence THEN src.turn_id ELSE src.uuid END
             RETURN count(CASE WHEN _r6_source_marker IS NOT NULL
-                              OR (src:Episodic AND NOT {scalar_episode_visible("src")})
+                              OR (src:Episodic AND NOT {scalar_episode_visible("src", include_retired=True)})
                               OR (src:TurnEvidence AND NOT {scalar_row_visible("src")})
                               THEN 1 END) AS withheld_view_sources
         }}
