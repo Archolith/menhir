@@ -60,24 +60,40 @@ def test_provenance_query_preserves_positive_owner_and_lifecycle_contract(reader
     q = store.query
     assert store.params["tenant_namespaces"] == ["project"]
     assert store.params["default_silo_spellings"] == ["default", ""]
-    for v in ("n", "epi", "t", "ev"):
-        key = "turn_id" if v == "t" else "uuid"
-        assert f"subject_uuid: {v}.{key}" in q
+    assert "subject_uuid: n.uuid" in q
     for v in ("n", "epi", "q", "t", "ev"):
         assert f"{v}.rederive_pending" in q
     for v in ("epi", "q", "t", "ev"):
         assert f"AND NOT coalesce({v}.memory_retired, false)" in q
-    # Falkor must not evaluate a correlated property-map key against the absent
-    # optional receipt node. Its UUID is available as a nullable scalar binding.
-    assert "WITH n, epi, q.uuid AS receipt_uuid" in q
-    assert "OPTIONAL MATCH (_receipt_marker:ErasureMarker)" in q
-    assert "_receipt_marker.subject_uuid = receipt_uuid" in q
-    assert "subject_uuid: q.uuid" not in q
     assert "t.namespace IN $default_silo_spellings" in q
     assert "ev.artifact_id = n.artifact_id" in q
     assert "WHEN receipt_inactive OR _receipt_marker IS NOT NULL THEN null" in q
-    assert "OR _turn_marker IS NOT NULL" in q
+    assert "WHEN (episode_projected OR projection_turn_id IS NOT NULL)" in q
+    assert "AND (turn_missing OR _turn_marker IS NOT NULL" in q
+    assert "ELSE episode_source" in q
+    assert "WHEN _evidence_marker IS NULL THEN evidence_kind END" in q
     assert "AS evidence_node_kinds" in q and "AS episode_sources" in q
+
+
+@pytest.mark.parametrize("reader", [PendingReadMixin, ReadsProvenanceMixin])
+def test_optional_provenance_marker_joins_use_projected_scalar_keys(reader):
+    store = _Recorder()
+    backend = SimpleNamespace(_store=store)
+    reader.fetch_candidate_provenance(backend, ["alpha"], namespace="project")
+    q = store.query
+    # Across WITH, a missing record becomes a nullable scalar used by the marker join.
+    for node_key, scalar, marker in (
+        ("epi.uuid", "episode_uuid", "_epi_marker"),
+        ("q.uuid", "receipt_uuid", "_receipt_marker"),
+        ("t.turn_id", "turn_marker_id", "_turn_marker"),
+        ("ev.uuid", "evidence_uuid", "_evidence_marker"),
+    ):
+        join = f"OPTIONAL MATCH ({marker}:ErasureMarker) WHERE {marker}.subject_uuid = {scalar}"
+        assert q.index(f"{node_key} AS {scalar}") < q.index(join)
+        assert f"subject_uuid: {node_key}" not in q
+    assert "CASE WHEN _epi_marker IS NULL THEN episode_uuid END AS episode_uuid" in q
+    assert "q.resolved_episode_uuid = episode_uuid" in q
+    assert "t.turn_id = projection_turn_id" in q
 
 
 @pytest.mark.asyncio
