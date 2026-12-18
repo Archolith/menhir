@@ -133,6 +133,7 @@ def test_timeline_anchor_uses_same_predicates() -> None:
     assert PREFILTER in query
     assert TENANT_SCOPE.format(v="n") in query
     assert "n.uuid = target_uuid" in query
+    assert "retired_twins" in query
 
 
 def test_timeline_anchor_resolves_receipt_only_through_a_visible_scoped_queue_node() -> None:
@@ -184,6 +185,33 @@ def test_resolve_timeline_subject_predicates() -> None:
     assert "NOT coalesce(n.is_view, false)" in query
     assert "n.uuid = $subject" in query
     assert "LIMIT $limit" in query
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_timeline_renderers_fence_callbacks_before_materializing_rows(native: bool) -> None:
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    store = _RecordingRepository()
+    backend = FalkorBackend(store) if native else Neo4jBackend(store)
+    backend.resolve_timeline_subject(subject="test subject", namespace="test")
+    backend.timeline_page(namespace="test", subject_uuid="s", limit=3)
+    backend.timeline_anchor(uuid="a", namespace="test", subject_uuid="s")
+    backend.timeline_facts(episode_uuids=["episode"], namespace="test")
+
+    assert len(store.calls) == 4
+    subject, page, anchor, facts = (q for q, _params in store.calls)
+    assert "n.uuid AS _timeline_id" in subject and "EvidenceNamespaceFence" in subject
+    for query in (page, anchor):
+        assert "s.uuid AS _timeline_id" in query and "n.uuid AS _timeline_id" in query
+        assert "$tenant_namespaces IS NULL OR" in query
+        assert query.index("q.uuid AS _timeline_id") < query.index("AS retired_twins")
+        assert query.index("AS retired_twins") < query.index("n.content AS content")
+    assert "a.uuid AS _timeline_id" in anchor
+    assert "ep.uuid AS _timeline_id" in facts
+    assert facts.index("q.uuid AS _timeline_id") < facts.index("fact: r.fact")
+    if native:
+        assert all("EXISTS {" not in query for query in (subject, page, anchor, facts))
 
 
 # ---------------------------------------------------------------------------
@@ -577,6 +605,21 @@ async def test_at_direction_before_single_side() -> None:
     assert [e.uuid for e in result.entries] == ["ep-3", "ep-4"]
     assert result.next_cursor is not None
     assert result.prev_cursor is not None  # more rows exist before the page
+
+
+@pytest.mark.asyncio
+async def test_window_cursor_is_a_seek_key_even_when_bookmark_row_disappears() -> None:
+    bookmark = _row("ep-1", "2026-01-01")
+    later = _row("ep-2", "2026-01-02")
+    first = await _svc(_StubAdapter([bookmark, later])).recall_timeline(
+        namespace="ns", window_from="2026-01-01", limit=1,
+    )
+    assert first.next_cursor is not None
+    continuation = await _svc(_StubAdapter([later])).recall_timeline(
+        namespace="ns", cursor=first.next_cursor, limit=1,
+    )
+    assert [entry.uuid for entry in continuation.entries] == ["ep-2"]
+    assert continuation.next_cursor is None
 
 
 @pytest.mark.asyncio
@@ -1393,11 +1436,15 @@ def test_timeline_hides_episodes_whose_memory_receipt_is_gone() -> None:
         else:
             repository.timeline_anchor(uuid="ep-1", namespace="tenant-a")
         query, _params = neo4j.calls[0]
-        assert "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND" in query
+        assert "MATCH (q:Episodic)" in query
+        assert "q.resolved_episode_uuid = n.uuid" in query
+        assert "q.valid_at IS NULL" in query
+        assert "_timeline_marker.subject_uuid = _timeline_id" in query
+        assert "q.uuid AS _timeline_id" in query
+        assert query.index("q.uuid AS _timeline_id") < query.index("AS retired_twins")
 
 
 def test_timeline_hides_evidence_projection_episodes() -> None:
-    from menhir.domain.recall_visibility import default_recall_visibility_cypher
     from menhir.domain.structural_memory import non_structural_memory_cypher
 
     # ADR 0001: an evidence projection gets its own Graphiti episode (same content as the real
@@ -1410,12 +1457,5 @@ def test_timeline_hides_evidence_projection_episodes() -> None:
         else:
             repository.timeline_anchor(uuid="ep-1", namespace="tenant-a")
         query, _params = neo4j.calls[0]
-        twin = (
-            "EXISTS { MATCH (q:Episodic) WHERE q.resolved_episode_uuid = n.uuid AND "
-            + default_recall_visibility_cypher("q", include_retired=True, native=False)
-            + " AND "
-            + non_structural_memory_cypher("q")
-            + " }"
-        )
-        assert twin in query
+        assert non_structural_memory_cypher("q") in query
         assert "NOT coalesce(q.is_evidence_projection, false)" in non_structural_memory_cypher("q")

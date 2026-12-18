@@ -317,16 +317,28 @@ class ReadsProvenanceMixin:
             same_memory_scope_params,
             tenant_scope_cypher,
             tenant_scope_params,
+            verified_memory_scope_cypher,
         )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_eligible_twins_cypher,
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         safe_uuids = [u for u in episode_uuids if u][:50]
         if not safe_uuids:
             return {}
         query = f"""
             UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
+            MATCH (ep:Episodic {{uuid: episode_uuid}})
+            WHERE ep.valid_at IS NOT NULL AND coalesce(ep.processing_state, '') <> 'FAILED'
+              AND {verified_memory_scope_cypher("ep")}
+              AND {timeline_node_visible_cypher("ep")}
+            {timeline_read_fence_cypher("ep", "ep, episode_uuid")}
+            {timeline_eligible_twins_cypher(self.dialect, episode="ep", carrying="ep, episode_uuid")}
+            WITH DISTINCT ep, episode_uuid
+            MATCH (ep)-[:MENTIONS]->(:Entity)-[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
               AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}

@@ -15,23 +15,32 @@ from typing import Any
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     TenancyScheme,
-    memory_scope_projection_cypher,
     namespace_spellings,
-    projected_memory_scope,
+    same_memory_scope_cypher,
+    same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
     tenant_scope_prefilter_cypher,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.timeline import timeline_instant
 from menhir.domain.verbatim_skip_status import effective_state_cypher
+from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.memory_queries import (
     STALE_PENDING_CONFLICT_SECONDS,
     admission_provenance_state,
+)
+from menhir.infrastructure.timeline_read_guards import (
+    timeline_anchor_prefix_cypher,
+    timeline_page_admission_cypher,
+    timeline_return_cypher,
+    timeline_subject_where_cypher,
 )
 
 # Timeline cursor keys are normalized with encode_instant (_canonical_timeline_instant).
@@ -48,15 +57,6 @@ def _episode_retired(variable: str) -> str:
     return memory_retired_cypher(
         variable, protection_checked_by_caller=True, native=True, mentioning_episodes="[]"
     )
-
-
-_TIMELINE_RETURN = (
-    "n.uuid AS uuid, toString(n.valid_at) AS valid_at, toString(n.created_at) AS created_at, "
-    "n.content AS content, n.session_id AS session_id, n.source AS source, "
-    f"{memory_scope_projection_cypher('n')}, "
-    f"({_episode_retired('n')} OR any(rq IN qs WHERE {_episode_retired('rq')})) "
-    "AS memory_retired"
-)
 
 
 def _canonical_instant(value: Any) -> str | None:
@@ -128,23 +128,14 @@ def _timeline_episode_where(*, namespace: str | None, params: dict[str, Any]) ->
         "coalesce(n.processing_state, '') <> 'FAILED'",
         non_structural_memory_cypher("n"),
         _episodic_visibility_falkor("n", include_retired=True),
+        entity_not_withheld_cypher("n"),
     ]
     params.update(tenant_scope_params(namespace))
+    params.update(same_memory_scope_params())
     if namespace_spellings(namespace) is not None:
         where.insert(0, tenant_scope_prefilter_cypher("n"))
-    where.append(tenant_scope_cypher("n"))
+    where.append(verified_memory_scope_cypher("n"))
     return where
-
-
-def _timeline_projection_cypher() -> str:
-    """The memory-still-exists check, spelled without an ``EXISTS { MATCH ... }`` subquery."""
-    visibility = _episodic_visibility_falkor("q", include_retired=True)
-    non_structural = non_structural_memory_cypher("q")
-    return (
-        "OPTIONAL MATCH (q:Episodic) "
-        f"WHERE q.resolved_episode_uuid = n.uuid AND {visibility} AND {non_structural} "
-        "WITH n, collect(DISTINCT q) AS qs WHERE size(qs) > 0"
-    )
 
 
 def mark_structure_files_dirty_falkor(
@@ -375,6 +366,10 @@ def timeline_page_falkor(
         "subject_uuid": subject_uuid,
     }
     where = _timeline_episode_where(namespace=namespace, params=params)
+    if subject_uuid:
+        where.extend((
+            non_derived_view_cypher("s"), timeline_subject_where_cypher(FALKOR),
+        ))
     if after is not None:
         where.append(
             "(n.valid_at > $after_valid_at "
@@ -408,8 +403,8 @@ def timeline_page_falkor(
     query = f"""
         MATCH {_timeline_match(subject_uuid)}
         WHERE {" AND ".join(where)}
-        {_timeline_projection_cypher()}
-        RETURN {_TIMELINE_RETURN}
+        {timeline_page_admission_cypher(FALKOR, subject=bool(subject_uuid), retired_cypher=_episode_retired)}
+        RETURN {timeline_return_cypher(_episode_retired)}
         ORDER BY n.valid_at {direction},
                  coalesce(n.created_at, $epoch) {direction},
                  n.uuid {direction}
@@ -438,42 +433,22 @@ def timeline_anchor_falkor(
         "anchor_uuid": uuid,
         "epoch": _EPOCH,
         "subject_uuid": subject_uuid,
-        **tenant_scope_params(namespace),
     }
-    resolve = " AND ".join([
-        "a.uuid = $anchor_uuid",
-        menhir_queue_episode_cypher("a"),
-        "coalesce(a.processing_state, '') <> 'FAILED'",
-        _episodic_visibility_falkor("a", include_retired=True),
-        tenant_scope_cypher("a"),
-    ])
-    resolve_rows = repo.execute(
-        f"""
-        MATCH (a:Episodic)
-        WHERE {resolve}
-        RETURN a.resolved_episode_uuid AS target, {memory_scope_projection_cypher("a")}
-        LIMIT 1
-        """,
-        params=params,
-    )
-    target_uuid = resolve_rows[0].get("target") if resolve_rows else None
-    if target_uuid:
-        # The receipt-to-episode hop must use the receipt's verified scope,
-        # even when the caller can browse all namespaces.
-        namespace = projected_memory_scope(resolve_rows[0])
-        if namespace is None:
-            return None
-    else:
-        target_uuid = uuid
-    params["target_uuid"] = target_uuid
-
     where = _timeline_episode_where(namespace=namespace, params=params)
-    where.append("n.uuid = $target_uuid")
+    if subject_uuid:
+        where.extend((
+            non_derived_view_cypher("s"), timeline_subject_where_cypher(FALKOR),
+        ))
+    where.append("n.uuid = target_uuid")
+    where.append(
+        f"(a.resolved_episode_uuid IS NULL OR {same_memory_scope_cypher('a', 'n', dialect=FALKOR)})"
+    )
     query = f"""
+        {timeline_anchor_prefix_cypher()}
         MATCH {_timeline_match(subject_uuid)}
         WHERE {" AND ".join(where)}
-        {_timeline_projection_cypher()}
-        RETURN {_TIMELINE_RETURN}
+        {timeline_page_admission_cypher(FALKOR, subject=bool(subject_uuid), retired_cypher=_episode_retired)}
+        RETURN {timeline_return_cypher(_episode_retired)}
         LIMIT 1
     """
     rows = repo.execute(query, params=params)
