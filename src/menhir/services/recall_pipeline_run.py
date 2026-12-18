@@ -896,8 +896,12 @@ async def _run_recall(
                         _newer_by_subject[key] = RelatedEvidencePage.from_rows(
                             rows, before=before, limit=_STALE_LEAD_ATTR_LIMIT, value_kind=value_kind,
                         )
-                    except Exception:
-                        logger.exception("stale-lead read failed subject=%r; advisory", subject_uuid)
+                    except Exception as exc:
+                        # Class names and stack frames only: a graph error message can echo data.
+                        logger.error(
+                            "stale-lead read failed subject=%r (%s); advisory",
+                            subject_uuid, type(exc).__name__, exc_info=withheld_exc_info(exc),
+                        )
                         _newer_by_subject[key] = None
                 page = _newer_by_subject[key]
                 if page is None:
