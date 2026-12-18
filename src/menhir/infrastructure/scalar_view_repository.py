@@ -499,7 +499,6 @@ class ScalarViewRepositoryMixin:
             return set()
         if len(observations) > 10:
             raise ValueError("scalar freshness proof expects one observation page")
-        dialect = self._scalar_view_dialect
         # A binding or occurrence family can change after embedding retrieval. Verify
         # exactly the metadata that produced the slot and its effective-time comparison.
         identity_fields = ("assertion_id", "subject_uuid", "attribute", "scope",
@@ -509,29 +508,45 @@ class ScalarViewRepositoryMixin:
         same_options = " AND ".join(
             f"coalesce(a.{key}, '') = coalesce(observed.{key}, '')" for key in optional_fields
         )
-        rows = self._execute(
+        rows = self._read_scalar_freshness_evidence(
             f"""
             UNWIND $observations AS observed
             MATCH (a:TypedAssertion)
-            WHERE a.assertion_id = observed.assertion_id AND a.namespace = $namespace
+            WHERE a.assertion_id = observed.assertion_id
+              AND {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
             WITH observed, collect(DISTINCT a) AS matches
             WHERE size(matches) = 1
             WITH observed, matches[0] AS a
-            WHERE {verified_memory_scope_cypher("a")} AND {scalar_assertion_visible("a")}
+            WHERE {scalar_assertion_visible("a")}
               AND NOT coalesce(a.superseded, false)
               AND a.subject_uuid = observed.subject_uuid AND a.attribute = observed.attribute
               AND a.value_kind = observed.value_kind AND a.operation = observed.operation
               AND toString(a.valid_at) = observed.valid_at AND {same_options}
-            {scalar_assertion_erasure_gate()}
-            {scalar_source_lookup(dialect)}
-            WITH a, turn, episode
-            WHERE turn IS NOT NULL OR episode IS NOT NULL
-            RETURN DISTINCT a.assertion_id AS assertion_id
             """,
-            {"observations": snapshots, "namespace": namespace, **tenant_scope_params(namespace),
-             **same_memory_scope_params()},
+            "RETURN DISTINCT a.assertion_id AS assertion_id",
+            # Verification must use the exact persisted spelling selected by the scalar lane.
+            {"observations": snapshots, "tenant_namespaces": [namespace]},
+            allow_absent_source=False,
         )
         return {str(row["assertion_id"]) for row in rows}
+
+    def _read_scalar_freshness_evidence(
+        self, selection: str, projection: str, params: dict[str, Any], *, allow_absent_source: bool,
+    ) -> list[dict[str, Any]]:
+        """Apply one read boundary and common erasure/source guards to freshness checks."""
+        source = (
+            SCALAR_SOURCE_VERIFIED_OR_ABSENT if allow_absent_source
+            else "(turn IS NOT NULL OR episode IS NOT NULL)"
+        )
+        query = f"""
+            {selection}
+            {scalar_assertion_erasure_gate()}
+            {scalar_source_lookup(self._scalar_view_dialect)}
+            WITH a, turn, episode
+            WHERE {source}
+            {projection}
+            """
+        return self._execute(query, {**params, **same_memory_scope_params()})
 
     def newer_subject_assertions(
         self, *, subject_uuids: list[str], value_kind: str, before: datetime,
@@ -551,7 +566,7 @@ class ScalarViewRepositoryMixin:
             raise ValueError("newer scalar evidence requires a valid effective-time cutoff")
         dialect = self._scalar_view_dialect
         effective = scalar_effective_by_cutoff(dialect, bindings="a", parameter="before")
-        rows = self._execute(
+        rows = self._read_scalar_freshness_evidence(
             f"""
             MATCH (a:TypedAssertion {{value_kind: $vk}})
             WHERE a.subject_uuid IN $us AND {scalar_assertion_visible("a")}
@@ -559,10 +574,8 @@ class ScalarViewRepositoryMixin:
               AND {tenant_scope_cypher("a", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {_PROVENANCE_OPERATION_FILTER}
             {effective}
-            {scalar_assertion_erasure_gate()}
-            {scalar_source_lookup(dialect)}
-            WITH a, turn, episode
-            WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+            """,
+            f"""
             WITH a, ($count_match AND {_RELATED_EVIDENCE_OCCURRENCE}) AS reshape
             WITH a.attribute AS attribute,
                  CASE WHEN reshape THEN a.count_family END AS count_family,
@@ -576,7 +589,8 @@ class ScalarViewRepositoryMixin:
              "before": before.astimezone(timezone.utc).isoformat(),
              "limit": max(1, int(limit)), "include_occurrences": include_occurrences,
              "count_match": count_match and include_occurrences,
-             **tenant_scope_params(namespace), **same_memory_scope_params()},
+             **tenant_scope_params(namespace)},
+            allow_absent_source=True,
         )
         return [dict(r) for r in rows]
 
