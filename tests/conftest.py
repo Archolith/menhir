@@ -579,6 +579,10 @@ class StubMemoryGraphAdapter:
         # default). Tests that exercise the leads path override this attribute with a lambda.
         return False
 
+    def verify_scalar_observation_sources(self, observations, *, namespace):
+        # These fixture observations are ordinary same-silo assertions.
+        return {row["assertion_id"] for row in observations}
+
     def newer_subject_assertions(self, **kwargs) -> list[dict]:
         # Stale-lead demotion is on by default (#168 freeze): no newer related assertion by default.
         return []

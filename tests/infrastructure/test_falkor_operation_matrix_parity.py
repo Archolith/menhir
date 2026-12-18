@@ -185,6 +185,36 @@ def test_synthetic_contributors_filter_before_page_and_bound_total_proof(
 
 
 @pytest.mark.online
+def test_same_slot_freshness_proves_an_ordinary_scoped_event(
+    matrix_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    engine = build_graph_backend(matrix_store).name
+    tag = "r7-same-slot-" + uuid4().hex
+    valid_at = _iso_param(engine, datetime(2020, 6, 1, tzinfo=UTC))
+    ts = _ts_expr(engine, "valid_at")
+    rows = matrix_store.execute(
+        f"""
+        CREATE (:TurnEvidence {{turn_id: $tag + '-turn', namespace: $tag}})
+        CREATE (a:TypedAssertion {{
+            assertion_id: $tag + '-observation', namespace: $tag, subject_uuid: $tag + '-subject',
+            episode_uuid: $tag + '-turn', attribute: 'postcard_count', value_kind: 'count',
+            operation: 'occurrence', valid_at: {ts}
+        }})
+        RETURN a.assertion_id AS assertion_id, a.subject_uuid AS subject_uuid,
+               a.attribute AS attribute, a.value_kind AS value_kind, a.operation AS operation,
+               toString(a.valid_at) AS valid_at
+        """,
+        {"tag": tag, "valid_at": valid_at},
+    )
+    observations = [dict(row) for row in rows]
+    assert ViewRepository(matrix_store).verify_scalar_observation_sources(
+        observations, namespace=tag,
+    ) == {tag + "-observation"}
+
+
+@pytest.mark.online
 def test_scoped_adjacency_accepts_new_correlation_from_writer(matrix_store) -> None:
     """Use the real writer on a normal same-project pair, not a pre-stamped edge fixture."""
     from menhir.infrastructure.correlation_queries import CorrelationRepository

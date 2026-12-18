@@ -9,6 +9,8 @@ the reader), so a reader that ignores everything cannot pass.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from menhir.domain.scalar_history import build_history
@@ -161,9 +163,12 @@ def test_freshness_gate_is_not_demoted_by_a_newer_unknown_operation(op):
     def obs(aid, operation):
         return ObservationTime(aid, SLOT, operation, "2026-08-01T00:00:00Z")
 
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [obs("u1", op)]) == ()
+    cutoff = datetime(2026, 12, 31, tzinfo=timezone.utc)
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [obs("u1", op)], before=cutoff) == ()
     # positive control: a newer same-slot occurrence still demotes, alongside the unknown one.
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [obs("u1", op), obs("o1", "occurrence")]) == ("o1",)
+    assert newer_unfolded_evidence(
+        SLOT, VIEW_AT, [obs("u1", op), obs("o1", "occurrence")], before=cutoff,
+    ) == ("o1",)
 
 
 # ------------------------------------------------------------------------- recall policies

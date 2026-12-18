@@ -537,7 +537,7 @@
       "src/menhir/services/recall_pipeline_core.py": 16,
       "src/menhir/services/recall_pipeline_history.py": 2,
       "src/menhir/services/recall_pipeline_notes.py": 5,
-      "src/menhir/services/recall_pipeline_run.py": 4,
+      "src/menhir/services/recall_pipeline_run.py": 3,
       "src/menhir/services/recall_pipeline_sources.py": 1,
       "src/menhir/services/rerank_oracle.py": 1,
       "src/menhir/services/research_scalar_adapter.py": 1,

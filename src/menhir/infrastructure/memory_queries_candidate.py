@@ -20,6 +20,7 @@ from menhir.infrastructure.erasure_fence_cypher import (
     fence_key_cypher,
     marker_native_match_cypher,
 )
+from menhir.infrastructure.scalar_read_guards import scalar_assertion_visible
 from menhir.infrastructure.vector_indexes import TYPED_ASSERTION_NAME_EMBEDDING
 from menhir.infrastructure.cypher import (
     Cypher,
@@ -76,12 +77,11 @@ class CandidateHydrationMixin(MemoryQueryBase):
         # and labelled downstream; only an unparseable valid_at is dropped (Python post-filter).
         where = [
             "a.name_embedding IS NOT NULL",
-            "NOT coalesce(a.activation_pending, false)",
+            scalar_assertion_visible("a"),
             # A stale-dimension embedding is skipped, not raised on (mirrors search_episode_embeddings);
             # `where` feeds both the scan and the index-candidate post-filter.
             *([] if native else ["size(a.name_embedding) = size($query_vector)"]),
             "NOT coalesce(a.superseded, false)",
-            "NOT coalesce(a.binding_pending, false)",
             "($namespaces IS NULL OR a.namespace IN $namespaces)",
         ]
         # Use the three identities in the assertion erasure inventory, for every path. The
