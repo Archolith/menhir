@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone, timedelta
+from threading import get_ident
 from types import SimpleNamespace
 
 import pytest
@@ -2114,11 +2115,26 @@ async def test_scalar_expiry_verdict_leads_on_user_foundation(
     # G13 slice A: a current-state query on an EXPIRED slot returns the EXPIRY VERDICT (last-known +
     # current UNKNOWN), never the old value as current; it LEADS when the "used to own" was user-founded.
     _setup_expired_slot(stub_graphiti_client, stub_memory_graph_adapter, founded=True)
+    scalar_service = stub_memory_graph_adapter.scalar_state_service()
+    original_expiries = scalar_service.current_expiries
+    loop_thread = get_ident()
+    expiry_reads = []
+
+    def current_expiries(subject_uuid, *, namespace, as_of):
+        expiry_reads.append((get_ident(), subject_uuid, namespace, as_of))
+        return original_expiries(subject_uuid, namespace=namespace, as_of=as_of)
+
+    scalar_service.current_expiries = current_expiries
+    stub_memory_graph_adapter.scalar_state_service = lambda: scalar_service
     svc = _build_recall_service(
         stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
 
     res = await svc.recall("how many rare coins do I own now", namespace="proj")
 
+    [(read_thread, subject_uuid, scope, bound)] = expiry_reads
+    assert read_thread != loop_thread
+    assert (subject_uuid, scope) == ("ent-self", "proj")
+    assert isinstance(bound, datetime) and bound.tzinfo is not None
     verdict = next((r for r in res.results if "EXPIRED" in r.name), None)
     assert verdict is not None
     assert "current owned UNKNOWN" in verdict.name and "37" in verdict.name   # last-known, not current
@@ -2181,8 +2197,14 @@ async def test_scalar_asof_fold_leads_for_as_of_date_query(
         subject_uuid="ent-coins", subject_display="user", attribute="owned", scope="",
         value_kind="count", unit="", value=20, valid_at="2026-02-01T00:00:00+00:00",
         contributor_ids=["a-old"], effective_tier="agent", episode_uuids=[], anchor_value=20)
-    stub_memory_graph_adapter.scalar_state_service = lambda: SimpleNamespace(
-        fold_entity=lambda subj, *, namespace, as_of: FoldResult(states=[st]))
+    loop_thread = get_ident()
+    fold_reads = []
+
+    def fold_entity(subject_uuid, *, namespace, as_of):
+        fold_reads.append((get_ident(), subject_uuid, namespace, as_of))
+        return FoldResult(states=[st])
+
+    stub_memory_graph_adapter.scalar_state_service = lambda: SimpleNamespace(fold_entity=fold_entity)
     stub_memory_graph_adapter.assertions_have_user_foundation = (
         lambda *, assertion_ids, namespace: True
     )
@@ -2191,6 +2213,10 @@ async def test_scalar_asof_fold_leads_for_as_of_date_query(
 
     res = await svc.recall("how many rare coins did I own as of 2026-03-01", namespace="proj")
 
+    [(read_thread, subject_uuid, scope, bound)] = fold_reads
+    assert read_thread != loop_thread
+    assert (subject_uuid, scope) == ("ent-coins", "proj")
+    assert bound.date().isoformat() == "2026-03-01"
     asof = next((r for r in res.results if "as of 2026-03-01" in r.name), None)
     assert asof is not None and "20" in asof.name and asof.is_scalar_authority is True
     assert "current 37" not in {r.name for r in res.results}   # current View not injected
