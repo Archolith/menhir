@@ -1615,8 +1615,11 @@ async def _run_recall(
     guard_status = warden_status if warden_status.configured_guards else None
     if frontier_active and candidate_inputs:
         _t = perf_counter()
+        # Scalar/observation rows added by other lanes are not Entity graph hits.
+        graph_candidate_ids = set(candidate_uuids)
+        provenance_ids = [uuid for uuid in eligible_uuids if uuid in graph_candidate_ids]
         await service._attach_frontier_metadata(
-            eligible_uuids, metadata_by_uuid, warden_status=guard_status,
+            provenance_ids, metadata_by_uuid, warden_status=guard_status,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
         )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)
@@ -1733,12 +1736,17 @@ async def _run_recall(
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
 
-    # The explicit future qualifier also applies when the optional Warden is off.
+    # The explicit future and historical qualifiers also apply when the optional Warden is off.
     scored = [
         replace(row, warden_label=WardenLabel.FUTURE, is_scalar_authority=False)
         if temporal_roles[row.uuid] is TemporalRole.FUTURE else (
             replace(row, warden_label=WardenLabel.HISTORICAL, is_scalar_authority=False)
-            if temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD and row.warden_label is None else row
+            if row.warden_label is None and (
+                temporal_roles[row.uuid] is TemporalRole.EXPIRED_WORLD
+                # An explicit date admits withdrawn beliefs under the historical lens; they
+                # come back as former beliefs, never as plain facts.
+                or (temporal.cutoff is not None and temporal_roles[row.uuid] is TemporalRole.HISTORICAL)
+            ) else row
         )
         for row in scored
     ]

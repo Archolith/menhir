@@ -255,6 +255,7 @@ class RecallAdjacencyMixin:
         from menhir.domain.oracle_combiner import LogSpaceOracleCombiner
         from menhir.domain.oracles import CandidateMemory, QueryContext
         from menhir.domain.temporal_intent import capture_recall_temporal
+        from menhir.domain.temporal_lens import TemporalLens
         from menhir.services.assertion_pipeline import AssertionPipeline
 
         cmems = []
@@ -272,6 +273,11 @@ class RecallAdjacencyMixin:
         temporal = temporal or capture_recall_temporal(query)
         qctx = QueryContext(
             text=query,
+            intent=(
+                TemporalLens.HISTORICAL
+                if temporal.cutoff is not None and tuning is not None and tuning.enable_intent_lens
+                else TemporalLens.CURRENT
+            ),
             namespace=namespace,
             project=query_project,
             files=query_files,
