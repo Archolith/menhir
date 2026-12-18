@@ -1545,8 +1545,11 @@ async def _run_recall(
     guard_status = warden_status if warden_status.configured_guards else None
     if frontier_active and candidate_inputs:
         _t = perf_counter()
+        # Scalar/observation rows added by other lanes are not Entity graph hits.
+        graph_candidate_ids = set(candidate_uuids)
+        provenance_ids = [uuid for uuid in eligible_uuids if uuid in graph_candidate_ids]
         await service._attach_frontier_metadata(
-            eligible_uuids, metadata_by_uuid, warden_status=guard_status,
+            provenance_ids, metadata_by_uuid, warden_status=guard_status,
             include_current_edge_projection=temporal.world_only or temporal.cutoff is None or temporal.cutoff >= temporal.now,
         )
         _t_phases["frontier_metadata"] = int((perf_counter() - _t) * 1000)

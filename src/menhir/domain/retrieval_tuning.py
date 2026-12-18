@@ -312,6 +312,9 @@ class RetrievalTuningConfig:
             raise ValueError(
                 f"facet_weight must be >= 0.0, got {self.facet_weight!r}"
             )
+        # Match Recall Lab's bounded residual input (also rejects NaN and infinities).
+        if not 0.0 <= self.oracle_rank_weight <= 2.0:
+            raise ValueError(f"oracle_rank_weight must be in [0.0, 2.0], got {self.oracle_rank_weight!r}")
         if self.ranking_strategy not in RANKING_STRATEGIES:
             raise ValueError(
                 f"ranking_strategy must be one of {RANKING_STRATEGIES}, got {self.ranking_strategy!r}"
