@@ -1,4 +1,4 @@
-"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1220, #1158).
+"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1216, #1158).
 
 Write a query once and render each construct below through the dialect of the repository that
 runs it (``dialect_for(repo)``). Every renderer here returns an expression or a label list, except
@@ -7,7 +7,7 @@ copier registry); a write stays inside the function the registry names.
 
 Each construct is checked on both engines by ``tests/infrastructure/test_cypher_dialect_live.py``
 (FalkorDB 4.22.1 via FalkorDBLite 0.11.0; Neo4j 5.26). The upstream FalkorDB reports for each gap
-are tracked in #1221.
+are tracked in #1217.
 
 Constructs with a renderer:
 
