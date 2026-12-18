@@ -30,7 +30,12 @@ from enum import Enum
 from typing import Protocol, runtime_checkable
 
 from menhir.domain.belief import QueryIntent
-from menhir.domain.exhaustion import ExhaustionDecision, RetrievalStats, exhaustion_decision
+from menhir.domain.exhaustion import (
+    DEFAULT_EXHAUSTION_ATTENUATION,
+    ExhaustionDecision,
+    RetrievalStats,
+    exhaustion_decision,
+)
 from menhir.domain.oracles import OraclePacket, OraclePolarity, OracleResult, OracleTarget
 from menhir.domain.scope import MemoryScope, scope_conflict
 from menhir.domain.temporal import TemporalRole
@@ -94,7 +99,7 @@ class ExhaustionWarden:
     """Guards against unproductive retrieval loops (session-local exhaustion)."""
 
     name: str = "exhaustion"
-    attenuation: float = 0.4
+    attenuation: float = DEFAULT_EXHAUSTION_ATTENUATION
 
     def evaluate(self, ctx: WardenContext) -> WardenVerdict:
         stats = ctx.retrieval_stats

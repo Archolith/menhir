@@ -52,6 +52,40 @@ def test_warden_chain_keeps_first_label_and_factors_and_does_not_alias() -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first,second",
+    [(WardenLabel.HISTORICAL, WardenLabel.CONFLICT), (WardenLabel.CONFLICT, WardenLabel.HISTORICAL)],
+)
+async def test_assertion_tied_flags_keep_chain_order_and_summarize_only_decisions(first, second) -> None:
+    rules = [
+        _Rule("first", {"sample": WardenVerdict(WardenDecision.FLAG, "first", reason="detail A", label=first)}),
+        _Rule("second", {"sample": WardenVerdict(WardenDecision.FLAG, "second", reason="detail B", label=second)}),
+    ]
+    pipe = AssertionPipeline(LogSpaceOracleCombiner(), executor=OracleExecutor([_Score()]), wardens=rules)
+    out = await pipe.run(QueryContext("sample"), [CandidateMemory("sample", "sample")])
+
+    assert len(out.flagged) == 1
+    assert out.flagged[0].label is first
+    assert out.flagged[0].reason == "first:flag; second:flag"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("contradiction_interrupt", [False, True])
+async def test_assertion_explicit_empty_wardens_keeps_safety_defaults(contradiction_interrupt) -> None:
+    pipe = AssertionPipeline(
+        LogSpaceOracleCombiner(), executor=OracleExecutor([_Score()]), wardens=[],
+        contradiction_interrupt=contradiction_interrupt,
+    )
+    default_summary = "scope:admit; oracle_admission:admit"
+    if contradiction_interrupt:
+        default_summary += "; contradiction:admit"
+    out = await pipe.run(QueryContext("sample"), [CandidateMemory("sample", "sample")])
+
+    assert len(out.admitted) == 1
+    assert out.admitted[0].reason == default_summary
+
+
+@pytest.mark.asyncio
 async def test_assertion_reranks_damped_rows_and_keeps_refusal_slots_and_ties() -> None:
     rules = [
         _Rule("qualify", {"a": WardenVerdict(WardenDecision.FLAG, "qualify", label=WardenLabel.HISTORICAL)}),
