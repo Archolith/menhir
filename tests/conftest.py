@@ -697,7 +697,9 @@ class StubMemoryGraphAdapter:
     ) -> list[dict[str, object]]:
         return self.temporal_fact_rows
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         return self.candidate_provenance_rows
 
     def fetch_result_provenance(self, uuids: list[str], namespace=None) -> list[dict[str, object]]:

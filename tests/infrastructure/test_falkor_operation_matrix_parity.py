@@ -949,6 +949,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                             content_embedding: $v_near, content_embedding_model: 'test-emb',
                             created_at: {ts}}})
         CREATE (a:Entity {{uuid: $ea, name: 'Router', summary: 'edge router',
+                           is_artifact: true, artifact_id: $ea,
                            namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (b:Entity {{uuid: $eb, name: 'Gateway', summary: 'api gateway',
@@ -956,7 +957,7 @@ def test_recall_vectors_facts_provenance_and_receipts_parity(
                            freshness: 'ACTIVE', created_at: {ts}}})
         CREATE (st:Entity {{uuid: $st, name: 'router.py', structure_role: 'file',
                             structure_project: 'net', structure_path: 'src/router.py'}})
-        CREATE (ev:Evidence {{uuid: $ev, kind: 'doc', ref: 'docs/net.md'}})
+        CREATE (ev:Evidence {{uuid: $ev, artifact_id: $ea, kind: 'doc', ref: 'docs/net.md'}})
         CREATE (wa:WorkArtifact {{artifact_uuid: $wa, namespace: $ns, status: 'active',
                                   artifact_type: 'plan'}})
         CREATE (e1)-[:MENTIONS]->(a)

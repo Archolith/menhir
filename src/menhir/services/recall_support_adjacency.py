@@ -5,7 +5,9 @@ Part of RecallSupportMixin; composed by menhir.services.recall_support.
 
 from __future__ import annotations
 
-from menhir.domain.temporal import RecallTemporalContext
+from menhir.domain.temporal import (
+    RecallTemporalContext, TemporalRole, temporal_fact_metadata, temporal_role,
+)
 
 import asyncio
 import math
@@ -27,6 +29,7 @@ class RecallAdjacencyMixin:
         namespace: str | None = None,
         *,
         degradation_notes: list[str] | None = None,
+        temporal: RecallTemporalContext | None = None,
     ) -> tuple[dict[str, float], dict[tuple[str, str], list[str]]]:
         """Fetch and normalize adjacency scores; return (adjacency_map, edge_index).
 
@@ -60,8 +63,13 @@ class RecallAdjacencyMixin:
             return {}, {}
         adjacency_map: dict[str, float] = {}
         edge_index: dict[tuple[str, str], list[str]] = {}
+        temporal = temporal or RecallTemporalContext.capture()
         for row in adjacency_rows:
             try:
+                if temporal_role(temporal_fact_metadata(row), context=temporal) not in (
+                    TemporalRole.CURRENT, TemporalRole.UNKNOWN,
+                ):
+                    continue
                 source = str(row["source"] or "").strip()
                 target = str(row["target"] or "").strip()
                 if not source or not target:

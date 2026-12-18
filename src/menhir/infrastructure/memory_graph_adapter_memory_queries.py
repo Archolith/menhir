@@ -320,10 +320,10 @@ class MemoryQueryMixin:
         return self._memory_queries.fetch_candidate_fact_edges(node_uuids)
 
     def fetch_candidate_provenance(
-        self, node_uuids: list[str]
+        self, node_uuids: list[str], *, namespace: str | None = None,
     ) -> list[dict[str, object]]:
         """Raw per-candidate provenance (SUPPORTED_BY / ANCHORED_TO project / MENTIONS source)."""
-        return self._memory_queries.fetch_candidate_provenance(node_uuids)
+        return self._memory_queries.fetch_candidate_provenance(node_uuids, namespace=namespace)
 
     def fetch_result_provenance(
         self, uuids: list[str], namespace: str | None = None

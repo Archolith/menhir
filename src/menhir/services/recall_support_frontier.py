@@ -254,6 +254,7 @@ class RecallFrontierMixin:
         metadata_by_uuid: dict[str, Any],
         *, warden_status: WardenExecutionStatus | None = None,
         include_current_edge_projection: bool = True,
+        namespace: str | None = None,
     ) -> None:
         """Merge DERIVED ``evidence_kinds`` and ``project`` into candidate metadata.
 
@@ -279,7 +280,8 @@ class RecallFrontierMixin:
 
         try:
             rows = await asyncio.to_thread(
-                self.graph_adapter.fetch_candidate_provenance, uuids
+                self.graph_adapter.fetch_candidate_provenance, uuids,
+                **({} if namespace is None else {'namespace': namespace}),
             )
         except Exception:
             if warden_status is not None:

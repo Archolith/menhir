@@ -50,33 +50,18 @@ class PendingReadMixin:
             params={"ids": list(assertion_ids)},
         )
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         if not node_uuids:
             return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-            OPTIONAL MATCH (q:Episodic)
-              WHERE q.resolved_episode_uuid = epi.uuid
-                AND q.evidence_projection_of IS NOT NULL
-                AND (
-                  (coalesce(q.namespace, q.group_id, '') IN ['', 'default']
-                   AND coalesce(epi.namespace, epi.group_id, '') IN ['', 'default'])
-                  OR coalesce(q.namespace, q.group_id, '') = coalesce(epi.namespace, epi.group_id, '')
-                )
-            WITH n, epi,
-                 coalesce(epi.evidence_projection_of, q.evidence_projection_of) AS projection_turn_id
-            OPTIONAL MATCH (t:TurnEvidence {turn_id: projection_turn_id})
-            WITH n,
-                 collect(CASE
-                   WHEN projection_turn_id IS NOT NULL
-                        AND (t IS NULL
-                             OR replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted')
-                   THEN 'agent_quoted'
-                   ELSE epi.source
-                 END) AS episode_sources
-            WITH n, episode_sources,
+        from menhir.domain.namespace import same_memory_scope_params, tenant_scope_params
+        from menhir.infrastructure.base.candidate_provenance import candidate_provenance_admission_cypher
+        from menhir.infrastructure.cypher_dialect import NEO4J
+
+        query = candidate_provenance_admission_cypher(NEO4J) + """
+            WITH n, episode_sources, evidence_node_kinds,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -91,12 +76,10 @@ class PendingReadMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, episode_sources,
+            WITH n, _fe, episode_sources, evidence_node_kinds,
                  [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
+                   evidence_node_kinds,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
@@ -140,6 +123,8 @@ class PendingReadMixin:
             query,
             params={
                 "uuids": node_uuids,
+                **tenant_scope_params(namespace),
+                **same_memory_scope_params(),
                 "relates_to_type": "RELATES_TO",
                 "fact_key": "fact",
                 "rederive_pending_key": "rederive_pending",

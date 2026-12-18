@@ -340,12 +340,13 @@ def test_adjacency_pairs_match_group_id_only_nodes(live_repo, tag) -> None:
         "a": {"group_id": "archolith"},
         "b": {"group_id": "archolith"},
     })
-    _link(live_repo, ids["a"], ids["b"], weight=0.5)
+    _link(live_repo, ids["a"], ids["b"], weight=0.5, group_id="archolith")
 
     rows = MemoryQueryRepository(live_repo).fetch_adjacency_pairs(
         [ids["a"], ids["b"]], namespace="archolith",
     )
 
+    assert len(rows) == 1
     assert _pair_sets(rows) == {frozenset((ids["a"], ids["b"]))}
 
 
@@ -362,8 +363,8 @@ def test_adjacency_pairs_default_silo_matches_every_spelling_and_excludes_other_
         "ns_default": {"namespace": "default"},
         "ns_empty": {"namespace": ""},
     })
-    _link(live_repo, ids["grp_empty"], ids["ns_default"], weight=0.5)
-    _link(live_repo, ids["grp_empty"], ids["ns_empty"], weight=0.5)
+    _link(live_repo, ids["grp_empty"], ids["ns_default"], weight=0.5, group_id="")
+    _link(live_repo, ids["grp_empty"], ids["ns_empty"], weight=0.5, namespace="default")
     uuids = list(ids.values())
     repo = MemoryQueryRepository(live_repo)
 
