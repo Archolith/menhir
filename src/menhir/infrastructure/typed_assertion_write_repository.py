@@ -500,12 +500,19 @@ class TypedAssertionWriteMixin:
             WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
-                MATCH (a:TypedAssertion)
-                WHERE {_structural_suppression_anchor("a")}
-                {scalar_effective_by_cutoff(dialect, bindings="c, a")}
-                WITH c, a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
-                        coalesce(a.assertion_id, '') DESC LIMIT 1
-                WITH c, a WHERE {scalar_assertion_visible("a")}
+                CALL {{
+                    WITH c
+                    MATCH (a:TypedAssertion)
+                    WHERE {_structural_suppression_anchor("a")}
+                    {scalar_effective_by_cutoff(dialect, bindings="c, a")}
+                    WITH a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
+                            coalesce(a.assertion_id, '') DESC LIMIT 1
+                    RETURN collect(a) AS selected_anchors
+                }}
+                // Freeze the one structurally ranked winner before applying visibility.
+                // A property filter must not be pushed into the ranking on either engine.
+                WITH c, selected_anchors[0] AS a
+                WHERE a IS NOT NULL AND {scalar_assertion_visible("a")}
                 {scalar_assertion_erasure_gate("a", "c, a")}
                 {scalar_source_lookup(dialect)}
                 WITH c, a, turn, episode

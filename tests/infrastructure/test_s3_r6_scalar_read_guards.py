@@ -184,7 +184,10 @@ def test_suppression_has_own_scope_eligibility_and_same_clock(factory):
     assert query.index("NOT coalesce(a.superseded, false)") < latest
     assert query.index("a.activation_pending") < latest
     assert (query.index("coalesce(a.assertion_id, '') DESC LIMIT 1")
+            < query.index("RETURN collect(a) AS selected_anchors")
+            < query.index("WITH c, selected_anchors[0] AS a")
             < query.index("a.erased_at IS NULL") < query.index("subject_uuid: a.episode_uuid"))
+    assert "WHERE a IS NOT NULL AND" in query
     for key in ("assertion_id", "subject_uuid"):
         assert query.index(f"subject_uuid: c.{key}") < latest
         assert query.index(f"subject_uuid: a.{key}") > latest
