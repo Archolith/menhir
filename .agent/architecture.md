@@ -107,8 +107,9 @@ Concept id: `runtime.stack`
   block supported/default enablement, not internal integration. The T5 materializer has no runtime
   constructor in this checkout; qualify the active legacy scalar path before expanding that cutover.
   The internal `FalkorLiteRepository` now owns one file/server and supplies Graphiti's client on
-  the same socket/graph through `build_memory_services(graph_repository=...)`. This is not exposed
-  by CLI/environment configuration. The TEMPORAL owner has native create/read/complete variants;
+  the same socket/graph through `build_memory_services(graph_repository=...)`. It is opt-in:
+  `menhir setup --backend falkor` or `MENHIR_GRAPH_BACKEND=falkor` selects it, and Neo4j remains
+  the default. The TEMPORAL owner has native create/read/complete variants;
   core phase-one schema/readiness now uses native operational index/constraint metadata and shared
   data-default backfills. Failed validation or incomplete backfills refuse writer startup; redundant
   bootstrap is skipped when those requirements remain complete. A controlled-model queued ingestion,
@@ -130,7 +131,7 @@ Concept id: `runtime.stack`
   generation checks. Cross-engine recovery and full operation parity still need verification.
   Arbitrary callback transactions fail before invocation.
 - `archolith-graphiti-core==0.32.1.post5` (Archolith soft fork of `getzep/graphiti`,
-  baseline `v0.31.2`; it still imports as `graphiti_core`). Menhir policy uses its explicit
+  synced to upstream `v0.32.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
   hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post5` at
   `a46a2edd7fa54622ca22d9453338d23b7ef7ce1a`; the locked PyPI wheel SHA-256 is
   `7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e`.

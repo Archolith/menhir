@@ -38,13 +38,10 @@ QUOTA_COOLDOWN_SECONDS = 300.0
 BREAKER_ORIGIN_ATTR = "_menhir_breaker"
 
 
-def breaker_origin(exc: BaseException) -> str | None:
-    """The breaker that raised ``exc`` or an exception in its explicit ``__cause__`` chain.
-
-    Implicit ``__context__`` is not followed: an error raised while another breaker's error was
-    being handled is still this call's own failure, and counting it as foreign would keep the
-    outer breaker from opening.
-    """
+def breaker_failure(
+    exc: BaseException, *, include_context: bool = False,
+) -> tuple[str, BaseException] | None:
+    """Find the closest attributed failure, including explicit circuit refusals."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
@@ -53,10 +50,26 @@ def breaker_origin(exc: BaseException) -> str | None:
             origin = getattr(current, BREAKER_ORIGIN_ATTR, None)
         except Exception:
             return None
+        if include_context and isinstance(current, CircuitOpenError):
+            # Refusals identify the actual breaker in its snapshot even when wrapped.
+            origin = (current.snapshot or {}).get("name") or origin
         if origin:
-            return str(origin)
-        current = current.__cause__
+            return str(origin), current
+        next_cause = current.__cause__
+        if include_context and next_cause is None and not current.__suppress_context__:
+            next_cause = current.__context__
+        current = next_cause
     return None
+
+
+def breaker_origin(exc: BaseException) -> str | None:
+    """Attribute breaker accounting by explicit cause only, as before.
+
+    An error raised while handling another breaker's error remains this breaker's own failure.
+    Retrieval adapters can examine an unmasked implicit context separately for degradation.
+    """
+    failure = breaker_failure(exc)
+    return failure[0] if failure is not None else None
 
 
 def tag_breaker_origin(exc: BaseException, name: str) -> None:
