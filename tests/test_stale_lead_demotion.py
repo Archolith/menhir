@@ -71,6 +71,9 @@ def _hit(attr: str, valid_at: str, value_kind: str = "count") -> dict:
     }
 
 
+_READ_ERROR_DETAIL = "secret bike memory"
+
+
 def _service(client, adapter, *, newer_rows, value_kind="count", enabled=True, newer_raises=False,
              subject=SUBJ, inferred_self_mode="off", extra_hits=(), counting=False,
              view_at=FEB, count_match=False):
@@ -92,7 +95,7 @@ def _service(client, adapter, *, newer_rows, value_kind="count", enabled=True, n
     def _newer(**kw):
         calls.append(kw)
         if newer_raises:
-            raise RuntimeError("boom")
+            raise RuntimeError(f"boom: {_READ_ERROR_DETAIL}")
         return newer_rows
 
     adapter.newer_subject_assertions = _newer
@@ -158,11 +161,16 @@ async def test_non_count_lead_is_not_checked(stub_graphiti_client, stub_memory_g
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_read_failure_is_advisory(stub_graphiti_client, stub_memory_graph_adapter) -> None:
+async def test_read_failure_is_advisory(stub_graphiti_client, stub_memory_graph_adapter, caplog) -> None:
     # Fails if a failed newer-evidence read lets the count lead (authority read failures are advisory).
     svc, _ = _service(stub_graphiti_client, stub_memory_graph_adapter, newer_rows=[], newer_raises=True)
-    verdict, _ = await _verdict(svc)
+    with caplog.at_level("ERROR"):
+        verdict, _ = await _verdict(svc)
     assert verdict.status == "advisory"
+    # The failure is logged by class name only; an error message can echo memory content.
+    failures = [r for r in caplog.records if "stale-lead read failed" in r.getMessage()]
+    assert failures and all("RuntimeError" in r.getMessage() for r in failures)
+    assert _READ_ERROR_DETAIL not in caplog.text
 
 
 @pytest.mark.unit

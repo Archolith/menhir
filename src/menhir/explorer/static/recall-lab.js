@@ -229,7 +229,11 @@
         <details class="result-details"><summary>Timing phases, Warden execution and exact configuration</summary><pre>${escapeHtml(JSON.stringify({ phases: arm.phases, tuning: arm.tuning, warden_status: arm.warden_status }, null, 2))}</pre></details>
       </article>`;
     }).join('');
-    const saved = payload.saved_run_id ? `<span class="summary-chip">Saved run #${payload.saved_run_id}</span>` : '';
+    const saved = payload.saved_run_id
+      ? `<span class="summary-chip">Saved run #${payload.saved_run_id}</span>`
+      : payload.save_reason === 'unverified_scope'
+        ? '<span class="summary-chip">Not saved: scope could not be verified</span>'
+        : '';
     const summary = payload.arms.map(arm => `<span class="summary-chip">${escapeHtml(arm.label)} · ${arm.ok ? `${arm.results.length} hits / ${formatNumber(arm.elapsed_ms, 1)} ms${arm.degraded ? ' / degraded' : ''}` : 'failed'}</span>`).join('');
     return `${judgmentHtml(payload)}<div class="result-summary">${saved}${summary}</div><div class="result-grid">${columns}</div>`;
   }
@@ -357,8 +361,10 @@
         renderResults(payloads);
       }
       const failedJudges = payloads.filter(payload => payload.judgment && !payload.judgment.ok).length;
-      await loadHistory();
-      status.textContent = `Finished ${payloads.length} quer${payloads.length === 1 ? 'y' : 'ies'}${failedJudges ? ` with ${failedJudges} judge failure${failedJudges === 1 ? '' : 's'}` : ''}.`;
+      const unsaved = payloads.filter(payload => payload.save_reason === 'unverified_scope').length;
+      if (payloads.some(payload => payload.saved)) await loadHistory();
+      const saveNote = unsaved ? ` ${unsaved} not saved because run scope could not be verified.` : '';
+      status.textContent = `Finished ${payloads.length} quer${payloads.length === 1 ? 'y' : 'ies'}${failedJudges ? ` with ${failedJudges} judge failure${failedJudges === 1 ? '' : 's'}` : ''}.${saveNote}`;
     } catch (error) {
       status.textContent = error.message;
       resultRoot.innerHTML = `<div class="error-card">${escapeHtml(error.message)}</div>`;

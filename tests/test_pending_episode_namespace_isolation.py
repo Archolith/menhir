@@ -285,7 +285,7 @@ async def test_explicit_pending_filters_ownership_before_limit_on_each_engine(
             ("Team", ["cross", "named-group"]), (None, ["unknown", "cross", "group-only"]),
         ]:
             result = await service.recall(
-                key, namespace=scope, wait_for_pending=True, pending_wait_timeout_s=0.1,
+                key, namespace=scope, limit=3, wait_for_pending=True, pending_wait_timeout_s=0.1,
             )
             assert [row.uuid.removeprefix(f"{key}-") for row in result.results] == expected
             assert all(row.memory_type == "EPISODIC_PENDING" for row in result.results)
