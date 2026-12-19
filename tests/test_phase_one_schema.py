@@ -201,3 +201,24 @@ def test_phase_one_emits_exact_structure_project_path_constraint() -> None:
     )
 
     assert get_phase1_bootstrap_queries().count(expected) == 1
+
+
+@pytest.mark.unit
+def test_episodic_resolved_episode_uuid_index_is_required_and_bootstrapped() -> None:
+    expected = (
+        "CREATE INDEX episodic_resolved_episode_uuid_idx IF NOT EXISTS "
+        "FOR (n:Episodic) ON (n.resolved_episode_uuid)"
+    )
+
+    assert "episodic_resolved_episode_uuid_idx" in PHASE_ONE_REQUIRED_INDEXES
+    assert expected in get_phase1_bootstrap_queries()
+
+    # An existing store without this index must report not-ready so startup bootstraps it.
+    without_idx = [
+        name for name in PHASE_ONE_REQUIRED_INDEXES if name != "episodic_resolved_episode_uuid_idx"
+    ]
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(without_idx)).phase_one_schema_ready() is False
+    assert (
+        MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))).phase_one_schema_ready()
+        is True
+    )

@@ -26,6 +26,7 @@ INDEXES = {
     "episodic_type_idx": ("Episodic", ("type",), "RANGE"),
     "episodic_scope_idx": ("Episodic", ("scope",), "RANGE"),
     "episodic_processing_state_idx": ("Episodic", ("processing_state",), "RANGE"),
+    "episodic_resolved_episode_uuid_idx": ("Episodic", ("resolved_episode_uuid",), "RANGE"),
     "entity_bootstrap_scope_idx": ("Entity", ("bootstrap_scope",), "RANGE"),
     "episodic_bootstrap_scope_idx": ("Episodic", ("bootstrap_scope",), "RANGE"),
     "episode_uuid": ("Episodic", ("uuid",), "RANGE"),
