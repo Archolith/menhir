@@ -114,18 +114,25 @@ class LifecycleDecayMixin:
                 "deleted": result.deleted,
                 "edges_bridged": result.edges_bridged,
                 "orphan_subgraphs_cleaned": result.orphan_subgraphs_cleaned,
+                "delete_refused": result.delete_refused,
+                "delete_failed": result.delete_failed,
+                "bridge_skipped_hubs": list(result.bridge_skipped_hubs),
             },
             duration_ms=duration_ms,
             success=True,
         )
         logger.info(
-            "Decay complete: synced=%d sharpness=%d compressed=%d deleted=%d bridged=%d orphans=%d duration_ms=%d",
+            "Decay complete: synced=%d sharpness=%d compressed=%d deleted=%d bridged=%d "
+            "orphans=%d delete_refused=%d delete_failed=%d skipped_hubs=%d duration_ms=%d",
             result.edge_counts_synced,
             result.sharpness_recalculated,
             result.compressed,
             result.deleted,
             result.edges_bridged,
             result.orphan_subgraphs_cleaned,
+            result.delete_refused,
+            result.delete_failed,
+            len(result.bridge_skipped_hubs),
             duration_ms,
         )
         return result
@@ -517,4 +524,7 @@ class LifecycleDecayMixin:
             deleted=deleted,
             edges_bridged=edges_bridged,
             orphan_subgraphs_cleaned=orphan_subgraphs_cleaned,
+            delete_refused=len(delete_refusals),
+            delete_failed=delete_failures,
+            bridge_skipped_hubs=tuple(skipped_hubs),
         )
