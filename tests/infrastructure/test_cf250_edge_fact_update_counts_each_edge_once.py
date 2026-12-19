@@ -147,6 +147,74 @@ def test_an_empty_update_list_does_not_reach_the_database() -> None:
     assert neo4j.queries == [], "an empty update list still issued a query"
 
 
+@pytest.mark.unit
+def test_update_edge_facts_types_relationship_as_relates_to() -> None:
+    """#1244: write_edge_facts must type the relationship as :RELATES_TO so Neo4j uses the
+    relation_uuid range index instead of scanning every relationship per update row."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    updates = [{"uuid": "e1", "fact": "repaired", "fact_source": "original"}]
+
+    for repo_cls in (ConsolidationRepository, FalkorConsolidationRepository):
+        recorded = _RecordingNeo4j()
+        repo = repo_cls(recorded)
+        repo.update_edge_facts(updates)
+        assert len(recorded.queries) == 1
+        query = recorded.queries[0]
+        assert "MATCH ()-[r:RELATES_TO]->()" in query, repo_cls.__name__
+        assert "MATCH ()-[r]->()" not in query, repo_cls.__name__
+
+
+def _assert_relationship_index_seek(plan: dict[str, Any] | None) -> None:
+    """Neo4j 6.x exposes EXPLAIN as nested dicts with optional @database suffixes."""
+    assert plan, "EXPLAIN returned no plan"
+    pending = [plan]
+    operators = []
+    while pending:
+        node = pending.pop()
+        operators.append(node["operatorType"].split("@", 1)[0])
+        pending.extend(node.get("children", ()))
+
+    # A typed scan is still linear. Simply ruling out AllRelationshipsScan is not enough.
+    assert "DirectedRelationshipIndexSeek" in operators, operators
+    assert not any("Relationship" in op and "Scan" in op for op in operators), operators
+
+
+@pytest.mark.unit
+def test_relationship_index_seek_requires_positive_plan_evidence() -> None:
+    """Fail closed on missing plans and on either kind of relationship scan."""
+    seek = {"operatorType": "DirectedRelationshipIndexSeek@neo4j", "children": []}
+    _assert_relationship_index_seek({"operatorType": "ProduceResults", "children": [seek]})
+    for invalid in (
+        None,
+        {"operatorType": "ProduceResults"},
+        {"operatorType": "DirectedRelationshipTypeScan@neo4j"},
+        {"operatorType": "AllRelationshipsScan", "children": [seek]},
+    ):
+        with pytest.raises(AssertionError):
+            _assert_relationship_index_seek(invalid)
+
+
+@pytest.mark.online
+def test_update_edge_facts_explain_uses_relationship_index_seek(test_neo4j_repo) -> None:
+    """#1244: require a UUID seek, not a full or type-only relationship scan."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+
+    _seed(test_neo4j_repo, count=1000)
+    test_neo4j_repo.execute(
+        "CREATE INDEX relation_uuid IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON (r.uuid)"
+    )
+    test_neo4j_repo.execute("CALL db.awaitIndexes(30)")
+    recorded = _RecordingNeo4j()
+    updates = [{"uuid": "e1", "fact": "x", "fact_source": "original"}]
+    ConsolidationRepository(recorded).update_edge_facts(updates)
+    driver = test_neo4j_repo._get_driver()
+    with driver.session(database=test_neo4j_repo.database) as session:
+        summary = session.run(f"EXPLAIN {recorded.queries[0]}", updates=updates).consume()
+    _assert_relationship_index_seek(summary.plan)
+
+
 # ---------------------------------------------------------------------------
 # Offline ratchet: the shape, not this one instance.
 # ---------------------------------------------------------------------------

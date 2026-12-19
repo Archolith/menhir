@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
-from menhir.infrastructure.publish_fence import FenceLost
+from menhir.infrastructure.publish_fence import FenceLost, PublishFenced, find_fence_exception
 from menhir.domain.models import FreshnessState
 from menhir.services import enrichment_steps_stamp as stamp
 from menhir.services.enrichment_steps_stamp import stamp_and_finalize
@@ -244,3 +244,92 @@ async def test_claim_lost_before_post_publish_skips_writes_without_failure(monke
     adapter.mark_episode_failed.assert_not_called()
     stamp._mark_ready.assert_not_awaited()
     compensate_if_erased.assert_not_called()
+
+
+def _wrap_implicit_context(inner: BaseException) -> Exception:
+    try:
+        raise inner
+    except type(inner):
+        try:
+            raise RuntimeError("wrapped without from")
+        except RuntimeError as outer:
+            return outer
+
+
+def _wrap_suppressed_context(inner: BaseException) -> Exception:
+    try:
+        raise inner
+    except type(inner):
+        try:
+            raise RuntimeError("suppressed context") from None
+        except RuntimeError as outer:
+            return outer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raised",
+    [
+        PublishFenced("erasing_ops"),
+        _wrap_implicit_context(FenceLost("erase_marker")),
+        ExceptionGroup("batch", [PublishFenced("erase_marker")]),
+    ],
+    ids=["direct_publish_fenced", "implicit_context_fence_lost", "exception_group_publish_fenced"],
+)
+async def test_link_self_tiers_propagates_direct_and_wrapped_fence_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception,
+) -> None:
+    """#1348: link_self_tiers must propagate PublishFenced and wrapped FenceLost/PublishFenced."""
+    adapter, ctx, _lifecycle, _llm, result = _run(monkeypatch)
+    result.self_bound = True
+    monkeypatch.setattr(stamp, "_receipt_self_bound", lambda _r: True)
+    adapter.link_self_tiers.side_effect = raised
+
+    with pytest.raises(type(raised)) as exc_info:
+        await stamp_and_finalize(ctx, result)
+
+    assert find_fence_exception(exc_info.value) is not None
+    stamp._mark_ready.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raised",
+    [
+        PublishFenced("erasing_ops"),
+        _wrap_implicit_context(FenceLost("erase_marker")),
+        ExceptionGroup("batch", [FenceLost("erase_marker")]),
+    ],
+    ids=["direct_publish_fenced", "implicit_context_fence_lost", "exception_group_fence_lost"],
+)
+async def test_post_publish_best_effort_propagates_wrapped_fence_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception,
+) -> None:
+    """#1348: post-publish best-effort blocks must not swallow wrapped fence exceptions."""
+    adapter, ctx, lifecycle, _llm, result = _run(monkeypatch)
+    adapter.fetch_node_freshness.return_value = {"n1": FreshnessState.COMPRESSED}
+    lifecycle.rehydrate_node = AsyncMock(side_effect=raised)
+
+    with pytest.raises(type(raised)) as exc_info:
+        await stamp_and_finalize(ctx, result)
+
+    assert find_fence_exception(exc_info.value) is not None
+    stamp._mark_ready.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_post_publish_suppressed_context_fence_treated_as_best_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Negative control: ``raise ... from None`` hides an earlier fence, so best-effort continues."""
+    adapter, ctx, lifecycle, _llm, result = _run(monkeypatch)
+    adapter.fetch_node_freshness.return_value = {"n1": FreshnessState.COMPRESSED}
+    lifecycle.rehydrate_node = AsyncMock(
+        side_effect=_wrap_suppressed_context(FenceLost("erase_marker"))
+    )
+
+    await stamp_and_finalize(ctx, result)
+
+    stamp._mark_ready.assert_awaited()
