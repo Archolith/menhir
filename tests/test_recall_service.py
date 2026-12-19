@@ -103,33 +103,6 @@ def _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter, 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-@pytest.mark.parametrize("namespace", [None, "verified-silo"])
-@pytest.mark.parametrize("query", ["How many coins do I own now?", "How many coins are there now?"])
-async def test_plain_recall_retains_candidates_without_verified_query_target(
-    stub_graphiti_client, stub_memory_graph_adapter, namespace, query,
-):
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    for row in stub_memory_graph_adapter.candidate_metadata:
-        row["namespace"] = namespace or "default"
-    reads = []
-
-    def suppressible_provenance(**kwargs):
-        reads.append(kwargs)
-        return []
-
-    stub_memory_graph_adapter.backend = SimpleNamespace(
-        suppressible_provenance=suppressible_provenance,
-    )
-    svc = _build_recall_service(
-        stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True,
-    )
-    result = await svc.recall(query, namespace=namespace, update_access=False)
-    assert {r.uuid for r in result.results} == {"entity-1", "entity-2"}
-    assert reads == []
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_recall_calls_graphiti_search_scored(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:

@@ -1450,21 +1450,26 @@ async def _run_recall(
                 query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
 
-    # --- Step 7: keep predecessor candidates unless both independent proofs exist ---
-    # REST/MCP supply query text and access scope, not a verified question subject. The
-    # repository's shared-episode MENTIONS join is also not exact candidate provenance.
-    # Keep ordinary recall advisory for suppression without changing the additive lanes.
+    # --- Step 7: current-state View authority suppression (follows the scalar lane) ---
+    # When enabled (default on whenever the scalar state lane is enabled; #568), a current
+    # scalar_state View may suppress an older PROVENANCE-LINKED graph fact for an explicit
+    # current-state query, only if all six authority gates pass. Failures never break recall
+    # (logged, recall proceeds unchanged).
     if service.scalar_view_authority_enabled and candidate_inputs:
         _t = perf_counter()
-        from menhir.infrastructure.audit_trail import RECALL as suppression_audit
-
-        suppression_audit.audit(
-            "skip", "no_verified_query_target_and_predecessor", namespace=scalar_scope,
-            details={
-                "query_ref": query_ref(query),
-                "candidates": len(candidate_inputs),
-            },
-        )
+        try:
+            # No namespace suppresses against the default silo, where its verdicts came from (#1183).
+            suppressed = service._plan_view_authority_suppression(
+                query, scalar_scope, candidate_inputs)
+            if suppressed:
+                candidate_inputs = [
+                    c for c in candidate_inputs if str(c["uuid"]) not in suppressed
+                ]
+        except Exception as exc:
+            logger.error(
+                "View-authority suppression failed query=%s; leaving recall unchanged: %s",
+                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+            )
         _t_phases["view_authority"] = int((perf_counter() - _t) * 1000)
 
     # --- Adjacency ---

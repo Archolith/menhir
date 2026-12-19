@@ -33,7 +33,7 @@ from menhir.services.assertion_pipeline import (
     AssertionPipeline,
 )
 from menhir.services.oracle_executor import OracleExecutor
-from tests.test_recall_service import _build_recall_service, _setup_search_and_metadata
+from tests.test_recall_service import _build_recall_service
 
 #: Canary query containing a fake GitHub token built at runtime from parts, so neither
 #: the full token nor the query text appears literally in this source file.
@@ -331,8 +331,7 @@ async def test_frontier_trace_uses_query_ref(
 
 
 @pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_audit_records_query_ref_not_canary(
+def test_recall_audit_records_query_ref_not_canary(
     tmp_path, monkeypatch: pytest.MonkeyPatch, stub_graphiti_client, stub_memory_graph_adapter,
 ) -> None:
     store = McpTelemetryStore(tmp_path / "audit.db")
@@ -342,18 +341,13 @@ async def test_recall_audit_records_query_ref_not_canary(
     )
     RECALL.set_enabled(True)
     try:
-        _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-        for row in stub_memory_graph_adapter.candidate_metadata:
-            row["namespace"] = "ns-1"
-        svc = _build_recall_service(
-            stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True,
-        )
-        await svc.recall(CANARY, namespace="ns-1", update_access=False)
+        svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+        svc._plan_view_authority_suppression(CANARY, "ns-1", [{"uuid": "c1"}])
     finally:
         RECALL.set_enabled(False)
 
     rows = store.fetch_recent_lifecycle_events(component=RECALL.component, limit=200)
-    assert any(row["state"] == "no_verified_query_target_and_predecessor" for row in rows)
+    assert rows, "expected recall audit rows"
     details_text = " ".join(row["details_json"] or "" for row in rows)
     assert '"query_ref"' in details_text
     assert CANARY not in details_text

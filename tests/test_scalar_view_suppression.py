@@ -11,20 +11,17 @@ import pytest
 
 from menhir.domain.scalar_view_authority import QueryIntent
 from menhir.domain.scalar_view_suppression import (
-    SuppressionTarget,
     authority_query_intent,
     plan_view_suppression,
 )
 
 NOW = "2026-07-20T15:00:00-05:00"
 OLD = "2026-07-01T00:00:00-05:00"
-QUERY = "How many coins do I own now?"
-TARGET = SuppressionTarget("self", ("owned_coin_count", "", "count", ""))
 
 
 def _row(**over):
     base = dict(
-        candidate_uuid="ep-stale", subject_uuid="self", attribute="owned_coin_count", scope="",
+        candidate_uuid="ep-stale", subject_uuid="self", attribute="owned", scope="",
         value_kind="count", unit="", view_value=37, view_valid_at=NOW, evidence_tier="agent",
         view_current=True, is_sole_current=True, stale_value=20, stale_valid_at=OLD,
     )
@@ -48,7 +45,7 @@ def test_authority_query_intent(q, expected):
 
 # --------------------------------------------------------------- planner: happy path
 def test_current_query_suppresses_provenance_linked_candidate():
-    plan = plan_view_suppression(QUERY, [_row()], {"ep-stale", "ep-other"}, target=TARGET)
+    plan = plan_view_suppression("How many coins do I own now?", [_row()], {"ep-stale", "ep-other"})
     assert plan.intent is QueryIntent.CURRENT_STATE
     assert plan.suppressed_uuids == frozenset({"ep-stale"}) and plan.any_suppressed
     assert plan.decisions[0].outcome == "suppress" and plan.decisions[0].gate == "pass"
@@ -67,50 +64,32 @@ def test_bare_query_is_ambiguous_and_suppresses_nothing():
 
 # --------------------------------------------------------------- planner: provenance gating
 def test_row_not_in_candidate_set_is_ignored():
-    plan = plan_view_suppression(QUERY, [_row(candidate_uuid="ep-absent")], {"ep-stale"}, target=TARGET)
+    plan = plan_view_suppression("What do I own now?", [_row(candidate_uuid="ep-absent")], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions == ()
 
 
 def test_same_value_row_not_suppressed():
-    plan = plan_view_suppression(QUERY, [_row(stale_value=37)], {"ep-stale"}, target=TARGET)
+    plan = plan_view_suppression("What do I own now?", [_row(stale_value=37)], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions[0].gate == "overlap"
 
 
 def test_ungrounded_view_not_suppressed():
-    plan = plan_view_suppression(QUERY, [_row(evidence_tier=None)], {"ep-stale"}, target=TARGET)
+    plan = plan_view_suppression("What do I own now?", [_row(evidence_tier=None)], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions[0].gate == "evidence"
 
 
 def test_not_sole_current_not_suppressed():
-    plan = plan_view_suppression(QUERY, [_row(is_sole_current=False)], {"ep-stale"}, target=TARGET)
+    plan = plan_view_suppression("What do I own now?", [_row(is_sole_current=False)], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions[0].gate == "uniqueness"
 
 
 def test_multiple_rows_only_eligible_suppressed():
     rows = [
-        _row(candidate_uuid="ep-a", stale_value=20),
-        _row(candidate_uuid="ep-b", attribute="owned_book_count"),
-        _row(candidate_uuid="ep-c", stale_value=18),
+        _row(candidate_uuid="ep-a", attribute="owned", stale_value=20),           # suppress
+        _row(candidate_uuid="ep-b", attribute="wake_time", value_kind="clock_time",
+             view_value="07:30", stale_value="07:30"),                            # same value -> keep
+        _row(candidate_uuid="ep-c", attribute="day_off", value_kind="weekday",
+             view_value="Wednesday", stale_value="Monday"),                       # suppress
     ]
-    plan = plan_view_suppression(QUERY, rows, {"ep-a", "ep-b", "ep-c"}, target=TARGET)
+    plan = plan_view_suppression("What is true now?", rows, {"ep-a", "ep-b", "ep-c"})
     assert plan.suppressed_uuids == frozenset({"ep-a", "ep-c"})
-
-
-def test_missing_target_keeps_candidate_advisory():
-    plan = plan_view_suppression(QUERY, [_row()], {"ep-stale"})
-    assert not plan.any_suppressed
-    assert plan.decisions[0].gate == "subject"
-
-
-def test_independent_subject_is_not_replaced_by_the_provenance_subject():
-    plan = plan_view_suppression(QUERY, [_row(subject_uuid="another-subject")], {"ep-stale"}, target=TARGET)
-    assert not plan.any_suppressed
-    assert plan.decisions[0].gate == "subject"
-
-
-def test_multiple_qualified_rows_for_one_candidate_remain_visible():
-    plan = plan_view_suppression(
-        QUERY, [_row(), _row(scope="commemorative")], {"ep-stale"}, target=TARGET,
-    )
-    assert not plan.any_suppressed
-    assert all(d.outcome == "advisory" for d in plan.decisions)

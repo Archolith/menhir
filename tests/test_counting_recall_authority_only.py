@@ -472,3 +472,20 @@ async def test_namespaceless_recall_ranks_scalar_views_from_default_silo_only(
     res = await _svc(stub_graphiti_client, stub_memory_graph_adapter, counting_enabled=True,
                      counting_recall_authority_only=False).recall(QUERY, namespace=None)
     assert ("sv-1" in _ids(res)) is kept
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_namespaceless_recall_suppresses_against_default_silo(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
+):
+    # Fails if unscoped recall skips stale-fact suppression while its verdict comes from the
+    # default silo (#1183 review F3), or plans it against any other silo.
+    seen: list = []
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
+    monkeypatch.setattr(svc, "_plan_view_authority_suppression",
+                        lambda q, ns, cands: seen.append(ns) or frozenset(), raising=False)
+    await svc.recall(QUERY, namespace=None)
+    assert seen == ["default"]
