@@ -107,15 +107,79 @@ def test_a_graphiti_prompt_covers_its_group_the_shared_helpers_the_adapter_and_t
 
 
 def test_a_menhir_prompt_covers_its_builder_and_the_profiles():
-    assert set(fp.prompt_sources("identity_judgment")) == {
-        "menhir.infrastructure.llm",
-        "menhir.infrastructure.providers",
+    sources = set(fp.prompt_sources("identity_judgment"))
+    assert sources == {
+        "menhir.infrastructure.llm_prompts",
         "menhir.infrastructure.model_profiles",
     }
+    assert "menhir.infrastructure.providers" not in sources
+    assert "menhir.infrastructure.llm" not in sources
     assert set(fp.prompt_sources("anchored_time")) == {
         "menhir.infrastructure.anchored_time_resolver",
         "menhir.infrastructure.model_profiles",
     }
+
+
+def test_providers_or_llm_transport_edits_do_not_change_identity_judgment_fingerprint(monkeypatch):
+    before = fp.prompt_fingerprint("identity_judgment")
+    real = fp.module_source_sha256
+
+    def edited(module: str) -> str:
+        if module in ("menhir.infrastructure.providers", "menhir.infrastructure.llm"):
+            return "edited"
+        return real(module)
+
+    monkeypatch.setattr(fp, "module_source_sha256", edited)
+    assert fp.prompt_fingerprint("identity_judgment") == before
+
+    monkeypatch.setattr(
+        fp,
+        "module_source_sha256",
+        lambda m: "edited" if m == "menhir.infrastructure.llm_prompts" else real(m),
+    )
+    assert fp.prompt_fingerprint("identity_judgment") != before
+
+
+@pytest.mark.parametrize("operation", ["identity_judgment", "contradiction_check", "derived_rederive"])
+def test_same_model_policy_edit_changes_rendered_prompt_and_fingerprint(monkeypatch, operation):
+    from menhir.infrastructure import llm_prompts as prompts
+
+    def render():
+        if operation == "derived_rederive":
+            return prompts.build_derived_rederive_prompt(
+                kind="fact", name="relation", sources=["source"], source_times=None, chat_model="Qwen3"
+            )[1]
+        build = (
+            prompts.build_identity_judgment_prompt
+            if operation == "identity_judgment"
+            else prompts.build_contradiction_prompt
+        )
+        return build(name_a="a", content_a="one", name_b="b", content_b="two", chat_model="Qwen3")[1]
+
+    before = fp.prompt_fingerprint(operation)
+    original = render()
+    assert original.startswith("/no_think\n")
+    policy_module = prompts._thinking_prefix.__module__
+    real_hash = fp.module_source_sha256
+    # Simulate the same policy edit in memory and on disk (fingerprints hash source files).
+    monkeypatch.setattr(prompts, "_thinking_prefix", lambda model: "")
+    monkeypatch.setattr(
+        fp, "module_source_sha256", lambda m: "edited" if m == policy_module else real_hash(m)
+    )
+    assert render() == original.removeprefix("/no_think\n")
+    assert fp.prompt_fingerprint(operation) != before
+
+
+def test_evidence_limit_changes_only_invalidate_rederive_among_menhir_prompts(monkeypatch):
+    names = list(fp.MENHIR_PROMPT_SOURCES)
+    before = fp.prompt_fingerprints(names)
+    real_hash = fp.module_source_sha256
+    monkeypatch.setattr(
+        fp, "module_source_sha256",
+        lambda m: "edited" if m == "menhir.domain.rederive_sources" else real_hash(m),
+    )
+    after = fp.prompt_fingerprints(names)
+    assert {name for name in names if before[name] != after[name]} == {"derived_rederive"}
 
 
 def test_an_unknown_prompt_covers_every_known_source():
