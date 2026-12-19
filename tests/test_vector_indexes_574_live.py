@@ -256,11 +256,26 @@ def _assert_index_only(queries: list[tuple[str, dict]]) -> None:
             plan = driver.execute_query("EXPLAIN " + query, params).summary.plan
             operators = _operators(plan)
             assert any(op.startswith("ProcedureCall") for op in operators), operators
-            # The erase-marker check (#662) is a per-candidate seek on the ErasureMarker index;
-            # any other scan or seek means the memory nodes are not read through the vector index.
-            other = [op for op, details in _operator_details(plan)
-                     if ("Scan" in op or "Seek" in op) and ":ErasureMarker(" not in details]
-            assert not other, (query, operators)
+            # Per-candidate erasure proof may seek these exact auxiliary indexes.
+            # Do not exempt a label scan, or any access to the memory labels.
+            accesses = _operator_details(plan)
+            other = [
+                (op, details) for op, details in accesses
+                if ("Scan" in op or "Seek" in op)
+                and not any(
+                    _is_schema_seek(op, details, label, prop)
+                    for label, prop in (
+                        ("ErasureMarker", "subject_uuid"),
+                        ("EvidenceNamespaceFence", "namespace_key"),
+                    )
+                )
+            ]
+            assert not other, (other, accesses, query)
+            if ":EvidenceNamespaceFence" in query:
+                assert any(
+                    _is_schema_seek(op, details, "EvidenceNamespaceFence", "namespace_key")
+                    for op, details in accesses
+                ), (accesses, query)
     finally:
         driver.close()
 
@@ -278,6 +293,12 @@ def _operator_details(plan) -> list[tuple[str, str]]:
     for child in children:
         out.extend(_operator_details(child))
     return out
+
+
+def _is_schema_seek(op: str, details: str, label: str, prop: str) -> bool:
+    return op.split("@", 1)[0] in {"NodeIndexSeek", "NodeUniqueIndexSeek"} and (
+        f":{label}({prop})" in details.replace("`", "")
+    )
 
 
 async def test_adapter_infers_dimensions_from_stored_embeddings(seeded) -> None:
@@ -344,12 +365,40 @@ def seeded_lanes(seeded):
     return repo, rnd
 
 
+@pytest.fixture
+def seeded_episode_lane(seeded_lanes):
+    """Use the auxiliary lookup index installed by production lifecycle activation."""
+    from menhir.infrastructure.schema import get_view_evidence_lifecycle_activation_queries
+
+    repo, rnd = seeded_lanes
+    constraint = "evidence_namespace_fence_namespace_unique"
+    existed = bool(repo.execute(
+        "SHOW CONSTRAINTS YIELD name WHERE name = $name RETURN name",
+        params={"name": constraint},
+    ))
+    statement, = (
+        ddl for ddl in get_view_evidence_lifecycle_activation_queries()
+        if "FOR (f:EvidenceNamespaceFence) REQUIRE f.namespace_key IS UNIQUE" in ddl
+    )
+    try:
+        repo.execute(statement)
+        repo.execute("CALL db.awaitIndexes(120)")
+        repo.execute(
+            "UNWIND $keys AS key CREATE (:EvidenceNamespaceFence {namespace_key: key, erasing_ops: []})",
+            params={"keys": ["default", SMALL_GROUP]},
+        )
+        yield repo, rnd
+    finally:
+        if not existed:
+            repo.execute(f"DROP CONSTRAINT {constraint} IF EXISTS")
+
+
 @pytest.mark.parametrize("namespace", [None, "default", SMALL_GROUP])
-async def test_episode_lane_matches_scan_and_uses_index(seeded_lanes, namespace) -> None:
+async def test_episode_lane_matches_scan_and_uses_index(seeded_episode_lane, namespace) -> None:
     from menhir.infrastructure.memory_queries import MemoryQueryRepository
     from menhir.infrastructure.vector_indexes import VectorIndexCatalog
 
-    repo, rnd = seeded_lanes
+    repo, rnd = seeded_episode_lane
     counting = _CountingRepo(repo)
     indexed = MemoryQueryRepository(counting, vector_catalog=VectorIndexCatalog())  # type: ignore[arg-type]
     scan = MemoryQueryRepository(repo)
@@ -361,7 +410,9 @@ async def test_episode_lane_matches_scan_and_uses_index(seeded_lanes, namespace)
         assert got and all(r["uuid"] != "" for r in got)
     assert any("db.index.vector.queryNodes" in q for q in counting.queries)
     assert not any(q.lstrip().startswith("MATCH (n:Episodic)") for q in counting.queries)
-    _assert_index_only(counting.index_calls()[:4])
+    index_calls = counting.index_calls()[:4]
+    assert any(":EvidenceNamespaceFence" in query for query, _ in index_calls)
+    _assert_index_only(index_calls)
 
 
 @pytest.mark.parametrize("namespaces", [None, ["default"], [SMALL_GROUP]])

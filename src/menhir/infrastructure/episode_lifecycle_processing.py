@@ -11,7 +11,7 @@ from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
 )
-from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD, menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     EPISODE_RECALL_NAMESPACE_FIELD,
     effective_memory_namespace_cypher,
@@ -22,6 +22,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    EPISODE_ERASURE_CLEAR,
+    episode_erasure_filter_cypher,
+    episode_erasure_lookup_cypher,
+)
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.cypher import (
@@ -221,21 +226,23 @@ class EpisodeProcessingMixin:
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
         native = isinstance(self.neo4j, FalkorLiteRepository)
-        source_eligible = " AND ".join((
+        # Same as the source-memory read: FAILED stays searchable (#662). A
+        # hidden status row is still available to workers, never to pending recall.
+        recall_visible = " AND ".join((
             menhir_queue_episode_cypher("n"),
-            "n.processing_state IS NOT NULL",
-            # Same as the source-memory read: FAILED stays searchable (#662).
             EPISODE_NOT_ERASED,
-            EPISODE_NOT_MARKED,
+            EPISODE_ERASURE_CLEAR,
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher("n", native=native),
         ))
+        source_eligible = f"n.processing_state IS NOT NULL AND {recall_visible}"
         builder = (
             Cypher()
             .match("(n:Episodic)")
             # The status row is served even for an erased/marked episode (#662): the gates above
             # make source_search_eligible false for it, which is how readers learn it is hidden.
             .where("n.uuid = $episode_uuid" if single else "n.uuid IN $episode_uuids")
+            .raw(episode_erasure_lookup_cypher("n"))
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
                 MEMORY_RETURN_FIELDS,
@@ -243,6 +250,7 @@ class EpisodeProcessingMixin:
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
                 f"coalesce(({source_eligible}), false) AS source_search_eligible",
+                f"coalesce(({recall_visible}), false) AS {EPISODE_RECALL_VISIBLE_FIELD}",
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
             )
@@ -283,7 +291,9 @@ class EpisodeProcessingMixin:
                 menhir_queue_episode_cypher("n"),
                 *retired_where,
                 EPISODE_NOT_ERASED,
-                EPISODE_NOT_MARKED,
+                "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'",
+                "coalesce(n.freshness, 'ACTIVE') <> 'GONE'",
+                non_structural_memory_cypher("n"),
                 tenant_scope_cypher("n"),
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
@@ -292,6 +302,7 @@ class EpisodeProcessingMixin:
                 " OR toLower(coalesce(n.name, '')) CONTAINS token)",
             )
         )
+        builder.raw(episode_erasure_filter_cypher("n"))
         if native:
             builder.with_clause(f"n, ({memory_retired_cypher('n', native=True)}) AS _retired").where(
                 "NOT _retired"

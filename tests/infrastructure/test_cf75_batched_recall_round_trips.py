@@ -190,6 +190,7 @@ class _ShuffledAdapter(_CountingAdapter):
             "uuid": uuid,
             "processing_state": "READY",
             "resolved_episode_uuid": uuid,
+            "_episode_recall_visible": True,
             "linked_entity_uuids": [],
         }
 

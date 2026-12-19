@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from time import perf_counter
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.models import NodeScope, ProcessingState
 from menhir.domain.namespace import (
     EPISODE_RECALL_NAMESPACE_FIELD,
@@ -162,7 +163,9 @@ class RecallPendingMixin:
         visible = [
             row for uuid in pending_ids
             if (row := observations.get(uuid)) is not None
-            and row.get("source_search_eligible") is not False
+            # A pending candidate may have become hidden during the wait. Status reads still
+            # serve it to workers, so require a new positive recall decision.
+            and row.get(EPISODE_RECALL_VISIBLE_FIELD) is True
             and admitted(row)
         ]
         visible_pending_rows = [

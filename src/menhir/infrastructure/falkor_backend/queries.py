@@ -27,9 +27,13 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.timeline import timeline_instant
 from menhir.domain.verbatim_skip_status import effective_state_cypher
-from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
+from menhir.infrastructure.base.graph_reads import (
+    entity_not_tombstoned_cypher,
+    entity_not_withheld_cypher,
+)
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import FALKOR
+from menhir.infrastructure.erasure_fence_cypher import episode_erasure_filter_cypher
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.memory_queries import (
@@ -265,8 +269,6 @@ def get_session_episode_neighbors_falkor(
         menhir_queue_episode_cypher("n"),
         "n.processing_state IS NOT NULL",
         "n.processing_state <> 'FAILED'",
-        # Property-only erase fence (S3.1.4/F02). The ErasureMarker fence is not added here:
-        # Falkor reads use OPTIONAL MATCH for it, which needs an online-proven query shape.
         EPISODE_NOT_ERASED,
         non_structural_memory_cypher("n"),
         _episodic_visibility_falkor("n"),
@@ -282,21 +284,23 @@ def get_session_episode_neighbors_falkor(
         params["sources"] = list(sources)
     if namespace_spellings(namespace) is not None:
         where.insert(0, tenant_scope_prefilter_cypher("n"))
-    where.append(tenant_scope_cypher("n"))
+    where.append(verified_memory_scope_cypher("n"))
     base_where = " AND ".join(where)
 
     anchor_where = [
         "anchor.uuid = $anchor_uuid",
         "anchor.session_id = $session_id",
+        entity_not_tombstoned_cypher("anchor"),
     ]
     if namespace_spellings(namespace) is not None:
         anchor_where.insert(0, tenant_scope_prefilter_cypher("anchor"))
-    anchor_where.append(tenant_scope_cypher("anchor"))
+    anchor_where.append(verified_memory_scope_cypher("anchor"))
 
     anchor_rows = repo.execute(
         f"""
         MATCH (anchor:Episodic)
         WHERE {" AND ".join(anchor_where)}
+        {episode_erasure_filter_cypher("anchor")}
         RETURN coalesce(anchor.created_at, anchor.reference_time) AS anchor_ts
         LIMIT 1
         """,
@@ -314,6 +318,7 @@ def get_session_episode_neighbors_falkor(
           AND (coalesce(n.created_at, n.reference_time) < $anchor_ts
                OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
                    AND n.uuid < $anchor_uuid))
+        {episode_erasure_filter_cypher("n")}
         WITH n
         ORDER BY coalesce(n.created_at, n.reference_time) DESC, n.uuid DESC
         LIMIT $window
@@ -328,6 +333,7 @@ def get_session_episode_neighbors_falkor(
           AND (coalesce(n.created_at, n.reference_time) > $anchor_ts
                OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
                    AND n.uuid > $anchor_uuid))
+        {episode_erasure_filter_cypher("n")}
         WITH n
         ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
         LIMIT $window
