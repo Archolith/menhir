@@ -12,6 +12,7 @@ from menhir.domain.namespace import (
     namespace_spellings,
     tenant_scope_cypher,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -19,6 +20,7 @@ from menhir.domain.verbatim_skip_status import (
     effective_state_cypher,
     skip_projection_lookup_cypher,
 )
+from menhir.infrastructure.base.graph_reads import entity_read_fence_cypher
 from menhir.infrastructure.cypher import (
     Cypher,
     EPISODE_NOT_ERASED,
@@ -32,6 +34,12 @@ from menhir.infrastructure.memory_queries_core import (
     MemoryQueryBase,
     STALE_PENDING_CONFLICT_DURATION,
     admission_provenance_state,
+)
+
+from menhir.infrastructure.startup_memory_reads import (
+    STARTUP_READ_CLOCK,
+    startup_memory_effective_cypher,
+    startup_queue_twin_erasure_cypher,
 )
 
 
@@ -222,7 +230,8 @@ class MemoryOverviewMixin(MemoryQueryBase):
         where = [
             "(n:Entity OR n:Episodic)",
             non_structural_memory_cypher("n"),
-            EPISODE_NOT_ERASED,  # S3.5.2/F01 (property-only; ErasureMarker half needs online proof)
+            EPISODE_NOT_ERASED,
+            startup_memory_effective_cypher("n", dialect=self._dialect),
             *([] if native else [default_recall_visibility_cypher("n", native=False)]),
             # Legacy raw-capture copies duplicate a source episode's text (#662).
             "NOT coalesce(n['raw_capture'], false)",
@@ -231,13 +240,18 @@ class MemoryOverviewMixin(MemoryQueryBase):
         if namespace is not None and str(namespace).strip():
             # S3.5.2/F02: the shared tenant predicate (group_id-only and legacy default-silo
             # rows resolve the same way as every other read), not a raw namespace compare.
-            where.append(tenant_scope_cypher("n"))
-            params.update(tenant_scope_params(str(namespace).strip()))
+            where.append(verified_memory_scope_cypher("n"))
+        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
+        params.update(self._dialect.now_params(STARTUP_READ_CLOCK))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
+        builder.raw(entity_read_fence_cypher("n"))
+        builder.raw(startup_queue_twin_erasure_cypher())
+        builder.with_clause("n, max(CASE WHEN _qerased THEN 1 ELSE 0 END) AS _erased_twins")
+        builder.where("_erased_twins = 0")
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)

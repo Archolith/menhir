@@ -12,6 +12,7 @@ from menhir.domain.query_privacy import query_ref
 from menhir.domain.recall import QueryPreset
 from menhir.services import recall_support_pending
 from menhir.services.recall_pipeline_history import _memory_admitted
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.services.recall_support_pending import RecallPendingMixin
 
 pytestmark = pytest.mark.unit
@@ -23,6 +24,8 @@ def _row(uuid, state=ProcessingState.PENDING):
         "scope": "PERSISTENT",
         "processing_state": state,
         EPISODE_RECALL_NAMESPACE_FIELD: "garden",
+        # Status reads project the recall decision; pending recall needs it to be positive.
+        EPISODE_RECALL_VISIBLE_FIELD: True,
     }
 
 

@@ -111,7 +111,8 @@ async def test_pending_enum_transitions_inject_ready_not_unknown_state(monkeypat
         fetch_linked_entity_uuids_for_episodes=lambda _ids: {},
     )
     ingest = SimpleNamespace(wait_for_episode_processing=AsyncMock(return_value={
-        **pending[0], "processing_state": ProcessingState.READY, "linked_entity_uuids": ["ready-entity"],
+        **pending[0], "_episode_recall_visible": True,
+        "processing_state": ProcessingState.READY, "linked_entity_uuids": ["ready-entity"],
     }))
     monkeypatch.setattr("menhir.services.recall_support_pending.record_mcp_event", lambda **_kw: None)
     service = RecallService(stub_graphiti_client, graph, ScoringService(), ingest_service=ingest)

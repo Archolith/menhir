@@ -417,6 +417,43 @@ async def test_context_supporting_reads_keep_effective_namespace(
     graph.list_todos.assert_called_once_with(status="open", limit=200, namespace=effective)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ns,expected_count", [("tenant-a", 1), ("", 2)])
+async def test_relevant_bootstrap_requires_uuid_readback_when_scoped(
+    ns: str, expected_count: int,
+) -> None:
+    import json
+
+    from menhir.mcp.tools.recall.read_flagged_memories import ReadFlaggedMemoriesTool
+    from menhir.mcp.tools.recall.recall_context_memories import RecallContextMemoriesTool
+
+    backend = _mcp_backend()
+    backend.recall.return_value = {
+        "results": [
+            {"uuid": "unavailable", "name": "draft", "content": "unavailable synthetic row"},
+            {"uuid": "verified", "name": "verified", "content": "verified synthetic row"},
+            {"uuid": "already-pinned", "name": "pin", "content": "already-shown synthetic row"},
+        ],
+    }
+    backend.fetch_memory_by_uuid.side_effect = [
+        None, {"user_flagged": False}, {"user_flagged": True}
+    ]
+    with (
+        patch.object(ReadFlaggedMemoriesTool, "get_backend", return_value=backend),
+        patch.object(RecallContextMemoriesTool, "get_backend", return_value=backend),
+    ):
+        await ReadFlaggedMemoriesTool().endpoint(reader_id="r4", namespace=ns)
+        raw = await RecallContextMemoriesTool().endpoint(
+            reader_id="r4", namespace=ns, query="synthetic", recent_limit=0,
+        )
+    payload = json.loads(raw)
+    assert payload["relevant_count"] == expected_count
+    assert payload["relevant"][-1]["uuid"] == "verified"
+    assert "already-shown synthetic row" not in raw
+    if ns:
+        assert "unavailable synthetic row" not in raw
+
+
 def test_bootstrap_key_keeps_omitted_scope_distinct_from_explicit_empty_scope() -> None:
     assert _bootstrap_receipt_key("reader", "", None) != _bootstrap_receipt_key("reader", "", "")
 
