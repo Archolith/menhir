@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from menhir.explorer.recall_lab import (
-    DEFAULT_ARMS, RecallLabRequest, redact_recall_lab_history_row, redact_recall_lab_request, run_recall_lab,
+    DEFAULT_ARMS, RecallLabRequest, redact_recall_lab_history_row, run_recall_lab,
 )
 from menhir.explorer.recall_packet_prototype import (
     QUERY_FILTERED_PACKET_VERSION, build_query_filtered_recall_packet,
@@ -102,8 +102,8 @@ def create_explorer_router() -> Any:
 
     @router.post("/explorer/api/recall-lab/run", response_class=JSONResponse)
     async def recall_lab_api(request: Request, body: RecallLabRequest) -> JSONResponse:
-        # Above the router-level readonly floor: runs a real recall against the graph and writes
-        # a recall_lab_runs row, spending LLM/embedder budget on demand. Not a read.
+        # Above the router-level readonly floor: runs live recall and can spend
+        # LLM/embedder budget even when the run is not saved.
         _require_explorer_agent()
         recall_service = _runtime_recall_service(request)
         if recall_service is None:
@@ -118,14 +118,11 @@ def create_explorer_router() -> Any:
             reveal=reveal,
             judge_llm=_runtime_llm(request),
         )
-        store = _recall_lab_store(request)
-        run_id = await asyncio.to_thread(
-            store.record_recall_lab_run,
-            request_payload=redact_recall_lab_request(body.model_dump(mode="json"), reveal=reveal),
-            result_payload=payload,
-        )
-        payload["saved"] = run_id is not None
-        payload["saved_run_id"] = run_id
+        # Request scope cannot prove the ownership of every contribution to a run.
+        # Do not offer this payload to a history store, including an injected store.
+        payload["saved"] = False
+        payload["saved_run_id"] = None
+        payload["save_reason"] = "unverified_scope"
         return JSONResponse(payload)
 
     @router.get("/explorer/api/recall-lab/history", response_class=JSONResponse)

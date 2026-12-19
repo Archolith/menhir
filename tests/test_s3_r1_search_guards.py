@@ -207,7 +207,7 @@ def test_facet_world_time_does_not_use_belief_or_free_text_date() -> None:
 
     seen = []
     class Graph:
-        def execute(self, query, params):
+        def execute(self, query, params, *, timeout_s=None):
             seen.append((query, params))
             return [
                 {"uuid": "unknown", "namespace": "", "content": "module updated 2025-07-03",

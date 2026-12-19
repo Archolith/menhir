@@ -11,11 +11,14 @@ Ported from archolith-bench `archolith_bench/intent/roles.py`.
 
 from __future__ import annotations
 
-from enum import Enum
+import re
+from enum import StrEnum
 from typing import Mapping, Sequence
 
+from menhir.domain.metadata_strings import metadata_strings
 
-class ContentRole(str, Enum):
+
+class ContentRole(StrEnum):
     FAILURE = "failure"
     INCIDENT = "incident"
     DECISION = "decision"
@@ -61,17 +64,23 @@ _ARTIFACT_TYPE: dict[str, ContentRole] = {
 }
 
 
+_BENCHMARK_MARKERS = frozenset({"bench", "benches", "benchmark", "benchmarks", "benchmarking"})
+# Whole words, including camelCase parts (BenchmarkRunner), but not substrings (workbench).
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+
+
 def _anchor_roles(anchors: tuple[str, ...]) -> set[ContentRole]:
     roles: set[ContentRole] = set()
-    for a in anchors:
-        low = str(a).lower()
-        if "/plans/" in low or low.endswith("-plan.md"):
+    for anchor in anchors:
+        parts = anchor.lower().replace("\\", "/").strip("/").split("/")
+        name = parts[-1]
+        if "plans" in parts[:-1] or name.endswith("-plan.md"):
             roles.add(ContentRole.PLAN)
-        if "bench" in low:
+        if _BENCHMARK_MARKERS.intersection(word.lower() for word in _WORD.findall(anchor)):
             roles.add(ContentRole.BENCHMARK)
-        if "runbook" in low:
+        if "runbook" in "/".join(parts):
             roles.add(ContentRole.RUNBOOK)
-        if low.startswith("test_") or "/tests/" in low or low.endswith("_test.py"):
+        if "tests" in parts[:-1] or name.startswith("test_") or name.endswith("_test.py"):
             roles.add(ContentRole.TEST)
     return roles
 
@@ -83,25 +92,40 @@ def derive_content_role(metadata: Mapping[str, object]) -> set[ContentRole]:
     Defaults to REFERENCE when nothing else is determinable (a doc-shaped memory)."""
     roles: set[ContentRole] = set()
 
-    at = str(metadata.get("artifact_type", "")).lower()
-    if at in _ARTIFACT_TYPE:
-        roles.add(_ARTIFACT_TYPE[at])
+    for raw_type in _artifact_types(metadata):
+        if raw_type in _ARTIFACT_TYPE:
+            roles.add(_ARTIFACT_TYPE[raw_type])
 
-    for extra_type in metadata.get("artifact_types", ()) or ():
-        et = str(extra_type).strip().lower()
-        if et in _ARTIFACT_TYPE:
-            roles.add(_ARTIFACT_TYPE[et])
-
-    anchors = tuple(metadata.get("anchors", ()) or ())
-    roles |= _anchor_roles(anchors)
-
-    kinds = set(metadata.get("evidence_kinds", ()) or ())
+    roles |= _anchor_roles(metadata_strings(metadata.get("anchors")))
+    kinds = {kind.lower() for kind in metadata_strings(metadata.get("evidence_kinds"))}
     if "test" in kinds:
         roles.add(ContentRole.TEST)
 
     if not roles:
         roles.add(ContentRole.REFERENCE)
     return roles
+
+
+def _artifact_types(metadata: Mapping[str, object]) -> set[str]:
+    return {
+        item.lower()
+        for key in ("artifact_type", "artifact_types")
+        for item in metadata_strings(metadata.get(key))
+    }
+
+
+def merge_work_artifact_roles(metadata: dict[str, object], projected: Mapping[str, object]) -> None:
+    """Keep the existing primary type; union both sources for affinity classification."""
+    added = _artifact_types(projected)
+    if not added:
+        return
+    primary = metadata_strings(metadata.get("artifact_type"))
+    if not primary and (projected_primary := metadata_strings(projected.get("artifact_type"))):
+        metadata["artifact_type"] = projected_primary[0]
+        primary = projected_primary
+    combined = _artifact_types(metadata) | added
+    if len(combined) > 1 or not primary:
+        metadata["artifact_types"] = tuple(sorted(combined))
 
 
 def derive_work_artifact_projection(
@@ -124,7 +148,7 @@ def derive_work_artifact_projection(
         status = str(raw.get("status") or "").strip().upper()
         sup_by = str(raw.get("superseded_by") or "").strip()
         art_type = str(raw.get("artifact_type") or "").strip().lower()
-        if not status and not sup_by and not art_type:
+        if not status and not sup_by and art_type not in _ARTIFACT_TYPE:
             continue
         if status == "SUPERSEDED" or sup_by:
             superseded.append(raw)

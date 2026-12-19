@@ -156,33 +156,18 @@ class ReadsProvenanceMixin:
         rows = self._store.execute(query, params=params)
         return int(rows[0].get("pending", 0)) if rows else 0
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         if not node_uuids:
             return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-            OPTIONAL MATCH (q:Episodic)
-              WHERE q.resolved_episode_uuid = epi.uuid
-                AND q.evidence_projection_of IS NOT NULL
-                AND (
-                  (coalesce(q.namespace, q.group_id, '') IN ['', 'default']
-                   AND coalesce(epi.namespace, epi.group_id, '') IN ['', 'default'])
-                  OR coalesce(q.namespace, q.group_id, '') = coalesce(epi.namespace, epi.group_id, '')
-                )
-            WITH n, epi,
-                 coalesce(epi.evidence_projection_of, q.evidence_projection_of) AS projection_turn_id
-            OPTIONAL MATCH (t:TurnEvidence {turn_id: projection_turn_id})
-            WITH n,
-                 collect(CASE
-                   WHEN projection_turn_id IS NOT NULL
-                        AND (t IS NULL
-                             OR replace(toLower(trim(coalesce(t.source_kind, ''))), '-', '_') = 'agent_quoted')
-                   THEN 'agent_quoted'
-                   ELSE epi.source
-                 END) AS episode_sources
-            WITH n, episode_sources,
+        from menhir.domain.namespace import same_memory_scope_params, tenant_scope_params
+        from menhir.infrastructure.base.candidate_provenance import candidate_provenance_admission_cypher
+        from menhir.infrastructure.cypher_dialect import FALKOR
+
+        query = candidate_provenance_admission_cypher(FALKOR) + """
+            WITH n, episode_sources, evidence_node_kinds,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -197,12 +182,10 @@ class ReadsProvenanceMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, episode_sources,
+            WITH n, _fe, episode_sources, evidence_node_kinds,
                  [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
+                   evidence_node_kinds,
                    [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
                      WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st_path:Entity)
@@ -246,6 +229,8 @@ class ReadsProvenanceMixin:
             query,
             params={
                 "uuids": node_uuids,
+                **tenant_scope_params(namespace),
+                **same_memory_scope_params(),
                 "relates_to_type": "RELATES_TO",
                 "fact_key": "fact",
                 "rederive_pending_key": "rederive_pending",
@@ -332,16 +317,28 @@ class ReadsProvenanceMixin:
             same_memory_scope_params,
             tenant_scope_cypher,
             tenant_scope_params,
+            verified_memory_scope_cypher,
         )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_eligible_twins_cypher,
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         safe_uuids = [u for u in episode_uuids if u][:50]
         if not safe_uuids:
             return {}
         query = f"""
             UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
+            MATCH (ep:Episodic {{uuid: episode_uuid}})
+            WHERE ep.valid_at IS NOT NULL AND coalesce(ep.processing_state, '') <> 'FAILED'
+              AND {verified_memory_scope_cypher("ep")}
+              AND {timeline_node_visible_cypher("ep")}
+            {timeline_read_fence_cypher("ep", "ep, episode_uuid")}
+            {timeline_eligible_twins_cypher(self.dialect, episode="ep", carrying="ep, episode_uuid")}
+            WITH DISTINCT ep, episode_uuid
+            MATCH (ep)-[:MENTIONS]->(:Entity)-[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
               AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}

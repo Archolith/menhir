@@ -31,7 +31,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Code-structure graph | File and symbol names, paths, signatures, first-line docstrings, README first paragraph | Neo4j, shared group (empty `group_id`) | Refreshed every 30 minutes by default; rescans prune stale entries | No tool |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
 | Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; `menhir erasure-backfill` for legacy rows |
-| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts`, Recall Lab and Extraction Lab runs | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace |
+| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts`, previously saved Recall Lab runs, and Extraction Lab runs | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid |
 | Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; `graph_operations` is not reached |
@@ -150,8 +150,10 @@ erasure journal and the erased-id suppression record.
 - `MENHIR_SECRET_POLICY` defaults to `redact`: recognised credentials in memory text are replaced with
   `[REDACTED:<kind>]` on write and on recall. `refuse` rejects such writes; `off` stores and returns
   text as given. See [security posture](security-posture.md).
-- `MENHIR_PRIVACY_REDACT` defaults to off. Recall Lab and Extraction Lab runs therefore keep raw
-  text in the sidecar for 90 days.
+- `MENHIR_PRIVACY_REDACT` defaults to off. Saved Extraction Lab runs and previously saved Recall Lab
+  runs can contain raw text in the sidecar. New Recall Lab results are displayed but not saved
+  because the lab cannot independently verify the scope of every contribution. Existing history
+  and its retention policy are unchanged.
 - `MENHIR_TELEMETRY_RECORD_RECALL_QUERIES` defaults to off. When on, each recall (MCP recall tools and
   `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text (credentials
   redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, the ordered result ids and scores,

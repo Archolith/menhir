@@ -6,11 +6,21 @@ Composed by menhir.infrastructure.memory_queries.
 from __future__ import annotations
 
 from menhir.domain.namespace import (
+    same_memory_scope_cypher,
+    same_memory_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import memory_retired_cypher
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.domain.recall import adjacency_edge_pattern
+from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    marker_native_match_cypher,
+)
 from menhir.infrastructure.cypher import (
     Cypher,
     FACT_TEMPORAL_FIELDS,
@@ -119,7 +129,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                 .build())
         return self.neo4j.execute(query, params={"uuids": node_uuids})
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope).
 
         Unions independent graph signals per node, each as a pattern comprehension so there is
@@ -134,7 +146,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         applied in the service layer (domain policy), not here -- raw signals only."""
         from menhir.infrastructure.graph_backend import build_graph_backend
 
-        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_provenance(node_uuids)
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_candidate_provenance(node_uuids, namespace=namespace)
 
     def fetch_result_provenance(
         self, uuids: list[str], namespace: str | None
@@ -289,31 +301,62 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
-        """Find edges connecting candidates to each other or to context nodes.
+        """Read each eligible physical edge once; no write/reinforcement policy here.
 
-        When namespace is provided, constrains the adjacency traversal so only
-        same-namespace nodes participate. When None, behavior is unchanged.
+        Explicitly scoped reads require known membership for both endpoints and the
+        relationship. A legacy relationship with no stamp of its own counts when both
+        endpoints are in the same silo. An omitted scope keeps the established unscoped
+        traversal.
         """
         all_uuids = list(dict.fromkeys(candidate_uuids + (context_uuids or [])))
-        if len(all_uuids) < 2:
+        if not candidate_uuids or len(all_uuids) < 2:
             return []
-        # CF-247: TYPED, from the domain's `ADJACENCY_EDGE_TYPES`. This was `-[r]-`, which made the
-        # contract "every relationship type in the graph establishes adjacency" -- not a decision
-        # anyone recorded, just what an untyped pattern gives you. The consumer
-        # (`increment_edge_weights`) emits the SAME list: narrowing one alone would let recall rank
-        # on an edge it then declines to reinforce.
+        # CF-247: retain the shared typed edge set used by the reinforcement writer.
+        # Canonical orientation removes the reverse traversal without merging distinct
+        # parallel relationships (DISTINCT retains the physical relationship variable).
         query = f"""
             MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)
             WHERE a.uuid IN $all_uuids AND b.uuid IN $all_uuids
-              AND a.uuid <> b.uuid
-        """
-        # The shared tenant predicate, so a node scoped only by group_id (or by the legacy ''
-        # default) is matched; a no-op when namespace is None.
-        query += f"""
-              AND {tenant_scope_cypher("a")}
-              AND {tenant_scope_cypher("b")}
-            RETURN DISTINCT a.uuid AS source, b.uuid AS target,
-                   r.weight AS weight, r.uuid AS edge_uuid
+              AND (a.uuid IN $candidate_uuids OR b.uuid IN $candidate_uuids)
+              AND a.uuid < b.uuid
+              AND {verified_memory_scope_cypher("a")}
+              AND {verified_memory_scope_cypher("b")}
+              AND ({verified_memory_scope_cypher("r")}
+                   OR (r.namespace IS NULL AND r.group_id IS NULL
+                       AND {same_memory_scope_cypher("a", "b", dialect=self._dialect)}))
+              AND {entity_not_withheld_cypher("a")}
+              AND {entity_not_withheld_cypher("b")}
+              AND {entity_not_withheld_cypher("r")}
+            WITH a, b, r,
+                 NOT {memory_retired_cypher("a", native=self._dialect.native)} AS a_active,
+                 NOT {memory_retired_cypher("b", native=self._dialect.native)} AS b_active
+            WHERE a_active AND b_active
+              AND NOT {stored_memory_retired_cypher("r")}
+              AND coalesce(a.scope, 'PERSISTENT') <> 'CANDIDATE'
+              AND coalesce(b.scope, 'PERSISTENT') <> 'CANDIDATE'
+              AND coalesce(a.freshness, 'ACTIVE') <> 'GONE'
+              AND coalesce(b.freshness, 'ACTIVE') <> 'GONE'
+            {marker_native_match_cypher("a", "_ema")}
+            {marker_native_match_cypher("b", "_emb")}
+            {marker_native_match_cypher("r", "_emr")}
+            {fence_idle_match_cypher("a", fence_var="_efa")}
+            {fence_idle_match_cypher("b", fence_var="_efb")}
+            {fence_idle_match_cypher("r", fence_var="_efr")}
+              AND (r.namespace IS NOT NULL OR r.group_id IS NOT NULL)
+            WITH a, b, r, _ema, _emb, _emr, _efa, _efb, _efr
+            WHERE _ema IS NULL AND _emb IS NULL AND _emr IS NULL
+              AND {fence_idle_cypher("_efa")} AND {fence_idle_cypher("_efb")}
+              AND {fence_idle_cypher("_efr")}
+            WITH DISTINCT a, b, r
+            RETURN a.uuid AS source, b.uuid AS target,
+                   r.weight AS weight, r.uuid AS edge_uuid,
+                   toString(r.valid_at) AS valid_at, toString(r.invalid_at) AS invalid_at,
+                   toString(r.created_at) AS created_at, toString(r.expired_at) AS expired_at
             """
-        params = {"all_uuids": all_uuids, **tenant_scope_params(namespace)}
+        params = {
+            "all_uuids": all_uuids,
+            "candidate_uuids": list(dict.fromkeys(candidate_uuids)),
+            **tenant_scope_params(namespace),
+            **same_memory_scope_params(),
+        }
         return self.neo4j.execute(query, params=params)

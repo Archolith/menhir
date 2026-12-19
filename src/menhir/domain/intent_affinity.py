@@ -16,15 +16,14 @@ supersession — the classifier only *selects* which temporal lens the oracle st
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from menhir.domain.artifact_role import ContentRole
 from menhir.domain.query_intent import TaskIntent
 from menhir.domain.temporal_lens import TemporalLens
 
 
-class Affinity(str, Enum):
+class Affinity(StrEnum):
     PREFER = "prefer"
     NEUTRAL = "neutral"
     PENALIZE = "penalize"
@@ -39,12 +38,12 @@ _RANK: dict[Affinity, int] = {
     Affinity.PREFER: 3,
 }
 
-# Bench-calibrated magnitudes (design left these open; the bench set them). Maps an
-# affinity to a relevance weight in [0, 1] the IntentOracle emits as its probability.
+# Keep the bench-calibrated positive lifts. PENALIZE is an affinity category, not
+# negative evidence; like IGNORE it must not boost an otherwise identical result.
 _WEIGHT: dict[Affinity, float] = {
     Affinity.PREFER: 1.0,
     Affinity.NEUTRAL: 0.25,
-    Affinity.PENALIZE: 0.05,
+    Affinity.PENALIZE: 0.0,
     Affinity.IGNORE: 0.0,
 }
 
@@ -102,18 +101,6 @@ _LENS_PRIORITY: tuple[TemporalLens, ...] = (
 )
 
 
-@dataclass(frozen=True)
-class IntentOpinion:
-    """The IntentOracle's per-candidate opinion (design 1.2), kept for explainability."""
-
-    affinity: Affinity
-    weight: float
-    winning_intent: TaskIntent
-    winning_role: ContentRole
-    lens: str
-    reason: str
-
-
 def affinity(intent: TaskIntent, role: ContentRole) -> Affinity:
     return INTENT_ROLE_MATRIX[intent][role]
 
@@ -131,11 +118,10 @@ def resolve_affinity(
     explainable rationale."""
     best: tuple[Affinity, TaskIntent, ContentRole] | None = None
     for intent in intents:
-        row = INTENT_ROLE_MATRIX[intent]
         for role in _ROLES:
             if role not in roles:
                 continue
-            a = row[role]
+            a = affinity(intent, role)
             if best is None or _RANK[a] > _RANK[best[0]]:
                 best = (a, intent, role)
     if best is None:

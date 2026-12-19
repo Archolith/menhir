@@ -39,7 +39,8 @@ async def recall_timeline(
         window_to: ISO instant ending an ascending time window.
         around: Memory uuid to anchor the page on.
         cursor: Opaque cursor from a previous page (prev_cursor / next_cursor).
-        direction: "before", "after", or "both" (default).
+        direction: Neighbors before, after, or both (default) for at/around/query.
+            Windows page forward, subject-only pages start latest, and a cursor sets direction.
         limit: Max entries per page (default: 10, max: 50).
         detail: "headline" (default) or "full" content.
         facts: Attach RELATES_TO facts to the page's entries (default: false).
