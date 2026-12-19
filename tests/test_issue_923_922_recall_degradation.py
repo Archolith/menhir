@@ -516,3 +516,32 @@ def test_cut_keeping_is_a_plain_cut_when_nothing_is_past_it():
     assert [r.uuid for r in _cut_keeping(rows, 2, {"d"})] == ["a", "d"]
     assert [r.uuid for r in _cut_keeping(rows, 0, {"d"})] == []
     assert [r.uuid for r in _cut_keeping(rows, 9, set())] == ["a", "b", "c", "d"]
+
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("after_observations", [False, True])
+def test_lane_snapshot_restores_exact_pre_stage_values(after_observations):
+    from menhir.services.recall_pipeline_core import _LaneSnapshot
+
+    candidates = [{"uuid": "base", "name": "Original candidate"}]
+    metadata = {"base": {"name": "Original candidate"}}
+    verdicts = ["Earlier independent verdict"]
+    if after_observations:
+        candidates.append({"uuid": "obs", "name": "Observation"})
+        metadata["obs"] = {"name": "Observation"}
+    expected_candidates = [dict(candidate) for candidate in candidates]
+    expected_metadata = dict(metadata)
+    expected_verdicts = list(verdicts)
+    snapshot = _LaneSnapshot.take(candidates, metadata, verdicts)
+
+    candidates[0]["name"] = "Replaced in lane"
+    candidates.append({"uuid": "partial", "name": "Incomplete result"})
+    metadata["base"] = {"name": "Replaced in lane"}
+    metadata["partial"] = {"name": "Incomplete result"}
+    verdicts.append("Incomplete verdict")
+    snapshot.restore(candidates, metadata, verdicts)
+
+    assert candidates == expected_candidates
+    assert metadata == expected_metadata
+    assert verdicts == expected_verdicts

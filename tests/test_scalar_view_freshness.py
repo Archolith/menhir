@@ -206,7 +206,7 @@ async def test_gate_counts_hits_kept_out_of_the_ranked_list(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_gate_skips_counted_views_which_are_built_from_occurrences(
+async def test_counted_view_is_advisory_even_without_count_wording(
     stub_graphiti_client, stub_memory_graph_adapter,
 ):
     hits = _postcard_observation_hit() + [_newer_occurrence_hit()]
@@ -214,11 +214,12 @@ async def test_gate_skips_counted_views_which_are_built_from_occurrences(
     stub_memory_graph_adapter.fetch_current_scalar_view_for_slot = (
         lambda *, subject_uuid, attribute, scope, value_kind, unit, namespace:
             _state_view(basis="counted") if attribute == "postcard_count" else None)
-    svc.counting_wording_enabled = False  # a counted View may lead only with wording off
+    svc.counting_wording_enabled = False  # controls wording, not authority
     tuning = RetrievalTuningConfig(scalar_view_freshness_gate=True,
                                    scalar_verdict_min_similarity=0.675)
     res = await svc.recall(QUERY, namespace="proj", tuning=tuning)
-    assert _postcard_verdict(res).status == "leads"
+    verdict = _postcard_verdict(res)
+    assert verdict.status == "advisory" and not verdict.lower_bound
 
 
 @pytest.mark.unit

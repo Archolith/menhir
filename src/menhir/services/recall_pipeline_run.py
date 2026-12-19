@@ -948,7 +948,7 @@ async def _run_recall(
                 if _intent == QueryIntent.COMPARISON and _as_of_dt is not None:
                     # G13 slice B: lead with the AS-OF folded value at <date>; the current View is not
                     # the answer to "as of <date>". Founds-gated like the current authority.
-                    st = _asof_state_for(subj, (attr, scp, vk, un))
+                    st = await asyncio.to_thread(_asof_state_for, subj, (attr, scp, vk, un))
                     if st is not None:
                         auuid = _asof_candidate_uuid(
                             scalar_scope, _as_of_str, subj, attr, scp, vk, un)
@@ -1037,7 +1037,7 @@ async def _run_recall(
                     # are never read as current. It LEADS only on a user foundation (the "used to own"
                     # was user-declared, via the expiry contributors' FOUNDS); else advisory.
                     if _intent in (QueryIntent.CURRENT_STATE, QueryIntent.AMBIGUOUS):
-                        exp = _expiry_for(subj, (attr, scp, vk, un))
+                        exp = await asyncio.to_thread(_expiry_for, subj, (attr, scp, vk, un))
                         if exp is not None:
                             euuid = _expiry_candidate_uuid(
                                 scalar_scope, subj, attr, scp, vk, un)
@@ -1170,7 +1170,7 @@ async def _run_recall(
                 # the current View is shown but never leads it (#170).
                 view_time = effective_evidence_time(view.get("valid_at"), _now)
                 view_leads = (
-                    has_foundation and view_time is not None and not count_wording
+                    has_foundation and view_time is not None and not view_counted
                     and _intent != QueryIntent.PREVIOUS_VALUE
                 )
                 # Freshness gate: a newer same-slot occurrence (unfolded) keeps the View advisory.
