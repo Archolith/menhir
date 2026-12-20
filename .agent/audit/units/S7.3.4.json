@@ -17,7 +17,8 @@
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/services/subject_export.py",
     "src/menhir/infrastructure/erasure_subjects.py",
-    "src/menhir/infrastructure/pending_actions.py"
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/infrastructure/migration_batches.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/erasure_inventory.py#ContentColumn",

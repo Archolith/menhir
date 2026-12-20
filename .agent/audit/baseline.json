@@ -2,30 +2,6 @@
   "base_ref": "9972c91891e2a34d2301b35594495617671c6e01",
   "entries": [
     {
-      "path": "src/menhir/__main__.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/admission.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/counting_targets.py",
-      "reason": "No unit evidence yet; needs an ownership decision (ownership plan R3)."
-    },
-    {
-      "path": "src/menhir/domain/legacy_snapshot.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/merge_delta.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/domain/merge_snapshot.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
       "path": "src/menhir/domain/scalar_dependency_evidence.py",
       "reason": "Unassigned pending subsection mapping (P5)."
     },
@@ -51,39 +27,19 @@
     },
     {
       "path": "src/menhir/explorer/shadow_contrastive_judge_lab.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
+      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_contrastive_judge_lab.py and covered by tests/explorer/test_shadow_contrastive_judge_lab.py (ownership plan R3)."
     },
     {
       "path": "src/menhir/explorer/shadow_llm_judge_lab.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
+      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_llm_judge_lab.py and covered by tests/explorer/test_shadow_llm_judge_lab.py (ownership plan R3)."
     },
     {
       "path": "src/menhir/explorer/shadow_semantic_similarity_lab.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/admission_source.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/base/__init__.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/graphiti_replay_outcomes.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/migration_batches.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
-    },
-    {
-      "path": "src/menhir/infrastructure/script_safety.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
+      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_semantic_similarity_lab.py and covered by tests/explorer/test_shadow_semantic_similarity_lab.py (ownership plan R3)."
     },
     {
       "path": "src/menhir/pipeline/__init__.py",
-      "reason": "Unassigned pending subsection mapping (P5)."
+      "reason": "Empty package marker: the package has no other modules and nothing imports it, so no unit has behaviour to own here (ownership plan R3)."
     },
     {
       "path": "src/menhir/services/research_scalar_adapter.py",

@@ -27,7 +27,8 @@
     "src/menhir/services/metric_write_coordinator.py",
     "src/menhir/services/metric_write_coordinator_common.py",
     "src/menhir/services/metric_write_coordinator_reconcile.py",
-    "src/menhir/services/metric_write_coordinator_saga.py"
+    "src/menhir/services/metric_write_coordinator_saga.py",
+    "src/menhir/domain/merge_snapshot.py"
   ],
   "entry_points": [
     "src/menhir/services/saga_reconcile_dispatcher.py#SagaReconcileDispatcher.observe",

@@ -2,11 +2,12 @@
   "schema": 1,
   "id": "S7.1.5",
   "title": "Graph backend port and repository contracts",
-  "responsibility": "The GraphBackend abstract port and its error types, runtime store opening and ownership, backend construction, and the typed Protocol contracts for graph repositories. Owns src/menhir/infrastructure/graph_backend.py and graph_repository_contracts.py.",
+  "responsibility": "The GraphBackend abstract port and its error types, runtime store opening and ownership, backend construction, and the typed Protocol contracts for graph repositories. Owns src/menhir/infrastructure/graph_backend.py and graph_repository_contracts.py. It also owns the src/menhir/infrastructure/base package marker for the backend-neutral abstract base repositories.",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
     "src/menhir/domain/merge_eligibility.py",
+    "src/menhir/infrastructure/base/__init__.py",
     "src/menhir/infrastructure/correlation_queries.py",
     "src/menhir/infrastructure/correlation_queries_core.py",
     "src/menhir/infrastructure/correlation_queries_edges.py",
@@ -21,6 +22,8 @@
   "watches": [
     "src/menhir/config/graph_backend_config.py",
     "src/menhir/domain/__init__.py",
+    "src/menhir/domain/merge_delta.py",
+    "src/menhir/domain/merge_snapshot.py",
     "src/menhir/domain/recall_visibility.py",
     "src/menhir/infrastructure/evidence_publication_intents_models.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",

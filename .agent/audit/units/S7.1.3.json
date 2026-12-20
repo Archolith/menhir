@@ -2,14 +2,15 @@
   "schema": 1,
   "id": "S7.1.3",
   "title": "Schema, constraints and readiness",
-  "responsibility": "Phase-one schema DDL and defaults, the activation-gated scalar-state and evidence-lifecycle DDL, equivalent-rule handling, and the FalkorDBLite schema readiness and bootstrap. Owns src/menhir/infrastructure/schema.py, schema_ddl.py and falkor_schema.py; the Neo4j readiness checks live in neo4j_backend/schema_structure.py, which this unit watches but does not own.",
+  "responsibility": "Phase-one schema DDL and defaults, the activation-gated scalar-state and evidence-lifecycle DDL, equivalent-rule handling, and the FalkorDBLite schema readiness and bootstrap. Owns src/menhir/infrastructure/schema.py, schema_ddl.py and falkor_schema.py; the Neo4j readiness checks live in neo4j_backend/schema_structure.py, which this unit watches but does not own. It also owns the shared Neo4j target guard for operator migration scripts (src/menhir/infrastructure/script_safety.py).",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/schema.py",
     "src/menhir/infrastructure/schema_ddl.py",
     "src/menhir/infrastructure/falkor_schema.py",
-    "src/menhir/infrastructure/evidence_lifecycle_schema.py"
+    "src/menhir/infrastructure/evidence_lifecycle_schema.py",
+    "src/menhir/infrastructure/script_safety.py"
   ],
   "watches": [
     "src/menhir/infrastructure/typed_assertion_reconciliation.py",

@@ -24,6 +24,8 @@
     "src/menhir/api/routes_bootstrap.py",
     "src/menhir/api/routes_mutations.py",
     "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/domain/merge_delta.py",
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/timeline.py",
     "src/menhir/infrastructure/memory_queries_core.py",
