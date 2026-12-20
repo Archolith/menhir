@@ -6,10 +6,10 @@
   "parent": "S3.4",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/exhaustion.py",
     "src/menhir/domain/warden.py"
   ],
   "watches": [
-    "src/menhir/domain/exhaustion.py",
     "src/menhir/domain/scope.py",
     "src/menhir/domain/oracles.py",
     "src/menhir/domain/belief.py",

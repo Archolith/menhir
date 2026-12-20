@@ -9,6 +9,8 @@
     "src/menhir/cli/saga_ops.py"
   ],
   "watches": [
+    "src/menhir/core/__init__.py",
+    "src/menhir/infrastructure/logging_config.py",
     "src/menhir/services/saga_operator.py",
     "src/menhir/services/saga_preflight.py",
     "src/menhir/services/saga_reconcile_gate.py"

@@ -6,6 +6,7 @@
   "parent": "S7.2",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/entity_kinds.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py"
   ],
   "watches": [

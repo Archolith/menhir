@@ -15,11 +15,12 @@
     "src/menhir/cli/cli_setup_envwrite.py",
     "src/menhir/cli/cli_setup_falkor.py",
     "src/menhir/cli/cli_setup_interactive.py",
-    "src/menhir/cli/up.py"
+    "src/menhir/cli/up.py",
+    "src/menhir/config/graph_backend_config.py"
   ],
   "watches": [
     "src/menhir/cli/hook.py",
-    "src/menhir/config/graph_backend_config.py",
+    "src/menhir/core/__init__.py",
     "src/menhir/core/runtime_preflight.py",
     "src/menhir/infrastructure/graph_backend.py"
   ],

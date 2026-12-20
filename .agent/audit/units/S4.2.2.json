@@ -6,20 +6,23 @@
   "parent": "S4.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/consolidation_queries.py",
     "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
-    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py"
+    "src/menhir/infrastructure/consolidation_queries_session.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py"
   ],
   "watches": [
     "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
-    "src/menhir/infrastructure/consolidation_queries.py",
     "src/menhir/infrastructure/consolidation_queries_core.py",
     "src/menhir/infrastructure/falkor_backend/consolidation.py",
-    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
     "src/menhir/services/lifecycle_conflicts.py",
     "src/menhir/services/correlation_service.py",
     "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/infrastructure/memory_queries_overview.py",
-    "src/menhir/mcp/tools/ops/get_memory_stats.py"
+    "src/menhir/mcp/tools/ops/get_memory_stats.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin",
@@ -82,8 +85,24 @@
     }
   ],
   "audits": [
-    "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10",
-    "A11", "A12", "A13", "A14", "A15", "X01", "X02", "X03"
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
   ],
   "related": [],
   "exclusions": []

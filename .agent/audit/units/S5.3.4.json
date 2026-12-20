@@ -6,11 +6,11 @@
   "parent": "S5.3",
   "risk": "low",
   "owns": [
-    "src/menhir/domain/git_staleness.py"
+    "src/menhir/domain/git_staleness.py",
+    "src/menhir/domain/repo_snapshot.py"
   ],
   "watches": [
     "src/menhir/domain/structure_temporal.py",
-    "src/menhir/domain/repo_snapshot.py",
     "src/menhir/infrastructure/git_log.py",
     "src/menhir/domain/temporal.py"
   ],

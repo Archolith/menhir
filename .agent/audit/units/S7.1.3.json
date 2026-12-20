@@ -8,10 +8,10 @@
   "owns": [
     "src/menhir/infrastructure/schema.py",
     "src/menhir/infrastructure/schema_ddl.py",
-    "src/menhir/infrastructure/falkor_schema.py"
+    "src/menhir/infrastructure/falkor_schema.py",
+    "src/menhir/infrastructure/evidence_lifecycle_schema.py"
   ],
   "watches": [
-    "src/menhir/infrastructure/evidence_lifecycle_schema.py",
     "src/menhir/infrastructure/typed_assertion_reconciliation.py",
     "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
     "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",

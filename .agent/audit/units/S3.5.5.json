@@ -6,11 +6,13 @@
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
-    "src/menhir/services/recall_service.py"
+    "src/menhir/services/recall_pipeline.py",
+    "src/menhir/services/recall_pipeline_core.py",
+    "src/menhir/services/recall_service.py",
+    "src/menhir/services/recall_support.py",
+    "src/menhir/services/recall_support_core.py"
   ],
   "watches": [
-    "src/menhir/services/recall_pipeline.py",
-    "src/menhir/services/recall_support.py",
     "src/menhir/services/recall_pipeline_history.py",
     "src/menhir/services/timeline_service.py",
     "src/menhir/core/bootstrap.py",

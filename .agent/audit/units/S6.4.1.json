@@ -20,7 +20,10 @@
     "src/menhir/services/projection_upgrade.py",
     "src/menhir/services/verifier_sync.py",
     "src/menhir/core/runtime_startup.py",
-    "src/menhir/core/runtime_saga.py"
+    "src/menhir/core/runtime_saga.py",
+    "src/menhir/infrastructure/consolidation_audit.py",
+    "src/menhir/services/embedding_identity.py",
+    "src/menhir/services/source_embedding_repair.py"
   ],
   "entry_points": [
     "src/menhir/core/runtime_scheduler.py#_start_scheduler",

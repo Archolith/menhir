@@ -6,6 +6,7 @@
   "parent": "S2.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/scalar_read_guards.py",
     "src/menhir/infrastructure/scalar_view_repository.py",
     "src/menhir/infrastructure/view_models_scalar.py",
     "src/menhir/infrastructure/view_query_repository.py"

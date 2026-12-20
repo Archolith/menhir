@@ -27,7 +27,10 @@
     "src/menhir/api/routes_support_tool_events.py",
     "src/menhir/api/route_tools.py",
     "src/menhir/api/scrub_route.py",
-    "src/menhir/mcp/service_access.py"
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/clock.py",
+    "src/menhir/domain/context_packing.py",
+    "src/menhir/domain/structural_memory.py"
   ],
   "entry_points": [
     "src/menhir/api/routes_system.py#health",

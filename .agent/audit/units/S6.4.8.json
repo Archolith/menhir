@@ -9,15 +9,15 @@
     "src/menhir/services/saga_reconcile_gate.py",
     "src/menhir/services/saga_preflight.py",
     "src/menhir/services/saga_operator.py",
-    "src/menhir/core/runtime_saga.py"
+    "src/menhir/core/runtime_saga.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/unmerge_coordinator.py"
   ],
   "watches": [
     "src/menhir/services/saga_reconcile_dispatcher.py",
     "src/menhir/services/delete_coordinator.py",
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/services/legacy_unmerge_coordinator.py",
-    "src/menhir/services/merge_coordinator.py",
-    "src/menhir/services/unmerge_coordinator.py",
     "src/menhir/services/metric_write_coordinator.py",
     "src/menhir/services/metric_write_coordinator_common.py",
     "src/menhir/services/metric_write_coordinator_reconcile.py",

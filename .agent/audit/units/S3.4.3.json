@@ -23,7 +23,7 @@
   ],
   "entry_points": [
     "src/menhir/services/assertion_pipeline.py#AssertionPipeline.run",
-    "src/menhir/services/assertion_pipeline.py#_candidate_scope"
+    "src/menhir/domain/scope.py#MemoryScope.from_candidate_metadata"
   ],
   "tests": [
     "tests/test_assertion_pipeline.py",

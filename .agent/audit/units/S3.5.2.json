@@ -8,7 +8,8 @@
   "owns": [
     "src/menhir/mcp/tools/recall/read_flagged_memories.py",
     "src/menhir/mcp/tools/recall/recall_context_memories.py",
-    "src/menhir/api/routes_bootstrap.py"
+    "src/menhir/api/routes_bootstrap.py",
+    "src/menhir/domain/structural_memory.py"
   ],
   "watches": [
     "src/menhir/core/runtime_support.py",
@@ -17,7 +18,6 @@
     "src/menhir/mcp/formatters.py",
     "src/menhir/mcp/formatters_warnings.py",
     "src/menhir/domain/bootstrap_scope.py",
-    "src/menhir/domain/structural_memory.py",
     "src/menhir/api/routes_support_context.py",
     "src/menhir/infrastructure/memory_queries_flagged.py",
     "src/menhir/mcp/namespace_note.py"

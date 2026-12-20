@@ -26,7 +26,8 @@
     "src/menhir/mcp/tools/ops/list_todos.py",
     "src/menhir/mcp/tools/ops/reopen_todo.py",
     "src/menhir/mcp/tools/ops/resolve_todo.py",
-    "src/menhir/mcp/tools/ops/supersede_todo.py"
+    "src/menhir/mcp/tools/ops/supersede_todo.py",
+    "src/menhir/infrastructure/todo_context_search.py"
   ],
   "watches": [
     "src/menhir/domain/todo_location.py",

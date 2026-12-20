@@ -27,7 +27,8 @@
     "src/menhir/core/backend_shared.py",
     "src/menhir/core/backend_impl.py",
     "src/menhir/config/__init__.py",
-    "src/menhir/domain/recall.py"
+    "src/menhir/domain/recall.py",
+    "src/menhir/__init__.py"
   ],
   "entry_points": [
     "src/menhir/core/backend_client.py#BackendClient",
