@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "S7.3.4",
   "title": "Telemetry erasure inventory, purge, denylist",
-  "responsibility": "The telemetry sidecar's side of subject erasure: the content-column registry that classifies every sidecar column (CONTENT_COLUMNS and NON_CONTENT_COLUMNS, the closure subject types and the denylist exclusions), the purge that blanks content for a set of erased subjects without committing, the residual and unaddressable-content counts and the residue waiver, and the denylist triggers that stop erased subjects being written back. The erasure coordinator, subject export and fence stay with S1.3.3 and S1.3.4, which watch these files. Owns erasure_inventory.py, erasure_purge.py and erasure_denylist.py under src/menhir/infrastructure/telemetry/.",
+  "responsibility": "The telemetry sidecar's side of subject erasure: the content-column registry that classifies every sidecar column (CONTENT_COLUMNS and NON_CONTENT_COLUMNS, the closure subject types and the denylist exclusions), the purge that blanks content for a set of erased subjects without committing, the residual and unaddressable-content counts and the residue waiver, and the denylist triggers that stop erased subjects being written back. The erasure coordinator, subject export and fence stay with S1.3.3 and S1.3.4, which watch these files. Owns erasure_inventory.py, erasure_purge.py and erasure_denylist.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/domain/graphiti_observation.py.",
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/graphiti_observation.py",
     "src/menhir/infrastructure/graphiti_observation_store.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
     "src/menhir/infrastructure/telemetry/erasure_inventory.py",

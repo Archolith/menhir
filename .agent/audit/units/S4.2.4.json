@@ -26,7 +26,10 @@
     "src/menhir/core/backend_client_ops_conflicts.py",
     "src/menhir/core/backend_runtime_admin_ops.py",
     "src/menhir/mcp/tools/ops/get_memory_stats.py",
-    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/infrastructure/memory_queries_core.py",
+    "src/menhir/infrastructure/startup_memory_reads.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin",

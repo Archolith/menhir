@@ -14,7 +14,9 @@
     "src/menhir/infrastructure/graphiti_client.py",
     "src/menhir/api/server_support.py",
     "src/menhir/cli/ingest_apply.py",
-    "src/menhir/infrastructure/embedding_dimensions.py"
+    "src/menhir/infrastructure/embedding_dimensions.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/extensions.py"
   ],
   "entry_points": [
     "src/menhir/core/bootstrap.py#build_memory_services",

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "S3.5.11",
+  "title": "Ranked-recall coordinator and policies",
+  "responsibility": "Run one ranked recall end to end: order the lanes, apply the pure ranking, authority and temporal policies, and return the typed result.",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/recall.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/recall_same_slot_evidence.py"
+  ],
+  "watches": [],
+  "entry_points": [
+    "src/menhir/services/recall_pipeline_run.py#run_recall",
+    "src/menhir/services/recall_policies.py#label_and_collapse_self_tiers",
+    "src/menhir/services/recall_same_slot_evidence.py#SameSlotEvidence.newer",
+    "src/menhir/domain/recall.py#RecallResult",
+    "src/menhir/domain/recall.py#parse_query_preset"
+  ],
+  "tests": [
+    "tests/test_s3_c16_recall_facade.py",
+    "tests/test_recall_secret_guard.py",
+    "tests/test_inferred_self_recall.py",
+    "tests/test_recall_deterministic_ties_1161.py",
+    "tests/test_cf247_adjacency_edge_types.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/services/recall_pipeline_run.py: run_recall delegates to _run_recall with the owned task list (148), scrubs the result off the event loop via asyncio.to_thread(scrub_recall_result, result) (150), and in its finally block cancels every unfinished owned lane task and drains them with asyncio.gather(..., return_exceptions=True) (151-158)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/services/recall_pipeline_run.py: an explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note (199-201), and the no-candidate paths return a RecallResult with candidates_evaluated=0 and nodes_touched=0, preferring the pending fallback rows when visible_pending_rows is non-empty (1551-1606)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/services/recall_policies.py: _build_temporal_facts groups rows by node_uuid (233-237), orders them by content then created_at descending (243-244), caps each node at five facts (248-249), skips INVALID_BOUNDS/NOT_YET_KNOWN/NOT_YET_VALID roles (252-253) and maps the remaining roles to the temporal_role labels (258-264)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/services/recall_policies.py: label_and_collapse_self_tiers returns the input list untouched when neither self uuid is present (307-310), labels the anchored item 'anchored' (312-313), and drops an inferred fact only when its token set matches an anchored fact by equality or Jaccard above 0.8 (293-296), marking that anchored fact corroborated (329-332)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/recall_same_slot_evidence.py: SameSlotEvidence.newer returns an empty tuple when no newer unfolded evidence exists (34-36), runs the injected verify callback at most once through asyncio.to_thread (37-52), logs a warning and keeps the verdict advisory when that check raises (53-54), and returns None while no verification result exists (55-56)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/recall.py: ADJACENCY_EDGE_TYPES is exactly ('RELATES_TO', 'MENTIONS') (74) and adjacency_edge_pattern joins the module global at call time (77-90), so a swapped ruling reaches the emitted pattern."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

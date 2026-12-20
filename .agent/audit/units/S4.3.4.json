@@ -24,7 +24,8 @@
     "src/menhir/infrastructure/base/work_artifact_base.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
     "src/menhir/core/backend_runtime_admin_ops.py",
-    "src/menhir/mcp/ownership.py"
+    "src/menhir/mcp/ownership.py",
+    "src/menhir/infrastructure/graph_telemetry.py"
   ],
   "entry_points": [
     "src/menhir/services/artifact_reconciliation_service.py#ArtifactReconciliationService",

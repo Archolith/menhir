@@ -29,7 +29,9 @@
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/clock.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
-    "src/menhir/services/embedding_identity.py"
+    "src/menhir/services/embedding_identity.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/core/ingest_guard.py"
   ],
   "entry_points": [
     "src/menhir/core/backend_runtime.py#RuntimeProvider",

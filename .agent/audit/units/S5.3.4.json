@@ -7,11 +7,12 @@
   "risk": "low",
   "owns": [
     "src/menhir/domain/git_staleness.py",
-    "src/menhir/domain/repo_snapshot.py"
+    "src/menhir/domain/repo_snapshot.py",
+    "src/menhir/domain/structural_expansion.py",
+    "src/menhir/domain/structure_temporal.py",
+    "src/menhir/infrastructure/git_log.py"
   ],
   "watches": [
-    "src/menhir/domain/structure_temporal.py",
-    "src/menhir/infrastructure/git_log.py",
     "src/menhir/domain/temporal.py"
   ],
   "entry_points": [

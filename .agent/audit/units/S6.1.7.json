@@ -30,7 +30,10 @@
     "src/menhir/mcp/service_access.py",
     "src/menhir/clock.py",
     "src/menhir/domain/context_packing.py",
-    "src/menhir/domain/structural_memory.py"
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/domain/recall_visibility.py"
   ],
   "entry_points": [
     "src/menhir/api/routes_system.py#health",

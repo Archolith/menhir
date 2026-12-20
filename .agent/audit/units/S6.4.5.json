@@ -15,6 +15,7 @@
     "src/menhir/clock.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/__init__.py",
     "src/menhir/infrastructure/operation_owner.py",
     "src/menhir/infrastructure/telemetry/__init__.py",
     "src/menhir/infrastructure/telemetry/recorders.py",

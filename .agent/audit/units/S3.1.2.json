@@ -24,7 +24,8 @@
     "src/menhir/services/recall_support_frontier.py",
     "src/menhir/services/scoring_service.py",
     "src/menhir/domain/structural_memory.py",
-    "src/menhir/infrastructure/base/graph_reads.py"
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/domain/__init__.py"
   ],
   "entry_points": [
     "src/menhir/domain/facet_candidate_source.py#FacetCandidateSource.contribute",

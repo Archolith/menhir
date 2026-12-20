@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "S7.1.11",
+  "title": "Core graph types and package facades",
+  "responsibility": "The MemoryNode and Edge types and their enums, and the domain, infrastructure and services package facades with their lazy imports.",
+  "parent": "S7.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/__init__.py",
+    "src/menhir/domain/edges.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/infrastructure/__init__.py",
+    "src/menhir/services/__init__.py"
+  ],
+  "watches": [],
+  "entry_points": [
+    "src/menhir/domain/models.py#MemoryNode",
+    "src/menhir/domain/models.py#NodeScope",
+    "src/menhir/domain/edges.py#Edge",
+    "src/menhir/domain/edges.py#EdgeType",
+    "src/menhir/infrastructure/__init__.py#__getattr__",
+    "src/menhir/services/__init__.py#__getattr__"
+  ],
+  "tests": [
+    "tests/test_s3_f1f2_enum_and_timestamp_fixes.py",
+    "tests/test_milestone_two_contract.py",
+    "tests/test_regression_state_machines.py",
+    "tests/test_memory_type_policy.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/domain/models.py: NodeScope, FreshnessState and ProcessingState are StrEnum so str() and f-strings yield the bare value (24-43), while MemoryType and ConflictStatus stay (str, Enum) (11-18, 46-53)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/domain/models.py: MemoryNode defaults type to MemoryType.SEMANTIC, scope to NodeScope.SESSION and freshness to FreshnessState.ACTIVE (62-64), and emotions is a list field built by default_factory (79)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/domain/edges.py: EdgeType values are the hyphenated labels belongs-to, led-to, caused-by, related-to, contradicts and prefers-for (10-16), and Edge defaults type to EdgeType.RELATED_TO, weight to 1.0, source_label to 'system-derived' and scope to 'SESSION' (25-30)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/__init__.py: __getattr__ resolves a name through the _LAZY table with importlib.import_module, raises AttributeError for unknown names (45-48) and caches the resolved object in globals() (49-52); __all__ is sorted(_LAZY) (42)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/services/__init__.py: __getattr__ resolves a name through the _LAZY table, raises AttributeError for unknown names (29-32) and caches the resolved object in globals() (33-36); __all__ is sorted(_LAZY) (26) and __dir__ unions globals() with _LAZY (39-40)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

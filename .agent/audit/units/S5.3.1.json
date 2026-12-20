@@ -18,7 +18,8 @@
     "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
     "src/menhir/services/enrichment_steps_repair.py",
     "src/menhir/services/recall_support_rehydration.py",
-    "src/menhir/domain/structure_paths.py"
+    "src/menhir/domain/structure_paths.py",
+    "src/menhir/infrastructure/falkor_backend/queries.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/structural_anchoring.py#extract_file_paths",

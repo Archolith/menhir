@@ -7,7 +7,8 @@
   "risk": "high",
   "owns": [
     "src/menhir/domain/query_privacy.py",
-    "src/menhir/infrastructure/graphiti_client_search.py"
+    "src/menhir/infrastructure/graphiti_client_search.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py"
   ],
   "watches": [
     "src/menhir/domain/namespace.py",
@@ -17,7 +18,6 @@
     "src/menhir/infrastructure/graphiti_client_core.py",
     "src/menhir/infrastructure/graphiti_request_log.py",
     "src/menhir/infrastructure/graphiti_vector_search.py",
-    "src/menhir/infrastructure/memory_queries_candidate.py",
     "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/services/recall_pipeline_run.py"
   ],
