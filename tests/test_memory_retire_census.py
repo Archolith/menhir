@@ -69,6 +69,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- MAINTENANCE: embedding backfill must cover retired episodes so history can find them ----
     # The listing and the ingest-export coverage read share this population predicate.
     (_ELC, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
+    (_I + "falkor_backend/_correlation_and_episodes_cypher.py", "source_embedding_match_falkor", VISIBILITY): "MAINTENANCE",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_I + "neo4j_backend/pending_reads.py", "PendingReadMixin.resolve_timeline_subject", VISIBILITY): "HISTORICAL",

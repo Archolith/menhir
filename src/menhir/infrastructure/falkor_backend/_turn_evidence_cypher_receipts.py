@@ -19,6 +19,7 @@ from menhir.infrastructure.cypher import EPISODE_NOT_ERASED
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
     VECTOR_RECEIPT_CURRENT_FALKOR,
+    source_embedding_match_falkor,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import _epoch_millis
 
@@ -29,7 +30,6 @@ def read_snapshot_receipts_falkor(
     max_embedding_failures: int,
     embedding_model: str | None = None,
     source_capture_version: int,
-    source_embedding_population_clauses: list[str],
 ) -> tuple[ReceiptInventory, Coverage | None]:
     """FalkorDBLite equivalent of ``ingest_receipt_inventory.read_snapshot_receipts``."""
     fence_rows = graph.execute(
@@ -56,14 +56,16 @@ def read_snapshot_receipts_falkor(
               AND {EPISODE_NOT_ERASED}
             WITH n, {fence_key_cypher("n")} AS namespace
             WHERE namespace IN $open_namespaces
-            OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
+            OPTIONAL MATCH (em:ErasureMarker)
+            WHERE em.subject_uuid = n.uuid
             WITH namespace, n, count(em) AS em_cnt
             WHERE em_cnt = 0
             OPTIONAL MATCH (g:Episodic {{uuid: n.resolved_episode_uuid, menhir_memory_uuid: n.uuid}})
             WHERE {fence_key_cypher("g")} = namespace
               AND g.erased_at IS NULL AND coalesce(g.processing_substage, '') <> 'deleted_by_user'
               AND g.ingest_graphiti_receipt_schema_version = $graphiti_receipt_schema_version
-            OPTIONAL MATCH (gem:ErasureMarker {{subject_uuid: g.uuid}})
+            OPTIONAL MATCH (gem:ErasureMarker)
+            WHERE gem.subject_uuid = g.uuid
             WITH namespace, n,
                  coalesce(size(n.content_embedding), 0) > 0 AS has_vector,
                  collect(CASE WHEN g IS NOT NULL AND gem IS NULL
@@ -97,19 +99,11 @@ def read_snapshot_receipts_falkor(
 
     outcomes: dict[Outcome, int] = {}
     if open_namespaces:
-        pop_clauses = [
-            c for c in source_embedding_population_clauses if "EXISTS {" not in c
-        ]
-        pop_where = " AND ".join(pop_clauses)
+        population = source_embedding_match_falkor(f"{fence_key_cypher('n')} IN $open_namespaces")
         emb_rows = graph.execute(
             f"""
-            MATCH (n)
-            WHERE {pop_where}
+            {population}
             WITH n, {fence_key_cypher("n")} AS namespace
-            WHERE namespace IN $open_namespaces
-            OPTIONAL MATCH (em:ErasureMarker {{subject_uuid: n.uuid}})
-            WITH namespace, n, count(em) AS em_cnt
-            WHERE em_cnt = 0
             WITH namespace, coalesce(size(n.content_embedding), 0) > 0 AS has_vector, n
             WITH namespace, CASE
                 WHEN has_vector AND {VECTOR_RECEIPT_CURRENT_FALKOR}

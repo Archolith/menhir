@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -12,7 +13,7 @@ import pytest
 
 from menhir.core.backend_runtime import RuntimeProvider
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.graph_backend import (
     GraphBackend,
     GraphOperationNotImplemented,
@@ -176,6 +177,52 @@ def test_snapshot_apply_uses_store_identity_on_both_engines(
         "store_id": store_id,
         "store_created": created_at,
     }
+
+
+@pytest.mark.online
+def test_source_embedding_visibility_and_retry_parity(
+    erasure_repo: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    """The repair page, explicit re-embed and coverage agree on the eligible population (#1361)."""
+    namespace = f"source-parity-{uuid4().hex}"
+    model = "parity-test-model"
+    backend = build_graph_backend(erasure_repo)
+    episodes = backend.episodes()
+    if isinstance(erasure_repo, FalkorLiteRepository):
+        erasure_repo.execute("CREATE INDEX FOR (m:ErasureMarker) ON (m.subject_uuid)")
+    erasure_repo.execute(
+        """
+        UNWIND ['candidate', 'gone', 'marked', 'recent', 'retry', 'retired', 'visible'] AS id
+        CREATE (:Episodic {uuid: id, namespace: $ns, source: 'user',
+                           processing_state: 'READY', content: id,
+                           scope: CASE WHEN id = 'candidate' THEN 'CANDIDATE' ELSE 'PERSISTENT' END,
+                           freshness: CASE WHEN id = 'gone' THEN 'GONE' ELSE 'ACTIVE' END,
+                           memory_retired: id = 'retired'})
+        """,
+        {"ns": namespace},
+    )
+    erasure_repo.execute("CREATE (:ErasureMarker {subject_uuid:'marked', namespace:$ns})", {"ns": namespace})
+    # A repeated failure remains suppressed well beyond an hour but becomes retryable after a week.
+    for key, days in (("recent", 6), ("retry", 8)):
+        at = datetime.now(UTC) - timedelta(days=days)
+        erasure_repo.execute(
+            "MATCH (n:Episodic {uuid:$id}) SET n.source_embedding_failures = 3, "
+            "n.source_embedding_last_failed_at = $at",
+            {"id": key, "at": encode_instant(at) if isinstance(erasure_repo, FalkorLiteRepository) else at},
+        )
+
+    expected = ["recent", "retired", "retry", "visible"]
+    listing = episodes.list_episodes_missing_content_embedding(namespace, model=model)
+    assert [r["uuid"] for r in listing] == expected
+    retries = episodes.list_episodes_missing_content_embedding(namespace, model=model, max_failures=3)
+    assert [r["uuid"] for r in retries] == expected[1:]
+    reembed = episodes.list_episodes_needing_reembed([namespace], model=model)
+    assert [r["uuid"] for r in reembed] == expected
+    _, coverage = backend.read_snapshot_receipts(
+        [namespace], max_embedding_failures=3, embedding_model=model
+    )
+    assert coverage is not None and coverage.expected == len(expected)
+    assert coverage.outcomes == {"failed": 2, "stale": 2}
 
 
 @pytest.mark.online
