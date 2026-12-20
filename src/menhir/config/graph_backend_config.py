@@ -198,13 +198,15 @@ def resolve_falkor_db_path(raw: str | None = None, *, env_path: Path | None = No
 def _validate_falkor_shell(falkor_path: str | None) -> None:
     """Reject process values that would mask setup's choices at startup."""
     # load_dotenv(override=False) preserves even empty variables.
-    for key in ("MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH"):
-        if key in os.environ and not os.environ[key].strip():
+    backend = os.getenv("MENHIR_GRAPH_BACKEND")
+    database_path = os.getenv("MENHIR_FALKOR_PATH")
+    for key, value in (("MENHIR_GRAPH_BACKEND", backend), ("MENHIR_FALKOR_PATH", database_path)):
+        if value is not None and not value.strip():
             raise ValueError(f"Unset the empty {key} in your shell before setup. It overrides the .env file.")
 
-    raw = os.getenv("MENHIR_FALKOR_PATH", "").strip()
-    if not raw:
+    if database_path is None:
         return
+    raw = database_path.strip()
     path = Path(raw).expanduser()
     if not path.is_absolute():
         raise ValueError("MENHIR_FALKOR_PATH must be an absolute path. Unset it or supply the full path.")
