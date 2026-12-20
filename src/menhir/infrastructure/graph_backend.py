@@ -483,6 +483,21 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
 
+    def write_approved_candidate(
+        self,
+        *,
+        candidate_uuid: str,
+        approval_token: str,
+        namespace: str | None,
+        subject_uuid: str,
+        write: Any,
+        read_epoch: int | None,
+    ) -> dict[str, Any]:
+        """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
+
+        Provided natively by each backend (design ``design-e3-approval-saga.md`` Revision 2)."""
+        raise GraphOperationNotImplemented(self.name, "write_approved_candidate")
+
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3
     ) -> list[dict[str, Any]]:

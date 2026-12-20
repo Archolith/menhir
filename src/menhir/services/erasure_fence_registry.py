@@ -216,6 +216,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "returns fenced=True (no sources) for a sealed source or an erase in flight",
     ),
     CopierEntry(
+        _I + "candidate_write_repository", "write_approved_candidate",
+        "approved candidate row quotes copied into new TurnEvidence and TypedAssertion text",
+        Gate.G_COPY,
+        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate, the "
+        "subject and the evidence turn as sources (fence lock + epoch vs read_epoch + erasing_ops "
+        "+ marker checks), then flips the candidate; a sealed source or an erase in flight refuses",
+    ),
+    CopierEntry(
         _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",
         "view text derived from live evidence episodes", Gate.UNFENCED,
         "P5 lane G O-3: gated by the namespace fence lock (generation) plus a live-evidence "

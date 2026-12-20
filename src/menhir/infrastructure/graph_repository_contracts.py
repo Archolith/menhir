@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         WorkArtifactIdentitySnapshot,
     )
     from menhir.domain.artifact_shape import ShapeReport
+    from menhir.domain.structured_candidate import StructuredCandidate
     from menhir.domain.typed_assertion import TypedAssertion
     from menhir.domain.work_artifact import ArtifactSourceSpec
     from menhir.infrastructure.evidence_publication_intents_models import (
@@ -86,7 +87,7 @@ class CandidateRepositoryContract(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
-        structured: Any = None,
+        structured: StructuredCandidate | None = None,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(

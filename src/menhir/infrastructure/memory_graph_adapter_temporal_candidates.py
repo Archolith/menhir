@@ -113,3 +113,26 @@ class TemporalCandidateMixin:
 
     def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
         return self._candidates.reject_candidate(uuid, namespace=namespace)
+
+    def write_approved_candidate(
+        self,
+        *,
+        candidate_uuid: str,
+        approval_token: str,
+        namespace: str | None,
+        subject_uuid: str,
+        write: Any,
+        read_epoch: int | None,
+    ) -> dict[str, Any]:
+        """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
+
+        Lays the operation over ``GraphBackend`` exactly like ``fetch_profile_entity`` so both
+        engines run the same call (design ``design-e3-approval-saga.md`` Revision 2)."""
+        return self._backend.write_approved_candidate(
+            candidate_uuid=candidate_uuid,
+            approval_token=approval_token,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            write=write,
+            read_epoch=read_epoch,
+        )
