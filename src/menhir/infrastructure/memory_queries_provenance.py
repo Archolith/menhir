@@ -72,6 +72,7 @@ _PROFILE_FACT_FIELDS = (
     "r['ended_by_reason'] AS ended_by_reason",
     "r['ended_by_episode'] AS ended_by_episode",
     "r['ended_by_edge'] AS ended_by_edge",
+    "r.episodes AS episodes",
 )
 
 
@@ -519,7 +520,10 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     ) -> dict[str, Any]:
         native = self._dialect.native
         if not node_uuids:
-            return {"mention_count": 0, "first_seen": None, "last_seen": None, "surfaces": []}
+            return {
+                "mention_count": 0, "first_seen": None, "last_seen": None,
+                "surfaces": [], "sampled": False,
+            }
         retired_e = memory_retired_cypher(
             'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
         )
@@ -538,34 +542,38 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             .build())
         totals_rows = self.neo4j.execute(totals_query, params=params)
         totals = dict(totals_rows[0]) if totals_rows else {}
+        # Per-(episode, surface) rows, newest episodes first, so the caller can group by the
+        # parsed name in Python: one name whose surfaces differ per episode (band/reasons/
+        # proposal) is one name, not one row per episode. The cap bounds the (episode, surface)
+        # expansion, not distinct names (which were previously collapsed away by the raw-surface
+        # GROUP BY and pushed out by the LIMIT).
+        # ``surface_limit`` is the EDGE cap: the newest ``surface_limit`` MENTIONS edges are
+        # expanded (LIMIT before UNWIND, so cost is O(cap), not O(mentions)); one extra edge
+        # is read to detect that the cap was hit.
+        cap = max(1, int(surface_limit))
         surfaces_query = (Cypher()
             .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
             .where(base_where)
+            .with_clause("e, m")
+            .order_by("e.valid_at DESC")
+            .limit("$edge_limit")
             .unwind("m['surfaces'] AS s")
-            .return_fields((
-                "s AS surface",
-                "count(DISTINCT e) AS episodes",
-                "toString(min(e.valid_at)) AS first_seen",
-                "toString(max(e.valid_at)) AS last_seen",
-            ))
-            .order_by("episodes DESC, s ASC")
-            .limit("$surface_limit")
+            .return_fields(("e.uuid AS episode_uuid", "s AS surface"))
             .build())
         surface_rows = self.neo4j.execute(
-            surfaces_query,
-            params={**params, "surface_limit": max(1, int(surface_limit))},
+            surfaces_query, params={**params, "edge_limit": cap + 1},
         )
         surfaces: list[dict[str, Any]] = []
+        episodes_seen: list[str] = []
         for surface_row in surface_rows or []:
             row = dict(surface_row)
-            first_seen = row.get("first_seen")
-            last_seen = row.get("last_seen")
-            surfaces.append({
-                "surface": str(row.get("surface") or ""),
-                "episodes": int(row.get("episodes") or 0),
-                "first_seen": str(first_seen) if first_seen is not None else None,
-                "last_seen": str(last_seen) if last_seen is not None else None,
-            })
+            episode = str(row.get("episode_uuid") or "")
+            if episode not in episodes_seen:
+                episodes_seen.append(episode)
+            if len(episodes_seen) > cap:
+                break
+            surfaces.append({"surface": str(row.get("surface") or ""), "episode_uuid": episode})
+        sampled = len(episodes_seen) > cap
         first_seen_total = totals.get("first_seen")
         last_seen_total = totals.get("last_seen")
         return {
@@ -573,6 +581,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             "first_seen": str(first_seen_total) if first_seen_total is not None else None,
             "last_seen": str(last_seen_total) if last_seen_total is not None else None,
             "surfaces": surfaces,
+            "sampled": sampled,
         }
 
     def fetch_identity_evidence(
@@ -620,6 +629,126 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             },
         )
         return [str(row.get("surface")) for row in rows or [] if row.get("surface") is not None]
+
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus the existence of proposed uuids."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_mention_bands(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def _fetch_mention_bands_impl(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Newest ``edge_limit`` MENTIONS edges' surfaces per episode, plus proposal existence.
+
+        The LIMIT applies to the (newest-first) edges before the ``UNWIND`` of ``m.surfaces``,
+        so a node with many mentions never expands more than ``edge_limit`` edges' worth of
+        surfaces; ``sampled`` marks a full read. ``existing_uuids`` is one bounded existence
+        read over the ``p`` uuids found on those surfaces, so no reader does one lookup per
+        proposal.
+        """
+        if not node_uuid:
+            return {"mentions": [], "existing_uuids": [], "sampled": False}
+        native = self._dialect.native
+        cap = max(1, int(edge_limit))
+        retired_e = memory_retired_cypher(
+            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        )
+        query = (Cypher()
+            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+            .where(
+                f"n.uuid = $node_uuid AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
+            )
+            .with_clause("e, m")
+            .order_by("e.valid_at DESC")
+            .limit("$edge_limit")
+            .unwind("m['surfaces'] AS s")
+            .return_fields(("e.uuid AS episode_uuid", "s AS surface"))
+            .build())
+        rows = self.neo4j.execute(
+            query,
+            params={
+                "node_uuid": str(node_uuid),
+                "edge_limit": cap + 1,  # one edge over the cap detects a sampled read
+                **tenant_scope_params(namespace),
+            },
+        )
+        order: list[str] = []
+        by_episode: dict[str, list[str]] = {}
+        for row in rows or []:
+            episode = row.get("episode_uuid")
+            surface = row.get("surface")
+            if episode is None or surface is None:
+                continue
+            episode = str(episode)
+            if episode not in by_episode:
+                by_episode[episode] = []
+                order.append(episode)
+            by_episode[episode].append(str(surface))
+        sampled = len(order) > cap
+        order = order[:cap]
+        mentions = [
+            {"episode_uuid": episode, "surfaces": by_episode[episode]} for episode in order
+        ]
+        proposals = sorted({
+            proposed
+            for row in mentions for surface in row["surfaces"]
+            if (proposed := self._proposed_uuid(surface)) is not None
+        })
+        existing = self._existing_entity_uuids(proposals, namespace=namespace)
+        return {"mentions": mentions, "existing_uuids": existing, "sampled": sampled}
+
+    @staticmethod
+    def _proposed_uuid(surface: str) -> str | None:
+        """The ``p`` proposal uuid of one encoded surface, or ``None`` (bad JSON/type)."""
+        try:
+            data = json.loads(surface)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        proposed = data.get("p")
+        return proposed if isinstance(proposed, str) and proposed else None
+
+    def _existing_entity_uuids(self, uuids: list[str], *, namespace: str) -> list[str]:
+        """Which of ``uuids`` currently exist as visible entities (one bounded read)."""
+        if not uuids:
+            return []
+        native = self._dialect.native
+        base_where = (
+            f"n.uuid IN $uuids AND {non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        )
+        if native:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} "
+                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
+                )
+                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
+                .where("_n_active")
+                .return_fields(("n.uuid AS uuid",))
+                .build())
+        else:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} AND "
+                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
+                )
+                .return_fields(("n.uuid AS uuid",))
+                .build())
+        rows = self.neo4j.execute(
+            query, params={"uuids": list(uuids), **tenant_scope_params(namespace)}
+        )
+        return [str(row.get("uuid")) for row in rows or [] if row.get("uuid")]
+
 
     def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.

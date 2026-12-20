@@ -61,6 +61,11 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     ): "DEFAULT",
     (
         _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._existing_entity_uuids",
+        VISIBILITY,
+    ): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
         "MemoryProvenanceMixin._list_profile_entities_impl",
         VISIBILITY,
     ): "DEFAULT",

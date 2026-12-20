@@ -186,9 +186,7 @@ class RecallReadsMixin:
         namespace: str | None = None,
         changes: str = "latest",
     ) -> dict[str, Any]:
-        from dataclasses import asdict
-
-        from menhir.services.entity_profile_service import run_entity_profile
+        from menhir.services.entity_profile_service import profile_payload, run_entity_profile
 
         adapter = getattr(self.built, "graph_adapter", None)
         if adapter is None:
@@ -201,7 +199,9 @@ class RecallReadsMixin:
         result = await run_entity_profile(
             adapter, subject=subject, namespace=namespace, changes=changes,
         )
-        return _to_jsonable(asdict(result))
+        # Drop the additive identity keys when they hold nothing, so an unscored profile
+        # serializes byte-for-byte as it did before identity match.
+        return _to_jsonable(profile_payload(result))
 
     async def list_entities(
         self,

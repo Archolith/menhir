@@ -24,6 +24,8 @@ from menhir.domain.typed_assertion import normalize_scalar, slot_of
 MAX_FACTS = 200
 MAX_SURFACES = 50
 MAX_NAMES = 20
+#: Hard cap on the per-(episode, surface) MENTIONS rows read for name grouping and bands.
+MENTION_SURFACE_ROWS = 500
 LATEST_PAST_FACTS = 10
 LATEST_CHANGES = 1
 ALL_CHANGES = 20
@@ -48,6 +50,10 @@ class PastFact:
     said_at: str | None
     learned_at: str | None
     tier: str | None
+    #: Best identity band among this entity's MENTIONS surfaces on the fact's
+    #: supporting episodes ("high"/"medium"/"low"), or ``None`` when none is scored.
+    #: Additive: dropped from the payload entirely when nothing is scored anywhere.
+    attribution: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,9 @@ class Fact:
     tier: str | None
     disputed: bool = False
     replaces: tuple[PastFact, ...] = ()
+    #: Best identity band among this entity's MENTIONS surfaces on the fact's
+    #: supporting episodes, or ``None`` when none is scored. Additive; see ``PastFact``.
+    attribution: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +135,23 @@ class DisputedValue:
 
 
 @dataclass(frozen=True)
+class IdentitySummary:
+    """Per-entity identity-match roll-up over its scored MENTIONS surfaces.
+
+    Additive and present only when at least one MENTIONS surface of the entity carries
+    a match band (``b``). ``flagged_names`` lists the names whose latest band is
+    ``medium``; ``proposed_merges`` lists the distinct still-existing proposed entity
+    uuids (``p``) excluding the entity itself.
+    """
+
+    high: int
+    medium: int
+    low: int
+    flagged_names: tuple[str, ...] = ()
+    proposed_merges: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class EntityProfile:
     uuid: str
     name: str
@@ -143,6 +169,11 @@ class EntityProfile:
     last_seen: str | None = None
     state_incomplete: bool = False
     truncated: tuple[str, ...] = ()
+    #: Identity-match roll-up, present only when any surface is scored. Additive.
+    identity: IdentitySummary | None = None
+    #: True when the name-grouping read hit its newest-500-rows cap, so per-name counts
+    #: cover only those rows. Additive: dropped from the payload when False.
+    names_sampled: bool = False
 
 
 def _text(value: object) -> str:
@@ -166,7 +197,9 @@ def is_live(row: Mapping[str, Any], *, now: datetime) -> bool:
     return invalid_dt is None or invalid_dt > _aware(now)
 
 
-def fact_from_row(row: Mapping[str, Any], *, tier: str | None = None) -> Fact:
+def fact_from_row(
+    row: Mapping[str, Any], *, tier: str | None = None, attribution: str | None = None
+) -> Fact:
     return Fact(
         uuid=_text(row.get("uuid")), text=_text(row.get("fact")),
         relation=_opt_text(row.get("name")),
@@ -174,7 +207,7 @@ def fact_from_row(row: Mapping[str, Any], *, tier: str | None = None) -> Fact:
         source_name=_opt_text(row.get("source_name")),
         target_uuid=_text(row.get("target_uuid")),
         target_name=_opt_text(row.get("target_name")),
-        valid_at=_opt_text(row.get("valid_at")), tier=tier,
+        valid_at=_opt_text(row.get("valid_at")), tier=tier, attribution=attribution,
     )
 
 
@@ -215,14 +248,17 @@ def classify_facts(
     now: datetime,
     visible_by_uuid: Mapping[str, Mapping[str, Any]],
     tier_of: Callable[[Mapping[str, Any]], str | None] | None = None,
+    attribution_of: Callable[[Mapping[str, Any]], str | None] | None = None,
 ) -> tuple[list[Fact], list[PastFact]]:
     """Split fact rows into current facts and past facts (both newest first).
 
     ``visible_by_uuid`` maps edge uuid to row for every visible edge (the rows
     read plus replacing edges fetched by uuid). ``tier_of`` decides each row's
-    tier. A row uuid seen twice is classified once. A current fact's
-    ``replaces`` lists, uncapped and newest first, the past facts it directly
-    replaced, whatever their tier. Facts are never ``changed``/``corrected``.
+    tier; ``attribution_of`` decides each row's identity-band attribution (``None``
+    when the row's supporting episodes carry no scored surface). A row uuid seen
+    twice is classified once. A current fact's ``replaces`` lists, uncapped and
+    newest first, the past facts it directly replaced, whatever their tier. Facts
+    are never ``changed``/``corrected``.
     """
     now_dt = _aware(now)
     current: list[Fact] = []
@@ -234,8 +270,9 @@ def classify_facts(
             continue
         seen.add(uuid)
         tier = tier_of(row) if tier_of is not None else None
+        attribution = attribution_of(row) if attribution_of is not None else None
         if is_live(row, now=now_dt):
-            current.append(fact_from_row(row, tier=tier))
+            current.append(fact_from_row(row, tier=tier, attribution=attribution))
             continue
         invalid_raw = _opt_text(row.get("invalid_at"))
         invalid_dt = parse_iso8601(invalid_raw)
@@ -247,13 +284,14 @@ def classify_facts(
                 row, uuid=uuid, invalid_raw=invalid_raw, invalid_dt=invalid_dt,
                 visible_by_uuid=visible_by_uuid,
             )
-        base = fact_from_row(row, tier=tier)
+        base = fact_from_row(row, tier=tier, attribution=attribution)
         past = PastFact(
             uuid=uuid, text=base.text, relation=base.relation,
             source_uuid=base.source_uuid, source_name=base.source_name,
             target_uuid=base.target_uuid, target_name=base.target_name,
             kind=kind, by_uuid=by_uuid, by_text=by_text,
             changed_at=changed_at, said_at=said_at, learned_at=expired_raw, tier=tier,
+            attribution=attribution,
         )
         effective_dt = invalid_dt or parse_iso8601(_opt_text(row.get("created_at"))) or _EPOCH
         past_records.append((past, effective_dt))
@@ -327,18 +365,17 @@ def _surface_name(row: Mapping[str, Any]) -> str | None:
     return name
 
 
-def _episodes(row: Mapping[str, Any]) -> int:
-    raw = row.get("episodes")
-    if isinstance(raw, bool):
-        return 0
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    if isinstance(raw, str):
-        try:
-            return int(raw.strip())
-        except ValueError:
-            return 0
-    return 0
+def _episode_key(row: Mapping[str, Any]) -> str:
+    """The distinct-episode identity of one per-(episode, surface) row.
+
+    Rows now arrive per (episode, surface), so a name's count is the number of distinct
+    episodes it appeared in. A row without an ``episode_uuid`` is its own episode (so a
+    malformed row still counts once, and a legacy aggregated row is not double-counted).
+    """
+    raw = row.get("episode_uuid")
+    if isinstance(raw, str) and raw:
+        return raw
+    return f"\x00row:{_text(row.get('surface'))}"
 
 
 def parse_names(
@@ -346,21 +383,128 @@ def parse_names(
     *,
     own_name: str,
 ) -> list[NameCount]:
-    """Group surface rows by exact name, summing counts over kinds.
+    """Group per-(episode, surface) rows by exact name, counting distinct episodes.
 
-    Malformed rows are skipped. Most used first, then name. The entity's own
-    name is always present (count 0 when never recorded). Uncapped.
+    Each row is one observation: its parsed ``s`` name and its ``episode_uuid``. A name's
+    count is the number of distinct episodes it appeared in. Malformed rows are skipped.
+    Most used first, then name. The entity's own name is always present (count 0 when
+    never recorded). Uncapped.
     """
-    counts: dict[str, int] = {}
+    episodes_by_name: dict[str, set[str]] = {}
     for row in surface_rows:
         name = _surface_name(row)
         if name is None:
             continue
-        counts[name] = counts.get(name, 0) + _episodes(row)
+        episodes_by_name.setdefault(name, set()).add(_episode_key(row))
+    counts = {name: len(episodes) for name, episodes in episodes_by_name.items()}
     if own_name and own_name not in counts:
         counts[own_name] = 0
     ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     return [NameCount(name=name, count=count) for name, count in ordered]
+
+
+#: Band ranks, strongest first. Unscored/unknown bands rank 0.
+_BAND_RANK: dict[str, int] = {"high": 3, "medium": 2, "low": 1}
+
+
+def _surface_payload(row: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    raw = row.get("surface")
+    if isinstance(raw, str):
+        try:
+            payload: Any = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+    else:
+        payload = raw
+    return payload if isinstance(payload, Mapping) else None
+
+
+def _surface_band_name(row: Mapping[str, Any]) -> tuple[str | None, str | None, str | None]:
+    """``(name, band, proposed_uuid)`` of one encoded surface, defaults for bad fields."""
+    payload = _surface_payload(row)
+    if payload is None:
+        return (None, None, None)
+    name = payload.get("s")
+    name = name if isinstance(name, str) and name.strip() else None
+    band = payload.get("b")
+    band = band if isinstance(band, str) and band else None
+    proposed = payload.get("p")
+    proposed = proposed if isinstance(proposed, str) and proposed else None
+    return (name, band, proposed)
+
+
+def band_rank(band: str | None) -> int:
+    """Rank a band for comparison (high 3, medium 2, low 1, anything else 0)."""
+    return _BAND_RANK.get(band, 0)
+
+
+def _stronger_band(left: str | None, right: str | None) -> str | None:
+    return left if band_rank(left) >= band_rank(right) else right
+
+
+def episode_bands(mention_rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """Best band per episode uuid across a node's scored MENTIONS surfaces.
+
+    ``mention_rows`` are per-(episode, surface) rows (newest first); each row's ``surface``
+    encoded JSON may carry ``b``/``c``/``p``. Only episodes with at least one scored surface
+    appear. Used to attribute facts to the strongest band on their supporting episodes.
+    """
+    bands: dict[str, str] = {}
+    for row in mention_rows:
+        episode = row.get("episode_uuid")
+        if not isinstance(episode, str) or not episode:
+            continue
+        band = _surface_band_name(row)[1]
+        if band is None:
+            continue
+        bands[episode] = _stronger_band(bands.get(episode), band) or band
+    return bands
+
+
+def summarize_identity(
+    mention_rows: Iterable[Mapping[str, Any]],
+    *,
+    own_uuid: str,
+    existing_uuids: Iterable[str] | None = None,
+) -> IdentitySummary | None:
+    """Roll up a node's scored MENTIONS surfaces (``None`` when none is scored).
+
+    ``mention_rows`` are per-(episode, surface) rows newest first. Counts are over scored
+    surfaces. ``flagged_names`` lists names whose latest band is ``medium`` (the newest row
+    carrying the name decides). ``proposed_merges`` is the distinct, sorted ``p`` uuids,
+    excluding ``own_uuid`` and any uuid not in ``existing_uuids`` (``None`` keeps them all).
+    """
+    high = medium = low = 0
+    latest_band: dict[str, str] = {}
+    proposals: set[str] = set()
+    scored = False
+    for row in mention_rows:
+        name, band, proposed = _surface_band_name(row)
+        if proposed is not None:
+            proposals.add(proposed)
+        if band is None:
+            continue
+        scored = True
+        if band == "high":
+            high += 1
+        elif band == "medium":
+            medium += 1
+        elif band == "low":
+            low += 1
+        if name is not None and name not in latest_band:
+            latest_band[name] = band
+    if not scored:
+        return None
+    flagged = tuple(sorted(name for name, band in latest_band.items() if band == "medium"))
+    keep = None if existing_uuids is None else {str(uuid) for uuid in existing_uuids}
+    merges = tuple(sorted(
+        uuid for uuid in proposals
+        if uuid != own_uuid and (keep is None or uuid in keep)
+    ))
+    return IdentitySummary(
+        high=high, medium=medium, low=low,
+        flagged_names=flagged, proposed_merges=merges,
+    )
 
 
 def _slot_parts(slot_key: tuple[str, ...]) -> tuple[str, str, str, str]:
@@ -540,6 +684,8 @@ def assemble_profile(
     surfaces_more: bool = False,
     slot_changes_truncated: bool = False,
     changes_mode: str = "latest",
+    identity: IdentitySummary | None = None,
+    names_sampled: bool = False,
 ) -> EntityProfile:
     """Assemble the profile from UNCAPPED pieces; cap once and set ``truncated``.
 
@@ -572,4 +718,5 @@ def assemble_profile(
         disputed_facts=tuple(disputed_facts), disputed_values=tuple(disputed_values),
         mention_count=mention_count, first_seen=first_seen, last_seen=last_seen,
         state_incomplete=state_incomplete, truncated=tuple(sorted(truncated)),
+        identity=identity, names_sampled=names_sampled,
     )

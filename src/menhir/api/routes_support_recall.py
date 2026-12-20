@@ -290,6 +290,7 @@ class EntityProfilePastFactResponse(BaseModel):
     said_at: str | None = None
     learned_at: str | None = None
     tier: str | None = None
+    attribution: str | None = None
 
 
 class EntityProfileFactResponse(BaseModel):
@@ -304,6 +305,7 @@ class EntityProfileFactResponse(BaseModel):
     tier: str | None = None
     disputed: bool = False
     replaces: list[EntityProfilePastFactResponse] = Field(default_factory=list)
+    attribution: str | None = None
 
 
 class EntityProfileDisputeResponse(BaseModel):
@@ -355,6 +357,14 @@ class EntityProfileDisputedValueResponse(BaseModel):
     tier: str | None = None
 
 
+class EntityProfileIdentityResponse(BaseModel):
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    flagged_names: list[str] = Field(default_factory=list)
+    proposed_merges: list[str] = Field(default_factory=list)
+
+
 class EntityProfileResponse(BaseModel):
     uuid: str
     name: str
@@ -372,6 +382,8 @@ class EntityProfileResponse(BaseModel):
     last_seen: str | None = None
     state_incomplete: bool = False
     truncated: list[str] = Field(default_factory=list)
+    identity: EntityProfileIdentityResponse | None = None
+    names_sampled: bool | None = None
 
 
 class ListEntitiesRequest(BaseModel):

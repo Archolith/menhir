@@ -622,6 +622,20 @@ class GraphBackend(ABC):
         """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges (bounded)."""
         raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_evidence")
 
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus the existence of proposed uuids.
+
+        Returns ``{"mentions": [{"episode_uuid", "surfaces"}], "existing_uuids": [...],
+        "sampled": bool}``. The LIMIT applies to the (newest-first) edges before the ``UNWIND``
+        of ``m.surfaces``; ``sampled`` is True when the edge cap was hit. ``existing_uuids``
+        is a separate bounded existence read (the caller collects ``p`` uuids from the
+        surfaces and asks which still exist in the namespace here, so no reader does one
+        lookup per proposal).
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_mention_bands")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 

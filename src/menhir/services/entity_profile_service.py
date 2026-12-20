@@ -24,18 +24,21 @@ from typing import Any
 from menhir.domain.entity_kinds import KIND_LABELS
 from menhir.domain.entity_profile import (
     MAX_FACTS,
-    MAX_SURFACES,
+    MENTION_SURFACE_ROWS,
     EntityProfile,
     Fact,
     NameCount,
     assemble_profile,
+    band_rank,
     build_values,
     classify_facts,
+    episode_bands,
     fact_from_row,
     find_disputes,
     is_live,
     mark_disputed_facts,
     parse_names,
+    summarize_identity,
 )
 from menhir.domain.secret_scrub import redact
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
@@ -51,7 +54,7 @@ UNSCRUBBED_FIELDS = frozenset({
     "uuid", "source_uuid", "target_uuid", "by_uuid", "kept_uuid", "cause_uuid", "assertion_id",
     "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
     "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by",
-    "truncated", "since_said_at", "ended_said_at",
+    "truncated", "since_said_at", "ended_said_at", "attribution", "proposed_merges",
 })
 
 
@@ -145,6 +148,7 @@ def _read_facts(
     namespace: str,
     now: datetime,
     tier_of: Callable[[Mapping[str, Any]], str | None],
+    attribution_of: Callable[[Mapping[str, Any]], str | None] | None = None,
 ) -> tuple[list[Fact], list[Any], list[Mapping[str, Any]], bool]:
     """Read and classify the facts of ``all_nodes``, plus their disputes and truncation flag."""
     rows = list(adapter.fetch_profile_facts(
@@ -162,7 +166,8 @@ def _read_facts(
     _fetch_missing_edges(
         adapter, wanted, visible=visible, fetched=fetched, namespace=namespace)
     visible.update(fetched)
-    current, past = classify_facts(rows, now=now, visible_by_uuid=visible, tier_of=tier_of)
+    current, past = classify_facts(
+        rows, now=now, visible_by_uuid=visible, tier_of=tier_of, attribution_of=attribution_of)
 
     live: dict[str, Fact] = {fact.uuid: fact for fact in current}
     conflicts: list[Mapping[str, Any]] = []
@@ -207,14 +212,56 @@ def _read_values(
 def _read_mentions(
     adapter: object, *, subject_row: Mapping[str, Any], nodes: list[str], namespace: str,
 ) -> tuple[dict[str, Any], list[NameCount], bool]:
-    """Read the subject's mentions, its parsed names and whether the surfaces were truncated."""
+    """Read the subject's mentions, its parsed names and whether the surfaces were truncated.
+
+    The read returns per-(episode, surface) rows; ``parse_names`` groups them by the parsed
+    name (a name with per-episode bands/proposals is one row, not one per episode).
+    ``surfaces_more`` is set when the newest-``MENTION_SURFACE_ROWS`` read hit its cap, so
+    per-name counts are then over those newest rows only.
+    """
     mentions = adapter.fetch_profile_mentions(
-        node_uuids=nodes, namespace=namespace, surface_limit=MAX_SURFACES + 1)
+        node_uuids=nodes, namespace=namespace, surface_limit=MENTION_SURFACE_ROWS)
     surfaces = list(mentions.get("surfaces") or [])
-    surfaces_more = len(surfaces) > MAX_SURFACES
+    surfaces_more = bool(mentions.get("sampled"))
     names: list[NameCount] = parse_names(
-        surfaces[:MAX_SURFACES], own_name=str(subject_row.get("name") or ""))
+        surfaces, own_name=str(subject_row.get("name") or ""))
     return mentions, names, surfaces_more
+
+
+def _read_bands(
+    adapter: object, *, node_uuid: str, namespace: str,
+) -> dict[str, Any]:
+    """Read the subject's bounded per-(episode, surface) mention rows and proposal existence."""
+    bands = dict(adapter.fetch_mention_bands(
+        node_uuid=node_uuid, namespace=namespace, edge_limit=MENTION_SURFACE_ROWS))
+    # The backend returns {episode_uuid, surfaces: [...]} per episode; flatten to the
+    # per-(episode, surface) rows the domain helpers read. Rows already flat pass through.
+    flat: list[Mapping[str, Any]] = []
+    for row in bands.get("mentions") or []:
+        if isinstance(row.get("surfaces"), list):
+            flat.extend({"episode_uuid": row.get("episode_uuid"), "surface": s}
+                        for s in row["surfaces"])
+        else:
+            flat.append(row)
+    bands["mentions"] = flat
+    return bands
+
+
+def _attribution_lookup(
+    bands: Mapping[str, Any],
+) -> Callable[[Mapping[str, Any]], str | None]:
+    """A row -> best-band classifier over the fact's supporting ``episodes`` property."""
+    by_episode = episode_bands(bands.get("mentions") or [])
+
+    def attribution_of(row: Mapping[str, Any]) -> str | None:
+        best: str | None = None
+        for episode in row.get("episodes") or []:
+            band = by_episode.get(str(episode))
+            if band is not None and (best is None or band_rank(band) > band_rank(best)):
+                best = band
+        return best
+
+    return attribution_of
 
 
 def _read_pass(
@@ -232,14 +279,25 @@ def _read_pass(
     all_nodes = [node for nodes in nodes_of.values() for node in nodes]
     tier_of = _tier_lookup(is_tiered, tier_of_node)
 
+    # Bounded banded mention rows for the profiled entity: feed both the fact attribution and
+    # the identity roll-up. Read before the facts so attribution is available to them.
+    bands = _read_bands(adapter, node_uuid=subject_uuid, namespace=namespace)
+    attribution_of = _attribution_lookup(bands)
+
     current, past, disputes, facts_more = _read_facts(
-        adapter, all_nodes=all_nodes, namespace=namespace, now=now, tier_of=tier_of)
+        adapter, all_nodes=all_nodes, namespace=namespace, now=now, tier_of=tier_of,
+        attribution_of=attribution_of)
     values, ended, disputed_values, slot_cut = _read_values(
         adapter, present, namespace=namespace, now=now)
 
     subject_row = before[subject_uuid]
     mentions, names, surfaces_more = _read_mentions(
         adapter, subject_row=subject_row, nodes=nodes_of[subject_uuid], namespace=namespace)
+    identity = summarize_identity(
+        bands.get("mentions") or [],
+        own_uuid=subject_uuid,
+        existing_uuids=bands.get("existing_uuids") or [],
+    )
 
     merged_all = [node for nodes in nodes_of.values() for node in nodes[1:]]
     pending_rebind = bool(merged_all) and int(
@@ -250,7 +308,8 @@ def _read_pass(
         "facts": current, "past": past, "disputes": disputes, "values": values, "ended": ended,
         "disputed_values": disputed_values, "slot_cut": slot_cut, "facts_more": facts_more,
         "surfaces_more": surfaces_more, "names": names, "mentions": mentions,
-        "pending_rebind": pending_rebind, "subject": subject_row,
+        "pending_rebind": pending_rebind, "subject": subject_row, "identity": identity,
+        "names_sampled": surfaces_more,
     }
     return before, after, pieces
 
@@ -319,8 +378,38 @@ async def run_entity_profile(
         surfaces_more=pieces["surfaces_more"],
         slot_changes_truncated=pieces["slot_cut"],
         changes_mode=changes,
+        identity=pieces["identity"],
+        names_sampled=pieces["names_sampled"],
     )
     return _scrub(profile)
+
+
+#: Additive keys dropped from the payload when they hold nothing, so a profile with no
+#: scored surface is byte-identical to the pre-identity-match output.
+_ABSENT_ADDITIVE_KEYS = ("identity",)
+
+
+def profile_payload(profile: EntityProfile) -> dict[str, Any]:
+    """``asdict(profile)`` with the additive keys removed when they carry nothing.
+
+    ``identity`` is dropped when ``None``; ``names_sampled`` is dropped when ``False``;
+    a fact's or past fact's ``attribution`` is dropped when ``None``. So a profile with no
+    scored surface anywhere serializes exactly as it did before this unit.
+    """
+    payload = dataclasses.asdict(profile)
+    for key in _ABSENT_ADDITIVE_KEYS:
+        if payload.get(key) is None:
+            payload.pop(key, None)
+    if not payload.get("names_sampled"):
+        payload.pop("names_sampled", None)
+    if "identity" in payload:
+        return payload  # something is scored: keep every item's attribution (null when unscored)
+    for section in ("facts", "past_facts"):
+        for item in payload.get(section) or []:
+            item.pop("attribution", None)
+            for replaced in item.get("replaces") or []:
+                replaced.pop("attribution", None)
+    return payload
 
 
 _LIST_LIMIT_MAX = 200

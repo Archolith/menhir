@@ -171,6 +171,15 @@ class MemoryReadsMixin:
             node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
         )
 
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_mention_bands_impl(  # noqa: SLF001 - composed read mixin, same package
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 

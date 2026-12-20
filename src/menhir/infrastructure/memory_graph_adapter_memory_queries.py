@@ -387,6 +387,14 @@ class MemoryQueryMixin:
             node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
         )
 
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus proposed-uuid existence."""
+        return self._memory_queries.fetch_mention_bands(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
     def count_current_assertions(
         self, subject_uuids: list[str], *, namespace: str | None = None
     ) -> int:

@@ -36,7 +36,7 @@ SELF_I = inferred_self_uuid_for_namespace(NS)
 READ_METHODS = {
     "resolve_timeline_subject", "fetch_profile_entity", "fetch_profile_facts",
     "fetch_profile_facts_by_uuid", "fetch_fact_conflicts", "fetch_profile_mentions",
-    "count_current_assertions", "scalar_state_service",
+    "fetch_mention_bands", "count_current_assertions", "scalar_state_service",
 }
 
 
@@ -51,12 +51,13 @@ def entity(uuid="ent-1", name="Rachel", **over):
 
 def fact(uuid, text, *, src="ent-1", tgt="ent-2", valid_at=D1, invalid_at=None, expired_at=None,
          created_at=D1, reference_time=None, reason=None, by_edge=None, relation="KNOWS",
-         src_name="Rachel", tgt_name="Bob"):
+         src_name="Rachel", tgt_name="Bob", episodes=()):
     return {
         "uuid": uuid, "fact": text, "name": relation, "source_uuid": src, "source_name": src_name,
         "target_uuid": tgt, "target_name": tgt_name, "valid_at": valid_at, "invalid_at": invalid_at,
         "created_at": created_at, "expired_at": expired_at, "reference_time": reference_time,
         "ended_by_reason": reason, "ended_by_episode": None, "ended_by_edge": by_edge,
+        "episodes": list(episodes),
     }
 
 
@@ -65,9 +66,33 @@ def replaced(uuid, text, by_edge, *, invalid_at=D2, reason="newer_candidate", cr
                 created_at=created_at, **kw)
 
 
-def surface(name, episodes, kind="person"):
-    return {"surface": json.dumps({"k": kind, "s": name}), "episodes": episodes,
-            "first_seen": D1, "last_seen": D2}
+def surface(name, episodes, kind="person", **over):
+    """One per-(episode, surface) mention row, repeated ``episodes`` times with distinct ids."""
+    return [
+        {
+            "surface": json.dumps({"k": kind, "s": name}, sort_keys=True, separators=(",", ":")),
+            "episode_uuid": f"ep-{name}-{i}",
+            "first_seen": D1,
+            "last_seen": D2,
+            **over,
+        }
+        for i in range(episodes)
+    ]
+
+
+def surface_rows(name, episodes, kind="person"):
+    """Alias for ``surface`` that reads as the list of rows it returns."""
+    return surface(name, episodes, kind=kind)
+
+
+def surface_row(name, episodes=1, kind="person"):
+    """Legacy single-row builder (count is one observation, not an episode weight)."""
+    return {
+        "surface": json.dumps({"k": kind, "s": name}, sort_keys=True, separators=(",", ":")),
+        "episode_uuid": f"ep-{name}",
+        "first_seen": D1,
+        "last_seen": D2,
+    }
 
 
 def arow(assertion_id, value, subject="ent-1", *, operation="absolute", valid_at=D1,
@@ -97,17 +122,18 @@ class FakeAdapter:
     """Only the profile's read methods exist; everything else raises."""
 
     def __init__(self, entities=None, facts=(), by_uuid=(), conflicts=(), mentions=None,
-                 assertions=None, pending=0, resolve=None, entity_hook=None):
+                 assertions=None, pending=0, resolve=None, entity_hook=None, bands=None):
         self.entities = dict(entities if entities is not None else {"ent-1": entity()})
         self.facts = list(facts)
         self.by_uuid = {row["uuid"]: row for row in by_uuid}
         self.conflicts = list(conflicts)
         self.mentions = mentions or {"mention_count": 0, "first_seen": None, "last_seen": None,
-                                     "surfaces": []}
+                                     "surfaces": [], "sampled": False}
         self.assertions = assertions or {}
         self.pending = pending
         self.resolve = resolve
         self.entity_hook = entity_hook
+        self.bands = bands or {"mentions": [], "existing_uuids": [], "sampled": False}
         self.calls: list[tuple[str, dict]] = []
 
     def __getattr__(self, name):
@@ -148,6 +174,10 @@ class FakeAdapter:
     def fetch_profile_mentions(self, *, node_uuids, namespace, surface_limit):
         self._log("fetch_profile_mentions", node_uuids=list(node_uuids), surface_limit=surface_limit)
         return self.mentions
+
+    def fetch_mention_bands(self, *, node_uuid, namespace, edge_limit=500):
+        self._log("fetch_mention_bands", node_uuid=node_uuid, edge_limit=edge_limit)
+        return self.bands
 
     def count_current_assertions(self, subject_uuids, *, namespace=None):
         self._log("count_current_assertions", subject_uuids=list(subject_uuids))
@@ -325,27 +355,195 @@ async def test_dispute_edge_outside_facts_read_is_dropped_if_expired():
 # ---------------------------------------------------------------- names and mentions
 
 async def test_names_group_sort_and_keep_own_name_even_unrecorded():
-    mentions = {"mention_count": 3, "first_seen": D1, "last_seen": D3, "surfaces": [
-        surface("Rach", 2, "person"), surface("Rach", 1, "pet"), surface("Ray", 2),
-        {"surface": "not json", "episodes": 9}, {"surface": json.dumps({"k": "x"}), "episodes": 9},
-        {"surface": json.dumps({"k": "x", "s": "  "}), "episodes": 9},
+    mentions = {"mention_count": 3, "first_seen": D1, "last_seen": D3, "sampled": False, "surfaces": [
+        *surface("Rach", 2, "person"), surface_row("Rach", 1, "pet"), *surface("Ray", 2),
+        {"surface": "not json", "episode_uuid": "ep-x"},
+        {"surface": json.dumps({"k": "x"}), "episode_uuid": "ep-y"},
+        {"surface": json.dumps({"k": "x", "s": "  "}), "episode_uuid": "ep-z"},
     ]}
     result = await profile(FakeAdapter(mentions=mentions))
     assert [(n.name, n.count) for n in result.names] == [("Rach", 3), ("Ray", 2), ("Rachel", 0)]
     assert (result.mention_count, result.first_seen, result.last_seen) == (3, D1, D3)
 
 
-async def test_names_over_twenty_and_surfaces_over_fifty_are_reported():
-    many = [surface(f"n{i:02d}", 1) for i in range(30)]
+async def test_names_over_twenty_are_reported():
+    many = [row for i in range(30) for row in surface(f"n{i:02d}", 1)]
     result = await profile(FakeAdapter(mentions={"mention_count": 1, "first_seen": None,
-                                                  "last_seen": None, "surfaces": many}))
+                                                  "last_seen": None, "sampled": False,
+                                                  "surfaces": many}))
     assert len(result.names) == 20 and "names" in result.truncated
-    too_many = [surface(f"n{i:02d}", 1) for i in range(51)]
-    adapter = FakeAdapter(mentions={"mention_count": 1, "first_seen": None, "last_seen": None,
-                                    "surfaces": too_many})
+
+
+async def test_more_than_the_row_cap_is_sampled():
+    """More than MENTION_SURFACE_ROWS rows -> ``names_sampled`` set and the exact total kept."""
+    rows = [row for i in range(501) for row in surface(f"n{i:03d}", 1)]
+    adapter = FakeAdapter(mentions={"mention_count": 10000, "first_seen": D1, "last_seen": D2,
+                                    "sampled": True, "surfaces": rows})
     result = await profile(adapter)
+    assert result.names_sampled is True
+    assert result.mention_count == 10000  # exact total, not the sampled count
     assert "surfaces" in result.truncated
-    assert [c for c in adapter.calls if c[0] == "fetch_profile_mentions"][0][1]["surface_limit"] == 51
+    assert [c for c in adapter.calls if c[0] == "fetch_profile_mentions"][0][1]["surface_limit"] == 500
+
+
+async def test_one_name_across_many_episodes_groups_to_one_row():
+    """A name whose surfaces differ per episode (c/p) is one name, not one row per episode."""
+    name_rows = [
+        {"surface": json.dumps({"k": "person", "s": "Hank", "b": "high", "c": ["name_exact"],
+                                "p": "other-1"}, sort_keys=True),
+         "episode_uuid": f"ep-hank-{i}"}
+        for i in range(12)
+    ]
+    second_rows = [
+        {"surface": json.dumps({"k": "person", "s": "Hank P.", "b": "medium",
+                                "c": ["name_alias"]}, sort_keys=True),
+         "episode_uuid": f"ep-hankp-{i}"}
+        for i in range(3)
+    ]
+    mentions = {"mention_count": 15, "first_seen": D1, "last_seen": D4,
+                "surfaces": second_rows + name_rows, "sampled": False}
+    result = await profile(FakeAdapter(mentions=mentions))
+    assert [(n.name, n.count) for n in result.names] == [("Hank", 12), ("Hank P.", 3),
+                                                         ("Rachel", 0)]
+    assert (result.mention_count, result.first_seen, result.last_seen) == (15, D1, D4)
+
+
+# ---------------------------------------------------------------- identity + attribution
+
+def band_surface(name, band, reasons=(), proposed=None, kind="person"):
+    payload = {"k": kind, "s": name, "b": band}
+    if reasons:
+        payload["c"] = list(reasons)
+    if proposed is not None:
+        payload["p"] = proposed
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def band_surface_row(name, band, *, episode, reasons=(), proposed=None, kind="person"):
+    return {"surface": band_surface(name, band, reasons, proposed, kind),
+            "episode_uuid": episode}
+
+
+async def test_identity_rollup_counts_flagged_names_and_proposals():
+    bands = {
+        "mentions": [
+            band_surface_row("Hank", "high", episode="ep1", reasons=("name_exact",)),
+            band_surface_row("Hank P.", "medium", episode="ep2", reasons=("name_alias",),
+                             proposed="other-1"),
+            band_surface_row("Hank", "low", episode="ep3", reasons=("name_near",),
+                             proposed="other-gone"),
+        ],
+        "existing_uuids": ["other-1"],
+        "sampled": False,
+    }
+    result = await profile(FakeAdapter(bands=bands))
+    identity = result.identity
+    assert identity is not None
+    assert (identity.high, identity.medium, identity.low) == (1, 1, 1)
+    # Latest band per name: Hank's newest row is high (ep1), Hank P. is medium.
+    assert identity.flagged_names == ("Hank P.",)
+    # The dangling proposal is dropped; the surviving one is kept.
+    assert identity.proposed_merges == ("other-1",)
+
+
+async def test_identity_rollup_reads_the_real_backend_band_shape():
+    """The backend returns one row per episode with a ``surfaces`` list; the roll-up flattens it."""
+    bands = {
+        "mentions": [
+            {"episode_uuid": "ep1",
+             "surfaces": [band_surface("Hank", "high"), band_surface("Hank P.", "medium")]},
+        ],
+        "existing_uuids": [],
+        "sampled": False,
+    }
+    result = await profile(FakeAdapter(bands=bands))
+    identity = result.identity
+    assert identity is not None
+    assert (identity.high, identity.medium) == (1, 1)
+    assert identity.flagged_names == ("Hank P.",)
+
+
+async def test_unscored_fact_keeps_a_null_attribution_only_when_something_is_scored():
+    """Scored bands present -> an unscored fact's ``attribution`` is null, not absent; no bands
+    anywhere -> the key is absent from the payload entirely."""
+    facts = [fact("f1", "Hank works at Acme", valid_at=D2, episodes=["ep-unscored"])]
+    bands = {
+        "mentions": [band_surface_row("Hank", "high", episode="ep1")],
+        "existing_uuids": [],
+        "sampled": False,
+    }
+    scored = await profile(FakeAdapter(facts=facts, bands=bands))
+    assert scored.facts[0].attribution is None
+    assert svc.profile_payload(scored)["facts"][0]["attribution"] is None
+    unscored = await profile(FakeAdapter(facts=facts))
+    assert "attribution" not in svc.profile_payload(unscored)["facts"][0]
+
+
+async def test_no_scored_surface_means_no_identity_key():
+    """No band anywhere -> ``identity`` is None and the payload has no ``identity`` key."""
+    adapter = FakeAdapter(mentions={"mention_count": 1, "first_seen": D1, "last_seen": D2,
+                                    "sampled": False,
+                                    "surfaces": [{"surface": json.dumps({"k": "person",
+                                                                        "s": "Hank"}),
+                                                  "episode_uuid": "ep1"}]})
+    result = await profile(adapter)
+    assert result.identity is None
+    payload = svc.profile_payload(result)
+    assert "identity" not in payload
+    assert "names_sampled" not in payload
+    assert list(payload["facts"]) == [] and "attribution" not in json.dumps(payload)
+
+
+async def test_self_proposal_is_dropped():
+    """A proposal naming the entity itself is never surfaced (e.g. after a self-merge)."""
+    bands = {
+        "mentions": [band_surface_row("Hank", "low", episode="ep1", proposed="ent-1")],
+        "existing_uuids": ["ent-1"],
+        "sampled": False,
+    }
+    result = await profile(FakeAdapter(bands=bands))
+    assert result.identity is not None
+    assert result.identity.proposed_merges == ()
+
+
+async def test_fact_attribution_is_the_best_band_on_its_episodes():
+    """A fact backed by a medium and a high episode takes high; an unscored fact takes None."""
+    facts = [
+        fact("f1", "Hank lives in Rome", valid_at=D2, episodes=["ep-medium", "ep-high"]),
+        fact("f2", "Hank works at Acme", valid_at=D3, episodes=["ep-unscored"]),
+    ]
+    bands = {
+        "mentions": [
+            band_surface_row("Hank", "medium", episode="ep-medium"),
+            band_surface_row("Hank", "high", episode="ep-high"),
+            band_surface_row("Hank", "medium", episode="ep-other"),
+        ],
+        "existing_uuids": [],
+        "sampled": False,
+    }
+    result = await profile(FakeAdapter(facts=facts, bands=bands))
+    by_uuid = {f.uuid: f for f in result.facts}
+    assert by_uuid["f1"].attribution == "high"
+    assert by_uuid["f2"].attribution is None
+    # Unscored attribution is dropped from the payload; the scored one is kept.
+    payload = svc.profile_payload(result)
+    payload_facts = {f["uuid"]: f for f in payload["facts"]}
+    assert payload_facts["f1"]["attribution"] == "high"
+    assert payload_facts["f2"]["attribution"] is None
+
+
+async def test_past_fact_carries_attribution_too():
+    old = replaced("fold", "Hank lived in Paris", "fnew", invalid_at=D2, episodes=["ep1"])
+    new = fact("fnew", "Hank lives in Rome", valid_at=D2, episodes=["ep1"])
+    bands = {
+        "mentions": [band_surface_row("Hank", "low", episode="ep1")],
+        "existing_uuids": [],
+        "sampled": False,
+    }
+    result = await profile(FakeAdapter(facts=[old, new], bands=bands))
+    (current,) = result.facts
+    (past,) = current.replaces
+    assert past.attribution == "low"
 
 
 # ---------------------------------------------------------------- self tiers
@@ -371,7 +569,7 @@ async def test_self_tiers_are_tagged_and_values_never_merged():
                                                       "fb": "anchored"}
     assert [(v.tier, v.value) for v in result.values] == [("anchored", "calm"), ("inferred", "tense")]
     mention_calls = [c[1] for c in adapter.calls if c[0] == "fetch_profile_mentions"]
-    assert mention_calls == [{"node_uuids": [SELF_A], "surface_limit": 51}]  # subject tier only
+    assert mention_calls == [{"node_uuids": [SELF_A], "surface_limit": 500}]  # subject tier only
     assert adapter.count("fetch_profile_facts") == 1
 
 
@@ -618,8 +816,8 @@ async def test_secrets_scrubbed_everywhere_text_is_returned():
     adapter = FakeAdapter(
         entities={"ent-1": entity(name=f"Name{s}")}, facts=[old, new, other],
         conflicts=[conflict("f2", "f3")], assertions={"ent-1": rows},
-        mentions={"mention_count": 1, "first_seen": None, "last_seen": None,
-                  "surfaces": [surface(f"alias{s}", 1)]})
+        mentions={"mention_count": 1, "first_seen": None, "last_seen": None, "sampled": False,
+                  "surfaces": [*surface(f"alias{s}", 1)]})
     result = await profile(adapter, changes="all")
     text = repr(result)
     assert s not in text and "[REDACTED" in text
@@ -641,7 +839,7 @@ EXPECTED_UNSCRUBBED = frozenset({
     "uuid", "source_uuid", "target_uuid", "by_uuid", "kept_uuid", "cause_uuid", "assertion_id",
     "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
     "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by", "truncated",
-    "since_said_at", "ended_said_at",
+    "since_said_at", "ended_said_at", "attribution", "proposed_merges",
 })
 
 

@@ -42,7 +42,8 @@ def test_empty_uuid_lists_return_without_a_query():
     assert repo.fetch_fact_conflicts(edge_uuids=[], namespace="ns1") == []
     assert repo.fetch_profile_mentions(
         node_uuids=[], namespace="ns1", surface_limit=5
-    ) == {"mention_count": 0, "first_seen": None, "last_seen": None, "surfaces": []}
+    ) == {"mention_count": 0, "first_seen": None, "last_seen": None, "surfaces": [],
+          "sampled": False}
     assert TypedAssertionRepository(neo).count_current_assertions(
         [], namespace="ns1"
     ) == 0
@@ -118,12 +119,34 @@ def test_profile_mentions_queries_have_limit_tenant_scope_and_no_write():
     )
     assert result == {
         "mention_count": 0, "first_seen": None, "last_seen": None, "surfaces": [],
+        "sampled": False,
     }
     assert len(neo.calls) == 2
     assert "count(DISTINCT e)" in neo.calls[0][0]
-    assert "m['surfaces']" in neo.calls[1][0]
-    assert "LIMIT $surface_limit" in neo.calls[1][0]
-    assert neo.calls[1][1]["surface_limit"] == 5
+    # The surfaces read is per (episode, surface), newest episodes first, capped by the row limit.
+    surfaces_query = neo.calls[1][0]
+    assert "m['surfaces']" in surfaces_query
+    assert "e.uuid AS episode_uuid" in surfaces_query
+    assert "ORDER BY e.valid_at DESC" in surfaces_query
+    assert "LIMIT $edge_limit" in surfaces_query
+    assert neo.calls[1][1]["edge_limit"] == 6  # edge cap + 1 detects a sampled read
+    _assert_read_only(neo)
+    _assert_tenant_params(neo)
+
+
+@pytest.mark.unit
+def test_mention_bands_query_is_bounded_and_read_only():
+    neo = _FakeNeo4j()
+    repo = MemoryQueryRepository(neo)
+    assert repo.fetch_mention_bands(
+        node_uuid="a", namespace="ns1", edge_limit=500
+    ) == {"mentions": [], "existing_uuids": [], "sampled": False}
+    # One bounded MENTIONS read; no existence query is issued when there is no proposal uuid.
+    assert len(neo.calls) == 1
+    band_query, band_params = neo.calls[0]
+    assert "m['surfaces']" in band_query
+    assert "LIMIT $edge_limit" in band_query
+    assert band_params["edge_limit"] == 501  # one over the cap detects a sampled read
     _assert_read_only(neo)
     _assert_tenant_params(neo)
 
