@@ -230,11 +230,10 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
 
         async def _journaled_query(self, cypher: str, params: dict[str, Any]) -> object:
             journal = self.publish_undo
-            if journal is None:
-                return await self.graph.query(cypher, params)
-            ids = await journal.before(params)
+            ids = await journal.before(params) if journal is not None else set()
             result = await self.graph.query(cypher, params)
-            await journal.after(ids)
+            if journal is not None:
+                await journal.after(ids)
             return result
 
         async def query_rows(self, cypher: str, params: dict[str, Any]) -> list[dict[str, Any]]:
