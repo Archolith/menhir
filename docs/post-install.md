@@ -71,6 +71,12 @@ Use `--repo PATH` to select a source checkout explicitly. A plain wheel install 
 `MENHIR_STATE_DIR` (default `~/.menhir`) for generated configuration and bundled Neo4j compose.
 Git hooks and repository-managed producer scripts require a checkout.
 
+For FalkorDBLite, use an absolute state directory or workspace root. If you previously
+used a relative directory, set `MENHIR_FALKOR_PATH` to the absolute path of your
+existing `menhir.rdb` before starting. Check the path with `menhir up --check`.
+Menhir does not move the database. Shell values, including empty values, mask the
+corresponding entries in the selected dotenv file.
+
 ### Optional FalkorDBLite extra and third-party licenses
 
 `archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
@@ -216,7 +222,10 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment (the shell, `ENV_FILE`, or the Menhir checkout's `.env`).
+the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
+unrelated working-directory dotenv files. Use the same absolute `ENV_FILE` for the
+server and hooks when you have several configurations.
 
 ### Evidence and file-event producers
 

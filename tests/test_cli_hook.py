@@ -888,6 +888,115 @@ def _fake_svc(context_builder) -> object:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("event", "hook_event"), [("prompt", "UserPromptSubmit"), ("postcompact", "SessionStart")]
+)
+@pytest.mark.parametrize(
+    ("config_source", "expected_backend", "expected_path"),
+    [
+        ("installed", "falkor", "state.rdb"),
+        ("checkout", "falkor", "checkout.rdb"),
+        ("explicit", "falkor", "explicit.rdb"),
+        ("missing_explicit", "neo4j", ""),
+        ("untrusted_cwd", "neo4j", ""),
+        ("relative_state", "neo4j", ""),
+        ("relative_legacy_workspace", "neo4j", ""),
+        ("cwd_state", "neo4j", ""),
+        ("process_override", "neo4j", "state.rdb"),
+    ],
+)
+@pytest.mark.usefixtures("restore_process_env")
+def test_recall_hook_discovers_trusted_env_file(
+    event: str,
+    hook_event: str,
+    config_source: str,
+    expected_backend: str,
+    expected_path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from menhir.cli import hook
+    from menhir.config import MemorySettings
+    from menhir.infrastructure.graph_backend import resolve_falkor_db_path, selected_graph_backend
+
+    def write_env(path: Path, backend: str, db_name: str) -> None:
+        db_path = (tmp_path / db_name).as_posix()
+        path.write_text(f'MENHIR_GRAPH_BACKEND={backend}\nMENHIR_FALKOR_PATH="{db_path}"\n', encoding="utf-8")
+
+    project = tmp_path / "client-project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    write_env(project / ".env", "neo4j", "client.rdb")
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.delenv("WORKSPACE_ROOT", raising=False)
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    if config_source != "untrusted_cwd":
+        write_env(state / ".env", "falkor", "state.rdb")
+
+    if config_source in {"checkout", "explicit", "missing_explicit"}:
+        checkout = tmp_path / "checkout"
+        checkout.mkdir()
+        (checkout / "pyproject.toml").write_text('[project]\nname = "archolith-menhir"\n', encoding="utf-8")
+        (checkout / ".env.example").touch()
+        write_env(checkout / ".env", "falkor", "checkout.rdb")
+        monkeypatch.setattr(hook, "__file__", str(checkout / "src" / "menhir" / "cli" / "hook.py"))
+    else:
+        venv = tmp_path / "venv"
+        venv.mkdir()
+        write_env(venv / ".env", "neo4j", "bystander.rdb")
+        monkeypatch.setattr(hook, "__file__", str(venv / "site-packages" / "menhir" / "cli" / "hook.py"))
+
+    for key in ("ENV_FILE", "MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH", "PYTHON_DOTENV_DISABLED"):
+        monkeypatch.delenv(key, raising=False)
+    if config_source == "explicit":
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+        monkeypatch.setenv("ENV_FILE", "~/explicit.env")
+        write_env(tmp_path / "explicit.env", "falkor", "explicit.rdb")
+    elif config_source == "missing_explicit":
+        monkeypatch.setenv("ENV_FILE", str(tmp_path / "missing.env"))
+    elif config_source == "relative_state":
+        (project / "relative-state").mkdir()
+        write_env(project / "relative-state" / ".env", "falkor", "untrusted.rdb")
+        monkeypatch.setenv("MENHIR_STATE_DIR", "relative-state")
+    elif config_source == "relative_legacy_workspace":
+        marker = project / "legacy" / ".agent"
+        marker.mkdir(parents=True)
+        write_env(marker / ".env", "falkor", "untrusted.rdb")
+        monkeypatch.delenv("MENHIR_STATE_DIR")
+        monkeypatch.setenv("WORKSPACE_ROOT", "legacy")
+    elif config_source == "cwd_state":
+        monkeypatch.setenv("MENHIR_STATE_DIR", ".")
+    elif config_source == "process_override":
+        monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "neo4j")
+
+    observed: list[tuple[str, Path | None]] = []
+
+    def build_services(settings: MemorySettings) -> SimpleNamespace:
+        backend = selected_graph_backend(settings)
+        db_path = Path(settings.falkor_db_path) if settings.falkor_db_path else None
+        if backend == "falkor":
+            db_path = resolve_falkor_db_path(settings)
+        observed.append((backend, db_path))
+        return SimpleNamespace(context_builder=None)
+
+    monkeypatch.setattr("menhir.cli.bootstrap.build_hook_services", build_services)
+    monkeypatch.setattr(hook, "_fetch_hook_fast_path", lambda *args, **kwargs: ([{"content": "remembered"}], [], []))
+    monkeypatch.setattr(sys, "stdin", _FakeStdin('{"source": "compact"}'))
+    hook.run(event=event, frequency=0)
+
+    assert observed == [(expected_backend, (tmp_path / expected_path).resolve() if expected_path else None)]
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["hookSpecificOutput"]["hookEventName"] == hook_event
+    assert "remembered" in payload["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.unit
 def test_context_recall_timeout_returns_flagged_only(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:

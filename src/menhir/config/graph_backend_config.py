@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 from dotenv.main import DotEnv
 
-from menhir.infrastructure.paths import DEFAULT_STATE_DIR_NAME, LEGACY_WORKSPACE_STATE_SUBDIR
+from menhir.infrastructure.paths import state_dir
 
 #: Supported graph backends selectable via `--backend` or `MENHIR_GRAPH_BACKEND`.
 SETUP_BACKENDS = ("falkor", "neo4j")
@@ -43,11 +43,15 @@ def load_env_mapping(env_path: Path) -> dict[str, str]:
     }
 
 
+def _expanded_env(env_path: Path | None) -> dict[str, str | None]:
+    """Preview startup interpolation without exporting file contents to the process."""
+    if env_path is None or not env_path.is_file():
+        return {}
+    return DotEnv(env_path, override=False).dict()
+
+
 def _backend_from_env_file(env_path: Path) -> str:
-    """Expand backend references with the same precedence as startup's dotenv loader."""
-    if not env_path.is_file():
-        return ""
-    values = DotEnv(env_path, override=False).dict()
+    values = _expanded_env(env_path)
     return (values.get("MENHIR_GRAPH_BACKEND") or "").strip()
 
 
@@ -154,26 +158,41 @@ def resolve_default_falkor_db_path(env_path: Path | None = None) -> Path:
     *env_path* so setup and runtime always agree on the database file location.
     """
 
-    env_values = load_env_mapping(env_path) if env_path else {}
-    configured_state = resolve_env_setting("MENHIR_STATE_DIR", env_path, env_values=env_values)
-    if configured_state:
-        return (Path(configured_state).expanduser() / "menhir.rdb").resolve()
-    legacy_root = resolve_env_setting("WORKSPACE_ROOT", env_path, env_values=env_values)
-    if legacy_root:
-        return (Path(legacy_root).expanduser() / LEGACY_WORKSPACE_STATE_SUBDIR / "menhir.rdb").resolve()
-    return (Path.home() / DEFAULT_STATE_DIR_NAME / "menhir.rdb").resolve()
+    return _default_falkor_path(_expanded_env(env_path))
+
+
+def _default_falkor_path(values: dict[str, str | None]) -> Path:
+    root = state_dir(defaults=values)
+    if not root.is_absolute():
+        raise ValueError(
+            "FalkorDBLite requires an absolute path for the selected MENHIR_STATE_DIR or WORKSPACE_ROOT. "
+            "Set MENHIR_FALKOR_PATH to the absolute path of the existing database "
+            "so hooks and the server open the same file."
+        )
+    return (root / "menhir.rdb").resolve()
 
 
 def resolve_falkor_db_path(raw: str | None = None, *, env_path: Path | None = None) -> Path:
     """Resolve and validate an explicit or default embedded FalkorDBLite `.rdb` path."""
 
-    candidate = raw.strip() if raw and raw.strip() else None
-    if candidate is not None:
+    candidate = (raw or "").strip()
+    if candidate:
+        # The CLI accepts relative --falkor-path and persists an absolute path.
         resolved = Path(candidate).expanduser().resolve()
-        if resolved.exists() and resolved.is_dir():
-            raise ValueError(f"--falkor-path must be a file path, not a directory: {resolved}")
-        return resolved
-    return resolve_default_falkor_db_path(env_path)
+    else:
+        # A pinned file takes precedence even if the unused default is relative.
+        values = _expanded_env(env_path)
+        configured = os.getenv("MENHIR_FALKOR_PATH", values.get("MENHIR_FALKOR_PATH") or "").strip()
+        if configured:
+            path = Path(configured).expanduser()
+            if not path.is_absolute():
+                raise ValueError("MENHIR_FALKOR_PATH must be an absolute path.")
+            resolved = path.resolve()
+        else:
+            resolved = _default_falkor_path(values)
+    if resolved.is_dir():
+        raise ValueError(f"--falkor-path must be a file path, not a directory: {resolved}")
+    return resolved
 
 
 def validate_backend_options(

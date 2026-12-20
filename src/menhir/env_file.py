@@ -11,9 +11,11 @@ directory the operator ran the command in", and the two disagree with each other
 the operator's ``.env`` leaves unset is then silently filled from a bystander file -- observed
 as ``GRAPHITI_EMBED_PROVIDER=openai`` appearing in a deployment whose ``.env`` said ``local``.
 
-Menhir therefore (1) always passes an explicit path: ``ENV_FILE`` if set, else ``./.env`` if
-present, else ``state_dir()/.env`` if present (where ``menhir setup`` writes on an install without
-a checkout, and where ``menhir up`` points ``ENV_FILE``), else nothing; and (2) turns a dependency's bare ``load_dotenv()`` into a no-op.
+Menhir therefore (1) always passes an explicit path: ``ENV_FILE`` if set, else the local
+``.env`` if present, else ``state_dir()/.env`` if present (where ``menhir setup`` writes on an
+install without a checkout, and where ``menhir up`` points ``ENV_FILE``), else nothing;
+and (2) turns a dependency's bare ``load_dotenv()`` into a no-op. Operator commands look for the
+local ``.env`` in the current directory. Hooks only look for it in their Menhir source checkout.
 """
 
 from __future__ import annotations
@@ -26,30 +28,36 @@ import dotenv
 import dotenv.main
 
 
-def resolve_env_file() -> Path | None:
+def resolve_env_file(*, local_dir: Path | None = Path("."), allow_relative_state: bool = True) -> Path | None:
     """Return the ``.env`` Menhir should read.
 
-    Order: ``ENV_FILE``; else ``./.env`` when it exists; else ``state_dir()/.env`` when it
-    exists (where ``menhir setup`` writes on an install without a checkout, and where
-    ``menhir up`` points ``ENV_FILE``); else ``None``.
+    ``ENV_FILE`` takes precedence even if its target is missing. Otherwise try ``local_dir/.env``
+    (the current directory by default, skipped when ``local_dir`` is ``None``), then
+    ``state_dir()/.env``. Hooks can exclude state directories relative to the client's current
+    directory by setting ``allow_relative_state=False``. Return ``None`` if no candidate exists.
     """
 
     configured = os.getenv("ENV_FILE", "").strip()
     if configured:
         return Path(configured).expanduser()
-    candidate = Path.cwd() / ".env"
-    if candidate.is_file():
-        return candidate
+    if local_dir is not None:
+        candidate = local_dir.absolute() / ".env"
+        if candidate.is_file():
+            return candidate
     from menhir.infrastructure.paths import state_dir
 
     state_candidate = state_dir() / ".env"
+    if not allow_relative_state and not state_candidate.is_absolute():
+        return None
     return state_candidate if state_candidate.is_file() else None
 
 
-def load_menhir_env(*, override: bool = False) -> Path | None:
+def load_menhir_env(
+    *, override: bool = False, local_dir: Path | None = Path("."), allow_relative_state: bool = True
+) -> Path | None:
     """Load :func:`resolve_env_file` into the process environment. Returns the path used."""
 
-    path = resolve_env_file()
+    path = resolve_env_file(local_dir=local_dir, allow_relative_state=allow_relative_state)
     if path is not None and path.is_file():
         _original_load_dotenv(dotenv_path=str(path), override=override)
         return path

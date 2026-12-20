@@ -257,16 +257,17 @@ def client_namespace_pin(settings: MemorySettings) -> str:
 
 
 def _load_env() -> None:
-    """Load .env from ENV_FILE env var or package root."""
-    import os
-    from dotenv import load_dotenv
+    """Load the explicit, source checkout, or installed state dotenv for a hook."""
+    from menhir.cli.cli_setup_discovery import is_checkout
+    from menhir.env_file import load_menhir_env
 
-    env_file = os.environ.get("ENV_FILE")
-    if env_file:
-        load_dotenv(env_file)
-    else:
-        pkg_dir = Path(__file__).resolve().parent.parent.parent.parent
-        load_dotenv(pkg_dir / ".env")
+    # The client controls cwd. Only the Menhir source checkout supplies a local .env.
+    source_dir = Path(__file__).resolve().parents[2]
+    checkout = source_dir.parent
+    load_menhir_env(
+        local_dir=checkout if source_dir.name == "src" and is_checkout(checkout) else None,
+        allow_relative_state=False,
+    )
 
 
 # ---------------------------------------------------------------------------
