@@ -9,8 +9,7 @@
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
     "src/menhir/infrastructure/consolidation_queries_resolve.py",
     "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
-    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
-    "src/menhir/infrastructure/memory_queries_overview.py"
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py"
   ],
   "watches": [
     "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
@@ -26,7 +25,11 @@
     "src/menhir/core/backend_client_ops_conflicts.py",
     "src/menhir/core/backend_runtime_admin_ops.py",
     "src/menhir/mcp/tools/ops/get_memory_stats.py",
-    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/infrastructure/memory_queries_core.py",
+    "src/menhir/infrastructure/startup_memory_reads.py",
+    "src/menhir/infrastructure/memory_queries_overview.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin",

@@ -16,6 +16,7 @@
   "watches": [
     "src/menhir/clock.py",
     "src/menhir/domain/exact_json.py",
+    "src/menhir/infrastructure/__init__.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
     "src/menhir/services/counting_consolidation_rebuild.py",

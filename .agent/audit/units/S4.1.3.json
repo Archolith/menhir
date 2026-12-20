@@ -9,14 +9,14 @@
     "src/menhir/domain/truth/__init__.py",
     "src/menhir/domain/truth/kinds.py",
     "src/menhir/domain/truth/labels.py",
-    "src/menhir/domain/truth/attestation.py"
+    "src/menhir/domain/truth/attestation.py",
+    "src/menhir/domain/utils.py"
   ],
   "watches": [
     "src/menhir/domain/__init__.py",
     "src/menhir/domain/belief.py",
     "src/menhir/domain/warden.py",
     "src/menhir/domain/self_reinforcement.py",
-    "src/menhir/domain/utils.py",
     "src/menhir/services/recall_service.py",
     "src/menhir/services/recall_policies.py",
     "src/menhir/infrastructure/structure_queries_core.py"

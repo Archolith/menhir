@@ -13,7 +13,8 @@
     "src/menhir/services/recall_service.py",
     "src/menhir/core/backend_runtime_data_ops_recall.py",
     "src/menhir/mcp/contracts_tool.py",
-    "src/menhir/mcp/namespace_note.py"
+    "src/menhir/mcp/namespace_note.py",
+    "src/menhir/services/recall_policies.py"
   ],
   "entry_points": [
     "src/menhir/mcp/tools/recall/recall_history.py#recall_history"

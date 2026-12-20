@@ -16,6 +16,7 @@
     "src/menhir/infrastructure/ingest_apply_runs.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
     "src/menhir/services/ingest_apply.py",
+    "src/menhir/services/ingest_stage_contracts.py",
     "src/menhir/services/scheduler_tasks_consolidate.py"
   ],
   "entry_points": [

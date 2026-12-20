@@ -23,7 +23,9 @@
     "src/menhir/core/runtime_saga.py",
     "src/menhir/infrastructure/consolidation_audit.py",
     "src/menhir/services/embedding_identity.py",
-    "src/menhir/services/source_embedding_repair.py"
+    "src/menhir/services/source_embedding_repair.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/infrastructure/audit_trail.py"
   ],
   "entry_points": [
     "src/menhir/core/runtime_scheduler.py#_start_scheduler",

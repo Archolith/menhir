@@ -15,8 +15,7 @@
     "src/menhir/explorer/feature_taxonomy.py",
     "src/menhir/infrastructure/neo4j_backend/explorer.py",
     "src/menhir/infrastructure/falkor_backend/explorer.py",
-    "src/menhir/privacy.py",
-    "src/menhir/services/lifecycle_service.py"
+    "src/menhir/privacy.py"
   ],
   "watches": [
     "src/menhir/explorer/recall_lab.py",
@@ -31,7 +30,10 @@
     "src/menhir/api/routes_support.py",
     "src/menhir/api/route_tools.py",
     "src/menhir/mcp/tools/__init__.py",
-    "src/menhir/__init__.py"
+    "src/menhir/__init__.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/extensions.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "entry_points": [
     "src/menhir/explorer/app.py#create_app",

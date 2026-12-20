@@ -8,8 +8,10 @@
   "owns": [
     "src/menhir/cli/retire_cmd.py",
     "src/menhir/domain/bootstrap_scope.py",
+    "src/menhir/domain/recall_visibility.py",
     "src/menhir/domain/retention.py",
     "src/menhir/domain/retire_judge.py",
+    "src/menhir/domain/retirement_marker.py",
     "src/menhir/infrastructure/memory_queries_retention.py",
     "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
     "src/menhir/mcp/tools/ingest/flag_memory.py",
@@ -22,10 +24,11 @@
     "src/menhir/api/routes_bootstrap.py",
     "src/menhir/api/routes_mutations.py",
     "src/menhir/core/backend_runtime_data_ops_admin.py",
-    "src/menhir/domain/recall_visibility.py",
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/timeline.py",
+    "src/menhir/infrastructure/memory_queries_core.py",
     "src/menhir/infrastructure/memory_queries_flagged.py",
+    "src/menhir/mcp/telemetry/tracker.py",
     "src/menhir/mcp/tools/ingest/add_memory.py",
     "src/menhir/services/auto_mutation_policy.py"
   ],

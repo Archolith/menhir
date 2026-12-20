@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.4",
   "title": "Offline snapshot ingest operations",
-  "responsibility": "The offline snapshot ingest operator commands in src/menhir/cli/ingest_plan.py (ingest-plan dry run and ingest-export of aggregate receipts), src/menhir/cli/ingest_apply.py (approved, budgeted embeddings/projections stage work), src/menhir/cli/ingest_replay.py (ingest-replay and ingest-migrate of captured Graphiti episodes into an empty target), src/menhir/cli/ingest_reextract.py (in-place Graphiti layer rebuild), src/menhir/cli/replay_endpoint.py (explicit Bolt and offline FalkorDBLite .rdb endpoints) and src/menhir/cli/bolt_uri.py (direct Bolt URI validation). The services/ingest_*, domain/ingest_manifest.py and infrastructure/ingest_apply_runs.py files are watched, not owned.",
+  "responsibility": "The offline snapshot ingest operator commands in src/menhir/cli/ingest_plan.py (ingest-plan dry run and ingest-export of aggregate receipts), src/menhir/cli/ingest_apply.py (approved, budgeted embeddings/projections stage work), src/menhir/cli/ingest_replay.py (ingest-replay and ingest-migrate of captured Graphiti episodes into an empty target), src/menhir/cli/ingest_reextract.py (in-place Graphiti layer rebuild), src/menhir/cli/replay_endpoint.py (explicit Bolt and offline FalkorDBLite .rdb endpoints) and src/menhir/cli/bolt_uri.py (direct Bolt URI validation). It also owns the services behind these commands (graphiti_replay.py, graphiti_reextract.py, ingest_apply.py and ingest_stage_contracts.py) and the snapshot receipt counts on both engines (infrastructure/ingest_receipt_inventory.py and falkor_backend/_turn_evidence_cypher_receipts.py).",
   "parent": "S6.3",
   "risk": "high",
   "owns": [
@@ -19,17 +19,24 @@
     "src/menhir/infrastructure/model_prices.py",
     "src/menhir/services/embedding_identity.py",
     "src/menhir/services/ingest_apply.py",
-    "src/menhir/services/source_embedding_write.py"
+    "src/menhir/services/source_embedding_write.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+    "src/menhir/infrastructure/ingest_receipt_inventory.py",
+    "src/menhir/services/graphiti_reextract.py",
+    "src/menhir/services/graphiti_replay.py",
+    "src/menhir/services/ingest_stage_contracts.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py"
   ],
   "watches": [
     "src/menhir/services/ingest_apply_projections.py",
-    "src/menhir/services/ingest_stage_contracts.py",
-    "src/menhir/services/graphiti_replay.py",
-    "src/menhir/services/graphiti_reextract.py",
     "src/menhir/config/__init__.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
     "src/menhir/infrastructure/graphiti_observation_store.py",
-    "src/menhir/services/source_embedding_repair.py"
+    "src/menhir/services/source_embedding_repair.py",
+    "src/menhir/infrastructure/__init__.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py"
   ],
   "entry_points": [
     "src/menhir/cli/ingest_plan.py#ingest_plan",

@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "S7.3.3",
   "title": "Lifecycle audit, merge audit, retention pruning, client/session registry",
-  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/.",
+  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/infrastructure/audit_trail.py.",
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/audit_trail.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
     "src/menhir/infrastructure/telemetry/recall_store_sessions.py",

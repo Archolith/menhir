@@ -16,11 +16,17 @@
     "src/menhir/mcp/tools/ingest/close_memory.py",
     "src/menhir/services/auto_mutation_policy.py",
     "src/menhir/services/lifecycle_decay.py",
-    "src/menhir/services/lifecycle_models.py"
+    "src/menhir/services/lifecycle_models.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "watches": [
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/recall.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/utils.py",
     "src/menhir/infrastructure/consolidation_queries.py",
     "src/menhir/infrastructure/consolidation_queries_core.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
     "src/menhir/infrastructure/falkor_backend/consolidation.py",
     "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
     "src/menhir/services/correlation_service.py",

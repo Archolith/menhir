@@ -14,6 +14,7 @@
     "src/menhir/infrastructure/anchored_time_placement.py",
     "src/menhir/infrastructure/anchored_time_planning.py",
     "src/menhir/infrastructure/anchored_time_since.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
     "src/menhir/infrastructure/graphiti_client_construction.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_core.py",

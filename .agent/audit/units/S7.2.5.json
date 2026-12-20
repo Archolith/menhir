@@ -2,11 +2,12 @@
   "schema": 1,
   "id": "S7.2.5",
   "title": "Graphiti add_episode wrapper",
-  "responsibility": "AddEpisodeMixin on GraphitiClient: add_episode with publish-fence and replay kwargs, entity-type kwargs, fence extras, the call through the LLM breaker with its timeout-cancelling request task, anchored-time persistence and kept-conflict recording, and the one-time index build. Owns src/menhir/infrastructure/graphiti_client_add_episode.py.",
+  "responsibility": "AddEpisodeMixin on GraphitiClient: add_episode with publish-fence and replay kwargs, entity-type kwargs, fence extras, the call through the LLM breaker with its timeout-cancelling request task, anchored-time persistence and kept-conflict recording, and the one-time index build. Owns src/menhir/infrastructure/graphiti_client_add_episode.py. It also owns src/menhir/infrastructure/graphiti_candidate_capture.py.",
   "parent": "S7.2",
   "risk": "high",
   "owns": [
     "src/menhir/domain/entity_kinds.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py"
   ],
   "watches": [
@@ -14,7 +15,6 @@
     "src/menhir/infrastructure/graphiti_edge_invalidation.py",
     "src/menhir/infrastructure/graphiti_resolution_policy.py",
     "src/menhir/infrastructure/graphiti_extraction_policy.py",
-    "src/menhir/infrastructure/graphiti_candidate_capture.py",
     "src/menhir/infrastructure/circuit_breaker.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
     "src/menhir/infrastructure/graphiti_client.py"

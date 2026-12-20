@@ -34,7 +34,10 @@
     "src/menhir/core/backend_client_ops_todos.py",
     "src/menhir/core/backend_protocol_todos.py",
     "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
-    "src/menhir/mcp/ownership.py"
+    "src/menhir/mcp/ownership.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/infrastructure/graph_telemetry.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/todo_repository.py#TodoRepository",

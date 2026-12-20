@@ -13,16 +13,18 @@
     "src/menhir/services/correlation_service.py",
     "src/menhir/services/correlation_service_checks.py",
     "src/menhir/services/correlation_service_signals.py",
-    "src/menhir/services/correlation_service_types.py"
+    "src/menhir/services/correlation_service_types.py",
+    "src/menhir/services/lifecycle_consolidation.py"
   ],
   "watches": [
     "src/menhir/core/backend_protocol_structure.py",
     "src/menhir/core/backend_client_ops_conflicts.py",
     "src/menhir/core/backend_runtime_admin_ops.py",
-    "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
-    "src/menhir/infrastructure/telemetry/store.py"
+    "src/menhir/infrastructure/telemetry/store.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
+    "src/menhir/infrastructure/observability.py"
   ],
   "entry_points": [
     "src/menhir/services/lifecycle_conflicts.py#LifecycleConflictMixin",

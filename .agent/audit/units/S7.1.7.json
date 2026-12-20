@@ -2,35 +2,36 @@
   "schema": 1,
   "id": "S7.1.7",
   "title": "MemoryGraphAdapter composition facade",
-  "responsibility": "The MemoryGraphAdapter dataclass that resolves a graph backend, composes every repository mixin and delegates schema, scalar-state and vector-index operations, plus the admission audit retry. Owns src/menhir/infrastructure/memory_graph_adapter.py; the mixin modules memory_graph_adapter_*.py are watched, not owned.",
+  "responsibility": "The MemoryGraphAdapter dataclass that resolves a graph backend, composes every repository mixin and delegates schema, scalar-state and vector-index operations, plus the admission audit retry. Owns src/menhir/infrastructure/memory_graph_adapter.py, memory_graph_adapter_merge.py, memory_graph_adapter_personal.py and the mixins that serve several sections (conflicts, consolidation, episode_intake, episode_links, memory_queries, structure, temporal_candidates, views); a mixin with a single responsibility is owned by that responsibility's unit.",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/memory_graph_adapter.py",
-    "src/menhir/infrastructure/memory_graph_adapter_merge.py",
-    "src/menhir/infrastructure/memory_graph_adapter_personal.py"
-  ],
-  "watches": [
     "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
     "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
-    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+    "src/menhir/infrastructure/memory_graph_adapter_merge.py",
+    "src/menhir/infrastructure/memory_graph_adapter_personal.py",
+    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
+    "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
+    "src/menhir/infrastructure/memory_graph_adapter_views.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/memory_graph_adapter_counting.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
     "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py",
-    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
-    "src/menhir/infrastructure/memory_graph_adapter_structure.py",
-    "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
     "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
     "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
-    "src/menhir/infrastructure/memory_graph_adapter_views.py",
     "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
     "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/vector_indexes.py",
     "src/menhir/infrastructure/view_write_repository.py",
     "src/menhir/services/scalar_state_service.py",
-    "src/menhir/core/bootstrap.py"
+    "src/menhir/core/bootstrap.py",
+    "src/menhir/extensions.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/memory_graph_adapter.py#MemoryGraphAdapter",

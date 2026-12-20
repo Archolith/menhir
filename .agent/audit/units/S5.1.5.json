@@ -20,7 +20,8 @@
     "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
     "src/menhir/infrastructure/falkor.py",
     "src/menhir/infrastructure/structure_write_fence.py",
-    "src/menhir/infrastructure/project_scanner.py"
+    "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/domain/utils.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/structure_queries.py#StructureGraphWriter",

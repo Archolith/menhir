@@ -2,12 +2,10 @@
   "schema": 1,
   "id": "S5.3.1",
   "title": "Anchor extraction and linking",
-  "responsibility": "Bridges semantic memories to structural file entities: extracts file references from narrative text and git diffs, resolves a reference to an indexed project and relative path, resolves it to a single structural file entity, and writes the ANCHORED_TO edge from a memory to that file. Also the reverse lookup from files to memories. Callers are the enrichment anchoring step, rehydration and the backend projections; the Falkor twins of the resolve and create functions live in falkor_backend/misc.py, which stays in the baseline because it is mixed with the personal-memory watermarks. The stale detection that consumes the edge's created_at is S5.3.2; the structure files being linked to are S5.1.",
+  "responsibility": "Bridges semantic memories to structural file entities: extracts file references from narrative text and git diffs, resolves a reference to an indexed project and relative path, resolves it to a single structural file entity, and writes the ANCHORED_TO edge from a memory to that file. Also the reverse lookup from files to memories. Callers are the enrichment anchoring step, rehydration and the backend projections; the Falkor twins of the resolve and create functions live in falkor_backend/misc.py, which S7.1.10 owns because it is mixed with the personal-memory watermarks; this unit watches it and falkor_backend/coverage_structure.py. The stale detection that consumes the edge's created_at is S5.3.2; the structure files being linked to are S5.1.",
   "parent": "S5.3",
   "risk": "high",
   "owns": [
-    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
-    "src/menhir/infrastructure/falkor_backend/misc.py",
     "src/menhir/infrastructure/structural_anchoring.py"
   ],
   "watches": [
@@ -18,7 +16,10 @@
     "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
     "src/menhir/services/enrichment_steps_repair.py",
     "src/menhir/services/recall_support_rehydration.py",
-    "src/menhir/domain/structure_paths.py"
+    "src/menhir/domain/structure_paths.py",
+    "src/menhir/infrastructure/falkor_backend/queries.py",
+    "src/menhir/infrastructure/falkor_backend/misc.py",
+    "src/menhir/infrastructure/falkor_backend/coverage_structure.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/structural_anchoring.py#extract_file_paths",
