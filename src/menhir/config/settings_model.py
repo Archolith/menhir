@@ -207,6 +207,10 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # each entity was called by on the episode's MENTIONS edge as a surfaces property.
     entity_mention_surfaces_mode: str = "off"
 
+    # Identity match (off | on). Default off. Effective only when typed entities AND mention
+    # surfaces are both on; otherwise behaviour is identical to today (no graph reads).
+    identity_match_mode: str = "off"
+
     # Fact ended-by (E2c): off | on. Default off; with it on, record which stored fact ended a
     # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
     fact_ended_by_mode: str = "off"

@@ -379,6 +379,14 @@ class MemoryQueryMixin:
             node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
         )
 
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges."""
+        return self._memory_queries.fetch_identity_evidence(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
     def count_current_assertions(
         self, subject_uuids: list[str], *, namespace: str | None = None
     ) -> int:

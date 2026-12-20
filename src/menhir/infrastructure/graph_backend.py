@@ -616,6 +616,12 @@ class GraphBackend(ABC):
     ) -> dict[str, Any]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_mentions")
 
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges (bounded)."""
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_evidence")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 

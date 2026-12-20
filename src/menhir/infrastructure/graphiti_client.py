@@ -114,7 +114,9 @@ class GraphitiClient(ConstructionMixin, AddEpisodeMixin, SearchMixin):
     reranker_provider_kind: str = ""
     entity_types_mode: str = "off"
     entity_mention_surfaces_mode: str = "off"
+    identity_match_mode: str = "off"
     fact_ended_by_mode: str = "off"
+    graph_backend: Any | None = field(default=None, repr=False)
     llm_client_ref: Any | None = field(default=None, repr=False)
     embedder_ref: Any | None = field(default=None, repr=False)
     reranker_ref: Any | None = field(default=None, repr=False)

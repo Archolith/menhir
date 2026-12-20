@@ -111,6 +111,13 @@ def _parse_entity_mention_surfaces_mode(raw: str) -> str:
     return value
 
 
+def _parse_identity_match_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_IDENTITY_MATCH must be 'off' or 'on'")
+    return value
+
+
 def _parse_fact_ended_by_mode(raw: str) -> str:
     value = str(raw).strip().lower()
     if value not in ("off", "on"):

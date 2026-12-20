@@ -52,6 +52,8 @@ _SETTINGS = (
         'Typed entity extraction (off | on): pass Menhir entity kinds to Graphiti extraction.', True, ()),
     ('entity_mention_surfaces_mode', 'MENHIR_ENTITY_MENTION_SURFACES', 'off', 'runtime',
         'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
+    ('identity_match_mode', 'MENHIR_IDENTITY_MATCH', 'off', 'runtime',
+        'Identity match (off | on): score a person mention against person candidates and keep a low-band mention as a new entity with a merge proposal on its surface. Effective only with MENHIR_ENTITY_TYPES=on and MENHIR_ENTITY_MENTION_SURFACES=on.', False, ()),
     ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
         'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
     ('subject_relation_binding_mode', 'MENHIR_SUBJECT_RELATION_BINDING', 'off', 'runtime',

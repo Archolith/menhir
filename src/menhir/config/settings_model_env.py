@@ -20,6 +20,7 @@ from .settings_model_core import (
     _parse_entity_mention_surfaces_mode,
     _parse_entity_types_mode,
     _parse_fact_ended_by_mode,
+    _parse_identity_match_mode,
     _parse_scalar_threshold,
     _parse_secret_policy,
     _parse_subject_relation_binding_mode,
@@ -144,6 +145,9 @@ class MemorySettingsEnvMixin:
             ),
             entity_mention_surfaces_mode=_parse_entity_mention_surfaces_mode(
                 _getenv("MENHIR_ENTITY_MENTION_SURFACES", default=cls.entity_mention_surfaces_mode)
+            ),
+            identity_match_mode=_parse_identity_match_mode(
+                _getenv("MENHIR_IDENTITY_MATCH", default=cls.identity_match_mode)
             ),
             fact_ended_by_mode=_parse_fact_ended_by_mode(
                 _getenv("MENHIR_FACT_ENDED_BY", default=cls.fact_ended_by_mode)

@@ -6,10 +6,13 @@ Part of menhir.infrastructure.graphiti_client; re-exported by that facade.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
 import asyncio
 import contextlib
+import contextvars
 import inspect
 from dataclasses import replace
 from functools import partial
@@ -32,6 +35,11 @@ from menhir.infrastructure.mention_surfaces import (
     MentionSurfaceTrace,
     SurfaceRecorder,
     surfaces_after_write_extra,
+)
+from menhir.infrastructure.identity_match_state import (
+    IdentityMatchState,
+    identity_match_state,
+    match_lookup_for,
 )
 from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
 from menhir.infrastructure.graphiti_edge_invalidation import (
@@ -58,6 +66,7 @@ from menhir.infrastructure.graphiti_client_core import (
 from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED_WARNED
 
 _MENTION_SURFACES_UNSUPPORTED_WARNED = False
+_IDENTITY_MATCH_NO_BACKEND_WARNED = False
 
 
 class AddEpisodeMixin:
@@ -176,57 +185,118 @@ class AddEpisodeMixin:
         surface_recorder: SurfaceRecorder | None = None
         observed_capture: CandidateCapture | None = None
         mention_surfaces_extra = None
-        if self._mention_surfaces_enabled(publish_fence):
-            (
-                surface_recorder,
-                observed_capture,
-                mention_surfaces_extra,
-            ) = self._install_mention_surfaces(native_publish_kwargs)
-
-        # Only a report this invocation produced may be persisted: a reused receipt can hold an
-        # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
-        # The per-call slot keeps this call's report even after a concurrent call replaces the
-        # receipt's (P3b-3).
-        owner = uuid4().hex
-        owner_binding = anchored_time_owner.set(owner)
-        slot_binding = anchored_time_slot.set(AnchoredTimeSlot(owner=owner))
-        state = InvalidationGuardState(owner=owner, source=source_description)
-        guard_binding = invalidation_guard_state.set(state)
+        # Identity match (MENHIR_IDENTITY_MATCH) rides inside the surface JSON, so it needs both
+        # the mention-surface writer and typed entities. Off otherwise: no state, no graph reads.
+        identity_state, identity_binding = self._install_identity_match(
+            publish_fence, group_id=group_id
+        )
         try:
-            fenced = publish_fence is not None
-            if publish_fence is not None:
-                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(
-                    *self._fence_extras(
-                        receipt,
-                        owner,
-                        state,
-                        group_id=group_id,
-                        reference_time=reference_time,
-                        mention_surfaces_extra=mention_surfaces_extra,
+            if self._mention_surfaces_enabled(publish_fence):
+                (
+                    surface_recorder,
+                    observed_capture,
+                    mention_surfaces_extra,
+                ) = self._install_mention_surfaces(native_publish_kwargs, identity_state)
+
+            # Only a report this invocation produced may be persisted: a reused receipt can hold an
+            # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
+            # The per-call slot keeps this call's report even after a concurrent call replaces the
+            # receipt's (P3b-3).
+            owner = uuid4().hex
+            owner_binding = anchored_time_owner.set(owner)
+            slot_binding = anchored_time_slot.set(AnchoredTimeSlot(owner=owner))
+            state = InvalidationGuardState(owner=owner, source=source_description)
+            guard_binding = invalidation_guard_state.set(state)
+            try:
+                fenced = publish_fence is not None
+                if publish_fence is not None:
+                    native_publish_kwargs["publish_fence"] = publish_fence.with_extras(
+                        *self._fence_extras(
+                            receipt,
+                            owner,
+                            state,
+                            group_id=group_id,
+                            reference_time=reference_time,
+                            mention_surfaces_extra=mention_surfaces_extra,
+                        )
                     )
+                owned_extra: dict[str, Any] = (
+                    {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
+                    if native_publish_kwargs or fenced
+                    else {}
                 )
-            owned_extra: dict[str, Any] = (
-                {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
-                if native_publish_kwargs or fenced
-                else {}
-            )
-            result = await self._add_episode_owned(
-                receipt, owner,
-                name=name, episode_body=episode_body, source_description=source_description,
-                reference_time=reference_time, episode_uuid=episode_uuid, group_id=group_id,
-                **owned_extra,
-            )
-            if not fenced:
-                await self._record_kept_conflicts(
-                    state, getattr(getattr(result, "episode", None), "uuid", None) or episode_uuid
+                result = await self._add_episode_owned(
+                    receipt, owner,
+                    name=name, episode_body=episode_body, source_description=source_description,
+                    reference_time=reference_time, episode_uuid=episode_uuid, group_id=group_id,
+                    **owned_extra,
                 )
-            return result
+                if not fenced:
+                    await self._record_kept_conflicts(
+                        state, getattr(getattr(result, "episode", None), "uuid", None) or episode_uuid
+                    )
+                return result
+            finally:
+                invalidation_guard_state.reset(guard_binding)
+                anchored_time_slot.reset(slot_binding)
+                anchored_time_owner.reset(owner_binding)
+                if observed_capture is not None and surface_recorder is not None:
+                    observed_capture.remove_resolution_observer(surface_recorder.record)
         finally:
-            invalidation_guard_state.reset(guard_binding)
-            anchored_time_slot.reset(slot_binding)
-            anchored_time_owner.reset(owner_binding)
-            if observed_capture is not None and surface_recorder is not None:
-                observed_capture.remove_resolution_observer(surface_recorder.record)
+            if identity_binding is not None:
+                identity_match_state.reset(identity_binding)
+
+    def _identity_match_enabled(self, publish_fence: MenhirPublishFence | None) -> bool:
+        """Identity match is effective only with typed entities AND mention surfaces both on."""
+        return (
+            str(getattr(self, "identity_match_mode", "off")).strip().lower() == "on"
+            and str(getattr(self, "entity_types_mode", "off")).strip().lower() == "on"
+            and self._mention_surfaces_enabled(publish_fence)
+        )
+
+    def _install_identity_match(
+        self, publish_fence: MenhirPublishFence | None, *, group_id: str
+    ) -> tuple[IdentityMatchState | None, contextvars.Token[IdentityMatchState | None] | None]:
+        """Create and bind the per-episode identity-match state, or ``(None, None)`` when off.
+
+        The reader closes over the client's ``GraphBackend`` (a named read op) and the call's
+        logical namespace, so a single synchronous ``fetch_identity_evidence`` call per candidate
+        reaches the graph. Nothing is created or read when the flag is off or either surface/type
+        mode is off, so those calls are byte-identical to today.
+        """
+        if not self._identity_match_enabled(publish_fence):
+            return None, None
+        backend = self._identity_match_backend()
+        if backend is None:
+            global _IDENTITY_MATCH_NO_BACKEND_WARNED
+            if not _IDENTITY_MATCH_NO_BACKEND_WARNED:
+                _IDENTITY_MATCH_NO_BACKEND_WARNED = True
+                logger.warning(
+                    "MENHIR_IDENTITY_MATCH is on but no GraphBackend is reachable on the client; "
+                    "identity match is disabled."
+                )
+            return None, None
+        namespace = self._identity_match_namespace(group_id)
+        state = IdentityMatchState(
+            reader=lambda node_uuid, ns: backend.fetch_identity_evidence(
+                node_uuid=node_uuid, namespace=ns
+            ),
+            namespace=namespace,
+        )
+        binding = identity_match_state.set(state)
+        return state, binding
+
+    def _identity_match_namespace(self, group_id: str) -> str:
+        """The logical namespace for the evidence read: physical ``""`` -> logical ``default``."""
+        group = str(group_id or "")
+        return "default" if group in ("", "default") else group
+
+    def _identity_match_backend(self) -> GraphBackend | None:
+        """The client's ``GraphBackend``, or ``None`` when none is reachable."""
+        backend = getattr(self, "graph_backend", None)
+        if backend is not None and hasattr(backend, "fetch_identity_evidence"):
+            return backend
+        return None
 
     def _mention_surfaces_enabled(self, publish_fence: MenhirPublishFence | None) -> bool:
         """Whether mention surfaces are on for this call (they need a fence to write inside)."""
@@ -236,7 +306,7 @@ class AddEpisodeMixin:
         )
 
     def _install_mention_surfaces(
-        self, native_publish_kwargs: dict[str, Any]
+        self, native_publish_kwargs: dict[str, Any], identity_state: IdentityMatchState | None = None
     ) -> tuple[SurfaceRecorder | None, CandidateCapture | None, AfterWriteExtra | None]:
         """Attach the mention-surface recorder to the trace and build its fence extra.
 
@@ -259,7 +329,9 @@ class AddEpisodeMixin:
                     "add_episode has no resolution_trace parameter; not recording mention surfaces."
                 )
             return None, None, None
-        surface_recorder = SurfaceRecorder()
+        surface_recorder = SurfaceRecorder(
+            match_lookup=match_lookup_for(identity_state) if identity_state is not None else None
+        )
         observed_capture: CandidateCapture | None = None
         if existing_trace is None:
             native_publish_kwargs["resolution_trace"] = MentionSurfaceTrace(

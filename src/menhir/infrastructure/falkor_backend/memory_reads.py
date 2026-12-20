@@ -162,6 +162,15 @@ class MemoryReadsMixin:
             node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
         )
 
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_identity_evidence_impl(  # noqa: SLF001 - composed read mixin, same package
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 

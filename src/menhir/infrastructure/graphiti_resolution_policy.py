@@ -29,6 +29,12 @@ from graphiti_core.node_pre_resolution import PreResolutionDecision, PreResoluti
 
 from menhir.infrastructure.graphiti_candidate_capture import report_filtered, report_read
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
+from menhir.infrastructure.identity_match_state import (
+    IdentityMatchState,
+    candidate_surface_pairs,
+    identity_match_state,
+    is_person,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -452,6 +458,46 @@ class MenhirIdentityGateHook:
 # ---------------------------------------------------------------------------
 
 
+async def _identity_match_decision(
+    state: IdentityMatchState, extracted: object, candidate: object
+) -> bool:
+    """Score one person-vs-person (extracted, candidate) pair; True to EXCLUDE (band low).
+
+    Records the result under ``(extracted uuid, candidate uuid)`` so the recorder can read it while
+    writing the surface. A low band excludes the candidate (the mention is kept as a new entity and
+    the recorder leaves a ``p`` naming it). Any other band includes it. Evidence read failure,
+    timeout and budget exhaustion score the pair ``evidence_unavailable`` -> band medium -> INCLUDE.
+    """
+    from menhir.domain.identity_match import (
+        BAND_LOW,
+        BAND_MEDIUM,
+        EVIDENCE_UNAVAILABLE,
+        MatchResult,
+        score_identity_match,
+    )
+
+    extracted_uuid = str(getattr(extracted, "uuid", "") or "")
+    candidate_uuid = str(getattr(candidate, "uuid", "") or "")
+    if not extracted_uuid or not candidate_uuid:
+        return False
+    surfaces = await state.evidence_for(candidate_uuid)
+    if surfaces is None:
+        result = MatchResult(score=0, band=BAND_MEDIUM, reasons=(EVIDENCE_UNAVAILABLE,))
+    else:
+        result = score_identity_match(
+            extracted_name=str(getattr(extracted, "name", "") or ""),
+            extracted_summary=str(getattr(extracted, "summary", "") or ""),
+            candidate_name=str(getattr(candidate, "name", "") or ""),
+            candidate_surfaces=candidate_surface_pairs(surfaces),
+            candidate_summary=str(getattr(candidate, "summary", "") or ""),
+        )
+    state.record(extracted_uuid, candidate_uuid, result)
+    if result.band == BAND_LOW:
+        state.exclude(extracted_uuid, candidate_uuid)
+        return True
+    return False
+
+
 class MenhirCandidateFilterHook:
     """Exclude structural/View nodes, inferred self (always) and canonical self (enforce) from pools.
 
@@ -460,10 +506,16 @@ class MenhirCandidateFilterHook:
     node or a View and send that derived node through Graphiti's hydration + replacement-save
     path. Excluded candidates can never be resolved to — deterministically or via the LLM —
     for the extracted node under evaluation.
+
+    With MENHIR_IDENTITY_MATCH on and both nodes a person, a scored low band (a detected
+    relation conflict, or a name that is neither the candidate's name/alias nor near) additionally
+    EXCLUDEs the candidate, after the structural/view/self rules above have already decided INCLUDE.
+    Every such exclusion is recorded in the per-episode state so the surface can carry the proposal.
     """
 
     async def filter_candidate(self, context: Any) -> CandidateFilterDecision:
         candidate = context.candidate_node
+        extracted = context.extracted_node
         excluded_reason = ""
         if (
             _is_structural_graphiti_candidate(candidate)
@@ -485,9 +537,20 @@ class MenhirCandidateFilterHook:
         report_filtered(candidate, excluded_reason)
         collector = _resolution_telemetry.get()
         if collector is not None:
-            collector.record_candidate(context.extracted_node, candidate, excluded_reason)
+            collector.record_candidate(extracted, candidate, excluded_reason)
         if excluded_reason:
             return CandidateFilterDecision.EXCLUDE
+
+        # Existing exclusions never run the identity-match read or scoring: they are decided first
+        # and unchanged. Only a pair that would otherwise be INCLUDE is scored.
+        state = identity_match_state.get()
+        if (
+            state is not None
+            and is_person(extracted)
+            and is_person(candidate)
+        ):
+            if await _identity_match_decision(state, extracted, candidate):
+                return CandidateFilterDecision.EXCLUDE
         return CandidateFilterDecision.INCLUDE
 
 

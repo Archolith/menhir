@@ -56,6 +56,7 @@ from menhir.infrastructure.graphiti_client_core import (
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
     from menhir.infrastructure.graphiti_client import GraphitiClient
 
 
@@ -83,6 +84,7 @@ class ConstructionMixin:
         reranker_enabled: bool = True,
         graph_driver: object | None = None,
         graph_driver_factory: Callable[[], Any] | None = None,
+        graph_backend: GraphBackend | None = None,
     ) -> "GraphitiClient":
         """Build a Graphiti client from runtime settings with optional degraded collaborators."""
 
@@ -262,6 +264,12 @@ class ConstructionMixin:
                     graph_driver = build_graph_backend(store).build_graphiti_driver()
             else:
                 graph_driver = graph_driver_factory()
+        # Identity match (MENHIR_IDENTITY_MATCH) needs a named graph backend to read candidate
+        # evidence at resolution time. The driver factory is a bound ``GraphBackend`` method
+        # (``backend.build_graphiti_driver``), so its ``__self__`` is that backend; prefer an
+        # explicit ``graph_backend`` when the caller supplies one.
+        if graph_backend is None:
+            graph_backend = getattr(graph_driver_factory, "__self__", None)
         anchored_time_expiry = bool(settings.anchored_time_resolver_enabled)
         # CF-272: the graphiti fork sends PostHog telemetry per Graphiti() unless this is falsey; set after every .env loader.
         os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")
@@ -311,7 +319,9 @@ class ConstructionMixin:
             reranker_provider_kind=reranker_provider.kind.value,
             entity_types_mode=settings.entity_types_mode,
             entity_mention_surfaces_mode=settings.entity_mention_surfaces_mode,
+            identity_match_mode=getattr(settings, "identity_match_mode", "off"),
             fact_ended_by_mode=settings.fact_ended_by_mode,
+            graph_backend=graph_backend,
             llm_client_ref=llm_client,
             embedder_ref=embedder,
             reranker_ref=cross_encoder,

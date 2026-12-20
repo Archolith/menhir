@@ -735,9 +735,9 @@
     "query": 3
   },
   "src/menhir/infrastructure/memory_queries_provenance.py": {
-    "construction": 12,
-    "driver": 26,
-    "query": 14
+    "construction": 13,
+    "driver": 28,
+    "query": 15
   },
   "src/menhir/infrastructure/memory_queries_rederive.py": {
     "construction": 2,

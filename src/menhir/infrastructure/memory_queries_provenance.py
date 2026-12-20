@@ -575,6 +575,52 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             "surfaces": surfaces,
         }
 
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges, for identity match.
+
+        A bounded candidate-evidence read: the LIMIT applies to the (newest-first) edges before the
+        ``UNWIND`` of ``m.surfaces``, so a node with many mentions never expands more than
+        ``edge_limit`` edges' worth of surfaces. Retired and out-of-tenant edges are filtered the
+        same way as ``fetch_profile_mentions``. Names and roles are parsed from the JSON in Python.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_identity_evidence(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def _fetch_identity_evidence_impl(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        if not node_uuid:
+            return []
+        native = self._dialect.native
+        retired_e = memory_retired_cypher(
+            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        )
+        query = (Cypher()
+            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+            .where(
+                f"n.uuid = $node_uuid AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
+            )
+            .with_clause("e, m")
+            .order_by("e.valid_at DESC")
+            .limit("$edge_limit")
+            .unwind("m['surfaces'] AS s")
+            .return_fields(("s AS surface",))
+            .build())
+        rows = self.neo4j.execute(
+            query,
+            params={
+                "node_uuid": str(node_uuid),
+                "edge_limit": max(1, int(edge_limit)),
+                **tenant_scope_params(namespace),
+            },
+        )
+        return [str(row.get("surface")) for row in rows or [] if row.get("surface") is not None]
+
     def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
         """Fetch fact-EDGE identity (not just node state) for candidate entity nodes.
 

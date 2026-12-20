@@ -224,6 +224,7 @@ def build_memory_services(
                     llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
                     reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
                     graph_driver_factory=backend.build_graphiti_driver,
+                    graph_backend=backend,
                 )
             except GraphOperationNotImplemented:
                 raise
