@@ -533,9 +533,9 @@ class MenhirPublishFence:
         point: ``_PUBLISH_COMMIT_CYPHER_NATIVE`` (publish_seq bump plus the LINK sets) when there is
         a capture, otherwise plain ``LINK_CYPHER``.
 
-        Remaining gap: Graphiti's own entity/edge writes made before ``after_write`` are not undone
-        by a fence veto. ``cleanup_unlinked_twin`` removes the twin and exclusive edges, but shared
-        Entity nodes remain.
+        Graphiti's own entity and edge writes run before ``after_write``. On Neo4j they share this
+        transaction. On FalkorDBLite the shared session journals every statement and undoes the
+        whole publish on a failure or a veto (``falkor_publish_undo``, #1347).
         """
         native = _is_falkor_tx(tx)
         outcome = self._link_outcome(entity_node_uuids, entity_edge_uuids)

@@ -569,9 +569,23 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
     async def vetoed(_tx, **kwargs):
         raise PublishFenced("epoch_moved")
 
-    with pytest.raises(PublishFenced):
-        await session.execute_write(vetoed, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [], "veto happens before writes and must not trigger cleanup"
+    from menhir.infrastructure.falkor_publish_undo import COMMITTED_CYPHER
+
+    # #1347: a veto and a failure are both undone by the publish journal, as Neo4j rolls back.
+    for body, error in ((vetoed, PublishFenced), (None, RuntimeError)):
+        if body is None:
+            async def body(_tx, **kwargs):
+                raise RuntimeError("injected mid-publish failure")
+        graph.calls.clear()
+        with pytest.raises(error):
+            await session.execute_write(body, publish_fence=fence, fence_episode_uuid="twin-1")
+        assert any(cypher == COMMITTED_CYPHER for cypher, _ in graph.calls)
+    assert cleanups == [], "the twin cleanup is only the fallback when the journal undo fails"
+
+    async def broken_rollback(*_args, **_kwargs):
+        raise RuntimeError("rollback failed")
+
+    monkeypatch.setattr("menhir.infrastructure.falkor_publish_undo.PublishUndoJournal.rollback", broken_rollback)
 
     async def mid_publish_crash(_tx, **kwargs):
         raise RuntimeError("injected mid-publish failure")
