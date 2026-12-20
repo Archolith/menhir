@@ -1,0 +1,111 @@
+"""An approved candidate is retrievable through production recall on both engines (#1225).
+
+Approval goes through ``CandidateService`` (which embeds the name) and retrieval through
+``RecallService.recall``, on the runtime ``build_memory_services`` wires for each engine. Only the
+model provider is a local deterministic stub.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from menhir.config import MemorySettings
+from menhir.core.bootstrap import build_memory_services, prepare_memory_runtime
+from menhir.infrastructure.falkor import FalkorLiteRepository
+from tests.e2e._harness.providers import (
+    deterministic_provider,
+    local_provider_environment,
+)
+
+pytestmark = [pytest.mark.online, pytest.mark.timeout(120)]
+
+AWS = "AKIAIOSFODNN7EXAMPLE"
+SILO = "candidate-recall-a"
+OTHER_SILO = "candidate-recall-b"
+#: Shares a word with the candidate, so full-text search can find it.
+LEXICAL_QUERY = "harbor deploy friction"
+#: Shares no word with the candidate, so only the name vector can find it.
+VECTOR_ONLY_QUERY = "zebra quartz"
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+        return
+    pytest.importorskip("redislite.falkordb_client")
+    repo = FalkorLiteRepository(tmp_path / "candidate-recall.rdb")
+    try:
+        yield repo
+    finally:
+        repo.close()
+
+
+@pytest.mark.asyncio
+async def test_approved_candidate_is_recalled_only_in_its_silo(
+    store: Any, isolated_telemetry_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with deterministic_provider() as provider_url:
+        for key, value in local_provider_environment(provider_url).items():
+            monkeypatch.setenv(key, value)
+        settings = replace(
+            MemorySettings.from_env(),
+            canonical_self_binding_mode="off",
+            inferred_self_mode="off",
+        )
+        built = build_memory_services(settings, graph_repository=store)
+        try:
+            await prepare_memory_runtime(built, schema_only=True)
+
+            async def recall(query: str, namespace: str) -> dict[str, Any]:
+                result = await built.recall_service.recall(query, namespace=namespace)
+                assert result.search_error is None, (query, namespace, result.search_error)
+                return {item.uuid: item for item in result.results}
+
+            uuid = built.graph_adapter.create_candidate(
+                content=f"Harbor deploy stalls on {AWS} every release.",
+                source="painscan",
+                cluster_id="candidate-recall",
+                label=f"harbor deploy friction {AWS}",
+                namespace=SILO,
+            )["uuid"]
+
+            for query in (LEXICAL_QUERY, VECTOR_ONLY_QUERY):
+                assert uuid not in await recall(query, SILO), "an unapproved candidate was recalled"
+
+            assert (await built.candidate_service.approve(uuid, namespace=OTHER_SILO))["status"] == "not_found"
+            approved = await built.candidate_service.approve(uuid, namespace=SILO)
+            assert approved["status"] == "approved"
+            assert approved["name_embedded"] is True
+
+            for query in (LEXICAL_QUERY, VECTOR_ONLY_QUERY):
+                found = await recall(query, SILO)
+                assert uuid in found, f"approved candidate not recalled for {query!r}"
+                item = found[uuid]
+                assert item.scope == "PERSISTENT"
+                assert "harbor deploy friction" in item.name
+                assert "Harbor deploy stalls" in (item.content or "")
+                assert AWS not in f"{item.name} {item.content}"
+                assert uuid not in await recall(query, OTHER_SILO)
+        finally:
+            try:
+                await built.ingest_service.shutdown()
+            finally:
+                await built.graphiti_client.close()
+
+
+def test_blank_namespace_promotes_unscoped(store: Any) -> None:
+    """A whitespace namespace is "not scoped" on both engines, as in fetch, list and reject."""
+    from menhir.infrastructure.graph_backend import build_graph_backend
+
+    candidates = build_graph_backend(store).candidates()
+    uuid = candidates.create_candidate(
+        content="c", source="painscan", cluster_id="blank-ns", label="l", namespace=SILO
+    )["uuid"]
+    assert candidates.fetch_candidate(uuid, namespace="  ") is not None
+    assert candidates.promote_candidate(uuid, namespace="  ") is True
