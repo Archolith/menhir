@@ -60,6 +60,9 @@ def test_rollback_deletes_what_the_publish_created_edges_first() -> None:
     assert plan[0][0].endswith(" DELETE x") and "DETACH" not in plan[0][0]
     assert [params["uuid"] for _, params in plan] == ["n", "c", "twin"]
     assert all(cypher.endswith("DETACH DELETE x") for cypher, _ in plan[1:])
+    # The twin can be left for the twin cleanup, which also removes what hangs off it.
+    kept = undo.plan_rollback(state, current, keep=frozenset({"twin"}))
+    assert [params["uuid"] for _, params in kept] == ["n", "c"]
 
 
 def test_rollback_restores_only_values_the_publish_still_owns() -> None:
@@ -152,11 +155,15 @@ def _row(record: dict[str, Any]) -> dict[str, Any]:
 
 def test_recovery_undoes_an_uncommitted_publish(tmp_path: Path) -> None:
     db = tmp_path / "graph.rdb"
-    _write_journal(undo.journal_path(db, "twin"), {"queried": ["twin"], "pre": {}, "in_flight": ["twin"]})
-    seen, query = _fake_store([_row(_node("twin", ["Episodic"]))], committed=0)
-    counts = undo.recover_publish_undo_journals(db, query)
+    _write_journal(undo.journal_path(db, "twin"), {"queried": ["twin", "c"], "pre": {}, "in_flight": ["twin"]})
+    seen, query = _fake_store(
+        [_row(_node("twin", ["Episodic"])), _row(_node("c", ["Entity"]))], committed=0
+    )
+    cleaned: list[tuple[str, str]] = []
+    counts = undo.recover_publish_undo_journals(db, query, lambda q, t: cleaned.append((q, t)))
     assert counts == {"rolled_back": 1, "committed": 0, "statements": 1}
-    assert seen[-1] == "MATCH (x:`Episodic` {uuid: $uuid}) DETACH DELETE x"
+    assert seen[-1] == "MATCH (x:`Entity` {uuid: $uuid}) DETACH DELETE x"
+    assert cleaned == [("q", "twin")]
     assert not undo.journal_dir(db).exists()
 
 
@@ -164,8 +171,9 @@ def test_recovery_leaves_a_committed_publish_alone(tmp_path: Path) -> None:
     db = tmp_path / "graph.rdb"
     _write_journal(undo.journal_path(db, "twin"), {"queried": ["twin"], "pre": {}, "in_flight": []})
     seen, query = _fake_store([_row(_node("twin", ["Episodic"]))], committed=1)
-    assert undo.recover_publish_undo_journals(db, query)["committed"] == 1
-    assert seen == [undo.COMMITTED_CYPHER]
+    cleaned: list[tuple[str, str]] = []
+    assert undo.recover_publish_undo_journals(db, query, lambda q, t: cleaned.append((q, t)))["committed"] == 1
+    assert seen == [undo.COMMITTED_CYPHER] and cleaned == []
     assert not undo.journal_dir(db).exists()
 
 
@@ -213,6 +221,8 @@ async def test_every_failed_publish_is_rolled_back_including_vetoes(
 
     monkeypatch.setattr(pf, "claim_lock_key", lambda repo, claim, error: "ns")
     monkeypatch.setattr(undo, "PublishUndoJournal", _Journal)
+    cleaned: list[str] = []
+    monkeypatch.setattr(fk, "cleanup_unlinked_twin", lambda repo, *, q_uuid, episode_uuid: cleaned.append(episode_uuid))
     _Journal.instances.clear()
     session_cls = fk._build_shared_falkor_session_class(object, _Repo(tmp_path / "g.rdb"))
 
@@ -231,4 +241,5 @@ async def test_every_failed_publish_is_rolled_back_including_vetoes(
     [journal] = _Journal.instances
     assert journal.rolled_back == (0 if error is None else 1)
     assert journal.discarded == 1
+    assert cleaned == ([] if error is None else ["twin"])
     assert session.publish_undo is None

@@ -267,7 +267,13 @@ async def test_falkor_publish_interrupted_by_a_crash_is_undone_at_startup(
         with journal.open("a", encoding="utf-8") as handle:
             handle.write('{"post": {"torn')  # the crash cut the last line short
 
-        counts = recover_publish_undo_journals(store.path, store.execute)
+        counts = recover_publish_undo_journals(
+            store.path,
+            store.execute,
+            lambda q_uuid, twin_uuid: falkor_module.cleanup_unlinked_twin(
+                store, q_uuid=q_uuid, episode_uuid=twin_uuid
+            ),
+        )
 
         assert counts["rolled_back"] == 1
         assert _dump(store) == before

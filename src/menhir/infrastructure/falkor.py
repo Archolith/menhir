@@ -310,25 +310,29 @@ async def _roll_back_publish(
 ) -> None:
     """Undo a failed or vetoed publish, as a Neo4j transaction would (#1347).
 
-    If the undo itself fails, the twin cleanup still runs and the journal file stays for the
-    startup recovery to finish the job.
+    The twin cleanup runs after the undo, and also when the undo fails. If either fails, the
+    journal file stays for the startup recovery to finish the job.
     """
+    undone = True
     try:
         await journal.rollback()
     except Exception:
+        undone = False
         logger.exception(
             "Falkor publish rollback failed for q_uuid=%s episode_uuid=%s; startup recovery retries",
             q_uuid,
             episode_uuid,
         )
-        try:
-            await asyncio.to_thread(cleanup_unlinked_twin, repo, q_uuid=q_uuid, episode_uuid=episode_uuid)
-        except Exception:
-            logger.exception(
-                "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s", q_uuid, episode_uuid
-            )
-        return
-    await asyncio.to_thread(journal.discard)
+    # Last, the twin goes with anything attached to it that no statement addressed by uuid.
+    try:
+        await asyncio.to_thread(cleanup_unlinked_twin, repo, q_uuid=q_uuid, episode_uuid=episode_uuid)
+    except Exception:
+        undone = False
+        logger.exception(
+            "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s", q_uuid, episode_uuid
+        )
+    if undone:
+        await asyncio.to_thread(journal.discard)
 
 
 _CLEANUP_UNLINKED_TWIN_CYPHER = """

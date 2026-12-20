@@ -239,11 +239,15 @@ class JournalState:
             self.in_flight = set()
 
 
-def plan_rollback(state: JournalState, current: Mapping[str, Record]) -> list[Statement]:
+def plan_rollback(
+    state: JournalState, current: Mapping[str, Record], *, keep: frozenset[str] = frozenset()
+) -> list[Statement]:
     """The statements that undo the publish, edges first, created nodes last.
 
-    ``current`` is a snapshot of ``state.queried`` taken now. Pure: safe to re-run after a
-    partial rollback, because a restored value no longer matches the publish's after-image.
+    ``current`` is a snapshot of ``state.queried`` taken now. A created node whose uuid is in
+    ``keep`` is left for the caller (the twin, which ``cleanup_unlinked_twin`` removes together
+    with anything attached to it that no statement addressed by uuid). Pure: safe to re-run after
+    a partial rollback, because a restored value no longer matches the publish's after-image.
     """
     edge_deletes: list[Statement] = []
     edge_restores: list[Statement] = []
@@ -255,7 +259,10 @@ def plan_rollback(state: JournalState, current: Mapping[str, Record]) -> list[St
             continue
         pre = state.pre.get(key)
         if pre is None:
-            (edge_deletes if cur["kind"] == "edge" else node_deletes).append(_delete_statement(cur))
+            if cur["kind"] == "edge":
+                edge_deletes.append(_delete_statement(cur))
+            elif cur["uuid"] not in keep:
+                node_deletes.append(_delete_statement(cur))
             continue
         post = state.post.get(key)
         if post is None or cur["uuid"] in state.in_flight:
@@ -315,7 +322,8 @@ class PublishUndoJournal:
         publish: every record a publish creates carries a uuid from the creating statement's
         parameters, so the publish cannot have made it.
         """
-        ids = collect_ids(params, exclude=(self.state.q_uuid,))
+        # The twin is always journaled, even by a statement that names it under another key.
+        ids = collect_ids(params, exclude=(self.state.q_uuid,)) | {self.state.twin_uuid}
         found = await self._snapshot(ids)
         known = self.state.queried
         pre = {
@@ -342,6 +350,7 @@ class PublishUndoJournal:
     async def rollback(self) -> int:
         """Undo the publish unless its commit statement already linked the twin.
 
+        A created twin is left in place for ``cleanup_unlinked_twin``, which the caller runs next.
         Returns the number of statements run.
         """
         rows = await self._query(
@@ -349,7 +358,11 @@ class PublishUndoJournal:
         )
         if rows and int(rows[0].get("committed") or 0):
             return 0
-        plan = plan_rollback(self.state, await self._snapshot(set(self.state.queried)))
+        plan = plan_rollback(
+            self.state,
+            await self._snapshot(set(self.state.queried)),
+            keep=frozenset({self.state.twin_uuid}),
+        )
         for cypher, params in plan:
             await self._query(cypher, params)
         return len(plan)
@@ -379,10 +392,13 @@ def load_journal(path: Path) -> JournalState | None:
     return state
 
 
-def recover_publish_undo_journals(db_path: Path, query: SyncQuery) -> dict[str, int]:
+def recover_publish_undo_journals(
+    db_path: Path, query: SyncQuery, cleanup_twin: Callable[[str, str], object]
+) -> dict[str, int]:
     """Startup: roll back every publish a crash left journaled, then delete its journal.
 
-    A journal whose twin is linked belongs to a committed publish and is only deleted.
+    ``cleanup_twin(q_uuid, twin_uuid)`` removes the twin last, as the in-process undo does. A
+    journal whose twin is linked belongs to a committed publish and is only deleted.
     """
     directory = journal_dir(db_path)
     counts = {"rolled_back": 0, "committed": 0, "statements": 0}
@@ -398,9 +414,10 @@ def recover_publish_undo_journals(db_path: Path, query: SyncQuery) -> dict[str, 
             counts["committed"] += 1
         else:
             current = parse_snapshot(query(SNAPSHOT_CYPHER, {"ids": sorted(state.queried)})) if state.queried else {}
-            plan = plan_rollback(state, current)
+            plan = plan_rollback(state, current, keep=frozenset({state.twin_uuid}))
             for cypher, params in plan:
                 query(cypher, params)
+            cleanup_twin(state.q_uuid, state.twin_uuid)
             counts["rolled_back"] += 1
             counts["statements"] += len(plan)
             logger.warning(

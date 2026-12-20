@@ -580,7 +580,9 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
         with pytest.raises(error):
             await session.execute_write(body, publish_fence=fence, fence_episode_uuid="twin-1")
         assert any(cypher == COMMITTED_CYPHER for cypher, _ in graph.calls)
-    assert cleanups == [], "the twin cleanup is only the fallback when the journal undo fails"
+    # The twin cleanup runs after the undo, for anything on the twin no statement addressed.
+    assert cleanups == [("q-1", "twin-1"), ("q-1", "twin-1")]
+    cleanups.clear()
 
     async def broken_rollback(*_args, **_kwargs):
         raise RuntimeError("rollback failed")
