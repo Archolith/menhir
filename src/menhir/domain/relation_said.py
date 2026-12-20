@@ -9,6 +9,8 @@ None. No fuzzy matching.
 
 from __future__ import annotations
 
+import re
+
 #: Owners that introduce a first-person relation. "the user's" / "user's" cover the extraction
 #: prompt's convention of writing the speaker as "the user".
 _OWNERS = ("my", "our", "the user's", "user's")
@@ -74,4 +76,40 @@ def parse_relation_said(text: str) -> str | None:
     return None
 
 
-__all__ = ["parse_relation_said"]
+def _owner_pattern() -> str:
+    """Regex alternation of the normalized owners, longest first so "the user's" wins."""
+    owners = sorted(_OWNER_SET, key=len, reverse=True)
+    return "|".join(re.escape(owner) for owner in owners)
+
+
+def _role_pattern() -> str:
+    """Regex alternation of the normalized role spellings, longest first so "best friend" wins."""
+    spellings = sorted(_ROLE_LOOKUP, key=len, reverse=True)
+    return "|".join(re.escape(spelling) for spelling in spellings)
+
+
+#: ``<owner> <role>`` at word boundaries, over the normalized text.
+_RELATION_RE = re.compile(
+    rf"(?<!\w)(?:{_owner_pattern()})\s+(?P<role>{_role_pattern()})(?!\w)"
+)
+
+
+def find_relations(text: str) -> frozenset[str]:
+    """Return every canonical role mentioned as ``<owner> <role>`` anywhere in ``text``.
+
+    ``text`` is normalized the same way as in ``parse_relation_said`` (strip, casefold, collapse
+    whitespace, ``-`` -> space) and every ``<owner> <role>`` occurrence at word boundaries is
+    collected, so "my mom and my boss" yields both roles. Owners are the same fixed set
+    (``my``, ``our``, ``the user's``, ``user's``); a third-party owner such as "his brother" or a
+    spelling glued to other letters ("mybrother") matches nothing. Roles are returned canonical.
+    """
+    normalized = _normalize(text)
+    if not normalized:
+        return frozenset()
+    return frozenset(
+        _ROLE_LOOKUP[match.group("role")]
+        for match in _RELATION_RE.finditer(normalized)
+    )
+
+
+__all__ = ["find_relations", "parse_relation_said"]

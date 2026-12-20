@@ -12,12 +12,13 @@ import pytest
 from menhir.config import MemorySettings
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
 from menhir.infrastructure.graphiti_client import GraphitiClient
+from menhir.infrastructure.publish_fence import ClaimFence, GateFence, MenhirPublishFence
 from menhir.infrastructure.mention_surfaces import (
     MentionSurfaceTrace,
     SurfaceRecorder,
+    parse_surface_match,
     surfaces_after_write_extra,
 )
-from menhir.infrastructure.publish_fence import ClaimFence, GateFence, MenhirPublishFence
 
 pytestmark = pytest.mark.unit
 
@@ -402,10 +403,95 @@ async def test_flag_on_with_capture_keeps_capture_as_the_trace() -> None:
     # The observer does not outlive the call.
     assert capture._resolution_observers == []
 
-
 async def test_flag_off_with_capture_adds_no_observer() -> None:
     capture = CandidateCapture()
     native, fence = await _drive("off", capture)
     assert native.kwargs["resolution_trace"] is capture
     assert capture._resolution_observers == []
     assert len(fence.after_write_extras) == 2
+
+
+def _match_payload(kind: str, name: str, **extra: Any) -> str:
+    payload: dict[str, Any] = {"k": kind, "s": name}
+    payload.update(extra)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+async def test_match_keys_added_to_surface() -> None:
+    """A lookup returning b/c/p -> the surface carries those keys."""
+    lookup = lambda node, uuid: {"b": "high", "c": ["name", "kind"], "p": "uuid-9"}  # noqa: E731
+    recorder = SurfaceRecorder(match_lookup=lookup)
+
+    recorder.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")
+
+    surfaces = recorder.surfaces_by_uuid()["uuid-1"]
+    assert len(surfaces) == 1
+    assert json.loads(surfaces[0]) == {
+        "k": "person",
+        "s": "Sam",
+        "b": "high",
+        "c": ["name", "kind"],
+        "p": "uuid-9",
+    }
+    assert parse_surface_match(surfaces[0]) == ("high", ("name", "kind"), "uuid-9")
+
+
+async def test_match_keys_absent_when_lookup_returns_none_or_empty() -> None:
+    """No lookup, a None return and an empty dict all leave the surface byte-identical."""
+    baseline = SurfaceRecorder()
+    baseline.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")
+    expected = baseline.surfaces_by_uuid()["uuid-1"]
+
+    for lookup in (None, lambda node, uuid: None, lambda node, uuid: {}):
+        recorder = SurfaceRecorder(match_lookup=lookup)
+        recorder.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")
+        assert recorder.surfaces_by_uuid()["uuid-1"] == expected
+
+
+async def test_match_keys_skip_empty_and_wrong_typed_values() -> None:
+    """Empty strings, empty reason lists and wrong types add no keys."""
+    lookup = lambda node, uuid: {"b": "", "c": [], "p": 7}  # noqa: E731
+    recorder = SurfaceRecorder(match_lookup=lookup)
+
+    recorder.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")
+
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "Sam")]
+
+
+async def test_match_lookup_receives_node_and_resolved_uuid() -> None:
+    """The lookup is called with the extracted node and the resolved uuid."""
+    seen: list[tuple[object, str]] = []
+
+    def lookup(node: object, resolved_uuid: str) -> dict[str, Any] | None:
+        seen.append((node, resolved_uuid))
+        return {"b": "low"}
+
+    recorder = SurfaceRecorder(match_lookup=lookup)
+    node = _FakeExtractedNode("Sam", ["Entity", "Person"])
+    recorder.record(node, "uuid-1")
+
+    assert seen == [(node, "uuid-1")]
+
+
+def test_parse_surface_match_good_input() -> None:
+    surface = _match_payload("person", "Sam", b="high", c=["name", "kind"], p="uuid-9")
+    assert parse_surface_match(surface) == ("high", ("name", "kind"), "uuid-9")
+
+
+def test_parse_surface_match_bad_json() -> None:
+    assert parse_surface_match("not json") == (None, (), None)
+    assert parse_surface_match("[1, 2]") == (None, (), None)
+
+
+def test_parse_surface_match_missing_keys() -> None:
+    assert parse_surface_match(_canonical("person", "Sam")) == (None, (), None)
+    assert parse_surface_match(_match_payload("person", "Sam", b="high")) == ("high", (), None)
+    assert parse_surface_match(_match_payload("person", "Sam", c=["name"])) == (None, ("name",), None)
+    assert parse_surface_match(_match_payload("person", "Sam", p="uuid-9")) == (None, (), "uuid-9")
+
+
+def test_parse_surface_match_wrong_types() -> None:
+    surface = _match_payload("person", "Sam", b=3, c="name", p=["uuid-9"])
+    assert parse_surface_match(surface) == (None, (), None)
+    mixed = _match_payload("person", "Sam", c=["name", 4])
+    assert parse_surface_match(mixed) == (None, ("name",), None)

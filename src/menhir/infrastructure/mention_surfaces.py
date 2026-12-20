@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +43,32 @@ _MAX_SURFACES_PER_UUID = 8
 _MAX_NAME_LENGTH = 200
 
 
+def parse_surface_match(surface: str) -> tuple[str | None, tuple[str, ...], str | None]:
+    """Read the optional match keys of one encoded surface: ``(band, reasons, proposed uuid)``.
+
+    ``b`` is a band string, ``c`` a list of reason strings, ``p`` a proposed uuid string. Bad
+    JSON, non-dict JSON, missing keys and wrong types each fall back to the empty default for
+    that key, so a surface without match keys parses to ``(None, (), None)``.
+    """
+    try:
+        data = json.loads(surface)
+    except (TypeError, ValueError):
+        return (None, (), None)
+    if not isinstance(data, dict):
+        return (None, (), None)
+    band = data.get("b")
+    if not isinstance(band, str) or not band:
+        band = None
+    raw_reasons = data.get("c")
+    reasons: tuple[str, ...] = ()
+    if isinstance(raw_reasons, list):
+        reasons = tuple(reason for reason in raw_reasons if isinstance(reason, str))
+    proposed = data.get("p")
+    if not isinstance(proposed, str) or not proposed:
+        proposed = None
+    return (band, reasons, proposed)
+
+
 class SurfaceRecorder:
     """Distinct canonical JSON surfaces per resolved uuid, in first-seen order.
 
@@ -50,11 +76,15 @@ class SurfaceRecorder:
     also carries ``"r": role`` with the canonical role, so a later typed claim whose subject is
     that relation can bind to the entity. Any other surface is unchanged and carries no ``"r"``
     key.
+
+    With a ``match_lookup``, each surface also carries the match keys that lookup returns for
+    ``(node, resolved_uuid)``: ``"b"`` band, ``"c"`` reasons, ``"p"`` proposed uuid.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, match_lookup: Callable[[Any, str], dict | None] | None = None) -> None:
         self._surfaces: dict[str, list[str]] = {}
         self._lock = threading.Lock()
+        self._match_lookup = match_lookup
 
     def record(self, extracted_node: object, resolved_uuid: str) -> None:
         name = getattr(extracted_node, "name", None)
@@ -72,6 +102,7 @@ class SurfaceRecorder:
         role = parse_relation_said(name)
         if role is not None:
             payload["r"] = role
+        self._add_match_keys(payload, extracted_node, resolved_uuid)
         canonical = json.dumps(
             payload,
             sort_keys=True,
@@ -82,6 +113,27 @@ class SurfaceRecorder:
             surfaces = self._surfaces.setdefault(resolved_uuid, [])
             if canonical not in surfaces and len(surfaces) < _MAX_SURFACES_PER_UUID:
                 surfaces.append(canonical)
+
+    def _add_match_keys(
+        self, payload: dict[str, Any], extracted_node: object, resolved_uuid: str
+    ) -> None:
+        """Append the match keys the lookup returns, when present and non-empty."""
+        if self._match_lookup is None:
+            return
+        match = self._match_lookup(extracted_node, resolved_uuid)
+        if not isinstance(match, dict):
+            return
+        band = match.get("b")
+        if isinstance(band, str) and band:
+            payload["b"] = band
+        reasons = match.get("c")
+        if isinstance(reasons, list):
+            kept = [reason for reason in reasons if isinstance(reason, str)]
+            if kept:
+                payload["c"] = kept
+        proposed = match.get("p")
+        if isinstance(proposed, str) and proposed:
+            payload["p"] = proposed
 
     def surfaces_by_uuid(self) -> dict[str, list[str]]:
         with self._lock:
