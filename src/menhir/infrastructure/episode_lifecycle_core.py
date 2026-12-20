@@ -118,31 +118,33 @@ def _ready_twin_cypher() -> str:
 _SELF_ENTITY_NAME = "user"
 
 #: An episode the source-embedding repair stopped listing (#921) is listed again after this long.
-SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
+SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS = 7
+SOURCE_EMBEDDING_FAILURE_COOLDOWN = f"P{SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS}D"
 
 #: Version of the scrubbed queue episode as a source artifact (ADR 0011).
 QUEUE_SOURCE_CAPTURE_VERSION = 1
 
 
-def source_embedding_population_cypher() -> tuple[str, ...]:
-    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
-
-    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
-    population the repair would ever embed. Tenancy is left to the caller.
-    """
+def source_embedding_base_cypher() -> tuple[str, ...]:
+    """Common candidate predicates. Both engines must also check erasure markers and visibility."""
     return (
         "(n:Episodic)",
         "trim(coalesce(n.content, '')) <> ''",
         menhir_queue_episode_cypher("n"),
         "n.processing_state IS NOT NULL",
         EPISODE_NOT_ERASED,
+        non_structural_memory_cypher("n"),
+    )
+
+
+def source_embedding_population_cypher() -> tuple[str, ...]:
+    """Neo4j repair and snapshot coverage population. Tenancy is left to the caller."""
+    return (
+        *source_embedding_base_cypher(),
         # Never send erase-sealed text to the embedder (the write would be refused anyway).
         EPISODE_NOT_MARKED,
-        non_structural_memory_cypher("n"),
         # A retired episode still needs its embedding, because recall_history and timeline
         # query anchoring are vector searches over it.
-        # Neo4j rendering: the FalkorDB callers (turn_evidence, the *_falkor listings) drop the
-        # clauses carrying ``EXISTS {`` and apply their own visibility terms.
         default_recall_visibility_cypher("n", include_retired=True, native=False),
     )
 
