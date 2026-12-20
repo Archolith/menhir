@@ -190,9 +190,8 @@ class FalkorTodoReadMixin:
         returned by the closing statement itself -- not the number of stale uuids
         selected. With ``dry_run=True`` nothing is closed and ``closed_count`` is 0.
 
-        The namespace filter is the same tenant-silo predicate used by the other
-        Todo reads/writes: requested namespace plus the persisted default spellings,
-        or no filter when ``namespace`` is None.
+        Match only the requested silo (including its legacy spellings) or all
+        silos when ``namespace`` is None.
         """
         namespaces = namespace_spellings(namespace) if namespace is not None else None
         safe_days = max(1, min(int(older_than_days), 365))
@@ -229,7 +228,7 @@ class FalkorTodoReadMixin:
             OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
             WHERE r.status = 'open'
             SET r.status = 'completed', r.last_accessed = $now
-            RETURN count(n) AS closed
+            RETURN count(DISTINCT n) AS closed
             """,
             {"uuids": uuids, "now": now, "tenant_namespaces": namespaces},
         )
