@@ -492,6 +492,7 @@ class GraphBackend(ABC):
         namespace: str | None,
         subject_uuid: str,
         write: CandidateWrite,
+        read_epoch: int | None,
         extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Write an approved structured candidate's rows and flip it, in ONE fenced statement.

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import inspect
 import logging
-import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -33,6 +32,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_instant import encode_instant
 
 from menhir.domain.graphiti_replay_receipt import (
@@ -336,26 +336,9 @@ _REQUEUE_CYPHER_NATIVE = (
 
 
 def _is_falkor_tx(tx: Any) -> bool:
-    """True for a FalkorDBLite repository or a transaction wrapping one.
-
-    The ``cypher_engine`` marker is read instead of importing the class, because ``falkor`` sits
-    in an import cycle with the shared repositories (the same reason ``cypher_dialect`` reads it).
-    """
-    return _is_falkor_repo(tx) or _is_falkor_repo(getattr(tx, "_falkor_repo", None))
-
-
-def _is_falkor_repo(repo: object) -> bool:
-    return getattr(type(repo), "cypher_engine", None) == "falkor"
-
-
-def _is_falkor_lite(repo: object) -> bool:
-    """isinstance check against the real FalkorDBLite repository.
-
-    Reads the class from ``sys.modules`` instead of importing it: ``falkor`` sits in an import cycle
-    with this module, and an instance of the class can only exist once that module is loaded.
-    """
-    cls = getattr(sys.modules.get("menhir.infrastructure.falkor"), "FalkorLiteRepository", None)
-    return cls is not None and isinstance(repo, cls)
+    """True for a FalkorDBLite repository or a transaction wrapping one (#1220: via cypher_dialect,
+    not an import of ``falkor``, which sits in an import cycle with the shared repositories)."""
+    return dialect_for(tx).native or dialect_for(getattr(tx, "_falkor_repo", None)).native
 
 
 def _claim_params_for(claim: ClaimFence, *, native: bool) -> dict[str, Any]:
@@ -729,7 +712,7 @@ def run_fenced(
     warn_if_on_event_loop("run_fenced")
     prepared = [(query, dict(params or {})) for query, params in statements]
 
-    if _is_falkor_lite(neo4j):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
@@ -769,7 +752,7 @@ def run_fenced_call(
     """
     warn_if_on_event_loop("run_fenced_call")
 
-    if _is_falkor_lite(neo4j):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
@@ -791,7 +774,7 @@ def run_fenced_call(
 
 def check_fence(neo4j: Any, claim: ClaimFence, gate: GateFence | None) -> None:
     """Read-only G-fenced check for steps that cannot join one transaction. Raises ``FenceLost``."""
-    native = _is_falkor_lite(neo4j)
+    native = dialect_for(neo4j).native
     rows = neo4j.execute(
         _RECHECK_CYPHER_NATIVE if native else RECHECK_CYPHER,
         params=_claim_params_for(claim, native=native),
@@ -814,7 +797,7 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
     proceed. Logs a ``publish_fenced`` lifecycle event either way.
     """
     warn_if_on_event_loop("requeue_fenced")
-    if _is_falkor_lite(neo4j):
+    if dialect_for(neo4j).native:
         try:
             key = claim_lock_key(neo4j, claim, error=FenceLost)
         except FenceLost:
@@ -959,7 +942,7 @@ def execute_copy_fenced(
             return explicit_key
         raise CopyFenced("key_node_missing")
 
-    if _is_falkor_lite(neo4j):
+    if dialect_for(neo4j).native:
         key = _copy_key(neo4j.execute)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(

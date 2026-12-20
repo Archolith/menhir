@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
     ERASURE_MARKER_LABEL,
     FENCE_LABEL,
@@ -86,12 +86,9 @@ class ErasureFenceRepository:
 
 
 def _is_falkor(neo4j: Any) -> bool:
-    """True for the FalkorDBLite repository, read off its ``cypher_engine`` marker.
-
-    The marker is read instead of importing the class, because ``falkor`` sits in an import cycle
-    with the shared repositories (the same reason ``cypher_dialect.dialect_for`` reads it).
-    """
-    return getattr(type(neo4j), "cypher_engine", None) == "falkor"
+    """True for the FalkorDBLite repository (#1220: via cypher_dialect, not an import of ``falkor``,
+    which sits in an import cycle with the shared repositories)."""
+    return dialect_for(neo4j).native
 
 
 def _decode_falkor_instant(value: Any) -> datetime:
