@@ -6,6 +6,7 @@ Part of menhir.infrastructure.todo_repository; re-exported by that facade.
 from __future__ import annotations
 
 import re
+from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, verified_memory_scope_cypher
 from menhir.domain.todo_location import TODO_LINK_RELATIONS
 
 _VALID_PRIORITIES = frozenset({"low", "normal", "high"})
@@ -36,6 +37,18 @@ _ALL_TODO_INBOUND_EDGES: list[str] = [
     *_TODO_LINK_RELATIONS.values(),
     *_TODO_LIFECYCLE_RELATIONS.values(),
 ]
+
+# A shared TODO can have private sources. Recheck both endpoints because
+# the second lookup by UUID can also match another silo's TODO.
+TODO_INBOUND_LINKS_CYPHER = f"""
+    MATCH (m:Entity)-[r]->(t:Todo {{uuid: $uuid}})
+    WHERE type(r) IN $edge_types
+      AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
+      AND {verified_memory_scope_cypher("m")}
+    RETURN type(r) AS relation, m.uuid AS memory_uuid,
+           m.name AS memory_name, m.created_at AS created_at
+    ORDER BY m.created_at DESC
+"""
 
 
 _TODO_SUPERSESSION_EDGE = "SUPERSEDED_BY"

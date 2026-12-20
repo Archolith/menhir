@@ -153,24 +153,85 @@ def test_stale_todo_write_rechecks_silo_for_shared_uuid(matrix_store: Any) -> No
     ) == [{"silo": "east", "status": "closed"}, {"silo": "west", "status": "open"}]
 
 
-@pytest.mark.online
-@pytest.mark.asyncio
-async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Exercise the registered tool through a real client, including its rendered counts (#1227)."""
+def _todo_client(store: Any, tool: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     from archolith_mcp_framework import create_gateway_server
     from fastmcp import Client
 
     from menhir.core.backend_runtime import RuntimeProvider
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=MemoryGraphAdapter(store)), process_session=None)
+    monkeypatch.setattr(tool, "get_backend", lambda: runtime)
+    server = create_gateway_server("todo-parity", always_visible=[tool.name])
+    tool.register(server)
+    return Client(server)
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_shared_todo_inbound_scope(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A shared target does not make its source memories public (#1379, #1294)."""
+    from menhir.mcp.tools.ops.get_todo import GetTodoTool
+
+    todos = build_graph_backend(matrix_store).todos()
+    uuid = todos.create_todo(content="shared task", namespace="default")["uuid"]
+    for key, ns, group in (
+        ("a", "alpha", "alpha"), ("b", "beta", "beta"), ("shared", "default", ""),
+        ("legacy", None, ""), ("foreign", None, "beta"), ("unknown", None, None),
+    ):
+        matrix_store.execute(
+            "CREATE (:Entity {uuid:$id, name:$name, scope:'PERSISTENT', namespace:$ns, group_id:$group})",
+            {"id": key, "name": f"source-{key}", "ns": ns, "group": group},
+        )
+        assert todos.link_memory_to_todo(key, uuid, "mentions")["linked"]
+    for relation in ("blocks", "informs", "related"):
+        assert todos.link_memory_to_todo("a", uuid, relation)["reason"] == "unsupported_relation"
+
+    def sources(namespace: str | None) -> dict[str, str]:
+        row = todos.get_todo(uuid, namespace=namespace)
+        assert row
+        return {link["memory_uuid"]: link["memory_name"] for link in row["inbound_links"]}
+
+    shared = {"shared": "source-shared", "legacy": "source-legacy"}
+    assert sources("default") == shared
+    assert sources("alpha") == {**shared, "a": "source-a"}
+    assert sources("beta") == {**shared, "b": "source-b", "foreign": "source-foreign"}
+    assert set(sources(None)) == {"a", "b", "shared", "legacy", "foreign", "unknown"}
+    assert todos.todo_inbound_links(uuid, namespaces=[]) == []
+
+    async with _todo_client(matrix_store, GetTodoTool(), monkeypatch) as client:
+        result = await client.call_tool("get_todo", {"uuid": uuid, "namespace": "alpha"})
+        assert not result.is_error
+        text = result.content[0].text
+        assert "mentions_todo: source-a" in text and "source-shared" in text
+        assert all(name not in text for name in ("source-b", "source-foreign", "source-unknown"))
+
+    # A second TODO can share the UUID. Its links must not join into the visible one.
+    matrix_store.execute(
+        "CREATE (:Entity {uuid:'other', name:'other', namespace:'alpha'})"
+        "-[:ADDRESSES_TODO]->(:Todo {uuid:$uuid, namespace:'beta'})", {"uuid": uuid},
+    )
+    assert sources("alpha") == {**shared, "a": "source-a"}
+    if isinstance(matrix_store, FalkorLiteRepository):
+        matrix_store.execute(
+            "MATCH (t:Todo {uuid:$uuid, namespace:'default'}) "
+            "CREATE (:Entity {uuid:'old', name:'prior', namespace:'beta'})-[:BLOCKS_TODO]->(t)",
+            {"uuid": uuid},
+        )
+        assert "old" not in sources("alpha")
+        links = todos.todo_inbound_links(uuid, namespaces=["beta", "default"])
+        assert any(link["memory_uuid"] == "old" and link["memory_name"] == "prior" for link in links)
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the registered tool through a real client, including its rendered counts (#1227)."""
     from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
 
     store = matrix_store
     todos = build_graph_backend(store).todos()
-    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=MemoryGraphAdapter(store)), process_session=None)
     tool = CloseStaleTodosTool()
-    monkeypatch.setattr(tool, "get_backend", lambda: runtime)
-    server = create_gateway_server("todo-parity", always_visible=[tool.name])
-    tool.register(server)
 
     def seed(name: str, silo: str, days: int) -> str:
         uuid = todos.create_todo(content=name, namespace=silo, due_date="2028-01-01")["uuid"]
@@ -203,7 +264,7 @@ async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatc
     assert sorted(r["todo"] for r in before) == sorted([stale, stale, fresh, foreign])
     assert all(r["status"] == r["state"] == "open" for r in before)
 
-    async with Client(server) as client:
+    async with _todo_client(store, tool, monkeypatch) as client:
         async def call(namespace: str, dry_run: bool) -> list[str]:
             response = await client.call_tool(
                 tool.name, {"older_than_days": 5, "dry_run": dry_run, "namespace": namespace},
