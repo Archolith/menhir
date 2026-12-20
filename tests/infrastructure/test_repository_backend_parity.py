@@ -134,6 +134,26 @@ def test_todo_stale_preview_write_and_reminder_parity(matrix_store: Any) -> None
 
 
 @pytest.mark.online
+def test_stale_todo_write_rechecks_silo_for_shared_uuid(matrix_store: Any) -> None:
+    """An imported UUID can occur in two silos. Neither TODO has a reminder."""
+    todos = build_graph_backend(matrix_store).todos()
+    created = _instant(matrix_store, datetime.now(UTC) - timedelta(days=8))
+    for silo in ("east", "west"):
+        matrix_store.execute(
+            "CREATE (:Todo {uuid:'shared-id', status:'open', content:'old', "
+            "namespace:$ns, created_at:$created})",
+            {"ns": silo, "created": created},
+        )
+
+    result = todos.close_stale_todos(older_than_days=5, dry_run=False, namespace="east")
+    assert result["preview"] == ["shared-id"]
+    assert result["closed_count"] == 1
+    assert matrix_store.execute(
+        "MATCH (t:Todo {uuid:'shared-id'}) RETURN t.namespace AS silo, t.status AS status ORDER BY silo"
+    ) == [{"silo": "east", "status": "closed"}, {"silo": "west", "status": "open"}]
+
+
+@pytest.mark.online
 @pytest.mark.asyncio
 async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise the registered tool through a real client, including its rendered counts (#1227)."""
