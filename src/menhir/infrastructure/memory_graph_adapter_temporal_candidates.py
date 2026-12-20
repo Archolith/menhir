@@ -6,7 +6,10 @@ Part of MemoryGraphAdapter; composed by menhir.infrastructure.memory_graph_adapt
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.domain.candidate_write import CandidateWrite
 
 class TemporalCandidateMixin:
     """Temporal-memory and candidate delegates."""
@@ -72,7 +75,7 @@ class TemporalCandidateMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
-        structured: Any = None,
+        structured: object = None,
     ) -> dict[str, Any]:
         return self._candidates.create_candidate(
             content=content,
@@ -111,8 +114,12 @@ class TemporalCandidateMixin:
             uuid, namespace=namespace, name_embedding=name_embedding
         )
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
-        return self._candidates.reject_candidate(uuid, namespace=namespace)
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool:
+        return self._candidates.reject_candidate(
+            uuid, namespace=namespace, reject_token=reject_token
+        )
 
     def write_approved_candidate(
         self,
@@ -121,7 +128,7 @@ class TemporalCandidateMixin:
         approval_token: str,
         namespace: str | None,
         subject_uuid: str,
-        write: Any,
+        write: CandidateWrite,
         read_epoch: int | None,
         extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
@@ -160,6 +167,7 @@ class TemporalCandidateMixin:
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a candidate for approval, stamping its token, tier and start time."""
         return self._backend.claim_candidate_approval(
@@ -169,6 +177,7 @@ class TemporalCandidateMixin:
             token=token,
             tier=tier,
             started_at=started_at,
+            allowed_from=allowed_from,
         )
 
     def fail_candidate_approval(
@@ -187,6 +196,7 @@ class TemporalCandidateMixin:
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         return self._backend.claim_candidate_ingest(
@@ -195,6 +205,7 @@ class TemporalCandidateMixin:
             token=token,
             tier=tier,
             started_at=started_at,
+            allowed_from=allowed_from,
         )
 
     def set_candidate_episode(
@@ -214,17 +225,29 @@ class TemporalCandidateMixin:
         )
 
     def begin_candidate_reject(
-        self, *, uuid: str, namespace: str | None
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
     ) -> dict[str, Any] | None:
         """Begin rejecting a structured candidate, returning its approval fields."""
-        return self._backend.begin_candidate_reject(uuid=uuid, namespace=namespace)
+        return self._backend.begin_candidate_reject(
+            uuid=uuid, namespace=namespace, token=token, stale_after_s=stale_after_s
+        )
 
     def abort_candidate_reject(
-        self, *, uuid: str, namespace: str | None, code: str
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        code: str,
+        token: str | None = None,
     ) -> bool:
         """Abort a begun candidate rejection, marking it failed with ``code``."""
         return self._backend.abort_candidate_reject(
-            uuid=uuid, namespace=namespace, code=code
+            uuid=uuid, namespace=namespace, code=code, token=token
         )
 
     def list_stuck_candidate_approvals(

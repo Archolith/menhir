@@ -33,11 +33,15 @@ from tests._candidate_mention_fakes import (
 pytestmark = pytest.mark.unit
 
 NAMESPACE = "ns-b"
-BEGIN_RESULT = {"approval_episode_uuid": EPISODE, "approval_state": "rejecting"}
+BEGIN_RESULT = {
+    "approval_episode_uuid": EPISODE,
+    "approval_state": "rejecting",
+    "approval_reject_token": "tok-reject-1",
+}
 
 
 class _LifecycleStub:
-    """The tiny lifecycle stub ``CandidateService`` needs; the reject path never calls it."""
+    """The tiny lifecycle stub ``CandidateService`` needs; the structured path never calls it."""
 
     graphiti_client = None
 
@@ -157,14 +161,14 @@ def test_a_resume_after_an_aborted_reject_begins_again() -> None:
 # --------------------------------------------------------------------------- rejecting resume
 
 
-def test_a_rejecting_candidate_resumes_without_beginning_again() -> None:
-    adapter = MentionAdapter(approval=_rejecting())
+def test_a_stale_rejecting_candidate_is_reclaimed_with_a_new_token() -> None:
+    adapter = MentionAdapter(approval=_rejecting(), begin_result=dict(BEGIN_RESULT))
     erasure = FakeErasure("erased")
     outcome = _run(adapter, erasure, namespace=NAMESPACE)
 
     assert outcome["status"] == "rejected"
     assert outcome["cluster_id"] == "P1"
-    assert "begin_candidate_reject" not in adapter.calls
+    assert "begin_candidate_reject" in adapter.calls
     assert erasure.calls == [(EPISODE, NAMESPACE)]
     assert "reject_candidate" in adapter.calls
 
@@ -238,22 +242,108 @@ def test_a_mention_candidate_with_no_stored_episode_takes_the_plain_reject() -> 
     assert erasure.calls == []
 
 
-def test_an_entity_uuid_candidate_with_an_episode_takes_the_plain_reject() -> None:
+def test_an_entity_uuid_candidate_with_an_episode_erases_it_and_rejects() -> None:
     adapter = MentionAdapter(
         approval=approval_state(
             approval_state="pending",
             approval_episode_uuid=EPISODE,
             structured={"entity_uuid": "ent-m1", "rows": []},
-        )
+        ),
+        begin_result=dict(BEGIN_RESULT),
     )
     erasure = FakeErasure("erased")
     outcome = _run(adapter, erasure, namespace=NAMESPACE)
 
     assert outcome["status"] == "rejected"
-    assert "reject_candidate" in adapter.calls
-    assert "begin_candidate_reject" not in adapter.calls
-    assert erasure.calls == []
+    assert "begin_candidate_reject" in adapter.calls
+    assert erasure.calls == [(EPISODE, NAMESPACE)]
+    assert adapter.kw["reject_candidate"][0]["reject_token"] == "tok-reject-1"
 
+
+# --------------------------------------------------------------------------- S5: the reject claim
+
+
+def test_the_delete_presents_the_reject_claim_token() -> None:
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    erasure = FakeErasure("erased")
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "rejected"
+    assert adapter.kw["reject_candidate"][0]["reject_token"] == "tok-reject-1"
+    assert adapter.approval is None
+
+
+def test_a_fresh_rejecting_claim_of_another_caller_is_approval_in_progress() -> None:
+    adapter = MentionAdapter(
+        approval=_rejecting(approval_reject_token="tok-A"),
+        begin_result=None,
+        rereads=[_rejecting(approval_reject_token="tok-A")],
+    )
+    erasure = FakeErasure("erased")
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "approval_in_progress"
+    assert outcome["uuid"] == CANDIDATE
+    assert erasure.calls == []
+    assert "reject_candidate" not in adapter.calls
+    assert adapter.approval is not None
+
+
+def test_a_stale_rejecting_claim_is_reclaimed_under_a_new_token() -> None:
+    adapter = MentionAdapter(
+        approval=_rejecting(approval_reject_token="tok-A"),
+        begin_result=dict(BEGIN_RESULT),
+    )
+    erasure = FakeErasure("erased")
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "rejected"
+    assert adapter.kw["begin_candidate_reject"][0]["namespace"] == NAMESPACE
+    assert erasure.calls == [(EPISODE, NAMESPACE)]
+    assert adapter.kw["reject_candidate"][0]["reject_token"] == "tok-reject-1"
+    # The stale claim's token deletes nothing: the node is gone, and it never held the claim.
+    assert adapter.reject_candidate(CANDIDATE, namespace=NAMESPACE, reject_token="tok-A") is False
+
+
+def test_every_evidence_episode_is_erased_once_in_order() -> None:
+    adapter = MentionAdapter(
+        approval=_failed(
+            approval_episode_uuid="ep-2", approval_episode_uuids=["ep-1", "ep-2"]
+        ),
+        begin_result={
+            **BEGIN_RESULT,
+            "approval_episode_uuid": "ep-2",
+            "approval_episode_uuids": ["ep-1", "ep-2"],
+        },
+    )
+    erasure = FakeErasure("erased")
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "rejected"
+    assert erasure.calls == [("ep-1", NAMESPACE), ("ep-2", NAMESPACE)]
+
+
+def test_a_failed_erase_whose_abort_loses_the_claim_is_never_failed() -> None:
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    erasure = FakeErasure("not_found")
+    erasure.on_erase = lambda: setattr(adapter, "approval", None)  # deleted by another caller
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome == {"status": "not_found", "uuid": CANDIDATE}
+    assert "abort_candidate_reject" in adapter.calls
+    assert "reject_candidate" not in adapter.calls
+
+
+def test_a_failed_erase_whose_abort_loses_the_claim_to_a_new_claim_is_in_progress() -> None:
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    erasure = FakeErasure("not_found")
+    erasure.on_erase = lambda: setattr(
+        adapter, "approval", _rejecting(approval_reject_token="tok-B")
+    )
+    outcome = _run(adapter, erasure, namespace=NAMESPACE)
+
+    assert outcome["status"] == "approval_in_progress"
+    assert "reject_candidate" not in adapter.calls
 
 # --------------------------------------------------------------------------- coordinator seam
 

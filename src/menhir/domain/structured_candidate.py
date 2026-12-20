@@ -51,15 +51,13 @@ _SUBJECT_KEYS = frozenset({"entity_uuid", "mention", "kind", "relation"})
 _TOP_KEYS = frozenset({"entity_uuid", "mention", "kind", "relation", "rows"})
 
 
-def _require_non_blank(value: Any, field: str, max_len: int) -> str:
-    """Strip and validate a required non-blank string, capped at ``max_len`` characters."""
+def _require_non_blank(value: object, field: str, max_len: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a non-blank string")
     text = value.strip()
     if len(text) > max_len:
         raise ValueError(f"{field} must be at most {max_len} characters")
     return text
-
 
 @dataclass(frozen=True)
 class StructuredRow:
@@ -131,9 +129,10 @@ def _parse_subject(payload: Mapping[str, Any]) -> tuple[str | None, str | None, 
     if "kind" not in payload:
         raise ValueError("a mention subject requires a kind")
     raw_kind = payload["kind"]
-    if not isinstance(raw_kind, str) or raw_kind.strip() not in KIND_LABELS:
+    canonical = {label.lower(): label for label in KIND_LABELS}
+    if not isinstance(raw_kind, str) or raw_kind.strip().lower() not in canonical:
         raise ValueError(f"kind must be one of {sorted(KIND_LABELS)}")
-    kind = raw_kind.strip()
+    kind = canonical[raw_kind.strip().lower()]
     mention = ensure_scrubbed(_require_non_blank(payload["mention"], "mention", MAX_MENTION_LEN))
 
     relation: str | None = None
@@ -148,44 +147,26 @@ def _parse_subject(payload: Mapping[str, Any]) -> tuple[str | None, str | None, 
     return None, mention, kind, relation
 
 
-def _parse_row(raw: Any, index: int) -> StructuredRow:
-    """Validate one row dict; ``index`` is only for precise error messages."""
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"rows[{index}] must be an object")
-    unknown = set(raw.keys()) - _ROW_KEYS
-    if unknown:
-        raise ValueError(f"rows[{index}] has unknown key(s): {sorted(unknown)}")
-
-    if "attribute" not in raw:
-        raise ValueError(f"rows[{index}] requires an attribute")
-    attribute = _require_non_blank(raw["attribute"], f"rows[{index}].attribute", MAX_ATTRIBUTE_LEN)
-
+def _parse_row_value_kind(raw: Mapping[str, Any], index: int) -> str:
+    """The row's ``value_kind``, which must be one of ``VALUE_KINDS``."""
     if "value_kind" not in raw:
         raise ValueError(f"rows[{index}] requires a value_kind")
     value_kind = raw["value_kind"]
     if not isinstance(value_kind, str) or value_kind.strip() not in VALUE_KINDS:
         raise ValueError(f"rows[{index}].value_kind must be one of {sorted(VALUE_KINDS)}")
-    value_kind = value_kind.strip()
+    return value_kind.strip()
 
-    unit = raw.get("unit", "")
-    if unit is None:
-        unit = ""
-    if not isinstance(unit, str):
-        raise ValueError(f"rows[{index}].unit must be a string")
-    unit = unit.strip()
 
+def _parse_row_operation(raw: Mapping[str, Any], index: int) -> str:
+    """The row's ``operation``, defaulting to ``DEFAULT_OPERATION``."""
     operation = raw.get("operation", DEFAULT_OPERATION)
     if not isinstance(operation, str) or operation.strip() not in ASSERTION_OPERATIONS:
         raise ValueError(f"rows[{index}].operation must be one of {sorted(ASSERTION_OPERATIONS)}")
-    operation = operation.strip()
+    return operation.strip()
 
-    scope = raw.get("scope", DEFAULT_SCOPE)
-    if scope is None:
-        scope = ""
-    if not isinstance(scope, str):
-        raise ValueError(f"rows[{index}].scope must be a string")
-    scope = scope.strip()
 
+def _parse_row_value(raw: Mapping[str, Any], index: int) -> object:
+    """The row's ``value``, which must be a JSON scalar."""
     if "value" not in raw:
         raise ValueError(f"rows[{index}] requires a value")
     value = raw["value"]
@@ -197,11 +178,11 @@ def _parse_row(raw: Any, index: int) -> StructuredRow:
         _scalar_ok = False
     if not _scalar_ok:
         raise ValueError(f"rows[{index}].value must be a JSON scalar (str, int, float or bool)")
+    return value
 
-    if "quote" not in raw:
-        raise ValueError(f"rows[{index}] requires a quote")
-    quote = ensure_scrubbed(_require_non_blank(raw["quote"], f"rows[{index}].quote", MAX_QUOTE_LEN))
 
+def _parse_row_at(raw: Mapping[str, Any], index: int) -> str:
+    """The row's ``at``, an optional ISO-8601 date or datetime string."""
     at = raw.get("at", "")
     if at is None:
         at = ""
@@ -210,6 +191,46 @@ def _parse_row(raw: Any, index: int) -> StructuredRow:
     at = at.strip()
     if at and parse_iso8601(at) is None:
         raise ValueError(f"rows[{index}].at is not a valid ISO-8601 date or datetime")
+    return at
+
+
+def _parse_row(raw: object, index: int) -> StructuredRow:
+    """Validate one row dict; ``index`` is only for precise error messages."""
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"rows[{index}] must be an object")
+    unknown = set(raw.keys()) - _ROW_KEYS
+    if unknown:
+        raise ValueError(f"rows[{index}] has unknown key(s): {sorted(unknown)}")
+
+    if "attribute" not in raw:
+        raise ValueError(f"rows[{index}] requires an attribute")
+    attribute = _require_non_blank(raw["attribute"], f"rows[{index}].attribute", MAX_ATTRIBUTE_LEN)
+
+    value_kind = _parse_row_value_kind(raw, index)
+
+    unit = raw.get("unit", "")
+    if unit is None:
+        unit = ""
+    if not isinstance(unit, str):
+        raise ValueError(f"rows[{index}].unit must be a string")
+    unit = unit.strip()
+
+    operation = _parse_row_operation(raw, index)
+
+    scope = raw.get("scope", DEFAULT_SCOPE)
+    if scope is None:
+        scope = ""
+    if not isinstance(scope, str):
+        raise ValueError(f"rows[{index}].scope must be a string")
+    scope = scope.strip()
+
+    value = _parse_row_value(raw, index)
+
+    if "quote" not in raw:
+        raise ValueError(f"rows[{index}] requires a quote")
+    quote = ensure_scrubbed(_require_non_blank(raw["quote"], f"rows[{index}].quote", MAX_QUOTE_LEN))
+
+    at = _parse_row_at(raw, index)
 
     # Kind-specific value validation, delta compatibility and vocabulary checks come from the SAME
     # validators TypedAssertion.__post_init__ uses, so the two paths cannot drift.
@@ -280,7 +301,7 @@ def parse_structured_candidate(payload: Mapping[str, Any]) -> StructuredCandidat
 
 
 def coerce_structured_candidate(
-    value: Any,
+    value: object,
 ) -> StructuredCandidate | None:
     """Normalize a structured argument arriving at any layer to a ``StructuredCandidate``.
 

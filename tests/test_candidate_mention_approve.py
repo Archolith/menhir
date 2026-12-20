@@ -57,6 +57,9 @@ class _EntityUuidAdapter(MentionAdapter):
 
     def claim_candidate_approval(self, **kwargs: Any) -> dict[str, Any] | None:
         self._rec("claim_candidate_approval", **kwargs)
+        current = (self.approval or {}).get("approval_state") or "pending"
+        if current not in kwargs.get("allowed_from", ("pending", "failed")):
+            return None
         claimed: dict[str, Any] = {
             "approval_state": "binding",
             "approval_token": TOKEN,
@@ -340,6 +343,43 @@ def test_two_matching_rows_fail_subject_ambiguous() -> None:
     assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": "subject_ambiguous"}
     assert "bind_candidate_subject" not in adapter.calls
     assert adapter.kw["fail_candidate_approval"][0]["code"] == "subject_ambiguous"
+
+
+def test_a_full_mention_page_is_ambiguous() -> None:
+    # B9 / F12: the read is capped at 200 rows, so a full page may hide a second match.
+    rows = [entity_row("e1")] + [entity_row(f"x{i}", name="other") for i in range(199)]
+    adapter = MentionAdapter(
+        approval=_ingesting(), episodes={EPISODE: processing("READY")}, mention_rows=rows
+    )
+    outcome = _run(adapter, FakeIngest())
+
+    assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": "subject_ambiguous"}
+    assert "bind_candidate_subject" not in adapter.calls
+
+
+def test_ingesting_without_episode_or_ingest_times_out() -> None:
+    # B6 / F7: no stored episode and no ingest service in this process must not wait forever.
+    started = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
+    adapter = MentionAdapter(approval=_ingesting(approval_started_at=started, approval_episode_uuid=None))
+    outcome = _run(adapter, None)
+    assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": "episode_timeout"}
+
+
+def test_ingesting_without_episode_or_ingest_stays_in_progress_within_the_timeout() -> None:
+    adapter = MentionAdapter(approval=_ingesting(approval_episode_uuid=None))
+    outcome = _run(adapter, None)
+    assert outcome["status"] == "approval_in_progress"
+
+
+def test_resume_only_never_claims_a_failed_candidate() -> None:
+    # B3 / F3: listed as ingesting, failed before the call: skipped, never re-claimed at agent tier.
+    adapter = MentionAdapter(approval=approval_state(approval_state="failed"))
+    outcome = _run(adapter, FakeIngest(), resume_only=True)
+    assert outcome == {"status": "skipped", "uuid": CANDIDATE, "reason": "not_resumable"}
+    # The claim statement is asked with an empty allowed-from set, so it matches nothing.
+    claims = adapter.kw.get("claim_candidate_ingest", [])
+    assert claims and claims[0]["allowed_from"] == ()
+    assert adapter.approval is not None and adapter.approval["approval_state"] == "failed"
 
 
 def test_no_matching_row_fails_subject_not_found() -> None:

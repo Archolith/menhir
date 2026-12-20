@@ -27,7 +27,7 @@ import logging
 import uuid as uuidlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+
 from typing import Any, Protocol
 
 from menhir.domain import merge_eligibility as me
@@ -462,51 +462,9 @@ class MergeCoordinator:
             raise
 
         if not result.get("merged"):
-            # The repository abstained at its own gate -- e.g. a node became COMPRESSED between
-            # PREPARE and MUTATE, so the in-mutation WHERE failed closed. Do NOT take that claim on
-            # trust: re-read the graph and prove it is untouched before declaring the op harmless.
-            reason = str(result.get("reason") or "REPOSITORY_ABSTAINED")
-            post = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
-            post_fp = merge_state_fingerprint(post, op_id=op_id)
-            if post_fp == expected_before:
-                # Graph is exactly as it was: nothing to adjudicate and nothing to replay. FAILED is
-                # terminal and RELEASES the pair fence -- quarantining here would lock the pair out
-                # forever over a benign, non-destructive abstention.
-                self.journal.mark_failed(
-                    op_id,
-                    reason=f"repository abstained: {reason}",
-                    owner_token=owner_token,
-                )
-                return {"merged": 0, "reason": reason, "op_id": op_id}
-            if (
-                expected_after and post_fp == expected_after
-                # The fingerprint ignores the survivor's op stamp, so it cannot tell WHICH merge
-                # absorbed the node. Requiring this op's stamp fails closed: a later merge into the
-                # survivor (possible once another owner committed and released the fence) leaves
-                # a real success quarantined for review, never a foreign absorption reported as ours.
-                and post.get("last_merge_op_id") == op_id
-            ):
-                # Another owner already applied this very op, so this writer did no graph work.
-                settled = commit_or_settle(
-                    self.journal, op_id, owner_token=owner_token, after_graph_work=False,
-                    observed=f"repository abstained ({reason}); graph already at after-state={post_fp}",
-                )
-                if settled == COMPLETED_BY_OTHER_OWNER:
-                    return {"merged": 1, "op_id": op_id, "completed_by_other_owner": True}
-                return {"merged": 1, "replayed": True, "op_id": op_id}
-            # It claimed to abstain but the graph moved: that is exactly the ambiguity NEEDS_REVIEW
-            # exists for.
-            self.journal.mark_needs_review(
-                op_id,
-                observed_error=(
-                    f"repository abstained ({reason}) but the graph is not at the expected "
-                    f"before-state: observed={post_fp} expected_before={expected_before} state={post}"
-                ),
+            return self._adjudicate_abstention(
+                request, result, expected_before=expected_before, expected_after=expected_after,
                 owner_token=owner_token,
-            )
-            raise MergeDrift(
-                f"merge {survivor_uuid} <- {absorbed_uuid} (op {op_id}): repository abstained but "
-                "the graph changed; quarantined"
             )
 
         # VERIFY the complete after-state. Only an exact match may COMMIT (invariant 5).
@@ -533,6 +491,68 @@ class MergeCoordinator:
         if settled == COMPLETED_BY_OTHER_OWNER:
             out["completed_by_other_owner"] = True
         return out
+
+    def _adjudicate_abstention(
+        self,
+        request: dict[str, Any],
+        result: dict[str, Any],
+        *,
+        expected_before: str | None,
+        expected_after: str | None,
+        owner_token: str,
+    ) -> dict[str, Any]:
+        """Adjudicate a repository abstention: prove the graph is untouched, or quarantine.
+
+        The repository abstained at its own gate -- e.g. a node became COMPRESSED between PREPARE
+        and MUTATE, so the in-mutation WHERE failed closed. Do NOT take that claim on trust: re-read
+        the graph and prove it is untouched before declaring the op harmless.
+        """
+        op_id = str(request["op_id"])
+        survivor_uuid = str(request["survivor_uuid"])
+        absorbed_uuid = str(request["absorbed_uuid"])
+        reason = str(result.get("reason") or "REPOSITORY_ABSTAINED")
+        post = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
+        post_fp = merge_state_fingerprint(post, op_id=op_id)
+        if post_fp == expected_before:
+            # Graph is exactly as it was: nothing to adjudicate and nothing to replay. FAILED is
+            # terminal and RELEASES the pair fence -- quarantining here would lock the pair out
+            # forever over a benign, non-destructive abstention.
+            self.journal.mark_failed(
+                op_id,
+                reason=f"repository abstained: {reason}",
+                owner_token=owner_token,
+            )
+            return {"merged": 0, "reason": reason, "op_id": op_id}
+        if (
+            expected_after and post_fp == expected_after
+            # The fingerprint ignores the survivor's op stamp, so it cannot tell WHICH merge
+            # absorbed the node. Requiring this op's stamp fails closed: a later merge into the
+            # survivor (possible once another owner committed and released the fence) leaves
+            # a real success quarantined for review, never a foreign absorption reported as ours.
+            and post.get("last_merge_op_id") == op_id
+        ):
+            # Another owner already applied this very op, so this writer did no graph work.
+            settled = commit_or_settle(
+                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+                observed=f"repository abstained ({reason}); graph already at after-state={post_fp}",
+            )
+            if settled == COMPLETED_BY_OTHER_OWNER:
+                return {"merged": 1, "op_id": op_id, "completed_by_other_owner": True}
+            return {"merged": 1, "replayed": True, "op_id": op_id}
+        # It claimed to abstain but the graph moved: that is exactly the ambiguity NEEDS_REVIEW
+        # exists for.
+        self.journal.mark_needs_review(
+            op_id,
+            observed_error=(
+                f"repository abstained ({reason}) but the graph is not at the expected "
+                f"before-state: observed={post_fp} expected_before={expected_before} state={post}"
+            ),
+            owner_token=owner_token,
+        )
+        raise MergeDrift(
+            f"merge {survivor_uuid} <- {absorbed_uuid} (op {op_id}): repository abstained but "
+            "the graph changed; quarantined"
+        )
 
     # ------------------------------------------------------------------ reconciliation
     def reconcile(self, *, limit: int = 500, dry_run: bool = True) -> dict[str, Any]:

@@ -19,7 +19,10 @@ import logging
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.publish_fence import AfterWriteExtra
 
 from menhir.domain.entity_kinds import kind_for_labels
 from menhir.domain.relation_said import parse_relation_said
@@ -53,7 +56,7 @@ class SurfaceRecorder:
         self._surfaces: dict[str, list[str]] = {}
         self._lock = threading.Lock()
 
-    def record(self, extracted_node: Any, resolved_uuid: str) -> None:
+    def record(self, extracted_node: object, resolved_uuid: str) -> None:
         name = getattr(extracted_node, "name", None)
         if not isinstance(name, str) or not isinstance(resolved_uuid, str) or not resolved_uuid:
             return
@@ -93,7 +96,7 @@ if _TraceBase is not None:
 
         recorder: SurfaceRecorder = field(default_factory=SurfaceRecorder, repr=False, compare=False)
 
-        def record_node_resolution(self, extracted_node: Any, resolved_uuid: str) -> None:
+        def record_node_resolution(self, extracted_node: object, resolved_uuid: str) -> None:
             super().record_node_resolution(extracted_node, resolved_uuid)
             self.recorder.record(extracted_node, resolved_uuid)
 
@@ -101,7 +104,7 @@ else:  # pragma: no cover - old fork: the caller sees no resolution_trace parame
     MentionSurfaceTrace = None  # type: ignore[assignment,misc]
 
 
-def surfaces_after_write_extra(recorder: SurfaceRecorder) -> Any:
+def surfaces_after_write_extra(recorder: SurfaceRecorder) -> AfterWriteExtra:
     """Build an after-write extra that sets ``surfaces`` on this episode's MENTIONS edges.
 
     Runs inside the fenced publish transaction. SET replaces the property; a uuid with no
@@ -109,7 +112,7 @@ def surfaces_after_write_extra(recorder: SurfaceRecorder) -> Any:
     matches nothing.
     """
 
-    async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+    async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
         from menhir.infrastructure.publish_fence import _tx_run
 
         for uuid, surface_list in recorder.surfaces_by_uuid().items():

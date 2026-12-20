@@ -253,7 +253,7 @@ async def test_review_candidate_missing() -> None:
     backend = MagicMock()
     backend.fetch_candidate = AsyncMock(return_value=None)
     backend.fetch_memory_by_uuid = AsyncMock(return_value=None)
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="reject")
     error_of(result, code="not_found")
     assert text_of(result) == "No candidate awaiting review with uuid=c."

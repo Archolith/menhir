@@ -400,9 +400,15 @@
     "driver": 2,
     "query": 1
   },
+  "src/menhir/infrastructure/candidate_approval_repository.py": {
+    "query": 11
+  },
   "src/menhir/infrastructure/candidate_repository.py": {
     "driver": 6,
     "query": 5
+  },
+  "src/menhir/infrastructure/candidate_write_repository.py": {
+    "query": 1
   },
   "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py": {
     "driver": 4,
@@ -729,9 +735,9 @@
     "query": 3
   },
   "src/menhir/infrastructure/memory_queries_provenance.py": {
-    "construction": 5,
-    "driver": 9,
-    "query": 4
+    "construction": 12,
+    "driver": 26,
+    "query": 14
   },
   "src/menhir/infrastructure/memory_queries_rederive.py": {
     "construction": 2,
@@ -932,7 +938,7 @@
     "query": 13
   },
   "src/menhir/infrastructure/typed_assertion_write_repository.py": {
-    "query": 13
+    "query": 14
   },
   "src/menhir/infrastructure/vector_indexes.py": {
     "query": 1

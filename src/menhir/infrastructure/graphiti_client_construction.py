@@ -81,7 +81,7 @@ class ConstructionMixin:
         *,
         llm_enabled: bool = True,
         reranker_enabled: bool = True,
-        graph_driver: Any | None = None,
+        graph_driver: object | None = None,
         graph_driver_factory: Callable[[], Any] | None = None,
     ) -> "GraphitiClient":
         """Build a Graphiti client from runtime settings with optional degraded collaborators."""

@@ -4,7 +4,7 @@ Approving a structured candidate is ONE fenced Cypher statement
 (:func:`menhir.infrastructure.candidate_write_repository.write_approved_candidate`): it matches the
 candidate by ``approval_token``, matches the subject as an ordinary entity, creates the single
 evidence ``:TurnEvidence``, writes every row's ``:TypedAssertionHead``/``:TypedAssertion``/edges,
-and flips the candidate to ``PERSISTENT``/``done``. These tests build the same graph on Neo4j and
+and flips the candidate to ``CANDIDATE``/``done``. These tests build the same graph on Neo4j and
 FalkorDBLite and assert what each engine produces: the written rows are equivalent to the rows
 ``record_turn_evidence`` + ``record_assertion`` write for the same slot, value, quote and times;
 a wrong token, a non-``binding`` state, a deleted subject and a marked or epoch-moved namespace
@@ -577,7 +577,7 @@ def test_success_writes_rows_flips_candidate_and_refuses_a_second_call(
     assert _turn_evidence_count(store, tag) == 1
 
     state = _candidate_state(store, candidate_graph["candidate"])
-    assert state["scope"] == "PERSISTENT"
+    assert state["scope"] == "CANDIDATE"
     assert state["approval_state"] == "done"
 
     edges = _edge_types(store, subject_uuid=candidate_graph["subject"])

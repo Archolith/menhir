@@ -59,7 +59,7 @@ def _require_runtime_context(request: Request) -> RuntimeContext:
     return runtime_ctx
 
 
-#: Structured candidates can be stored but not yet approved (the approval saga is a later unit).
+#: Structured candidates can be stored and approved (entity form and mention form).
 _STRUCTURED_CANDIDATE_CAPABILITIES = {
     "structured_candidates": True,
     "structured_candidate_approval": True,

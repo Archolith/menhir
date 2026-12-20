@@ -517,9 +517,15 @@ def test_reject_candidate_deletes_rejecting_and_refuses_ingesting_and_binding(
     subject = mention_graph["subject"]
 
     rejecting = mention_graph["candidate"]
-    assert adapter.begin_candidate_reject(uuid=rejecting, namespace=_NAMESPACE) is not None
+    begun = adapter.begin_candidate_reject(uuid=rejecting, namespace=_NAMESPACE)
+    assert begun is not None
     assert _candidate_state(store, rejecting)["approval_state"] == "rejecting"
-    assert adapter.reject_candidate(rejecting, namespace=_NAMESPACE) is True
+    # Only the claim holder may delete a rejecting candidate (S5).
+    assert adapter.reject_candidate(rejecting, namespace=_NAMESPACE) is False
+    assert adapter.reject_candidate(rejecting, namespace=_NAMESPACE, reject_token="other") is False
+    assert adapter.reject_candidate(
+        rejecting, namespace=_NAMESPACE, reject_token=begun["approval_reject_token"]
+    ) is True
     assert _candidate_exists(store, rejecting) is False
 
     ingesting = str(uuidlib.uuid4())

@@ -6,8 +6,8 @@ the read/claim/fail results against a fake ``neo4j`` that records every ``execut
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
-
 import pytest
 
 from menhir.infrastructure import candidate_approval_repository as repo_module
@@ -17,6 +17,7 @@ from menhir.infrastructure.candidate_approval_repository import (
     pending_candidate_assertion_ids,
     read_candidate_approval,
 )
+from menhir.infrastructure.candidate_repository import CandidateRepository
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 
 pytestmark = pytest.mark.unit
@@ -48,13 +49,13 @@ def test_neo4j_claim_takes_the_review_lock_and_rechecks_the_state() -> None:
     query = repo_module._claim_cypher(NEO4J)
     assert "_candidate_review_lock" in query
     assert "n.approval_state" in query
-    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "coalesce(n.approval_state, 'pending') IN $allowed_from" in query
 
 
 def test_falkor_claim_has_no_lock_but_checks_the_state_in_its_where() -> None:
     query = repo_module._claim_cypher(FALKOR)
     assert "_candidate_review_lock" not in query
-    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "coalesce(n.approval_state, 'pending') IN $allowed_from" in query
     assert "n.scope = 'CANDIDATE'" in query
 
 
@@ -182,3 +183,135 @@ def test_pending_assertion_ids_reads_the_candidate_turn_evidence() -> None:
     query, params = neo4j.calls[0]
     assert params == {"session_id": f"candidate:{CANDIDATE_UUID}"}
     assert "coalesce(a.projection_pending, false) = true" in query
+
+
+# --------------------------------------------------------------------------- reject saga
+
+
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
+def test_begin_reject_statement_claims_under_a_reject_token(dialect: Any) -> None:
+    query = repo_module._begin_reject_cypher(dialect)
+    assert "SET n.approval_state = 'rejecting'" in query
+    assert "n.approval_reject_token = $token" in query
+    assert "n.approval_reject_started_at = $now" in query
+    # A stale ``rejecting`` claim (older than the 300 s window) is reclaimable.
+    assert "n.approval_state = 'rejecting'" in query
+    assert "coalesce(n.approval_reject_started_at, '') < $stale_before" in query
+    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+
+
+def test_begin_reject_statement_uses_a_300_second_stale_window() -> None:
+    neo4j = _FakeNeo4j(rows=[])
+    repo_module.begin_candidate_reject(
+        neo4j, uuid=CANDIDATE_UUID, namespace="tenant-a", token="tok-1"
+    )
+    query, params = neo4j.calls[0]
+    assert "coalesce(n.approval_reject_started_at, '') < $stale_before" in query
+    assert params["token"] == "tok-1"
+    started = datetime.fromisoformat(params["now"])
+    stale_before = datetime.fromisoformat(params["stale_before"])
+    assert (started - stale_before).total_seconds() == 300.0
+
+
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
+def test_abort_reject_statement_moves_rejecting_to_failed(dialect: Any) -> None:
+    query = repo_module._abort_reject_cypher(dialect)
+    assert "n.approval_state = 'rejecting'" in query
+    assert "SET n.approval_state = 'failed'" in query
+    assert "n.approval_error = $code" in query
+    assert "RETURN count(n) AS aborted" in query
+    assert "approval_reject_token" not in query
+
+
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
+def test_abort_reject_statement_with_token_only_aborts_the_claim_holding_it(dialect: Any) -> None:
+    query = repo_module._abort_reject_cypher(dialect, with_token=True)
+    assert "n.approval_reject_token = $token" in query
+    assert "SET n.approval_state = 'failed'" in query
+
+
+def test_abort_reject_passes_the_token_only_when_given() -> None:
+    neo4j = _FakeNeo4j(rows=[{"aborted": 1}])
+    assert repo_module.abort_candidate_reject(
+        neo4j, uuid=CANDIDATE_UUID, namespace=None, code="erase_failed", token="tok-1"
+    )
+    query, params = neo4j.calls[0]
+    assert "n.approval_reject_token = $token" in query
+    assert params["token"] == "tok-1"
+
+    neo4j = _FakeNeo4j(rows=[{"aborted": 1}])
+    assert repo_module.abort_candidate_reject(
+        neo4j, uuid=CANDIDATE_UUID, namespace=None, code="erase_failed"
+    )
+    query, params = neo4j.calls[0]
+    assert "approval_reject_token" not in query
+    assert "token" not in params
+
+
+def test_list_stuck_statement_includes_stale_rejecting_candidates() -> None:
+    query = repo_module._list_stuck_cypher()
+    assert "n.scope = 'CANDIDATE'" in query
+    assert "n.approval_state = 'ingesting'" in query
+    assert "n.approval_state = 'binding' AND n.approval_started_at < $binding_older_than" in query
+    assert "n.approval_state = 'rejecting'" in query
+    assert "coalesce(n.approval_reject_started_at, '') < $binding_older_than" in query
+    assert "LIMIT $limit" in query
+
+
+def test_list_stuck_passes_the_stale_cutoff_and_a_bounded_limit() -> None:
+    neo4j = _FakeNeo4j(rows=[])
+    repo_module.list_stuck_candidate_approvals(
+        neo4j, binding_older_than="2026-01-01T00:00:00+00:00", limit=500
+    )
+    query, params = neo4j.calls[0]
+    assert "coalesce(n.approval_reject_started_at, '') < $binding_older_than" in query
+    assert params == {"binding_older_than": "2026-01-01T00:00:00+00:00", "limit": 100}
+
+
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR])
+def test_set_episode_statement_appends_without_duplicates(dialect: Any) -> None:
+    query = repo_module._set_episode_cypher(dialect)
+    assert "n.approval_episode_uuid = $episode_uuid" in query
+    assert (
+        "CASE WHEN $episode_uuid IN coalesce(n.approval_episode_uuids, []) "
+        "THEN coalesce(n.approval_episode_uuids, []) "
+        "ELSE coalesce(n.approval_episode_uuids, []) + [$episode_uuid] END"
+    ) in query
+    assert "n.approval_state = 'ingesting' AND n.approval_token = $token" in query
+
+
+# --------------------------------------------------------------------------- reject delete guard
+
+
+def _reject_delete_query(fake: Any) -> str:
+    CandidateRepository(fake).reject_candidate(
+        CANDIDATE_UUID, namespace="tenant-a", reject_token="tok-1"
+    )
+    query, _params = fake.calls[0]
+    return query
+
+
+@pytest.mark.parametrize("fake_cls", [_FakeNeo4j, _FakeFalkor])
+def test_reject_delete_only_deletes_a_rejecting_candidate_with_the_matching_token(
+    fake_cls: Any,
+) -> None:
+    query = _reject_delete_query(fake_cls(rows=[{"rejected": 1}]))
+    assert "DETACH DELETE n" in query
+    assert "n.scope = 'CANDIDATE'" in query
+    assert "n.approval_state = 'rejecting'" in query
+    assert "$reject_token IS NOT NULL" in query
+    assert "n.approval_reject_token = $reject_token" in query
+    # A structured candidate mid-approval, or one that owns an episode, is never deleted.
+    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "n.approval_episode_uuid IS NULL" in query
+    assert "size(coalesce(n.approval_episode_uuids, [])) = 0" in query
+
+
+def test_reject_delete_passes_the_reject_token() -> None:
+    neo4j = _FakeNeo4j(rows=[{"rejected": 1}])
+    assert CandidateRepository(neo4j).reject_candidate(
+        CANDIDATE_UUID, namespace="tenant-a", reject_token="tok-1"
+    )
+    _query, params = neo4j.calls[0]
+    assert params["reject_token"] == "tok-1"
+    assert params["uuid"] == CANDIDATE_UUID

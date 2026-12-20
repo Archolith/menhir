@@ -33,7 +33,7 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.services.candidate_approval import (
     approve_structured_candidate,
-    reject_mention_candidate,
+    reject_structured_candidate,
 )
 from menhir.services.lifecycle_service import LifecycleService
 
@@ -56,7 +56,7 @@ class CandidateService:
     #: Overridable for tests; built lazily on the first mention-form reject.
     erasure_coordinator: Any = None
 
-    def _coordinator(self) -> Any:
+    def _coordinator(self) -> object:
         if self.erasure_coordinator is None:
             from menhir.services.erasure_coordinator import ErasureCoordinator
 
@@ -98,9 +98,17 @@ class CandidateService:
         return result or None
 
     async def approve(
-        self, uuid: str, *, namespace: str | None = None, evidence_tier: str = "agent"
+        self,
+        uuid: str,
+        *,
+        namespace: str | None = None,
+        evidence_tier: str = "agent",
+        resume_only: bool = False,
     ) -> dict[str, Any]:
         """Approve a candidate: promote to PERSISTENT, then run the contradiction check.
+
+        ``resume_only`` (the scheduler) never claims a structured candidate: a ``pending`` or
+        ``failed`` one answers ``skipped`` untouched; plain candidates are never resumed.
 
         Returns a status dict. The contradiction check is best-effort - if semantic
         search is unavailable the promotion still stands and conflicts are caught by
@@ -110,9 +118,10 @@ class CandidateService:
         scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
         if candidate is None or candidate.get("structured"):
-            # ``fetch_candidate`` filters scope='CANDIDATE', so an approved (PERSISTENT) structured
-            # candidate reads as missing; the approval read has no scope filter. ``evidence_tier``
-            # is computed at the trusted boundary and applies to the structured path only.
+            # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate
+            # stays CANDIDATE with approval_state='done', so it is still returned here; the
+            # approval read answers ``already_approved`` for it. ``evidence_tier`` is computed at
+            # the trusted boundary and applies to the structured path only.
             state = await asyncio.to_thread(
                 self.graph_adapter.read_candidate_approval, uuid=uuid, namespace=namespace
             )
@@ -120,6 +129,7 @@ class CandidateService:
                 return await approve_structured_candidate(
                     self.graph_adapter, uuid, state, namespace=namespace,
                     evidence_tier=evidence_tier, ingest_service=self.ingest_service,
+                    resume_only=resume_only,
                 )
             if candidate is None or candidate.get("structured"):
                 # Missing, or gone between the two reads: never fall to the plain promote path.
@@ -171,9 +181,10 @@ class CandidateService:
         scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
         if candidate is None or candidate.get("structured"):
-            # ``fetch_candidate`` filters scope='CANDIDATE', so an approved (done) structured
-            # candidate reads as missing; read its state unfiltered. The repository refusal is
-            # the real guard; this only names the reason.
+            # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate
+            # stays CANDIDATE with approval_state='done', so it is still returned here; the
+            # approval read answers ``already_approved`` for it. The repository refusal is the
+            # real guard; this only names the reason.
             state = await asyncio.to_thread(
                 self.graph_adapter.read_candidate_approval, uuid=uuid, namespace=namespace
             )
@@ -182,8 +193,9 @@ class CandidateService:
                     return {"status": "already_approved", "uuid": uuid}
                 if state.get("approval_state") in ("binding", "ingesting"):
                     return {"status": "approval_in_progress", "uuid": uuid}
-                # Spec R4.4: a mention-form candidate that owns an evidence episode erases it first.
-                outcome = await reject_mention_candidate(
+                # Spec R4.4 / S5: a structured candidate that owns an evidence episode (either form)
+                # or is mid-reject erases every episode first, under a reject claim token.
+                outcome = await reject_structured_candidate(
                     self.graph_adapter, uuid, state, namespace=namespace,
                     erasure_coordinator=self._coordinator(),
                 )

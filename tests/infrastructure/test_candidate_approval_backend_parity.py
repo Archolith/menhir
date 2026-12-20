@@ -388,7 +388,7 @@ def test_write_race_writes_exactly_once(
     assert _assertion_count(store, tag) == 1
     assert _turn_evidence_count(store, tag) == 1
     state = _candidate_state(store, candidate_graph["candidate"])
-    assert state["scope"] == "PERSISTENT"
+    assert state["scope"] == "CANDIDATE"
     assert state["approval_state"] == "done"
 
 
@@ -851,13 +851,15 @@ def test_read_candidate_approval_reports_done_and_parses_structured(
     )
     assert written["status"] == "written", written
 
-    # fetch_candidate is the review surface: it filters on scope='CANDIDATE', so a done
-    # candidate is gone from it. The approval read must still report it.
-    assert adapter.fetch_candidate(candidate, namespace=_NAMESPACE) is None
+    # A done structured candidate stays scope='CANDIDATE' (hidden from lists and recall), so the
+    # single-candidate read still finds it and reports it done.
+    fetched = adapter.fetch_candidate(candidate, namespace=_NAMESPACE)
+    assert fetched is not None
+    assert fetched["approval_state"] == "done"
 
     row = adapter.read_candidate_approval(uuid=candidate, namespace=_NAMESPACE)
     assert row is not None
-    assert row["scope"] == "PERSISTENT"
+    assert row["scope"] == "CANDIDATE"
     assert row["approval_state"] == "done"
     assert row["approval_token"] == candidate_graph["token"]
     assert row["approval_subject_uuid"] == subject

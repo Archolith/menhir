@@ -69,7 +69,7 @@ def _parsed_valid_at(row: dict[str, Any]) -> datetime:
     return parse_iso8601(row.get("valid_at")) or _EPOCH
 
 
-def _coerce_as_of(as_of: Any) -> datetime | None:
+def _coerce_as_of(as_of: object) -> datetime | None:
     if as_of is None:
         return None
     if isinstance(as_of, str):
@@ -228,7 +228,7 @@ def _change_dates(
 
 
 def _make_change(
-    kind: str, previous_value: Any, causing: dict[str, Any] | None,
+    kind: str, previous_value: object, causing: dict[str, Any] | None,
 ) -> ValueChange:
     changed_at, said_at, learned_at = _change_dates(causing)
     assertion_id = str(causing.get("assertion_id") or "") if causing is not None else ""
@@ -258,8 +258,8 @@ def _kind_for(
 
 def _previous_for(
     outcome: _Outcome, replaced: dict[str, Any] | None,
-    has_last_value: bool, last_value: Any,
-) -> Any:
+    has_last_value: bool, last_value: object,
+) -> object:
     if replaced is not None:
         return replaced.get("value")
     if outcome.category == "ended" and not has_last_value:

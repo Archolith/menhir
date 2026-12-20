@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
-
+    from menhir.domain.candidate_write import CandidateWrite
 
 class SagaOwnershipRevoked(RuntimeError):
     """A statement was not dispatched because the caller lost ownership of its operation.
@@ -491,8 +491,7 @@ class GraphBackend(ABC):
         approval_token: str,
         namespace: str | None,
         subject_uuid: str,
-        write: Any,
-        read_epoch: int | None,
+        write: CandidateWrite,
         extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
@@ -521,6 +520,7 @@ class GraphBackend(ABC):
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a candidate for approval, stamping its token, tier and start time."""
         raise GraphOperationNotImplemented(self.name, "claim_candidate_approval")
@@ -539,6 +539,7 @@ class GraphBackend(ABC):
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         raise GraphOperationNotImplemented(self.name, "claim_candidate_ingest")
@@ -556,13 +557,18 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(self.name, "bind_candidate_subject")
 
     def begin_candidate_reject(
-        self, *, uuid: str, namespace: str | None
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
     ) -> dict[str, Any] | None:
         """Begin rejecting a structured candidate, returning its approval fields."""
         raise GraphOperationNotImplemented(self.name, "begin_candidate_reject")
 
     def abort_candidate_reject(
-        self, *, uuid: str, namespace: str | None, code: str
+        self, *, uuid: str, namespace: str | None, code: str, token: str | None = None
     ) -> bool:
         """Abort a begun candidate rejection, marking it failed with ``code``."""
         raise GraphOperationNotImplemented(self.name, "abort_candidate_reject")

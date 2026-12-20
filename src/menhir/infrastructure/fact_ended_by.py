@@ -35,8 +35,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from menhir.infrastructure.graphiti_edge_invalidation import AllowedEnding, _as_utc
-
+from menhir.infrastructure.graphiti_edge_invalidation import (
+    AllowedEnding,
+    InvalidationGuardState,
+    _as_utc,
+)
+from menhir.infrastructure.publish_fence import AfterWriteExtra
 ENDED_BY_EDGE_ATTRIBUTES = ("ended_by_reason", "ended_by_episode", "ended_by_edge")
 
 ENDED_BY_READ_CYPHER = (
@@ -67,12 +71,12 @@ def ended_by_preserved_kwargs(base: dict) -> dict:
     return {"preserved_edge_attributes": tuple(names)}
 
 
-def _text(value: Any) -> str:
+def _text(value: object) -> str:
     return str(value) if value is not None else ""
 
 
 def _same_unordered_pair(
-    first_source: Any, first_target: Any, second_source: Any, second_target: Any
+    first_source: object, first_target: object, second_source: object, second_target: object
 ) -> bool:
     a_source, a_target = _text(first_source), _text(first_target)
     b_source, b_target = _text(second_source), _text(second_target)
@@ -81,14 +85,13 @@ def _same_unordered_pair(
     )
 
 
-def _dates_equal(first: Any, second: Any) -> bool:
+def _dates_equal(first: object, second: object) -> bool:
     first_utc = _as_utc(first)
     second_utc = _as_utc(second)
     return first_utc is not None and second_utc is not None and first_utc == second_utc
 
-
 def _proven_cause(
-    entry: Any,
+    entry: AllowedEnding,
     target_uuid: str,
     target_row: dict[str, Any],
     stored: dict[str, dict[str, Any]],
@@ -99,50 +102,92 @@ def _proven_cause(
     reason = _text(getattr(entry, "reason", ""))
     cause_uuid = _text(getattr(entry, "cause_edge_uuid", ""))
     if reason == "newer_candidate":
-        cause_row = stored.get(cause_uuid)
-        if cause_row is None or cause_uuid == target_uuid:
-            return None
-        if _dates_equal(cause_row.get("valid_at"), target_row.get("invalid_at")):
-            return cause_uuid
-        return None
+        return _stored_cause(cause_uuid, target_uuid, target_row, stored)
     if reason == "contradiction":
         if cause_uuid in stored:
-            cause_row = stored[cause_uuid]
-            if cause_uuid == target_uuid:
-                return None
-            if _dates_equal(cause_row.get("valid_at"), target_row.get("invalid_at")):
-                return cause_uuid
-            return None
-        candidates: list[str] = []
-        seen: set[str] = set()
-        for published in published_edge_uuids:
-            published_uuid = _text(published)
-            if not published_uuid or published_uuid in seen:
-                continue
-            seen.add(published_uuid)
-            if published_uuid == target_uuid:
-                continue
-            candidate_row = stored.get(published_uuid)
-            if candidate_row is None:
-                continue
-            if not _same_unordered_pair(
-                getattr(entry, "cause_source_uuid", ""),
-                getattr(entry, "cause_target_uuid", ""),
-                candidate_row.get("source_uuid"),
-                candidate_row.get("target_uuid"),
-            ):
-                continue
-            episodes = [_text(item) for item in (candidate_row.get("episodes") or [])]
-            if _text(episode_uuid) not in episodes:
-                continue
-            if not _dates_equal(candidate_row.get("valid_at"), target_row.get("invalid_at")):
-                continue
-            candidates.append(published_uuid)
-        if len(candidates) == 1:
-            return candidates[0]
-        return None
+            return _stored_cause(cause_uuid, target_uuid, target_row, stored)
+        return _extracted_cause(
+            entry,
+            target_uuid,
+            target_row,
+            stored,
+            episode_uuid=episode_uuid,
+            published_edge_uuids=published_edge_uuids,
+        )
     return None
 
+
+def _stored_cause(
+    cause_uuid: str,
+    target_uuid: str,
+    target_row: dict[str, Any],
+    stored: dict[str, dict[str, Any]],
+) -> str | None:
+    """A stored cause proves the end only when its ``valid_at`` is the target's ``invalid_at``."""
+    cause_row = stored.get(cause_uuid)
+    if cause_row is None or cause_uuid == target_uuid:
+        return None
+    if _dates_equal(cause_row.get("valid_at"), target_row.get("invalid_at")):
+        return cause_uuid
+    return None
+
+
+def _extracted_cause(
+    entry: AllowedEnding,
+    target_uuid: str,
+    target_row: dict[str, Any],
+    stored: dict[str, dict[str, Any]],
+    *,
+    episode_uuid: str,
+    published_edge_uuids: Sequence[str],
+) -> str | None:
+    """The one published edge this call extracted that proves the end, else None."""
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for published in published_edge_uuids:
+        published_uuid = _text(published)
+        if not published_uuid or published_uuid in seen:
+            continue
+        seen.add(published_uuid)
+        if _candidate_proves_end(
+            entry,
+            published_uuid,
+            target_uuid,
+            target_row,
+            stored,
+            episode_uuid=episode_uuid,
+        ):
+            candidates.append(published_uuid)
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def _candidate_proves_end(
+    entry: AllowedEnding,
+    published_uuid: str,
+    target_uuid: str,
+    target_row: dict[str, Any],
+    stored: dict[str, dict[str, Any]],
+    *,
+    episode_uuid: str,
+) -> bool:
+    if published_uuid == target_uuid:
+        return False
+    candidate_row = stored.get(published_uuid)
+    if candidate_row is None:
+        return False
+    if not _same_unordered_pair(
+        getattr(entry, "cause_source_uuid", ""),
+        getattr(entry, "cause_target_uuid", ""),
+        candidate_row.get("source_uuid"),
+        candidate_row.get("target_uuid"),
+    ):
+        return False
+    episodes = [_text(item) for item in (candidate_row.get("episodes") or [])]
+    if _text(episode_uuid) not in episodes:
+        return False
+    return _dates_equal(candidate_row.get("valid_at"), target_row.get("invalid_at"))
 
 def plan_ended_by(
     allowed: Sequence[AllowedEnding],
@@ -166,7 +211,36 @@ def plan_ended_by(
 
     published = [_text(uuid) for uuid in (published_edge_uuids or []) if _text(uuid)]
 
-    entries_by_target: dict[str, list[Any]] = {}
+    entries_by_target, target_order = _entries_by_target(allowed)
+
+    rows: list[dict] = []
+    for target_uuid in target_order:
+        row = _allowed_target_row(
+            target_uuid,
+            entries_by_target[target_uuid],
+            stored_by_uuid,
+            episode_uuid=episode_uuid,
+            published=published,
+        )
+        if row is not None:
+            rows.append(row)
+
+    rows.extend(
+        _own_end_rows(
+            published,
+            stored_by_uuid,
+            allowed_targets=set(target_order),
+            episode_uuid=episode_uuid,
+        )
+    )
+    return rows
+
+
+def _entries_by_target(
+    allowed: Sequence[AllowedEnding],
+) -> tuple[dict[str, list[AllowedEnding]], list[str]]:
+    """Group the allowed endings by target uuid, keeping first-seen target order."""
+    entries_by_target: dict[str, list[AllowedEnding]] = {}
     target_order: list[str] = []
     for entry in allowed or []:
         target_uuid = _text(getattr(entry, "target_edge_uuid", ""))
@@ -176,64 +250,93 @@ def plan_ended_by(
             entries_by_target[target_uuid] = []
             target_order.append(target_uuid)
         entries_by_target[target_uuid].append(entry)
+    return entries_by_target, target_order
 
-    rows: list[dict] = []
-    for target_uuid in target_order:
-        entries = entries_by_target[target_uuid]
-        target_row = stored_by_uuid.get(target_uuid)
-        if target_row is None or target_row.get("expired_at") is None:
-            continue
-        first = entries[0]
-        was_expired = bool(getattr(first, "target_was_expired", False))
-        changed = not was_expired or _as_utc(target_row.get("invalid_at")) != _as_utc(
-            getattr(first, "target_invalid_at_before", None)
+
+def _allowed_target_row(
+    target_uuid: str,
+    entries: Sequence[AllowedEnding],
+    stored_by_uuid: dict[str, dict[str, Any]],
+    *,
+    episode_uuid: str,
+    published: Sequence[str],
+) -> dict | None:
+    """The ended-by row for one allowed target, or None when nothing is written."""
+    target_row = stored_by_uuid.get(target_uuid)
+    if target_row is None or target_row.get("expired_at") is None:
+        return None
+    first = entries[0]
+    was_expired = bool(getattr(first, "target_was_expired", False))
+    changed = not was_expired or _as_utc(target_row.get("invalid_at")) != _as_utc(
+        getattr(first, "target_invalid_at_before", None)
+    )
+    if not changed:
+        return None
+    proven_uuid, proven_entry = _first_proven_cause(
+        entries,
+        target_uuid,
+        target_row,
+        stored_by_uuid,
+        episode_uuid=episode_uuid,
+        published=published,
+    )
+    if proven_uuid is not None:
+        if _text(target_row.get("ended_by_edge")) == proven_uuid and target_row.get(
+            "ended_by_edge"
+        ) is not None:
+            return None
+        return {
+            "uuid": target_uuid,
+            "ended_by_reason": _text(getattr(proven_entry, "reason", "")),
+            "ended_by_episode": episode_uuid,
+            "ended_by_edge": proven_uuid,
+        }
+    reason = (
+        "own_end"
+        if any(_text(getattr(entry, "reason", "")) == "own_end" for entry in entries)
+        else _text(getattr(first, "reason", ""))
+    )
+    return {
+        "uuid": target_uuid,
+        "ended_by_reason": reason,
+        "ended_by_episode": episode_uuid,
+        "ended_by_edge": None,
+    }
+
+
+def _first_proven_cause(
+    entries: Sequence[AllowedEnding],
+    target_uuid: str,
+    target_row: dict[str, Any],
+    stored_by_uuid: dict[str, dict[str, Any]],
+    *,
+    episode_uuid: str,
+    published: Sequence[str],
+) -> tuple[str | None, AllowedEnding | None]:
+    """The first entry whose cause is proven, with that entry."""
+    for entry in entries:
+        found = _proven_cause(
+            entry,
+            target_uuid,
+            target_row,
+            stored_by_uuid,
+            episode_uuid=episode_uuid,
+            published_edge_uuids=published,
         )
-        if not changed:
-            continue
-        proven_uuid: str | None = None
-        proven_entry: Any = None
-        for entry in entries:
-            found = _proven_cause(
-                entry,
-                target_uuid,
-                target_row,
-                stored_by_uuid,
-                episode_uuid=episode_uuid,
-                published_edge_uuids=published,
-            )
-            if found is not None:
-                proven_uuid = found
-                proven_entry = entry
-                break
-        if proven_uuid is not None:
-            if _text(target_row.get("ended_by_edge")) == proven_uuid and target_row.get(
-                "ended_by_edge"
-            ) is not None:
-                continue
-            rows.append(
-                {
-                    "uuid": target_uuid,
-                    "ended_by_reason": _text(getattr(proven_entry, "reason", "")),
-                    "ended_by_episode": episode_uuid,
-                    "ended_by_edge": proven_uuid,
-                }
-            )
-        else:
-            reason = (
-                "own_end"
-                if any(_text(getattr(entry, "reason", "")) == "own_end" for entry in entries)
-                else _text(getattr(first, "reason", ""))
-            )
-            rows.append(
-                {
-                    "uuid": target_uuid,
-                    "ended_by_reason": reason,
-                    "ended_by_episode": episode_uuid,
-                    "ended_by_edge": None,
-                }
-            )
+        if found is not None:
+            return found, entry
+    return None, None
 
-    allowed_targets = set(target_order)
+
+def _own_end_rows(
+    published: Sequence[str],
+    stored_by_uuid: dict[str, dict[str, Any]],
+    *,
+    allowed_targets: set[str],
+    episode_uuid: str,
+) -> list[dict]:
+    """Rows for published edges this call alone ended, which never asked the hook."""
+    rows: list[dict] = []
     seen_published: set[str] = set()
     for published_uuid in published:
         if published_uuid in seen_published:
@@ -262,7 +365,7 @@ def plan_ended_by(
     return rows
 
 
-def ended_by_after_write_extra(state: Any) -> Any:
+def ended_by_after_write_extra(state: InvalidationGuardState) -> AfterWriteExtra:
     """Build an after-write extra that writes ended-by properties in the publish transaction.
 
     ``state`` is the invalidation guard state; its ``allowed`` list is collected
@@ -272,36 +375,18 @@ def ended_by_after_write_extra(state: Any) -> Any:
     is non-empty. A Cypher error propagates.
     """
 
-    async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
+    async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
         from menhir.infrastructure.publish_fence import _tx_run
 
         allowed = list(getattr(state, "allowed", None) or [])
         published = [_text(uuid) for uuid in (entity_edge_uuids or []) if _text(uuid)]
         if not allowed and not published:
             return
-        uuids: list[str] = []
-        seen: set[str] = set()
-        for entry in allowed:
-            for value in (
-                getattr(entry, "target_edge_uuid", ""),
-                getattr(entry, "cause_edge_uuid", ""),
-            ):
-                text = _text(value)
-                if text and text not in seen:
-                    seen.add(text)
-                    uuids.append(text)
-        for text in published:
-            if text not in seen:
-                seen.add(text)
-                uuids.append(text)
+        uuids = _read_uuids(allowed, published)
         if not uuids:
             return
         read_rows = await _tx_run(tx, ENDED_BY_READ_CYPHER, {"uuids": uuids})
-        stored: dict[str, dict[str, Any]] = {}
-        for read_row in read_rows or []:
-            row_uuid = _text(read_row.get("uuid"))
-            if row_uuid:
-                stored[row_uuid] = dict(read_row)
+        stored = _stored_rows(read_rows)
         rows = plan_ended_by(
             allowed,
             stored,
@@ -313,3 +398,33 @@ def ended_by_after_write_extra(state: Any) -> Any:
         await _tx_run(tx, ENDED_BY_WRITE_CYPHER, {"rows": rows})
 
     return extra
+
+
+def _read_uuids(allowed: Sequence[AllowedEnding], published: Sequence[str]) -> list[str]:
+    """The union of target, cause and published uuids, in first-seen order."""
+    uuids: list[str] = []
+    seen: set[str] = set()
+    for entry in allowed:
+        for value in (
+            getattr(entry, "target_edge_uuid", ""),
+            getattr(entry, "cause_edge_uuid", ""),
+        ):
+            text = _text(value)
+            if text and text not in seen:
+                seen.add(text)
+                uuids.append(text)
+    for text in published:
+        if text not in seen:
+            seen.add(text)
+            uuids.append(text)
+    return uuids
+
+
+def _stored_rows(read_rows: Sequence[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """The read rows keyed by edge uuid, skipping rows without one."""
+    stored: dict[str, dict[str, Any]] = {}
+    for read_row in read_rows or []:
+        row_uuid = _text(read_row.get("uuid"))
+        if row_uuid:
+            stored[row_uuid] = dict(read_row)
+    return stored

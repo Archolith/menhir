@@ -145,17 +145,15 @@ class EntityProfile:
     truncated: tuple[str, ...] = ()
 
 
-def _text(value: Any) -> str:
+def _text(value: object) -> str:
     return "" if value is None else str(value)
 
 
-def _opt_text(value: Any) -> str | None:
+def _opt_text(value: object) -> str | None:
     if value is None:
         return None
     text = str(value)
     return text if text else None
-
-
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
@@ -468,6 +466,59 @@ def build_values(
     return values, ended, disputed, upstream_cut
 
 
+def _cap_names(names: Iterable[NameCount], truncated: set[str]) -> list[NameCount]:
+    """Cap the name list at ``MAX_NAMES``, recording the drop in ``truncated``."""
+    names_list = list(names)
+    if len(names_list) > MAX_NAMES:
+        truncated.add("names")
+        names_list = names_list[:MAX_NAMES]
+    return names_list
+
+
+def _cap_facts(
+    facts: Iterable[Fact],
+    past_facts: Iterable[PastFact],
+    latest: bool,
+    truncated: set[str],
+) -> tuple[list[Fact], list[PastFact]]:
+    """Cap each fact's ``replaces`` and the past facts, dropping the ones already shown."""
+    facts_list: list[Fact] = []
+    for fact in facts:
+        if latest and len(fact.replaces) > LATEST_REPLACES:
+            truncated.add("replaces")
+            fact = replace(fact, replaces=tuple(fact.replaces[:LATEST_REPLACES]))
+        facts_list.append(fact)
+    shown = {past.uuid for fact in facts_list for past in fact.replaces}
+    past_list = [past for past in past_facts if past.uuid not in shown]
+    if latest and len(past_list) > LATEST_PAST_FACTS:
+        truncated.add("past_facts")
+        past_list = past_list[:LATEST_PAST_FACTS]
+    return facts_list, past_list
+
+
+def _cap_changes(
+    values: Iterable[ValueView],
+    ended_values: Iterable[EndedValue],
+    latest: bool,
+    truncated: set[str],
+) -> tuple[list[ValueView], list[EndedValue]]:
+    """Cap each value's change list at the mode's cap, recording the drop in ``truncated``."""
+    cap = LATEST_CHANGES if latest else ALL_CHANGES
+    values_list: list[ValueView] = []
+    for value in values:
+        if len(value.changes) > cap:
+            truncated.add("changes")
+            value = replace(value, changes=tuple(value.changes[:cap]))
+        values_list.append(value)
+    ended_list: list[EndedValue] = []
+    for ended in ended_values:
+        if len(ended.changes) > cap:
+            truncated.add("changes")
+            ended = replace(ended, changes=tuple(ended.changes[:cap]))
+        ended_list.append(ended)
+    return values_list, ended_list
+
+
 def assemble_profile(
     *,
     uuid: str,
@@ -510,36 +561,9 @@ def assemble_profile(
         truncated.add("changes")
     latest = changes_mode == "latest"
 
-    names_list = list(names)
-    if len(names_list) > MAX_NAMES:
-        truncated.add("names")
-        names_list = names_list[:MAX_NAMES]
-
-    facts_list: list[Fact] = []
-    for fact in facts:
-        if latest and len(fact.replaces) > LATEST_REPLACES:
-            truncated.add("replaces")
-            fact = replace(fact, replaces=tuple(fact.replaces[:LATEST_REPLACES]))
-        facts_list.append(fact)
-    shown = {past.uuid for fact in facts_list for past in fact.replaces}
-    past_list = [past for past in past_facts if past.uuid not in shown]
-    if latest and len(past_list) > LATEST_PAST_FACTS:
-        truncated.add("past_facts")
-        past_list = past_list[:LATEST_PAST_FACTS]
-
-    cap = LATEST_CHANGES if latest else ALL_CHANGES
-    values_list: list[ValueView] = []
-    for value in values:
-        if len(value.changes) > cap:
-            truncated.add("changes")
-            value = replace(value, changes=tuple(value.changes[:cap]))
-        values_list.append(value)
-    ended_list: list[EndedValue] = []
-    for ended in ended_values:
-        if len(ended.changes) > cap:
-            truncated.add("changes")
-            ended = replace(ended, changes=tuple(ended.changes[:cap]))
-        ended_list.append(ended)
+    names_list = _cap_names(names, truncated)
+    facts_list, past_list = _cap_facts(facts, past_facts, latest, truncated)
+    values_list, ended_list = _cap_changes(values, ended_values, latest, truncated)
 
     return EntityProfile(
         uuid=uuid, name=name, kind=kind, is_self=is_self,

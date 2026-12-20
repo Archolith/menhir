@@ -312,3 +312,9 @@ def test_coerce_accepts_json_string_and_mapping() -> None:
 def test_coerce_rejects_other_types() -> None:
     with pytest.raises(ValueError, match="structured must be"):
         coerce_structured_candidate(123)
+
+
+def test_mention_kind_is_matched_case_insensitively_and_normalized() -> None:
+    # B11: "person" is accepted and stored as the canonical label "Person".
+    got = parse_structured_candidate({"mention": "my brother", "kind": " person ", "rows": [_row()]})
+    assert got.kind == "Person"

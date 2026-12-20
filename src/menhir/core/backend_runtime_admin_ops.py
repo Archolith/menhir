@@ -912,7 +912,7 @@ class RuntimeProviderAdminOpsMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
-        structured: Any = None,
+        structured: object = None,
     ) -> dict[str, Any]:
         from menhir.domain.structured_candidate import coerce_structured_candidate
 
@@ -1028,18 +1028,20 @@ class RuntimeProviderAdminOpsMixin:
             await self._off_loop(self.built.graph_adapter.promote_candidate, uuid, **scope)
         )
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        # Routed through the service so a mention-form candidate's evidence episodes are erased
+        # before the candidate is deleted (S5); returns the service's status dict.
         scope = {"namespace": namespace} if namespace else {}
-        return bool(
-            await self._off_loop(self.built.graph_adapter.reject_candidate, uuid, **scope)
-        )
+        return _to_jsonable(await self.built.candidate_service.reject(uuid, **scope))
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         # Service-level approval: name embedding + promote + synchronous contradiction check.
         # The evidence tier is computed here, at the trusted boundary, never from a payload.
-        from menhir.mcp.service_access import get_request_tier
+        from menhir.core.request_context import get_request_tier
 
         tier = "user" if get_request_tier() == "operator" else "agent"
         scope = {"namespace": namespace} if namespace else {}

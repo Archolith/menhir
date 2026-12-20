@@ -338,7 +338,7 @@ def test_statement_flips_the_candidate_to_done(monkeypatch: pytest.MonkeyPatch) 
     _write(monkeypatch, tx)
     query, _params = tx.calls[0]
     assert "c.approval_state = 'done'" in query
-    assert "c.scope = 'PERSISTENT'" in query
+    assert "c.scope = 'PERSISTENT'" not in query
 
 
 def test_written_result_carries_the_assertion_ids(monkeypatch: pytest.MonkeyPatch) -> None:

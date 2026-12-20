@@ -283,18 +283,18 @@ class CandidateRepository:
                 n.sharpness = 0.0
             ON MATCH SET
                 n.candidate_evidence_strength =
-                    CASE WHEN n.scope = 'CANDIDATE' THEN $evidence_strength
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
                 n.candidate_distinct_sessions =
-                    CASE WHEN n.scope = 'CANDIDATE' THEN $distinct_sessions
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
                          ELSE n.candidate_distinct_sessions END,
                 n.candidate_last_seen =
-                    CASE WHEN n.scope = 'CANDIDATE' THEN $last_seen
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
                          ELSE n.candidate_last_seen END,
                 n.candidate_notes =
-                    CASE WHEN n.scope = 'CANDIDATE' THEN $notes ELSE n.candidate_notes END,
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
                 n.last_accessed =
-                    CASE WHEN n.scope = 'CANDIDATE' THEN datetime($now)
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN datetime($now)
                          ELSE n.last_accessed END
             RETURN
                 n.uuid AS uuid,
@@ -386,14 +386,20 @@ class CandidateRepository:
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool:
         """Reject: DETACH DELETE a CANDIDATE node. Returns True if one was removed.
 
         Guarded on scope='CANDIDATE' so only review-tier nodes can be deleted here, and on the
-        caller's silo when ``namespace`` is supplied. A structured candidate is rejectable while
-        its ``approval_state`` is 'pending'/'failed'/'rejecting' (or unset); once it is in another
-        state this plain path refuses it. Suppression bookkeeping (so a rejected signal does not silently
-        reappear) is the caller's responsibility.
+        caller's silo when ``namespace`` is supplied. A non-structured candidate is always
+        rejectable. A structured one is rejectable only while it owns no evidence episode
+        (``approval_episode_uuid`` null and ``approval_episode_uuids`` empty) and its
+        ``approval_state`` is 'pending'/'failed' (or unset), or while it is 'rejecting' under the
+        ``reject_token`` this caller began the reject with - so a candidate mid-approval, or one
+        whose episode another reject is erasing, is never deleted out from under it. Suppression
+        bookkeeping (so a rejected signal does not silently reappear) is the caller's
+        responsibility.
         """
         ns = str(namespace).strip() if namespace is not None else ""
         rows = self.neo4j.execute(
@@ -401,16 +407,26 @@ class CandidateRepository:
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
               AND (n.candidate_structured IS NULL
-                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting'])
+                   OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
+                       AND n.approval_episode_uuid IS NULL
+                       AND size(coalesce(n.approval_episode_uuids, [])) = 0)
+                   OR (n.approval_state = 'rejecting'
+                       AND $reject_token IS NOT NULL
+                       AND n.approval_reject_token = $reject_token))
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
               AND (n.candidate_structured IS NULL
-                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting'])
+                   OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
+                       AND n.approval_episode_uuid IS NULL
+                       AND size(coalesce(n.approval_episode_uuids, [])) = 0)
+                   OR (n.approval_state = 'rejecting'
+                       AND $reject_token IS NOT NULL
+                       AND n.approval_reject_token = $reject_token))
             WITH n, n.uuid AS removed
             DETACH DELETE n
             RETURN count(removed) AS rejected
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {"uuid": uuid, "reject_token": reject_token, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("rejected", 0)) > 0)
 
@@ -435,6 +451,7 @@ class CandidateRepository:
             MATCH (n:Entity)
             WHERE n.scope = 'CANDIDATE'
               AND ($source IS NULL OR n.source = $source)
+              AND coalesce(n.approval_state, '') <> 'done'
               AND {tenant_scope_cypher("n")}
             RETURN
                 n.uuid AS uuid,
@@ -454,6 +471,7 @@ class CandidateRepository:
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
                 n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             ORDER BY coalesce(n.candidate_last_seen, n.created_at) DESC
             LIMIT $limit
@@ -490,6 +508,7 @@ class CandidateRepository:
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
                 n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             """,
             {"uuid": uuid, **tenant_scope_params(ns or None)},

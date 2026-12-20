@@ -149,7 +149,7 @@ class MemoryReadMixin:
     ) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._fetch_fact_conflicts_impl(
+        return MemoryQueryRepository(self._store)._fetch_fact_conflicts_impl(  # noqa: SLF001 - composed read mixin, same package
             edge_uuids=edge_uuids, namespace=namespace
         )
 
@@ -158,21 +158,21 @@ class MemoryReadMixin:
     ) -> dict[str, Any]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._fetch_profile_mentions_impl(
+        return MemoryQueryRepository(self._store)._fetch_profile_mentions_impl(  # noqa: SLF001 - composed read mixin, same package
             node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
         )
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._fetch_candidate_metadata_impl(
+        return MemoryQueryRepository(self._store)._fetch_candidate_metadata_impl(  # noqa: SLF001 - composed read mixin, same package
             node_uuids
         )
 
     def fetch_candidate_fact_edges(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._fetch_candidate_fact_edges_impl(
+        return MemoryQueryRepository(self._store)._fetch_candidate_fact_edges_impl(  # noqa: SLF001 - composed read mixin, same package
             node_uuids
         )
 
@@ -186,7 +186,7 @@ class MemoryReadMixin:
     ) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(
+        return MemoryQueryRepository(  # noqa: SLF001 - composed read mixin, same package
             self._store, vector_catalog=vector_catalog
         )._search_assertion_embeddings_impl(
             query_vector, limit=limit, namespaces=namespaces
@@ -197,7 +197,7 @@ class MemoryReadMixin:
     ) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._fetch_result_provenance_impl(
+        return MemoryQueryRepository(self._store)._fetch_result_provenance_impl(  # noqa: SLF001 - composed read mixin, same package
             uuids, namespace
         )
 
@@ -206,6 +206,6 @@ class MemoryReadMixin:
     ) -> dict[str, Any] | None:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
-        return MemoryQueryRepository(self._store)._load_derived_rederive_item_impl(
+        return MemoryQueryRepository(self._store)._load_derived_rederive_item_impl(  # noqa: SLF001 - composed read mixin, same package
             item_kind, item_uuid, namespace
         )

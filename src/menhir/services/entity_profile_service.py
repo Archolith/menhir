@@ -17,7 +17,7 @@ import base64
 import binascii
 import dataclasses
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -55,7 +55,7 @@ UNSCRUBBED_FIELDS = frozenset({
 })
 
 
-def _scrub(node: Any, field_name: str | None = None) -> Any:
+def _scrub(node: object, field_name: str | None = None) -> object:
     """Rebuild ``node`` with ``redact`` applied to every text string (never catches)."""
     if isinstance(node, str):
         return node if field_name in UNSCRUBBED_FIELDS else redact(node)[0]
@@ -84,23 +84,20 @@ def _tier_groups(
     return [(None, subject_uuid)]
 
 
-def _read_pass(
-    adapter: Any, *, subject_uuid: str, namespace: str, now: datetime,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """One full set of reads. Returns (entities before, entities after, pieces)."""
-    groups = _tier_groups(subject_uuid, namespace)
-    is_tiered = groups[0][0] is not None
+def _read_entities(
+    adapter: object, groups: list[tuple[str | None, str]], namespace: str,
+) -> dict[str, Any]:
+    """Read every entity row of ``groups``, keyed by uuid."""
+    return {
+        uuid: adapter.fetch_profile_entity(node_uuid=uuid, namespace=namespace)
+        for _tier, uuid in groups
+    }
 
-    def read_entities() -> dict[str, Any]:
-        return {
-            uuid: adapter.fetch_profile_entity(node_uuid=uuid, namespace=namespace)
-            for _tier, uuid in groups
-        }
 
-    before = read_entities()
-    if before[subject_uuid] is None:
-        raise ValueError(_UNKNOWN_SUBJECT)
-    present = [(tier, uuid) for tier, uuid in groups if before[uuid] is not None]
+def _node_index(
+    before: dict[str, Any], present: list[tuple[str | None, str]],
+) -> tuple[dict[str, list[str]], dict[str, str | None]]:
+    """Map each present entity uuid to its node uuids (itself plus merged_from) and tier."""
     nodes_of: dict[str, list[str]] = {}
     tier_of_node: dict[str, str | None] = {}
     for tier, uuid in present:
@@ -108,8 +105,13 @@ def _read_pass(
         nodes_of[uuid] = [uuid, *merged]
         for node in nodes_of[uuid]:
             tier_of_node[node] = tier
-    all_nodes = [node for nodes in nodes_of.values() for node in nodes]
+    return nodes_of, tier_of_node
 
+
+def _tier_lookup(
+    is_tiered: bool, tier_of_node: dict[str, str | None],
+) -> Callable[[Mapping[str, Any]], str | None]:
+    """Return the row -> tier classifier used by ``classify_facts``."""
     def tier_of(row: Mapping[str, Any]) -> str | None:
         if not is_tiered:
             return None
@@ -118,6 +120,33 @@ def _read_pass(
             return _ANCHORED
         return _INFERRED
 
+    return tier_of
+
+
+def _fetch_missing_edges(
+    adapter: object,
+    edge_uuids: set[str],
+    *,
+    visible: dict[str, Mapping[str, Any]],
+    fetched: dict[str, Mapping[str, Any]],
+    namespace: str,
+) -> None:
+    """Fetch the edge rows of ``edge_uuids`` not already visible or fetched, into ``fetched``."""
+    missing = sorted(edge_uuids - visible.keys() - fetched.keys())
+    if missing:
+        for row in adapter.fetch_profile_facts_by_uuid(edge_uuids=missing, namespace=namespace):
+            fetched[str(row["uuid"])] = row
+
+
+def _read_facts(
+    adapter: object,
+    *,
+    all_nodes: list[str],
+    namespace: str,
+    now: datetime,
+    tier_of: Callable[[Mapping[str, Any]], str | None],
+) -> tuple[list[Fact], list[Any], list[Mapping[str, Any]], bool]:
+    """Read and classify the facts of ``all_nodes``, plus their disputes and truncation flag."""
     rows = list(adapter.fetch_profile_facts(
         node_uuids=all_nodes, namespace=namespace, limit=MAX_FACTS + 1))
     facts_more = len(rows) > MAX_FACTS
@@ -130,13 +159,8 @@ def _read_pass(
     } - visible.keys()
     fetched: dict[str, Mapping[str, Any]] = {}
 
-    def fetch_edges(edge_uuids: set[str]) -> None:
-        missing = sorted(edge_uuids - visible.keys() - fetched.keys())
-        if missing:
-            for row in adapter.fetch_profile_facts_by_uuid(edge_uuids=missing, namespace=namespace):
-                fetched[str(row["uuid"])] = row
-
-    fetch_edges(wanted)
+    _fetch_missing_edges(
+        adapter, wanted, visible=visible, fetched=fetched, namespace=namespace)
     visible.update(fetched)
     current, past = classify_facts(rows, now=now, visible_by_uuid=visible, tier_of=tier_of)
 
@@ -150,14 +174,21 @@ def _read_pass(
         str(uuid) for conflict in conflicts
         for uuid in (conflict.get("kept_edge_uuid"), conflict.get("cause_edge_uuid")) if uuid
     } - live.keys()
-    fetch_edges(needed)
+    _fetch_missing_edges(
+        adapter, needed, visible=visible, fetched=fetched, namespace=namespace)
     for uuid in needed:
         row = fetched.get(uuid) or visible.get(uuid)
         if row is not None and is_live(row, now=now):
             live[uuid] = fact_from_row(row, tier=tier_of(row))
     disputes = find_disputes(conflicts, live_by_uuid=live)
     current = mark_disputed_facts(current, disputes)
+    return current, past, disputes, facts_more
 
+
+def _read_values(
+    adapter: object, present: list[tuple[str | None, str]], *, namespace: str, now: datetime,
+) -> tuple[list[Any], list[Any], list[Any], bool]:
+    """Read the scalar values of every present entity, grouped by tier."""
     values: list[Any] = []
     ended: list[Any] = []
     disputed_values: list[Any] = []
@@ -170,20 +201,51 @@ def _read_pass(
         ended += tier_ended
         disputed_values += tier_disputed
         slot_cut = slot_cut or cut
+    return values, ended, disputed_values, slot_cut
 
-    subject_row = before[subject_uuid]
+
+def _read_mentions(
+    adapter: object, *, subject_row: Mapping[str, Any], nodes: list[str], namespace: str,
+) -> tuple[dict[str, Any], list[NameCount], bool]:
+    """Read the subject's mentions, its parsed names and whether the surfaces were truncated."""
     mentions = adapter.fetch_profile_mentions(
-        node_uuids=nodes_of[subject_uuid], namespace=namespace, surface_limit=MAX_SURFACES + 1)
+        node_uuids=nodes, namespace=namespace, surface_limit=MAX_SURFACES + 1)
     surfaces = list(mentions.get("surfaces") or [])
     surfaces_more = len(surfaces) > MAX_SURFACES
     names: list[NameCount] = parse_names(
         surfaces[:MAX_SURFACES], own_name=str(subject_row.get("name") or ""))
+    return mentions, names, surfaces_more
+
+
+def _read_pass(
+    adapter: object, *, subject_uuid: str, namespace: str, now: datetime,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """One full set of reads. Returns (entities before, entities after, pieces)."""
+    groups = _tier_groups(subject_uuid, namespace)
+    is_tiered = groups[0][0] is not None
+
+    before = _read_entities(adapter, groups, namespace)
+    if before[subject_uuid] is None:
+        raise ValueError(_UNKNOWN_SUBJECT)
+    present = [(tier, uuid) for tier, uuid in groups if before[uuid] is not None]
+    nodes_of, tier_of_node = _node_index(before, present)
+    all_nodes = [node for nodes in nodes_of.values() for node in nodes]
+    tier_of = _tier_lookup(is_tiered, tier_of_node)
+
+    current, past, disputes, facts_more = _read_facts(
+        adapter, all_nodes=all_nodes, namespace=namespace, now=now, tier_of=tier_of)
+    values, ended, disputed_values, slot_cut = _read_values(
+        adapter, present, namespace=namespace, now=now)
+
+    subject_row = before[subject_uuid]
+    mentions, names, surfaces_more = _read_mentions(
+        adapter, subject_row=subject_row, nodes=nodes_of[subject_uuid], namespace=namespace)
 
     merged_all = [node for nodes in nodes_of.values() for node in nodes[1:]]
     pending_rebind = bool(merged_all) and int(
         adapter.count_current_assertions(merged_all, namespace=namespace) or 0) > 0
 
-    after = read_entities()
+    after = _read_entities(adapter, groups, namespace)
     pieces = {
         "facts": current, "past": past, "disputes": disputes, "values": values, "ended": ended,
         "disputed_values": disputed_values, "slot_cut": slot_cut, "facts_more": facts_more,
@@ -194,7 +256,7 @@ def _read_pass(
 
 
 async def run_entity_profile(
-    adapter: Any,
+    adapter: object,
     *,
     subject: str,
     namespace: str,
@@ -295,7 +357,7 @@ def _scrub_entity_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 async def run_list_entities(
-    adapter: Any,
+    adapter: object,
     *,
     namespace: str,
     kind: str | None = None,

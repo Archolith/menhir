@@ -66,7 +66,7 @@ class TemporalBackend(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
-        structured: Any = None,
+        structured: object = None,
     ) -> dict[str, Any]:
         """Create/refresh a CANDIDATE :Entity node (review tier). Bypasses enrichment queue.
 
@@ -129,8 +129,10 @@ class TemporalBackend(Protocol):
         """Approve: flip a CANDIDATE node to PERSISTENT scope. Returns True on success."""
         ...
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
-        """Reject: DETACH DELETE a CANDIDATE node. Returns True if one was removed."""
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        """Reject through CandidateService.reject; returns its status dict (``rejected`` etc.)."""
         ...
 
     async def approve_candidate(

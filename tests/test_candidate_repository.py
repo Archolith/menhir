@@ -267,7 +267,9 @@ def test_on_match_never_touches_structured_or_approval_state() -> None:
     query = neo4j.calls[0]["query"]
     on_match_block = query.split("ON MATCH SET", 1)[1].split("RETURN", 1)[0]
     assert "candidate_structured" not in on_match_block
-    assert "approval_state" not in on_match_block
+    # It may read approval_state (a done node is left alone) but never assigns it.
+    assert "approval_state =" not in on_match_block
+    assert "coalesce(n.approval_state, '') <> 'done'" in on_match_block
 
 
 @pytest.mark.unit
@@ -336,7 +338,19 @@ def test_reject_allows_pending_and_failed_states() -> None:
     CandidateRepository(neo4j).reject_candidate("cand-1")
     query = neo4j.calls[0]["query"]
     assert "n.candidate_structured IS NULL" in query
-    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting']" in query
+    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "n.approval_episode_uuid IS NULL" in query
+    assert "size(coalesce(n.approval_episode_uuids, [])) = 0" in query
+    assert "n.approval_state = 'rejecting'" in query
+    assert "n.approval_reject_token = $reject_token" in query
+    assert neo4j.calls[0]["params"]["reject_token"] is None
+
+
+@pytest.mark.unit
+def test_reject_passes_the_reject_token_as_a_query_param() -> None:
+    neo4j = _CountNeo4j(count_key="rejected", count=1)
+    CandidateRepository(neo4j).reject_candidate("cand-1", reject_token="tok-A")
+    assert neo4j.calls[0]["params"]["reject_token"] == "tok-A"
 
 
 @pytest.mark.unit

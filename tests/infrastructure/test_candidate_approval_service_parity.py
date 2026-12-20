@@ -287,7 +287,7 @@ def test_approve_happy_path_writes_rows_and_marks_done(store: Any) -> None:
         assert _subject_assertion_count(store, ids["subject"]) == 1
         assert _assertion_count(store, tag) == 1
         state = _candidate_state(store, ids["candidate"])
-        assert state["scope"] == "PERSISTENT"
+        assert state["scope"] == "CANDIDATE"
         assert state["approval_state"] == "done"
         # The projection must have run: a broken rebuild leaves projection_pending set and fails.
         assert _pending_assertion_count(store, ids["subject"]) == 0

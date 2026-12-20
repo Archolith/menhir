@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.temporal_repository import TemporalRepository
     from menhir.infrastructure.tool_event_repository import ToolEventRepository
     from menhir.infrastructure.view_repository import ViewRepository
+    from menhir.domain.candidate_write import CandidateWrite
 
 
 class BackendReadsMixin:
@@ -75,7 +76,7 @@ class BackendReadsMixin:
         approval_token: str,
         namespace: str | None,
         subject_uuid: str,
-        write: Any,
+        write: CandidateWrite,
         read_epoch: int | None,
         extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
@@ -120,6 +121,7 @@ class BackendReadsMixin:
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a candidate for approval, stamping its token, tier and start time."""
         from menhir.infrastructure.candidate_approval_repository import claim_candidate_approval
@@ -132,6 +134,7 @@ class BackendReadsMixin:
             token=token,
             tier=tier,
             started_at=started_at,
+            allowed_from=allowed_from,
         )
 
     def fail_candidate_approval(
@@ -152,6 +155,7 @@ class BackendReadsMixin:
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         from menhir.infrastructure.candidate_approval_repository import claim_candidate_ingest
@@ -163,6 +167,7 @@ class BackendReadsMixin:
             token=token,
             tier=tier,
             started_at=started_at,
+            allowed_from=allowed_from,
         )
 
     def set_candidate_episode(
@@ -194,21 +199,28 @@ class BackendReadsMixin:
         )
 
     def begin_candidate_reject(
-        self, *, uuid: str, namespace: str | None
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
     ) -> dict[str, Any] | None:
         """Begin rejecting a structured candidate, returning its approval fields."""
         from menhir.infrastructure.candidate_approval_repository import begin_candidate_reject
 
-        return begin_candidate_reject(self._store, uuid=uuid, namespace=namespace)
+        return begin_candidate_reject(
+            self._store, uuid=uuid, namespace=namespace, token=token, stale_after_s=stale_after_s
+        )
 
     def abort_candidate_reject(
-        self, *, uuid: str, namespace: str | None, code: str
+        self, *, uuid: str, namespace: str | None, code: str, token: str | None = None
     ) -> bool:
         """Abort a begun candidate rejection, marking it failed with ``code``."""
         from menhir.infrastructure.candidate_approval_repository import abort_candidate_reject
 
         return abort_candidate_reject(
-            self._store, uuid=uuid, namespace=namespace, code=code
+            self._store, uuid=uuid, namespace=namespace, code=code, token=token
         )
 
     def list_stuck_candidate_approvals(

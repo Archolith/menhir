@@ -48,7 +48,7 @@ def _review_backend(
     backend.approve_candidate = AsyncMock(
         return_value=approve or {"status": "approved", "conflicts_detected": 0}
     )
-    backend.reject_candidate = AsyncMock(return_value=True)
+    backend.reject_candidate = AsyncMock(return_value={"status": "rejected"})
     backend.fetch_memory_by_uuid = AsyncMock(return_value={"uuid": "c-a"})
     return backend
 
@@ -111,12 +111,29 @@ async def test_a_structured_approval_names_the_subject_and_its_assertions() -> N
 
 
 @pytest.mark.asyncio
-async def test_reject_refuses_a_candidate_that_is_being_approved() -> None:
-    backend = _review_backend(candidate={"uuid": "c-a", "approval_state": "binding"})
+@pytest.mark.parametrize("phase", ["ingesting", "binding", "rejecting"])
+async def test_reject_refuses_a_candidate_that_is_being_approved(phase: str) -> None:
+    # The service answers approval_in_progress from its own CAS result (never "already approved").
+    backend = _review_backend(candidate={"uuid": "c-a", "approval_state": phase})
+    backend.reject_candidate = AsyncMock(
+        return_value={"status": "approval_in_progress", "uuid": "c-a", "phase": phase}
+    )
     out = await _review(backend).execute(uuid="c-a", decision="reject")
     error_of(out, code="approval_in_progress")
-    assert "being approved by another caller" in text_of(out)
-    backend.reject_candidate.assert_not_awaited()
+    assert "another caller" in text_of(out)
+
+
+@pytest.mark.asyncio
+async def test_reject_surfaces_a_failed_erase_and_an_already_approved_outcome() -> None:
+    backend = _review_backend()
+    backend.reject_candidate = AsyncMock(
+        return_value={"status": "failed", "reason": "reject_erase_failed:x"}
+    )
+    out = await _review(backend).execute(uuid="c-a", decision="reject")
+    error_of(out, code="reject_failed")
+    backend.reject_candidate = AsyncMock(return_value={"status": "already_approved"})
+    out = await _review(backend).execute(uuid="c-a", decision="reject")
+    error_of(out, code="already_approved")
 
 
 @pytest.mark.asyncio
@@ -124,7 +141,7 @@ async def test_reject_of_an_approved_structured_candidate_is_already_approved() 
     # done is PERSISTENT: fetch_candidate reads it as missing and the repository refuses the reject.
     backend = _review_backend()
     backend.fetch_candidate = AsyncMock(return_value=None)
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     out = await _review(backend).execute(uuid="c-a", decision="reject")
     error_of(out, code="already_approved")
 
@@ -214,7 +231,7 @@ class _StubProvider(RuntimeProviderAdminOpsMixin):
 def test_approve_candidate_computes_the_evidence_tier_from_the_request(
     monkeypatch, tier: str, expected: str
 ) -> None:
-    monkeypatch.setattr("menhir.mcp.service_access.get_request_tier", lambda: tier)
+    monkeypatch.setattr("menhir.core.request_context.get_request_tier", lambda: tier)
     provider = _StubProvider()
     asyncio.run(provider.approve_candidate("c-a", namespace="tenant-a"))
     assert provider.service.calls == [

@@ -98,7 +98,9 @@ class CandidateRepositoryContract(Protocol):
         name_embedding: list[float] | None = None,
     ) -> bool: ...
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool: ...
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool: ...
 
     def list_candidates(
         self,

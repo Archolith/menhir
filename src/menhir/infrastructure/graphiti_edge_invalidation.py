@@ -314,7 +314,7 @@ def _kept_edge(context: Any, reason: str, cause_source: str | None, kept_by: str
     )
 
 
-def _allowed_ending(context: Any) -> AllowedEnding:
+def _allowed_ending(context: object) -> AllowedEnding:
     target = getattr(context, "target_edge", None)
     cause = getattr(context, "cause_edge", None)
     return AllowedEnding(

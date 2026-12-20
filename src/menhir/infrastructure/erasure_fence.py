@@ -22,10 +22,13 @@ from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-expo
     fence_idle_cypher,
     fence_idle_match_cypher,
     fence_key_cypher,
+    marker_absent_cypher,
+    marker_absent_for_param_cypher,
     marker_native_match_cypher,
+    turn_marker_absent_cypher,
 )
 from menhir.infrastructure.erasure_receipts import Store
-
+from menhir.infrastructure.falkor_instant import decode_instant
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
 
@@ -83,15 +86,17 @@ class ErasureFenceRepository:
 
 
 def _is_falkor(neo4j: Any) -> bool:
-    from menhir.infrastructure.falkor import FalkorLiteRepository
+    """True for the FalkorDBLite repository, read off its ``cypher_engine`` marker.
 
-    return isinstance(neo4j, FalkorLiteRepository)
+    The marker is read instead of importing the class, because ``falkor`` sits in an import cycle
+    with the shared repositories (the same reason ``cypher_dialect.dialect_for`` reads it).
+    """
+    return getattr(type(neo4j), "cypher_engine", None) == "falkor"
 
 
 def _decode_falkor_instant(value: Any) -> datetime:
-    from menhir.infrastructure.falkor import decode_instant
-
     return decode_instant(value)
+
 
 logger = logging.getLogger(__name__)
 
@@ -142,21 +147,6 @@ def guard_fence_lock_query(query: Any) -> None:
     """
     if is_fence_lock_query(query):
         warn_if_on_event_loop("neo4j_execute_fence_lock")
-
-
-def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
-    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
-
-
-def turn_marker_absent_cypher(var: str) -> str:
-    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
-    return marker_absent_cypher(var, id_prop="turn_id")
-
-
-def marker_absent_for_param_cypher(param: str) -> str:
-    """G-q for a uuid passed as query parameter ``$param``."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: ${param}}}) }}"
 
 
 #: Lock idiom for one fence key ``$<param>``; the SET takes the node write lock.

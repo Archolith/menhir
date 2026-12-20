@@ -174,7 +174,7 @@ def test_a_raising_row_does_not_stop_the_others() -> None:
 
     result = asyncio.run(advance_candidate_approvals(service, adapter))
 
-    assert result == {"listed": 3, "advanced": 2, "in_progress": 0, "failed": 0, "errors": 1}
+    assert result == {"listed": 3, "advanced": 2, "in_progress": 0, "failed": 0, "skipped": 0, "errors": 1}
     assert [uuid for uuid, _ in service.calls] == ["c-1", "c-2", "c-3"]
 
 
@@ -191,7 +191,7 @@ def test_counts_separate_advanced_in_progress_and_failed() -> None:
 
     result = asyncio.run(advance_candidate_approvals(service, adapter))
 
-    assert result == {"listed": 6, "advanced": 2, "in_progress": 1, "failed": 3, "errors": 0}
+    assert result == {"listed": 6, "advanced": 2, "in_progress": 1, "failed": 3, "skipped": 0, "errors": 0}
 
 
 def test_approve_gets_the_namespace_and_never_an_evidence_tier() -> None:
@@ -201,8 +201,34 @@ def test_approve_gets_the_namespace_and_never_an_evidence_tier() -> None:
     asyncio.run(advance_candidate_approvals(service, adapter))
 
     [(_uuid, kwargs)] = service.calls
-    assert kwargs == {"namespace": "tenant-a"}
+    assert kwargs == {"namespace": "tenant-a", "resume_only": True}
     assert "evidence_tier" not in kwargs
+
+
+def test_a_skipped_candidate_is_counted_and_not_failed() -> None:
+    # B3 / F3: listed as ingesting, failed before the call: the service answers skipped.
+    adapter = _RecordingAdapter(_rows("c-1"))
+    service = _RecordingService({"c-1": {"status": "skipped", "uuid": "c-1"}})
+
+    result = asyncio.run(advance_candidate_approvals(service, adapter))
+
+    assert result["skipped"] == 1 and result["failed"] == 0 and result["advanced"] == 0
+
+
+def test_a_stale_rejecting_row_is_resumed_through_reject() -> None:
+    rows = [{"uuid": "c-9", "namespace": "tenant-a", "approval_state": "rejecting"}]
+    adapter = _RecordingAdapter(rows)
+
+    class _Service(_RecordingService):
+        async def reject(self, uuid: str, **kwargs: Any) -> dict[str, Any]:
+            self.calls.append((uuid, {"reject": True, **kwargs}))
+            return {"status": "rejected", "uuid": uuid}
+
+    service = _Service({})
+    result = asyncio.run(advance_candidate_approvals(service, adapter))
+
+    assert service.calls == [("c-9", {"reject": True, "namespace": "tenant-a"})]
+    assert result["advanced"] == 1
 
 
 def test_the_listing_runs_off_the_event_loop_thread() -> None:

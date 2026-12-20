@@ -106,6 +106,11 @@ class ListCandidatesTool(BaseTextTool):
                     if row.get("structured")
                     else ""
                 )
+                + (
+                    f" approval_error={_field(row.get('approval_error'))}"
+                    if row.get("approval_error")
+                    else ""
+                )
             )
             content = excerpt(row.get("content"), limit=_CONTENT_LIMIT)
             if content:

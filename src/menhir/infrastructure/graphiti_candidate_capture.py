@@ -290,7 +290,7 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
             if observer in self._resolution_observers:
                 self._resolution_observers.remove(observer)
 
-    def record_node_resolution(self, extracted_node: Any, resolved_uuid: str) -> None:
+    def record_node_resolution(self, extracted_node: object, resolved_uuid: str) -> None:
         base = getattr(super(), "record_node_resolution", None)
         if base is not None:
             base(extracted_node, resolved_uuid)

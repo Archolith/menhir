@@ -4,15 +4,10 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable
+from typing import Any
 
 from menhir.domain.exact_json import dumps_exact
 from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
-from menhir.infrastructure.schema import get_scalar_state_activation_queries
-from menhir.infrastructure.typed_assertion_models import (
-    ScalarStateActivationError,
-    _RECORD_CYPHER,
-)
 
 
 def _scalar_value_json(value: Any) -> str:
@@ -349,6 +344,11 @@ class TypedAssertionRepairMixin:
             "name_embedding": a.name_embedding,
             "embed_version": a.embed_version,
         }
+
+    @staticmethod
+    def to_params(a: TypedAssertion) -> dict[str, Any]:
+        """The shared per-row query parameters (public: the candidate approval write reuses it)."""
+        return TypedAssertionRepairMixin._to_params(a)
 
     @staticmethod
     def _hydrate(row: dict[str, Any]) -> dict[str, Any]:

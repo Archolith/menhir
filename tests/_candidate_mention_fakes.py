@@ -42,7 +42,8 @@ def approval_state(**overrides: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "uuid": CANDIDATE, "scope": "CANDIDATE", "structured": mention_payload(),
         "approval_state": "pending", "namespace": "ns-b", "approval_attempts": 0,
-        "approval_episode_uuid": None,
+        "approval_episode_uuid": None, "approval_episode_uuids": None,
+        "approval_reject_token": None,
     }
     state.update(overrides)
     return state
@@ -114,7 +115,8 @@ class MentionAdapter:
 
     def claim_candidate_ingest(self, **kwargs: Any) -> dict[str, Any] | None:
         self._rec("claim_candidate_ingest", **kwargs)
-        if self.claim_result is None:
+        current = (self.approval or {}).get("approval_state") or "pending"
+        if self.claim_result is None or current not in kwargs.get("allowed_from", ("pending", "failed")):
             return None
         self.approval = {**(self.approval or {}), **self.claim_result}
         return self.claim_result
@@ -169,22 +171,44 @@ class MentionAdapter:
 
     def begin_candidate_reject(self, **kwargs: Any) -> dict[str, Any] | None:
         self._rec("begin_candidate_reject", **kwargs)
-        if self.begin_result is not None and self.approval is not None:
-            self.approval = {**self.approval, "approval_state": "rejecting"}
-        return self.begin_result
+        if self.begin_result is None or self.approval is None:
+            return None
+        token = kwargs.get("token") or f"tok-reject-{len(self.kw['begin_candidate_reject'])}"
+        self.approval = {
+            **self.approval, "approval_state": "rejecting", "approval_reject_token": token
+        }
+        return {**self.begin_result, "approval_reject_token": token}
 
     def abort_candidate_reject(self, **kwargs: Any) -> bool:
         self._rec("abort_candidate_reject", **kwargs)
-        if self.approval is not None:
-            self.approval = {
-                **self.approval, "approval_state": "failed", "approval_error": kwargs["code"]
-            }
+        if self.approval is None:
+            return False
+        token = kwargs.get("token")
+        if token is not None and self.approval.get("approval_reject_token") != token:
+            return False
+        self.approval = {
+            **self.approval, "approval_state": "failed", "approval_error": kwargs["code"]
+        }
         return True
 
     def reject_candidate(self, uuid: str, **kwargs: Any) -> bool:
         self._rec("reject_candidate", **kwargs)
-        return self.reject_ok
-
+        if not self.reject_ok or self.approval is None:
+            return False
+        # A structured candidate that owns an episode is deletable only from 'rejecting' under the
+        # claim token; a plain one is always deletable.
+        owns_episode = bool(
+            self.approval.get("approval_episode_uuid")
+            or self.approval.get("approval_episode_uuids")
+        )
+        if self.approval.get("structured") and owns_episode:
+            token = kwargs.get("reject_token")
+            if self.approval.get("approval_state") != "rejecting" or not token:
+                return False
+            if self.approval.get("approval_reject_token") != token:
+                return False
+        self.approval = None
+        return True
 
 class FakeIngest:
     """Records ``queue_episode_for_enrichment``; the same idempotency key replays the same episode."""
@@ -221,8 +245,12 @@ class FakeErasure:
         self.reason = reason
         self.calls: list[tuple[str, str | None]] = []
         self.threads: list[int] = []
+        #: Optional hook run during each erase (to model another actor acting mid-erase).
+        self.on_erase: Any = None
 
     def erase_memory(self, node_uuid: str, *, caller_namespace: str | None = None) -> dict[str, Any]:
         self.calls.append((node_uuid, caller_namespace))
+        if self.on_erase is not None:
+            self.on_erase()
         self.threads.append(threading.get_ident())
         return {"reason": self.reason, "subjects": 1}

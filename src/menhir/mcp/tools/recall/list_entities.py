@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.mcp.tools.base import BaseJsonTool
-from menhir.mcp.contracts import ToolScope
+from menhir.mcp.contracts_core import ToolScope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 

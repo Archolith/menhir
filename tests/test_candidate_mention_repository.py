@@ -246,13 +246,13 @@ def test_falkor_statements_have_no_lock_and_check_in_the_first_where(builder: An
 def test_neo4j_claim_ingest_rechecks_the_state_after_the_lock() -> None:
     query = repo_module._claim_ingest_cypher(NEO4J)
     lock = _lock_index(query)
-    assert query.index("coalesce(n.approval_state, 'pending') IN ['pending', 'failed']", lock) > lock
+    assert query.index("coalesce(n.approval_state, 'pending') IN $allowed_from", lock) > lock
     assert "SET n.approval_state = 'ingesting'" in query
 
 
 def test_falkor_claim_ingest_checks_the_state_in_its_where() -> None:
     query = repo_module._claim_ingest_cypher(FALKOR)
-    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "coalesce(n.approval_state, 'pending') IN $allowed_from" in query
     assert "SET n.approval_state = 'ingesting'" in query
 
 
@@ -515,11 +515,15 @@ def test_fetch_mention_candidates_uses_the_falkor_statement_for_a_falkor_reposit
 
 # --------------------------------------------------------------------------- reject accepts rejecting
 def test_rendered_reject_statements_accept_the_rejecting_state() -> None:
-    """Both reject statements list 'rejecting' so a begun reject can still be deleted."""
+    """Both reject statements gate 'rejecting' on the caller's reject token."""
     neo4j = _FakeNeo4j(rows=[{"rejected": 1}])
-    assert CandidateRepository(neo4j).reject_candidate(CANDIDATE_UUID, namespace="tenant-a")
-    query, _params = neo4j.calls[0]
-    assert "'pending', 'failed', 'rejecting'" in query
-    assert "'pending', 'failed', 'rejecting'" in inspect.getsource(
-        FalkorCandidateRepository.reject_candidate
+    assert CandidateRepository(neo4j).reject_candidate(
+        CANDIDATE_UUID, namespace="tenant-a", reject_token="tok-A"
     )
+    query, params = neo4j.calls[0]
+    assert "n.approval_state = 'rejecting'" in query
+    assert "n.approval_reject_token = $reject_token" in query
+    assert params["reject_token"] == "tok-A"
+    falkor_source = inspect.getsource(FalkorCandidateRepository.reject_candidate)
+    assert "n.approval_state = 'rejecting'" in falkor_source
+    assert "n.approval_reject_token = $reject_token" in falkor_source

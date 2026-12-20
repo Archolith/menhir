@@ -145,6 +145,7 @@ class _FakeAdapter:
         token: str,
         tier: str,
         started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
     ) -> dict[str, Any] | None:
         self.record("claim_candidate_approval")
         self.claim_kwargs.append(
@@ -623,8 +624,8 @@ def test_a_failing_rebuild_does_not_break_the_approved_outcome() -> None:
             {"uuid": CANDIDATE_UUID, "structured": _structured(), "approval_state": "binding"},
             "approval_in_progress",
         ),
-        # done is PERSISTENT: fetch_candidate reads it as missing, the approval read finds it.
-        ("done", None, "already_approved"),
+        # done stays CANDIDATE: fetch_candidate still returns it, the approval read answers
+        # already_approved.
     ],
 )
 def test_reject_of_a_binding_or_done_structured_candidate_is_refused(

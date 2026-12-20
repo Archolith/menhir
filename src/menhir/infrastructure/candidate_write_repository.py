@@ -4,9 +4,9 @@ Design ``design-e3-approval-saga.md`` Revision 2; spec ``spec-e3b.md`` sections 
 structured candidate is ONE Cypher statement run under the erasure copy fence
 (:func:`menhir.infrastructure.publish_fence.execute_copy_fenced`): it matches the candidate by
 ``approval_token``, matches the subject as an ordinary entity, creates the single evidence
-``:TurnEvidence``, writes every row's ``:TypedAssertionHead``/``:TypedAssertion``/edges with
-fresh-insert MERGE semantics, and flips the candidate to ``PERSISTENT``/``done``. One statement is
-atomic on both engines, so the rows appear exactly when the candidate flips.
+fresh-insert MERGE semantics, and marks the candidate approved: it keeps ``scope='CANDIDATE'``
+and sets ``approval_state='done'``, so the node stays hidden from lists and recall. One statement
+is atomic on both engines, so the rows appear exactly when the candidate is marked done.
 
 Nothing calls this except tests yet: approve, the candidate service, the MCP tools and the state
 machine (``pending``/``ingesting``/``binding`` transitions) come in the next unit.
@@ -35,7 +35,7 @@ from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
-from menhir.infrastructure.erasure_fence import marker_absent_for_param_cypher
+from menhir.infrastructure.erasure_fence_cypher import marker_absent_for_param_cypher
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.turn_evidence_repository_core import (
     _namespace_scoped_key,
@@ -102,14 +102,14 @@ def _row_params(write: CandidateWrite) -> list[dict[str, Any]]:
     """Per-row query parameters from the SHARED builder ``record_assertion`` uses.
 
     Never recomputes keys, ``value_norm``/``value_json``, metadata JSON, ranks or embeddings by hand:
-    every row goes through :meth:`TypedAssertionRepairMixin._to_params`, so this path and
+    every row goes through :meth:`TypedAssertionRepairMixin.to_params`, so this path and
     ``record_assertion`` cannot drift.
     """
-    return [TypedAssertionRepairMixin._to_params(assertion) for assertion in write.rows]
+    return [TypedAssertionRepairMixin.to_params(assertion) for assertion in write.rows]
 
 
 def write_approved_candidate(
-    neo4j: Any,
+    neo4j: object,
     *,
     candidate_uuid: str,
     approval_token: str,
@@ -167,6 +167,7 @@ MERGE (te:TurnEvidence {{turn_key: $turn_key}})
     te.namespace = $namespace_stamped,
     te.source_kind = $source_kind,
     te.source_id = null,
+    te.origin = 'candidate_approval',
     te.source_client = null,
     te.hook_version = null,
     te.cwd = null,
@@ -226,8 +227,7 @@ MERGE (h)-[:CURRENT]->(a)
 MERGE (te)-[:FOUNDS]->(a)
 MERGE (n)-[:HAS_ASSERTION]->(a)
 WITH c, collect(a.assertion_id) AS ids
-SET c.scope = 'PERSISTENT',
-    c.freshness = 'ACTIVE',
+SET c.freshness = 'ACTIVE',
     c.approval_state = 'done',
     c.promoted_at = {now}
 RETURN ids AS ids
@@ -256,7 +256,7 @@ RETURN ids AS ids
     }
     params.update(dialect.now_params("assertion_now"))
 
-    def work(tx: Any) -> list[dict[str, Any]]:
+    def work(tx: object) -> list[dict[str, Any]]:
         """Exactly ONE statement via ``tx.execute``; its rows come back on both engines."""
         return list(tx.execute(query, params))
 

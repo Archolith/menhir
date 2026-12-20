@@ -77,6 +77,7 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -103,6 +104,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE __IN_KEYS__
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
         WITH t, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -417,6 +419,7 @@ class FalkorTurnEvidenceRepository:
             MATCH (t:TurnEvidence)
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
+                  AND coalesce(t.origin, '') <> 'candidate_approval'
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})

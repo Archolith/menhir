@@ -25,12 +25,12 @@ class MentionMatch:
     reason: Literal["matched", "none", "ambiguous"]
 
 
-def _norm(value: Any) -> str:
+def _norm(value: object) -> str:
     """Casefold, strip and collapse internal whitespace."""
     return " ".join(str(value or "").casefold().split())
 
 
-def _parse_surfaces(raw: Any) -> list[dict[str, str]]:
+def _parse_surfaces(raw: object) -> list[dict[str, str]]:
     """Parse the MENTIONS ``surfaces`` JSON strings; unparsable or non-object entries are skipped."""
     parsed: list[dict[str, str]] = []
     for item in raw or []:

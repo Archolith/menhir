@@ -162,3 +162,25 @@ def test_default_parameters() -> None:
     assert call_kwargs["last_seen"] is None
     assert call_kwargs["notes"] is None
     assert call_kwargs["source_confidence"] == 0.5
+
+
+@pytest.mark.unit
+def test_structured_payload_with_unapprovable_evidence_is_refused_at_create() -> None:
+    # B8 / F10: nine distinct 1000-char quotes parse but exceed the 8000-char approval cap.
+    from menhir.mcp.telemetry.tracker import McpToolRefusal
+
+    backend = MagicMock()
+    backend.create_candidate = AsyncMock()
+    rows = [
+        {
+            "attribute": f"age{i}", "value_kind": "count", "value": 40 + i,
+            "quote": str(i) * 1000,
+        }
+        for i in range(9)
+    ]
+    with pytest.raises(McpToolRefusal, match="8000"):
+        asyncio.run(_make_tool(backend).endpoint(
+            content="c", source="s", cluster_id="k", label="l",
+            structured={"mention": "my brother", "kind": "Person", "rows": rows},
+        ))
+    backend.create_candidate.assert_not_awaited()

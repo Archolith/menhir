@@ -28,13 +28,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid as uuidlib
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.candidate_write import build_candidate_write, evidence_text_for
 from menhir.domain.mention_subject import match_mention_subject
 from menhir.domain.session import MemorySession, new_session
 from menhir.domain.structured_candidate import StructuredCandidate, parse_structured_candidate
+from menhir.infrastructure.candidate_approval_repository import MENTION_LIMIT
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter as ApprovalAdapter
+    from menhir.services.erasure_coordinator import ErasureCoordinator
+    from menhir.services.ingest_service import IngestService as IngestQueue
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +50,7 @@ EPISODE_TIMEOUT = timedelta(hours=24)
 _EVIDENCE_SOURCE = "candidate-approval"
 
 
-def _outcome(status: str, uuid: str, **extra: Any) -> dict[str, Any]:
+def _outcome(status: str, uuid: str, **extra: object) -> dict[str, Any]:
     return {"status": status, "uuid": uuid, **extra}
 
 
@@ -51,7 +58,17 @@ def _in_progress(uuid: str, phase: str) -> dict[str, Any]:
     return _outcome("approval_in_progress", uuid, phase=phase)
 
 
-def ingest_available(ingest_service: Any) -> bool:
+def _claim_allowed_from(resume_only: bool) -> tuple[str, ...]:
+    """The states a claim may start from: the scheduler (``resume_only``) claims nothing."""
+    return () if resume_only else ("pending", "failed")
+
+
+def _skipped(uuid: str) -> dict[str, Any]:
+    """The scheduler's answer for a candidate that is not resumable (pending/failed)."""
+    return _outcome("skipped", uuid, reason="not_resumable")
+
+
+def ingest_available(ingest_service: IngestQueue | None) -> bool:
     """True when evidence episodes can be enqueued: a service whose enrichment worker is enabled.
 
     The same check ``IngestQueueMixin.enqueue_pending_episode`` (services/ingest_queue.py) makes
@@ -89,7 +106,7 @@ def episode_enqueue_args(
     )
 
 
-def _parse_instant(raw: Any) -> datetime | None:
+def _parse_instant(raw: object) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(raw))
     except (TypeError, ValueError):
@@ -98,7 +115,7 @@ def _parse_instant(raw: Any) -> datetime | None:
 
 
 async def _project(
-    adapter: Any, subject_uuid: str, ids: list[str], *, namespace: str | None
+    adapter: ApprovalAdapter, subject_uuid: str, ids: list[str], *, namespace: str | None
 ) -> None:
     """Rebuild the subject's scalar state, then clear ``projection_pending`` on ``ids``.
 
@@ -121,7 +138,7 @@ async def _project(
 
 
 async def _already_approved(
-    adapter: Any, uuid: str, subject_uuid: str | None, *, namespace: str | None
+    adapter: ApprovalAdapter, uuid: str, subject_uuid: str | None, *, namespace: str | None
 ) -> dict[str, Any]:
     """``done``: idempotent success, plus the projection recovery for still-pending rows (S6)."""
     try:
@@ -137,15 +154,20 @@ async def _already_approved(
 
 
 async def approve_structured_candidate(
-    adapter: Any,
+    adapter: ApprovalAdapter,
     uuid: str,
     state: dict[str, Any],
     *,
     namespace: str | None,
     evidence_tier: str,
-    ingest_service: Any = None,
+    ingest_service: IngestQueue | None = None,
+    resume_only: bool = False,
 ) -> dict[str, Any]:
-    """Run the approval state machine for one structured candidate; ``state`` is its approval read."""
+    """Run the approval state machine for one structured candidate; ``state`` is its approval read.
+
+    ``resume_only`` (the scheduler) never claims; pending/failed answers skipped without a write;
+    only ingesting/binding advance under their stored token.
+    """
     structured = state.get("structured") or {}
     # Every call after the first read runs in the CANDIDATE's own namespace, not the caller's
     # (which may be None = no filter, while the write/fence helpers would normalise it to 'default').
@@ -158,13 +180,9 @@ async def approve_structured_candidate(
         return await _approve_mention(
             adapter, uuid, state, structured,
             namespace=namespace, evidence_tier=evidence_tier, ingest_service=ingest_service,
+            resume_only=resume_only,
         )
     subject_uuid = str(subject_uuid)
-
-    async def reread() -> dict[str, Any] | None:
-        return await asyncio.to_thread(
-            adapter.read_candidate_approval, uuid=uuid, namespace=namespace
-        )
 
     current = state.get("approval_state") or "pending"
     if current == "done":
@@ -179,30 +197,72 @@ async def approve_structured_candidate(
             token=str(uuidlib.uuid4()),
             tier=evidence_tier,
             started_at=datetime.now(UTC).isoformat(),
+            allowed_from=_claim_allowed_from(resume_only),
         )
         if claimed is None:
-            latest = await reread()
-            if latest is None:
-                return _outcome("not_found", uuid)
-            latest_state = latest.get("approval_state") or "pending"
-            if latest_state == "done":
-                return await _already_approved(adapter, uuid, subject_uuid, namespace=namespace)
-            if latest_state == "binding":
-                return _outcome("approval_in_progress", uuid)
-            # Still pending/failed: the subject is missing or not an ordinary entity. The claim
-            # never happened, so the state is left alone.
-            return _outcome("failed", uuid, reason="subject_unavailable")
+            return await _lost_claim_outcome(
+                adapter, uuid, subject_uuid, namespace, resume_only
+            )
         state = {**state, **claimed}
     elif current != "binding":
         return _outcome("approval_in_progress", uuid)
-
     return await _write_phase(
         adapter, uuid, state, structured, subject_uuid, namespace=namespace, extra_sources=()
     )
 
 
+async def _lost_claim_outcome(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    subject_uuid: str,
+    namespace: str | None,
+    resume_only: bool,
+) -> dict[str, Any]:
+    """The claim matched nothing: reread and answer from the stored state."""
+    latest = await asyncio.to_thread(
+        adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+    )
+    if latest is None:
+        return _outcome("not_found", uuid)
+    latest_state = latest.get("approval_state") or "pending"
+    if latest_state == "done":
+        return await _already_approved(adapter, uuid, subject_uuid, namespace=namespace)
+    if latest_state == "binding":
+        return _outcome("approval_in_progress", uuid)
+    if resume_only and latest_state in ("pending", "failed"):
+        return _skipped(uuid)
+    # Still pending/failed: the subject is missing or not an ordinary entity. The claim
+    # never happened, so the state is left alone.
+    return _outcome("failed", uuid, reason="subject_unavailable")
+
+
+async def _claim_lost_outcome(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    *,
+    namespace: str | None,
+    resume_only: bool,
+) -> dict[str, Any]:
+    """The ingest claim matched nothing: reread and answer from the stored state."""
+    latest = await asyncio.to_thread(
+        adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+    )
+    if latest is None:
+        return _outcome("not_found", uuid)
+    latest_state = latest.get("approval_state") or "pending"
+    if latest_state == "done":
+        return await _already_approved(
+            adapter, uuid, latest.get("approval_subject_uuid"), namespace=namespace
+        )
+    if latest_state in ("ingesting", "binding", "rejecting"):
+        return _in_progress(uuid, latest_state)
+    if resume_only and latest_state in ("pending", "failed"):
+        return _skipped(uuid)
+    return _outcome("failed", uuid, reason="claim_failed")
+
+
 async def _write_phase(
-    adapter: Any,
+    adapter: ApprovalAdapter,
     uuid: str,
     state: dict[str, Any],
     structured: dict[str, Any],
@@ -212,11 +272,6 @@ async def _write_phase(
     extra_sources: tuple[str, ...],
 ) -> dict[str, Any]:
     """The E3c-1 binding path: build the write from the STORED fields and run the fenced write."""
-
-    async def reread() -> dict[str, Any] | None:
-        return await asyncio.to_thread(
-            adapter.read_candidate_approval, uuid=uuid, namespace=namespace
-        )
 
     # The write is built from the STORED fields only (never this call's tier or clock).
     token = str(state.get("approval_token") or "")
@@ -271,9 +326,24 @@ async def _write_phase(
         return _outcome("approved", uuid, subject_uuid=stored_subject, assertion_ids=ids)
     if status == "fenced":
         return await fail(f"fenced:{result.get('reason')}")
+    return await _write_not_written_outcome(
+        adapter, uuid, stored_subject, token, namespace=namespace, fail=fail
+    )
 
-    # not_written: find out why from the node itself.
-    latest = await reread()
+
+async def _write_not_written_outcome(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    stored_subject: str,
+    token: str,
+    *,
+    namespace: str | None,
+    fail: Callable[[str], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """``not_written``: find out why from the node itself."""
+    latest = await asyncio.to_thread(
+        adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+    )
     if latest is None:
         return _outcome("not_found", uuid)
     latest_state = latest.get("approval_state") or "pending"
@@ -308,21 +378,21 @@ def _episode_sources(episode_uuid: str, proc: dict[str, Any] | None) -> tuple[st
 
 
 async def _approve_mention(
-    adapter: Any,
+    adapter: ApprovalAdapter,
     uuid: str,
     state: dict[str, Any],
     structured: dict[str, Any],
     *,
     namespace: str | None,
     evidence_tier: str,
-    ingest_service: Any,
+    ingest_service: IngestQueue | None,
+    resume_only: bool = False,
 ) -> dict[str, Any]:
-    """The mention-form flow: claim-ingest, evidence episode, advance, bind, write."""
+    """The mention-form flow: claim-ingest, evidence episode, advance, bind, write.
 
-    async def reread() -> dict[str, Any] | None:
-        return await asyncio.to_thread(
-            adapter.read_candidate_approval, uuid=uuid, namespace=namespace
-        )
+    ``resume_only`` (the scheduler) never claims: the claim is asked with an empty allowed-from
+    set, so a ``pending``/``failed`` candidate answers ``skipped`` untouched.
+    """
 
     current = state.get("approval_state") or "pending"
     if current == "done":
@@ -335,7 +405,7 @@ async def _approve_mention(
     fresh_claim = False
     if current in ("pending", "failed"):
         # Availability BEFORE the claim, so an unavailable ingest leaves the state untouched.
-        if not ingest_available(ingest_service):
+        if not resume_only and not ingest_available(ingest_service):
             return _outcome("unsupported", uuid, reason="ingest_unavailable")
         claimed = await asyncio.to_thread(
             adapter.claim_candidate_ingest,
@@ -344,19 +414,12 @@ async def _approve_mention(
             token=str(uuidlib.uuid4()),
             tier=evidence_tier,
             started_at=datetime.now(UTC).isoformat(),
+            allowed_from=_claim_allowed_from(resume_only),
         )
         if claimed is None:
-            latest = await reread()
-            if latest is None:
-                return _outcome("not_found", uuid)
-            latest_state = latest.get("approval_state") or "pending"
-            if latest_state == "done":
-                return await _already_approved(
-                    adapter, uuid, latest.get("approval_subject_uuid"), namespace=namespace
-                )
-            if latest_state in ("ingesting", "binding", "rejecting"):
-                return _in_progress(uuid, latest_state)
-            return _outcome("failed", uuid, reason="claim_failed")
+            return await _claim_lost_outcome(
+                adapter, uuid, namespace=namespace, resume_only=resume_only
+            )
         state = {**state, **claimed}
         current = "ingesting"
         fresh_claim = True
@@ -378,31 +441,91 @@ async def _approve_mention(
     )
 
 
-async def _advance(
-    adapter: Any,
+async def _fail_candidate(
+    adapter: ApprovalAdapter,
     uuid: str,
-    state: dict[str, Any],
-    structured: dict[str, Any],
+    token: str,
+    code: str,
     *,
     namespace: str | None,
-    ingest_service: Any,
-    fresh_claim: bool,
 ) -> dict[str, Any]:
-    """``ingesting``: ensure the evidence episode, then bind, fail or stay (spec steps 2-4)."""
-    token = str(state.get("approval_token") or "")
+    """Fail the candidate with ``code`` and report it."""
+    await asyncio.to_thread(
+        adapter.fail_candidate_approval, uuid=uuid, namespace=namespace, token=token, code=code
+    )
+    return _outcome("failed", uuid, reason=code)
 
-    async def fail(code: str) -> dict[str, Any]:
-        await asyncio.to_thread(
-            adapter.fail_candidate_approval, uuid=uuid, namespace=namespace, token=token, code=code
-        )
-        return _outcome("failed", uuid, reason=code)
 
+def _episode_timed_out(state: dict[str, Any]) -> bool:
+    """True when the episode step has run past ``EPISODE_TIMEOUT`` (R4.5)."""
+    started = _parse_instant(state.get("approval_started_at"))
+    return started is not None and datetime.now(UTC) - started > EPISODE_TIMEOUT
+
+
+async def _enqueue_episode(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    state: dict[str, Any],
+    parsed: StructuredCandidate,
+    token: str,
+    *,
+    namespace: str | None,
+    ingest_service: IngestQueue,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Enqueue one evidence episode and store it on the candidate.
+
+    Returns ``(episode_uuid, None)`` on success, or ``(None, outcome)`` when the step must answer
+    with ``outcome`` instead of advancing.
+    """
+    started = _parse_instant(state.get("approval_started_at")) or datetime.now(UTC)
+    args, kwargs = episode_enqueue_args(
+        uuid, parsed, namespace=namespace,
+        attempts=int(state.get("approval_attempts") or 0), started_at=started,
+    )
     try:
-        parsed = parse_structured_candidate(structured)
-    except ValueError:
-        logger.warning("Stored structured candidate %s is invalid", uuid, exc_info=True)
-        return await fail("invalid_candidate")
+        result = await ingest_service.queue_episode_for_enrichment(*args, **kwargs)
+    except Exception:
+        logger.warning("Evidence episode enqueue failed for candidate=%s", uuid, exc_info=True)
+        return None, await _fail_candidate(
+            adapter, uuid, token, "episode_enqueue_failed", namespace=namespace
+        )
+    status = getattr(getattr(result, "status", None), "value", getattr(result, "status", None))
+    episode_id = getattr(result, "episode_id", None)
+    if str(status).lower() == "failed" or not episode_id:
+        return None, await _fail_candidate(
+            adapter, uuid, token, "episode_enqueue_failed", namespace=namespace
+        )
+    episode_uuid = str(episode_id)
+    stored = await asyncio.to_thread(
+        adapter.set_candidate_episode,
+        uuid=uuid, namespace=namespace, token=token, episode_uuid=episode_uuid,
+    )
+    if not stored:
+        latest = await asyncio.to_thread(
+            adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+        )
+        if latest is None:
+            return None, _outcome("not_found", uuid)
+        return None, _in_progress(uuid, str(latest.get("approval_state") or "ingesting"))
+    return episode_uuid, None
 
+
+async def _ensure_episode(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    state: dict[str, Any],
+    parsed: StructuredCandidate,
+    token: str,
+    *,
+    namespace: str | None,
+    ingest_service: IngestQueue | None,
+    fresh_claim: bool,
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Ensure the candidate owns a usable evidence episode (spec step 2).
+
+    Returns ``(episode_uuid, proc, outcome)``: ``outcome`` is set when the step must answer
+    instead of advancing.
+    """
     episode_uuid = str(state.get("approval_episode_uuid") or "") or None
     proc: dict[str, Any] | None = None
     if episode_uuid and fresh_claim:
@@ -415,80 +538,160 @@ async def _advance(
         # Re-entrant episode step: also the replay of a crash between enqueue and the CAS (the key
         # carries the STORED attempts, so the replay returns the same episode).
         if not ingest_available(ingest_service):
-            # A resume in a process without the enrichment worker: leave the claim for one that has it.
-            return _in_progress(uuid, "ingesting")
-        started = _parse_instant(state.get("approval_started_at")) or datetime.now(UTC)
-        args, kwargs = episode_enqueue_args(
-            uuid, parsed, namespace=namespace,
-            attempts=int(state.get("approval_attempts") or 0), started_at=started,
+            # A resume in a process without the enrichment worker: leave the claim for one that has
+            # it, unless the episode step has already run out of time (R4.5).
+            if _episode_timed_out(state):
+                return None, None, await _fail_candidate(
+                    adapter, uuid, token, "episode_timeout", namespace=namespace
+                )
+            return None, None, _in_progress(uuid, "ingesting")
+        assert ingest_service is not None
+        episode_uuid, outcome = await _enqueue_episode(
+            adapter, uuid, state, parsed, token,
+            namespace=namespace, ingest_service=ingest_service,
         )
-        try:
-            result = await ingest_service.queue_episode_for_enrichment(*args, **kwargs)
-        except Exception:
-            logger.warning("Evidence episode enqueue failed for candidate=%s", uuid, exc_info=True)
-            return await fail("episode_enqueue_failed")
-        status = getattr(getattr(result, "status", None), "value", getattr(result, "status", None))
-        episode_id = getattr(result, "episode_id", None)
-        if str(status).lower() == "failed" or not episode_id:
-            return await fail("episode_enqueue_failed")
-        episode_uuid = str(episode_id)
-        stored = await asyncio.to_thread(
-            adapter.set_candidate_episode,
-            uuid=uuid, namespace=namespace, token=token, episode_uuid=episode_uuid,
-        )
-        if not stored:
-            latest = await asyncio.to_thread(
-                adapter.read_candidate_approval, uuid=uuid, namespace=namespace
-            )
-            if latest is None:
-                return _outcome("not_found", uuid)
-            return _in_progress(uuid, str(latest.get("approval_state") or "ingesting"))
+        if outcome is not None:
+            return None, None, outcome
 
     if proc is None:
         proc = await asyncio.to_thread(adapter.fetch_episode_processing, episode_uuid)
     if _episode_unusable(proc):
-        return await fail("episode_failed")
-    assert proc is not None
+        return None, None, await _fail_candidate(
+            adapter, uuid, token, "episode_failed", namespace=namespace
+        )
+    return episode_uuid, proc, None
 
-    if str(proc.get("processing_state") or "") != "READY":
-        started = _parse_instant(state.get("approval_started_at"))
-        if started is not None and datetime.now(UTC) - started > EPISODE_TIMEOUT:
-            return await fail("episode_timeout")
-        return _in_progress(uuid, "ingesting")
 
+async def _await_ready_episode(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    state: dict[str, Any],
+    proc: dict[str, Any],
+    token: str,
+    *,
+    namespace: str | None,
+) -> dict[str, Any] | None:
+    """``None`` when the episode is READY, else the timeout/in-progress answer (spec step 3)."""
+    if str(proc.get("processing_state") or "") == "READY":
+        return None
+    if _episode_timed_out(state):
+        return await _fail_candidate(
+            adapter, uuid, token, "episode_timeout", namespace=namespace
+        )
+    return _in_progress(uuid, "ingesting")
+
+
+async def _bind_subject(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    parsed: StructuredCandidate,
+    token: str,
+    *,
+    namespace: str | None,
+    episode_uuid: str,
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Fetch the episode's mention rows, match the subject and bind it (spec step 4).
+
+    Returns ``(subject_uuid, bound, None)`` on success, or ``(None, None, outcome)`` when the step
+    must answer with ``outcome`` instead.
+    """
     rows = await asyncio.to_thread(
         adapter.fetch_mention_candidates, episode_uuid=episode_uuid, namespace=namespace
     )
+    # B9 / F12: the read is capped at 200 rows, so a full page may hide a second match.
+    if len(rows) >= MENTION_LIMIT:
+        return None, None, await _fail_candidate(
+            adapter, uuid, token, "subject_ambiguous", namespace=namespace
+        )
     match = match_mention_subject(
         rows, mention=parsed.mention or "", kind=parsed.kind or "", relation=parsed.relation
     )
     if match.reason == "none":
-        return await fail("subject_not_found")
+        return None, None, await _fail_candidate(
+            adapter, uuid, token, "subject_not_found", namespace=namespace
+        )
     if match.reason == "ambiguous" or match.uuid is None:
-        return await fail("subject_ambiguous")
+        return None, None, await _fail_candidate(
+            adapter, uuid, token, "subject_ambiguous", namespace=namespace
+        )
 
     bound = await asyncio.to_thread(
         adapter.bind_candidate_subject,
         uuid=uuid, namespace=namespace, token=token, subject_uuid=match.uuid,
     )
     if bound is None:
-        latest = await asyncio.to_thread(
-            adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+        return None, None, await _bind_lost_outcome(
+            adapter, uuid, token, namespace=namespace
         )
-        if latest is None:
-            return _outcome("not_found", uuid)
-        latest_state = latest.get("approval_state") or "pending"
-        if latest_state == "done":
-            return await _already_approved(
-                adapter, uuid, latest.get("approval_subject_uuid"), namespace=namespace
-            )
-        if latest_state == "ingesting" and latest.get("approval_token") == token:
-            return await fail("subject_unavailable")
-        return _in_progress(uuid, latest_state)
+    return match.uuid, bound, None
+
+
+async def _bind_lost_outcome(
+    adapter: ApprovalAdapter, uuid: str, token: str, *, namespace: str | None
+) -> dict[str, Any]:
+    """The bind matched nothing: reread and answer from the stored state."""
+    latest = await asyncio.to_thread(
+        adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+    )
+    if latest is None:
+        return _outcome("not_found", uuid)
+    latest_state = latest.get("approval_state") or "pending"
+    if latest_state == "done":
+        return await _already_approved(
+            adapter, uuid, latest.get("approval_subject_uuid"), namespace=namespace
+        )
+    if latest_state == "ingesting" and latest.get("approval_token") == token:
+        return await _fail_candidate(
+            adapter, uuid, token, "subject_unavailable", namespace=namespace
+        )
+    return _in_progress(uuid, latest_state)
+
+
+async def _advance(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    state: dict[str, Any],
+    structured: dict[str, Any],
+    *,
+    namespace: str | None,
+    ingest_service: IngestQueue | None,
+    fresh_claim: bool,
+) -> dict[str, Any]:
+    """``ingesting``: ensure the evidence episode, then bind, fail or stay (spec steps 2-4)."""
+    token = str(state.get("approval_token") or "")
+
+    try:
+        parsed = parse_structured_candidate(structured)
+    except ValueError:
+        logger.warning("Stored structured candidate %s is invalid", uuid, exc_info=True)
+        return await _fail_candidate(
+            adapter, uuid, token, "invalid_candidate", namespace=namespace
+        )
+
+    episode_uuid, proc, outcome = await _ensure_episode(
+        adapter, uuid, state, parsed, token,
+        namespace=namespace, ingest_service=ingest_service, fresh_claim=fresh_claim,
+    )
+    if outcome is not None:
+        return outcome
+    assert episode_uuid is not None and proc is not None
+
+    waiting = await _await_ready_episode(
+        adapter, uuid, state, proc, token, namespace=namespace
+    )
+    if waiting is not None:
+        return waiting
+
+    subject_uuid, bound, outcome = await _bind_subject(
+        adapter, uuid, parsed, token, namespace=namespace, episode_uuid=episode_uuid
+    )
+    if outcome is not None:
+        return outcome
+    assert subject_uuid is not None and bound is not None
 
     state = {**state, **bound, "approval_episode_uuid": episode_uuid}
     return await _write_phase(
-        adapter, uuid, state, structured, match.uuid,
+        adapter, uuid, state, structured, subject_uuid,
         namespace=namespace, extra_sources=_episode_sources(episode_uuid, proc),
     )
 
@@ -496,58 +699,98 @@ async def _advance(
 # ----------------------------------------------------------------------------- reject
 
 
-async def reject_mention_candidate(
-    adapter: Any,
+async def _reject_reread(
+    adapter: ApprovalAdapter, uuid: str, *, namespace: str | None
+) -> dict[str, Any] | None:
+    """Re-read the approval after a lost compare-and-set, to report where it actually is."""
+    return await asyncio.to_thread(
+        adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+    )
+
+
+def _reject_lost_outcome(uuid: str, latest: dict[str, Any] | None) -> dict[str, Any]:
+    """The answer for a reject step that lost its compare-and-set."""
+    if latest is None:
+        return _outcome("not_found", uuid)
+    if latest.get("approval_state") == "done":
+        return _outcome("already_approved", uuid)
+    return _in_progress(uuid, latest.get("approval_state") or "pending")
+
+
+def _reject_episodes(state: dict[str, Any]) -> list[str]:
+    """The evidence episodes a reject must erase, in order and de-duplicated."""
+    raw = state.get("approval_episode_uuids") or []
+    episodes: list[str] = []
+    for episode in raw:
+        text = str(episode)
+        if text and text not in episodes:
+            episodes.append(text)
+    if not episodes:
+        scalar = state.get("approval_episode_uuid")
+        if scalar:
+            episodes.append(str(scalar))
+    return episodes
+
+
+async def reject_structured_candidate(
+    adapter: ApprovalAdapter,
     uuid: str,
     state: dict[str, Any],
     *,
     namespace: str | None,
-    erasure_coordinator: Any,
+    erasure_coordinator: ErasureCoordinator,
 ) -> dict[str, Any] | None:
-    """Spec R4.4: reject a mention-form candidate that owns an evidence episode.
+    """Spec R4.4: reject a candidate that owns one or more evidence episodes.
 
     Returns None when this flow does not apply (no stored episode, or a state it does not own), so
     the caller falls through to the plain reject. ``state`` is the approval read; the data
     namespace is the candidate's own, as everywhere after the first read.
     """
-    structured = state.get("structured") or {}
-    episode = state.get("approval_episode_uuid")
-    if structured.get("entity_uuid") or not episode:
-        return None
     from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
 
     stored_ns = state.get("namespace")
     data_ns: str | None = str(stored_ns) if stored_ns else namespace
     current = state.get("approval_state") or "pending"
-    if current in ("pending", "failed"):
-        begun = await asyncio.to_thread(
-            adapter.begin_candidate_reject, uuid=uuid, namespace=data_ns
-        )
-        if begun is None:
-            latest = await asyncio.to_thread(
-                adapter.read_candidate_approval, uuid=uuid, namespace=data_ns
-            )
-            if latest is None:
-                return _outcome("not_found", uuid)
-            latest_state = latest.get("approval_state") or "pending"
-            if latest_state == "done":
-                return _outcome("already_approved", uuid)
-            return _in_progress(uuid, latest_state)
-        episode = begun.get("approval_episode_uuid") or episode
-    elif current != "rejecting":
+    episodes = _reject_episodes(state)
+    if current not in ("pending", "failed", "rejecting"):
         return None  # ingesting/binding/done are refused by the caller; nothing to erase here
+    if not episodes and current != "rejecting":
+        return None
 
-    result = await asyncio.to_thread(
-        erasure_coordinator.erase_memory, str(episode), caller_namespace=data_ns
+    begun = await asyncio.to_thread(
+        adapter.begin_candidate_reject, uuid=uuid, namespace=data_ns
     )
-    reason = (result or {}).get("reason")
-    if reason not in DELETION_SUCCEEDED_REASONS:
-        code = f"reject_erase_failed:{reason}"
-        await asyncio.to_thread(
-            adapter.abort_candidate_reject, uuid=uuid, namespace=data_ns, code=code
+    if begun is None:
+        return _reject_lost_outcome(
+            uuid, await _reject_reread(adapter, uuid, namespace=data_ns)
         )
-        return _outcome("failed", uuid, reason=code)
-    rejected = await asyncio.to_thread(adapter.reject_candidate, uuid, namespace=data_ns)
+    state = {**state, **begun}
+    own = begun.get("approval_reject_token")
+    episodes = _reject_episodes(state)
+
+    for episode in episodes:
+        result = await asyncio.to_thread(
+            erasure_coordinator.erase_memory, episode, caller_namespace=data_ns
+        )
+        reason = (result or {}).get("reason")
+        if reason not in DELETION_SUCCEEDED_REASONS:
+            code = f"reject_erase_failed:{reason}"
+            aborted = await asyncio.to_thread(
+                adapter.abort_candidate_reject,
+                uuid=uuid,
+                namespace=data_ns,
+                code=code,
+                token=own,
+            )
+            if not aborted:
+                return _reject_lost_outcome(
+                    uuid, await _reject_reread(adapter, uuid, namespace=data_ns)
+                )
+            return _outcome("failed", uuid, reason=code)
+
+    rejected = await asyncio.to_thread(
+        adapter.reject_candidate, uuid, namespace=data_ns, reject_token=own
+    )
     if not rejected:
         return _outcome("not_found", uuid)
     return _outcome("rejected", uuid)
