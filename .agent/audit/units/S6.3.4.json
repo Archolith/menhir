@@ -24,7 +24,9 @@
     "src/menhir/infrastructure/ingest_receipt_inventory.py",
     "src/menhir/services/graphiti_reextract.py",
     "src/menhir/services/graphiti_replay.py",
-    "src/menhir/services/ingest_stage_contracts.py"
+    "src/menhir/services/ingest_stage_contracts.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py"
   ],
   "watches": [
     "src/menhir/services/ingest_apply_projections.py",

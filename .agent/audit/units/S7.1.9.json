@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
     "src/menhir/infrastructure/falkor_backend/exports_reads.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/memory_reads.py",
@@ -14,6 +15,7 @@
     "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
     "src/menhir/infrastructure/falkor_backend/timeline.py",
     "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
     "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
     "src/menhir/infrastructure/neo4j_backend/projections.py",
     "src/menhir/infrastructure/neo4j_backend/schema_structure.py",

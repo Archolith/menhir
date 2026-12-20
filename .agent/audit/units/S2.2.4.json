@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/consolidation_audit.py",
+    "src/menhir/infrastructure/personal_memory_queries.py",
     "src/menhir/infrastructure/reversion_repository.py",
     "src/menhir/services/lane_outcomes.py",
     "src/menhir/services/scalar_consolidation.py",

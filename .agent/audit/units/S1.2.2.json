@@ -8,6 +8,7 @@
   "owns": [
     "src/menhir/infrastructure/evidence_publication_intents.py",
     "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+    "src/menhir/infrastructure/evidence_publication_intents_models.py",
     "src/menhir/infrastructure/graphiti_receipt_fields.py",
     "src/menhir/services/enrichment_steps.py",
     "src/menhir/services/enrichment_steps_context.py",

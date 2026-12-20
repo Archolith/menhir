@@ -13,8 +13,7 @@
     "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
     "src/menhir/infrastructure/neo4j_backend/__init__.py",
     "src/menhir/infrastructure/neo4j_backend/core.py",
-    "src/menhir/infrastructure/neo4j_backend/factories.py",
-    "src/menhir/infrastructure/personal_memory_queries.py"
+    "src/menhir/infrastructure/neo4j_backend/factories.py"
   ],
   "watches": [
     "src/menhir/config/graph_backend_config.py",
@@ -44,7 +43,8 @@
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
     "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
-    "src/menhir/infrastructure/falkor_backend/consolidation.py"
+    "src/menhir/infrastructure/falkor_backend/consolidation.py",
+    "src/menhir/infrastructure/personal_memory_queries.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/falkor_backend/__init__.py#FalkorBackend",

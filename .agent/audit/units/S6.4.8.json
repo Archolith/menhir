@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.4.8",
   "title": "Reconciliation gate, preflight, startup recovery, operator tooling",
-  "responsibility": "Reconciliation gate lease and heartbeat, live-saga preflight blockers and warnings, startup backlog recovery and admission gating, and operator resolve/list/show/clear_review for stranded PREPARED and NEEDS_REVIEW rows. Owns src/menhir/services/saga_reconcile_gate.py, src/menhir/services/saga_preflight.py, src/menhir/services/saga_operator.py and src/menhir/core/runtime_saga.py; watches src/menhir/cli/saga_ops.py but never owns it. It also owns src/menhir/services/legacy_unmerge_coordinator.py.",
+  "responsibility": "Reconciliation gate lease and heartbeat, live-saga preflight blockers and warnings, startup backlog recovery and admission gating, and operator resolve/list/show/clear_review for stranded PREPARED and NEEDS_REVIEW rows. Owns src/menhir/services/saga_reconcile_gate.py, src/menhir/services/saga_preflight.py, src/menhir/services/saga_operator.py and src/menhir/core/runtime_saga.py; watches src/menhir/cli/saga_ops.py but never owns it. Until an entity-merge unit exists it also owns the merge, unmerge and legacy-unmerge saga coordinators (src/menhir/services/merge_coordinator.py, unmerge_coordinator.py and legacy_unmerge_coordinator.py).",
   "parent": "S6.4",
   "risk": "high",
   "owns": [

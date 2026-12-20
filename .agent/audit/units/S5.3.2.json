@@ -9,8 +9,7 @@
     "src/menhir/infrastructure/tool_event_repository.py",
     "src/menhir/api/routes_tool_events.py",
     "src/menhir/api/routes_support_tool_events.py",
-    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",
-    "src/menhir/infrastructure/neo4j_backend/entity_reads.py"
+    "src/menhir/infrastructure/memory_graph_adapter_tool_events.py"
   ],
   "watches": [
     "src/menhir/api/routes.py",
@@ -26,7 +25,8 @@
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/domain/namespace.py",
     "src/menhir/services/recall_pipeline_run.py",
-    "src/menhir/clock.py"
+    "src/menhir/clock.py",
+    "src/menhir/infrastructure/neo4j_backend/entity_reads.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/tool_event_repository.py#ToolEventRepository",

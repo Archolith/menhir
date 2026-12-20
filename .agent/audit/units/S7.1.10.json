@@ -8,6 +8,7 @@
   "owns": [
     "src/menhir/infrastructure/falkor_backend/clock.py",
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/falkor_backend/misc.py",
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/queries.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"

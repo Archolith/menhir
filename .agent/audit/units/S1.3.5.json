@@ -11,6 +11,7 @@
     "src/menhir/infrastructure/memory_queries.py",
     "src/menhir/infrastructure/memory_queries_core.py",
     "src/menhir/infrastructure/memory_queries_derived.py",
+    "src/menhir/infrastructure/memory_queries_overview.py",
     "src/menhir/infrastructure/memory_queries_rederive.py",
     "src/menhir/infrastructure/neo4j_backend/pending_reads.py",
     "src/menhir/services/derived_rederive.py"

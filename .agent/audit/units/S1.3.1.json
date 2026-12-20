@@ -16,7 +16,8 @@
     "src/menhir/mcp/tools/ingest/close_memory.py",
     "src/menhir/services/auto_mutation_policy.py",
     "src/menhir/services/lifecycle_decay.py",
-    "src/menhir/services/lifecycle_models.py"
+    "src/menhir/services/lifecycle_models.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "watches": [
     "src/menhir/domain/models.py",
