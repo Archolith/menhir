@@ -16,7 +16,8 @@
     "src/menhir/domain/retrieval_trace_models.py",
     "src/menhir/infrastructure/telemetry/event_store_lab_runs.py",
     "src/menhir/explorer/explorer_app_router.py",
-    "src/menhir/privacy.py"
+    "src/menhir/privacy.py",
+    "src/menhir/domain/retrieval_tuning.py"
   ],
   "entry_points": [
     "src/menhir/explorer/recall_lab.py#run_recall_lab",

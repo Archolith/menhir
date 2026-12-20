@@ -30,7 +30,8 @@
     "src/menhir/infrastructure/graph_telemetry.py",
     "src/menhir/api/routes_support.py",
     "src/menhir/api/route_tools.py",
-    "src/menhir/mcp/tools/__init__.py"
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/__init__.py"
   ],
   "entry_points": [
     "src/menhir/explorer/app.py#create_app",

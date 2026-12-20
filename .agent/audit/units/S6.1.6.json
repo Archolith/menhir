@@ -17,7 +17,12 @@
     "src/menhir/api/mcp_remote.py",
     "src/menhir/api/routes.py",
     "src/menhir/core/runtime_init.py",
-    "src/menhir/core/request_context.py"
+    "src/menhir/core/request_context.py",
+    "src/menhir/__init__.py",
+    "src/menhir/api/__init__.py",
+    "src/menhir/config/__init__.py",
+    "src/menhir/infrastructure/logging_config.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "entry_points": [
     "src/menhir/api/server.py#create_app",

@@ -21,7 +21,8 @@
     "src/menhir/services/scalar_state_service_core.py",
     "src/menhir/services/scalar_state_service_rebuild.py",
     "src/menhir/services/scalar_state_service_reconcile.py",
-    "src/menhir/services/scalar_state_service_repair.py"
+    "src/menhir/services/scalar_state_service_repair.py",
+    "src/menhir/services/seam_types.py"
   ],
   "entry_points": [
     "src/menhir/domain/scalar_state_fold.py#fold_assertions",

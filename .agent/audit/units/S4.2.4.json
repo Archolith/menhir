@@ -25,7 +25,8 @@
     "src/menhir/mcp/tools/conflict/list_conflicts.py",
     "src/menhir/core/backend_client_ops_conflicts.py",
     "src/menhir/core/backend_runtime_admin_ops.py",
-    "src/menhir/mcp/tools/ops/get_memory_stats.py"
+    "src/menhir/mcp/tools/ops/get_memory_stats.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py#ConflictBridgesMixin",

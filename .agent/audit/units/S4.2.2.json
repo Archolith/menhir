@@ -21,7 +21,8 @@
     "src/menhir/services/correlation_service.py",
     "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/infrastructure/memory_queries_overview.py",
-    "src/menhir/mcp/tools/ops/get_memory_stats.py"
+    "src/menhir/mcp/tools/ops/get_memory_stats.py",
+    "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/consolidation_queries_conflict_status.py#ConflictStatusMixin",

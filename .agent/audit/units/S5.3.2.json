@@ -25,7 +25,8 @@
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/domain/namespace.py",
-    "src/menhir/services/recall_pipeline_run.py"
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/clock.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/tool_event_repository.py#ToolEventRepository",

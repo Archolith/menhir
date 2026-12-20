@@ -20,8 +20,11 @@
     "src/menhir/infrastructure/graph_repository_contracts.py"
   ],
   "watches": [
+    "src/menhir/config/graph_backend_config.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/graph_tx_types.py",
+    "src/menhir/infrastructure/memory_queries.py",
     "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
   ],
   "entry_points": [

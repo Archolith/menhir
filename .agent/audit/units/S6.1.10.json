@@ -20,7 +20,9 @@
     "src/menhir/mcp/contracts.py",
     "src/menhir/mcp/formatters.py",
     "src/menhir/api/mcp_remote.py",
-    "src/menhir/core/runtime.py"
+    "src/menhir/core/runtime.py",
+    "src/menhir/core/__init__.py",
+    "src/menhir/mcp/tools/ops/get_episode_trace.py"
   ],
   "entry_points": [
     "src/menhir/mcp/server.py#apply_loopback_profile",

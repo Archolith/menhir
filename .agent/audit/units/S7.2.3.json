@@ -18,7 +18,8 @@
     "src/menhir/infrastructure/graphiti_edge_invalidation.py",
     "src/menhir/infrastructure/graphiti_client_breakers.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py",
-    "src/menhir/infrastructure/graphiti_client_search.py"
+    "src/menhir/infrastructure/graphiti_client_search.py",
+    "src/menhir/infrastructure/embedding_dimensions.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/graphiti_client.py#GraphitiClient",

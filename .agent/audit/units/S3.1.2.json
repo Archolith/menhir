@@ -22,7 +22,9 @@
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_support_frontier.py",
-    "src/menhir/services/scoring_service.py"
+    "src/menhir/services/scoring_service.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/base/graph_reads.py"
   ],
   "entry_points": [
     "src/menhir/domain/facet_candidate_source.py#FacetCandidateSource.contribute",

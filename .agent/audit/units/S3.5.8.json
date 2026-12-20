@@ -15,7 +15,8 @@
     "src/menhir/services/beacon_publication.py",
     "src/menhir/infrastructure/project_scanner_core.py",
     "src/menhir/infrastructure/graph_backend.py",
-    "src/menhir/cli/__init__.py"
+    "src/menhir/cli/__init__.py",
+    "src/menhir/infrastructure/logging_config.py"
   ],
   "entry_points": [
     "src/menhir/services/beacon_generation.py#generate_beacon",

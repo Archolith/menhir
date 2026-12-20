@@ -15,6 +15,7 @@
     "src/menhir/services/derived_rederive.py"
   ],
   "watches": [
+    "src/menhir/domain/structural_memory.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",

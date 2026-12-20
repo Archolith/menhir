@@ -21,7 +21,8 @@
     "src/menhir/infrastructure/memory_queries_episode_search.py",
     "src/menhir/services/recall_pipeline.py",
     "src/menhir/services/recall_pipeline_history.py",
-    "src/menhir/domain/namespace.py"
+    "src/menhir/domain/namespace.py",
+    "src/menhir/infrastructure/base/graph_reads.py"
   ],
   "entry_points": [
     "src/menhir/services/timeline_service.py#run_recall_timeline",

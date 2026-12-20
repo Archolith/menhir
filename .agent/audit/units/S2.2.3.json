@@ -14,6 +14,8 @@
     "src/menhir/services/typed_scalar_persistence.py"
   ],
   "watches": [
+    "src/menhir/clock.py",
+    "src/menhir/domain/exact_json.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
     "src/menhir/services/counting_consolidation_rebuild.py",

@@ -21,7 +21,11 @@
   "watches": [
     "src/menhir/infrastructure/episode_lifecycle_ready.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/graphiti_observation_store.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
     "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/embedding_identity.py",
     "src/menhir/services/ingest_queue.py",
     "src/menhir/services/ingest_worker.py"
   ],

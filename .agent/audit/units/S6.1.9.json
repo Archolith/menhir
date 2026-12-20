@@ -30,7 +30,8 @@
     "src/menhir/mcp/telemetry/tracker.py",
     "src/menhir/mcp/server.py",
     "src/menhir/api/mcp_remote.py",
-    "src/menhir/tiers.py"
+    "src/menhir/tiers.py",
+    "src/menhir/mcp/tools/ingest/close_memory.py"
   ],
   "entry_points": [
     "src/menhir/mcp/contracts_tool.py#BaseTool",

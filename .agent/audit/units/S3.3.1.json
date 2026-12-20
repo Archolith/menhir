@@ -19,7 +19,8 @@
     "src/menhir/domain/warden.py",
     "src/menhir/services/rerank_oracle.py",
     "src/menhir/infrastructure/openai_rate_limit.py",
-    "src/menhir/domain/facets.py"
+    "src/menhir/domain/facets.py",
+    "src/menhir/domain/query_privacy.py"
   ],
   "entry_points": [
     "src/menhir/domain/oracles.py#CandidateMemory",

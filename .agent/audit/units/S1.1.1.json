@@ -28,8 +28,10 @@
     "src/menhir/domain/secret_scrub.py",
     "src/menhir/domain/truth/admission_gate.py",
     "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/logging_config.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
-    "src/menhir/infrastructure/temporal_repository.py"
+    "src/menhir/infrastructure/temporal_repository.py",
+    "src/menhir/mcp/service_access.py"
   ],
   "entry_points": [
     "src/menhir/services/ingest_intake.py#IngestIntakeMixin.queue_episode_for_enrichment",

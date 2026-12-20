@@ -15,7 +15,8 @@
     "src/menhir/infrastructure/model_profiles.py",
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/infrastructure/graphiti_extraction_policy.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/graphiti_llm_adapter.py#MenhirOpenAIGenericClient",

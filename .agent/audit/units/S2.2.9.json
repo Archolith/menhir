@@ -34,6 +34,7 @@
     "src/menhir/extensions.py",
     "src/menhir/infrastructure/falkor_backend/factories.py",
     "src/menhir/infrastructure/graph_backend.py",
+    "src/menhir/infrastructure/logging_config.py",
     "src/menhir/infrastructure/neo4j_backend/projections.py"
   ],
   "entry_points": [

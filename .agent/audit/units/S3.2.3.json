@@ -16,7 +16,9 @@
     "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
     "src/menhir/domain/namespace.py",
-    "src/menhir/services/recall_policies.py"
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/domain/query_privacy.py",
+    "src/menhir/services/recall_support_core.py"
   ],
   "entry_points": [
     "src/menhir/services/recall_support_adjacency.py#RecallAdjacencyMixin._compute_adjacency",
