@@ -16,7 +16,7 @@ Catalog 3: ``delete_memories`` and ``list_namespace_memories`` added to curate (
 Catalog 4: ``list_candidates`` and ``review_candidate`` added to curate (#431).
 Catalog 5: ``host_repository`` and ``unhost_repository`` added to curate,
 ``list_hosted_repositories`` added to core (P3a hosted-repository registry).
-Catalog 6: ``get_entity_profile`` added to core (entity registry E2d).
+Catalog 6: ``get_entity_profile`` and ``list_entities`` added to core (entity registry E2d).
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "recall_history": (CORE, 1),
     "recall_timeline": (CORE, 1),
     "get_entity_profile": (CORE, 6),
+    "list_entities": (CORE, 6),
     "read_flagged_memories": (CORE, 1),
     "build_context": (CORE, 1),
     "get_client_context": (CORE, 2),

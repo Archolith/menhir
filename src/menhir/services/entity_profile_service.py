@@ -13,11 +13,15 @@ them, and scrubs every text field.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import dataclasses
+import json
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
+from menhir.domain.entity_kinds import KIND_LABELS
 from menhir.domain.entity_profile import (
     MAX_FACTS,
     MAX_SURFACES,
@@ -255,3 +259,78 @@ async def run_entity_profile(
         changes_mode=changes,
     )
     return _scrub(profile)
+
+
+_LIST_LIMIT_MAX = 200
+_LIST_LIMIT_MIN = 1
+
+
+def _encode_list_cursor(uuid: str) -> str:
+    """Encode a page's last row uuid as an opaque, caller-safe token."""
+    payload = {"u": str(uuid)}
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def _decode_list_cursor(token: str) -> str:
+    """Decode an opaque list cursor to the anchor uuid, raising ``ValueError`` on anything malformed."""
+    if not token or not isinstance(token, str):
+        raise ValueError("cursor must be a non-empty token")
+    try:
+        raw = base64.urlsafe_b64decode(token.encode("ascii"))
+        payload = json.loads(raw.decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("cursor is not a valid entity-list cursor") from exc
+    if not isinstance(payload, dict) or set(payload) != {"u"}:
+        raise ValueError("cursor is not a valid entity-list cursor")
+    uuid = payload["u"]
+    if not isinstance(uuid, str) or not uuid:
+        raise ValueError("cursor is not a valid entity-list cursor")
+    return uuid
+
+
+def _scrub_entity_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Scrub every text field of one listed entity, keyed by its own field name."""
+    return {key: _scrub(value, key) for key, value in row.items()}
+
+
+async def run_list_entities(
+    adapter: Any,
+    *,
+    namespace: str,
+    kind: str | None = None,
+    limit: int = 50,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    """List the ordinary entities in one namespace, optionally of one kind, in name order.
+
+    Returns ``{"entities": [...], "next_cursor": str | None}``. ``next_cursor`` is ``None`` on the
+    last page; the read fetches ``limit + 1`` rows to detect whether more remain. Raises
+    ``ValueError`` for a ``limit`` outside 1..200, a ``kind`` that is not a known entity kind, a
+    malformed ``cursor``, or a ``cursor`` whose anchor row no longer exists. Every text field is
+    scrubbed the same way ``run_entity_profile`` scrubs.
+    """
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        raise ValueError("limit must be an integer")
+    if not _LIST_LIMIT_MIN <= limit <= _LIST_LIMIT_MAX:
+        raise ValueError(f"limit must be between {_LIST_LIMIT_MIN} and {_LIST_LIMIT_MAX}")
+    if kind is not None and kind not in KIND_LABELS:
+        raise ValueError(f"kind must be one of {sorted(KIND_LABELS)}, got {kind!r}")
+    after = _decode_list_cursor(cursor) if cursor is not None else None
+
+    rows = list(await asyncio.to_thread(
+        adapter.list_profile_entities,
+        namespace=namespace,
+        kind=kind,
+        limit=limit + 1,
+        after=after,
+    ))
+    # A vanished anchor makes the keyset query's anchor read match no row, which the adapter turns
+    # into ``ListCursorExpired`` (a ``ValueError``); no separate existence read is needed here.
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = None
+    if has_more and page:
+        last = page[-1]
+        next_cursor = _encode_list_cursor(str(last.get("uuid") or ""))
+    return {"entities": [_scrub_entity_row(row) for row in page], "next_cursor": next_cursor}

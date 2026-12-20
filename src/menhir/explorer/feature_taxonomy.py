@@ -28,6 +28,7 @@ PARENTS: dict[str, list[str]] = {
         "recall_history",
         "recall_timeline",
         "get_entity_profile",
+        "list_entities",
         "get_scalar_view_items",
         "recall_context_memories",
         "read_flagged_memories",

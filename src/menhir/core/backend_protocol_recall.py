@@ -91,6 +91,18 @@ class RecallBackend(Protocol):
         current item replaced. Returns EntityProfile-shaped dict."""
         ...
 
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """The ordinary entities in one namespace, optionally of one kind, in name
+        order. Returns ``{"entities": [...], "next_cursor": str | None}``."""
+        ...
+
     async def build_context(
         self,
         query: str,

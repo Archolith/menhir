@@ -209,6 +209,9 @@ mcp:
   mcp.tool.get_entity_profile:
     owner: endpoints.md
     meaning: Computed profile of one entity and what each current item replaced
+  mcp.tool.list_entities:
+    owner: endpoints.md
+    meaning: Read-only listing of the ordinary entities in one namespace, in name order
   mcp.tool.get_scalar_view_items:
     owner: endpoints.md
     meaning: Drill into a scalar View and page the items it was built from

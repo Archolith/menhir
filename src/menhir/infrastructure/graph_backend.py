@@ -483,6 +483,11 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
 
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.list_profile_entities")
+
     def fetch_profile_facts(
         self, *, node_uuids: list[str], namespace: str, limit: int
     ) -> list[dict[str, object]]:

@@ -159,6 +159,19 @@ class BackendRecallMixin:
             {"subject": subject, "namespace": namespace, "changes": changes},
         )
 
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "list_entities",
+            {"namespace": namespace, "kind": kind, "limit": int(limit), "cursor": cursor},
+        )
+
     async def view_entropy(
         self,
         *,

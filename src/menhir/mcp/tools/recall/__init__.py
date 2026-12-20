@@ -9,5 +9,6 @@ from .recall_context_memories import RecallContextMemoriesTool
 from .recall_history import RecallHistoryTool
 from .recall_memories import RecallMemoriesTool
 from .recall_timeline import RecallTimelineTool
+from .list_entities import ListEntitiesTool
 
-RECALL_TOOLS = [RecallMemoriesTool, RecallHistoryTool, RecallTimelineTool, GetEntityProfileTool, RecallContextMemoriesTool, ReadFlaggedMemoriesTool, BuildContextTool, QueryStructureTool, GetScalarViewItemsTool]
+RECALL_TOOLS = [RecallMemoriesTool, RecallHistoryTool, RecallTimelineTool, GetEntityProfileTool, ListEntitiesTool, RecallContextMemoriesTool, ReadFlaggedMemoriesTool, BuildContextTool, QueryStructureTool, GetScalarViewItemsTool]

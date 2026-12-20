@@ -138,3 +138,77 @@ def test_count_current_assertions_query_is_tenant_scoped_and_read_only():
     assert "NOT coalesce(a.superseded, false)" in query
     _assert_read_only(neo)
     _assert_tenant_params(neo)
+
+
+@pytest.mark.unit
+def test_list_profile_entities_query_is_tenant_scoped_read_only_and_ordered():
+    neo = _FakeNeo4j()
+    repo = MemoryQueryRepository(neo)
+    assert repo.list_profile_entities(namespace="ns1", kind="Person", limit=10) == []
+    query, params = neo.calls[-1]
+    assert "MATCH (n:Entity)" in query
+    assert "n.entity_kind = $entity_kind" in query and params["entity_kind"] == "Person"
+    # The page query is the plain eligibility shape FalkorDB accepts: no WITH, no OPTIONAL MATCH;
+    # the sort key is projected and ORDER BY uses only the returned aliases.
+    assert "toLower(coalesce(n.name, '')) AS sort_name" in query
+    assert "ORDER BY sort_name, uuid" in query
+    assert "LIMIT $limit" in query and params["limit"] == 10
+    # No clause-level WITH / OPTIONAL MATCH after the eligibility filter (FalkorDB cannot resolve
+    # the visibility predicate once either follows it); "STARTS WITH" in the predicate is not one.
+    assert "\nWITH " not in query
+    assert "OPTIONAL MATCH" not in query
+    _assert_read_only(neo)
+    _assert_tenant_params(neo)
+
+
+@pytest.mark.unit
+def test_list_profile_entities_counts_query_is_a_second_mention_read():
+    """A non-empty page triggers a separate mention-count read shaped like the totals query."""
+    neo = _FakeNeo4j(rows=[{"uuid": "e1", "name": "Ann", "entity_kind": "Person", "is_self": False}])
+    repo = MemoryQueryRepository(neo)
+    repo.list_profile_entities(namespace="ns1", limit=10)
+    page_query, _page_params = neo.calls[0]
+    counts_query, counts_params = neo.calls[1]
+    assert "MATCH (n:Entity)" in page_query and "count(DISTINCT" not in page_query
+    assert "MATCH (e:Episodic)-[:MENTIONS]->(n:Entity)" in counts_query
+    assert "n.uuid IN $uuids" in counts_query
+    assert "count(DISTINCT e) AS mention_count" in counts_query
+    assert "toString(max(e.valid_at)) AS last_seen" in counts_query
+    assert counts_params["uuids"] == ["e1"]
+    _assert_read_only(neo)
+    _assert_tenant_params(neo)
+
+
+@pytest.mark.unit
+def test_list_profile_entities_keyset_cursor_carries_only_the_uuid():
+    neo = _FakeNeo4j(
+        rows=[{"uuid": "u1", "name": "Ann", "sort_name": "ann"}]
+    )
+    repo = MemoryQueryRepository(neo)
+    repo.list_profile_entities(namespace="ns1", after="u1", limit=5)
+    # The anchor is resolved to its own sort key by a separate simple query; the name is never a
+    # parameter (it is resolved to a sort key in Cypher, from the same expression used for n).
+    anchor_query, params = neo.calls[0]
+    assert params["after_uuid"] == "u1"
+    assert "after_name" not in params
+    assert "MATCH (a:Entity {uuid: $after_uuid})" in anchor_query
+    assert "toLower(coalesce(a.name, '')) AS sort_name" in anchor_query
+    # The page query keysets on the bound anchor sort key.
+    page_query, page_params = neo.calls[1]
+    assert page_params["anchor_sort"] == "ann"
+    assert "n.uuid > $after_uuid" in page_query
+    assert "toLower(coalesce(n.name, '')) > $anchor_sort" in page_query
+    _assert_read_only(neo)
+    _assert_tenant_params(neo)
+
+
+@pytest.mark.unit
+def test_list_profile_entities_raises_when_the_anchor_is_gone():
+    from menhir.infrastructure.memory_queries_provenance import ListCursorExpired
+
+    neo = _FakeNeo4j()
+    repo = MemoryQueryRepository(neo)
+    with pytest.raises(ListCursorExpired, match="cursor expired"):
+        repo.list_profile_entities(namespace="ns1", after="u1", limit=5)
+    # Only the anchor query ran; the page query is never issued.
+    assert len(neo.calls) == 1

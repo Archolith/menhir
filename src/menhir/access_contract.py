@@ -61,6 +61,7 @@ AGENT_ALLOWED_TOOLS = frozenset(
         "recall_memories",
         "recall_timeline",
         "get_entity_profile",
+        "list_entities",
     }
 )
 OPERATOR_REQUIRED_TOOLS = frozenset(

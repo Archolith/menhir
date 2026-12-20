@@ -44,6 +44,17 @@ _PROFILE_FACT_LIVE_EXPR = (
 _PROFILE_FACT_ORDER = (
     f"{_PROFILE_FACT_LIVE_EXPR}, r.created_at IS NULL, r.created_at DESC, r.uuid"
 )
+#: Raised when a listing cursor's anchor row no longer exists (erased between pages). A ``ValueError`` so routes and MCP tools already map it to a client error.
+_LIST_CURSOR_EXPIRED_MESSAGE = "cursor expired; list again from the start"
+
+
+class ListCursorExpired(ValueError):
+    """The listing cursor's anchor entity is gone; the caller must list again from the start."""
+
+    def __init__(self, message: str = _LIST_CURSOR_EXPIRED_MESSAGE) -> None:
+        super().__init__(message)
+
+
 _PROFILE_FACT_FIELDS = (
     "r.uuid AS uuid",
     "r.fact AS fact",
@@ -169,6 +180,123 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         row = dict(rows[0])
         row["merged_from"] = [str(value) for value in row.get("merged_from") or []]
         return row
+
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List ordinary entities in ``namespace``, optionally of one ``kind``, in name order.
+
+        ``after`` is the uuid of the last row of the previous page. When the anchor row no longer
+        exists (erased between pages) this raises ``ListCursorExpired``.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).list_profile_entities(
+            namespace=namespace, kind=kind, limit=limit, after=after
+        )
+
+    def _list_profile_entities_impl(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        native = self._dialect.native
+        base_where = (
+            f"{non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        )
+        params: dict[str, Any] = {"limit": max(1, int(limit)), **tenant_scope_params(namespace)}
+        if kind is not None:
+            base_where = f"{base_where} AND n.entity_kind = $entity_kind"
+            params["entity_kind"] = kind
+        if native:
+            eligibility = (
+                f"{base_where} "
+                "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
+            )
+            # FalkorDB cannot use the retired check (a pattern comprehension) inside WHERE:
+            # project it first, as _fetch_profile_entity_impl does.
+            active_filter = (
+                f"\nWITH n, NOT {memory_retired_cypher('n', native=True)} AS _n_active"
+                "\nWHERE _n_active"
+            )
+        else:
+            active_filter = ""
+            eligibility = (
+                f"{base_where} AND "
+                f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
+            )
+        # The cursor carries only the previous page's last uuid; the anchor row is resolved to its
+        # own sort key in a separate query (the same expression applied to ``n``), so the cursor
+        # never has to carry the name (names are scrubbed text). A vanished anchor makes the anchor
+        # query match no row, which raises ``ListCursorExpired`` here.
+        # Mention counts come from a separate query shaped like the totals query in
+        # ``_fetch_profile_mentions_impl``.
+        if after is not None:
+            params["after_uuid"] = after
+            anchor_query = (
+                "MATCH (a:Entity {uuid: $after_uuid})\n"
+                f"WHERE {tenant_scope_cypher('a')}\n"
+                "RETURN toLower(coalesce(a.name, '')) AS sort_name"
+            )
+            anchor_rows = self.neo4j.execute(anchor_query, params=params)
+            if not anchor_rows:
+                raise ListCursorExpired()
+            params["anchor_sort"] = anchor_rows[0].get("sort_name") or ""
+        cursor_clause = ""
+        if after is not None:
+            cursor_clause = (
+                "\n  AND (toLower(coalesce(n.name, '')) > $anchor_sort "
+                "OR (toLower(coalesce(n.name, '')) = $anchor_sort AND n.uuid > $after_uuid))"
+            )
+        page_query = (
+            "MATCH (n:Entity)\n"
+            f"WHERE {eligibility}{cursor_clause}{active_filter}\n"
+            "RETURN n.uuid AS uuid, n.name AS name, n.entity_kind AS entity_kind, "
+            "coalesce(n.is_self, false) AS is_self, "
+            "toLower(coalesce(n.name, '')) AS sort_name\n"
+            "ORDER BY sort_name, uuid\n"
+            "LIMIT $limit"
+        )
+        page_rows = self.neo4j.execute(page_query, params=params)
+        rows = [
+            {
+                "uuid": str(row.get("uuid") or ""),
+                "name": str(row.get("name") or ""),
+                "entity_kind": row.get("entity_kind"),
+                "is_self": bool(row.get("is_self")),
+                "mention_count": 0,
+                "last_seen": None,
+            }
+            for row in page_rows
+        ]
+        if not rows:
+            return rows
+        # Retired episodes are excluded with the shared helper, exactly as fetch_profile_mentions
+        # does, so an entity's count and last_seen only reflect episodes it is currently visible in.
+        retired_e = memory_retired_cypher(
+            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        )
+        counts_query = (Cypher()
+            .match("(e:Episodic)-[:MENTIONS]->(n:Entity)")
+            .where(
+                f"n.uuid IN $uuids AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
+            )
+            .return_fields((
+                "n.uuid AS uuid",
+                "count(DISTINCT e) AS mention_count",
+                "toString(max(e.valid_at)) AS last_seen",
+            ))
+            .build())
+        counts_rows = self.neo4j.execute(
+            counts_query, params={**params, "uuids": [row["uuid"] for row in rows]}
+        )
+        counts_by_uuid = {str(count.get("uuid")): count for count in counts_rows}
+        for row in rows:
+            count = counts_by_uuid.get(row["uuid"])
+            if count is not None:
+                row["mention_count"] = int(count.get("mention_count") or 0)
+                row["last_seen"] = count.get("last_seen")
+        return rows
 
     def fetch_profile_facts(
         self, *, node_uuids: list[str], namespace: str, limit: int

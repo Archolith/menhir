@@ -28,7 +28,7 @@ from menhir.api.routes_support_core import (
     logger, _TIER_RANK, _require_tier, _try_record_destructive_op_rest, _get_runtime_context, _require_runtime_context, _capability_payload, _provider_auth_failure_text, _provider_quota_exhausted_text, _service_payload, _get_backend, _resolve_caller_session, _caller_header, _resolve_namespace,
 )
 from menhir.api.routes_support_recall import (
-    EntityProfileRequest, EntityProfileResponse, RecallRequest, RecallTemporalFact, RecallMemory, ScalarAuthorityContributorResponse, NewerApproximateValueResponse, ScalarAuthorityVerdictResponse, SourceMemoryResponse, RecallResponse, RecallHistoryRequest, RecallHistoryResponse, RecallTimelineFactResponse, RecallTimelineEntryResponse, RecallTimelineHistoryEntryResponse, RecallTimelineHistoryResponse, RecallTimelineRequest, RecallTimelineResponse,
+    EntityProfileRequest, EntityProfileResponse, ListEntitiesRequest, ListEntitiesResponse, RecallRequest, RecallTemporalFact, RecallMemory, ScalarAuthorityContributorResponse, NewerApproximateValueResponse, ScalarAuthorityVerdictResponse, SourceMemoryResponse, RecallResponse, RecallHistoryRequest, RecallHistoryResponse, RecallTimelineFactResponse, RecallTimelineEntryResponse, RecallTimelineHistoryEntryResponse, RecallTimelineHistoryResponse, RecallTimelineRequest, RecallTimelineResponse,
 )
 from menhir.api.routes_support_context import (
     BootstrapContextRequest, ContextRequest, ContextResponse, MemoryRequest, MemoryResponse, TurnEvidenceRequest, EpisodeAdmissionRequest, EpisodeAdmissionResponse, TurnEvidenceResponse,
@@ -60,6 +60,8 @@ __all__ = [
     '_resolve_namespace',
     'EntityProfileRequest',
     'EntityProfileResponse',
+    'ListEntitiesRequest',
+    'ListEntitiesResponse',
     'RecallRequest',
     'RecallTemporalFact',
     'RecallMemory',

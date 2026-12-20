@@ -53,6 +53,7 @@ EXPECTED_TOOL_NAMES = frozenset({
     "get_episode_trace",
     "get_scalar_view_items",
     "get_memory_stats",
+    "list_entities",
     "get_provenance",
     "get_beacon_evidence",
     "get_todo",

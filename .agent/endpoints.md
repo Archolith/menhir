@@ -633,6 +633,18 @@ Get what is currently known about one entity (a person, place, or thing): its cu
 - Dates: `since` / `changed_at` / `ended_at` are dates the change is stated to have happened; `since_said_at` / `said_at` / `ended_said_at` are only when it was mentioned (a date known only from when it was said is never shown as a change date). `state_incomplete` means the entity changed under the read — retry later.
 - REST: `POST /api/entities/profile`. Returns the profile as plain JSON (`uuid`, `name`, `kind`, `names[]`, `facts[]` with `replaces[]`, `past_facts[]`, `values[]`, `ended_values[]`, `disputed_facts[]`, `disputed_values[]`, `mention_count`, `first_seen`, `last_seen`, `state_incomplete`, `truncated[]`). A bad argument or an unknown or ambiguous subject is a client error.
 
+### `list_entities`
+Concept id: `mcp.tool.list_entities`
+
+List the ordinary entities Menhir knows about in one namespace, optionally of one kind, so a client can find who and what Menhir knows about and then call `get_entity_profile`. Read-only.
+- **`namespace`** (str, optional): Silo to scope this operation to, subject to the client's configured pin.
+- **`kind`** (str, optional): One `entity_kinds` kind (e.g. `Person`); omitted lists every kind, including untyped entities. A kind outside the known set is a client error.
+- **`limit`** (int, optional): Page size, 1..200 (default 50).
+- **`cursor`** (str, optional): Opaque token from a previous page's `next_cursor`; omitted starts at the first page. A malformed cursor is a client error.
+- Read-only: nothing is stored and no access is updated.
+- Returns JSON with `entities[]` (`uuid`, `name`, `entity_kind`, `is_self`, `mention_count`, `last_seen`) in case-insensitive name order (uuid breaking ties), and `next_cursor` (`null`/omitted on the last page). `mention_count` counts distinct visible episodes that mention the entity; `last_seen` is the latest such episode's `valid_at`. Retired, candidate and structural nodes are hidden.
+- REST: `POST /api/entities/list`.
+
 ### `get_scalar_view_items`
 Concept id: `mcp.tool.get_scalar_view_items`
 

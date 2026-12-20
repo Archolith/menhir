@@ -203,6 +203,27 @@ class RecallReadsMixin:
         )
         return _to_jsonable(asdict(result))
 
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        from menhir.services.entity_profile_service import run_list_entities
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity list unavailable: no graph adapter")
+        # Resolve the namespace exactly as get_entity_profile does, so an omitted or alias
+        # namespace means the same silo on both list and profile reads.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_list_entities(
+            adapter, namespace=namespace, kind=kind, limit=limit, cursor=cursor,
+        )
+        return _to_jsonable(result)
+
     async def view_entropy(
         self,
         *,

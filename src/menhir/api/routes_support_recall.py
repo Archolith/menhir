@@ -372,3 +372,24 @@ class EntityProfileResponse(BaseModel):
     last_seen: str | None = None
     state_incomplete: bool = False
     truncated: list[str] = Field(default_factory=list)
+
+
+class ListEntitiesRequest(BaseModel):
+    namespace: str | None = None
+    kind: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+    cursor: str | None = None
+
+
+class ListEntitiesEntityResponse(BaseModel):
+    uuid: str
+    name: str
+    entity_kind: str | None = None
+    is_self: bool = False
+    mention_count: int = 0
+    last_seen: str | None = None
+
+
+class ListEntitiesResponse(BaseModel):
+    entities: list[ListEntitiesEntityResponse] = Field(default_factory=list)
+    next_cursor: str | None = None

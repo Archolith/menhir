@@ -321,6 +321,14 @@ class MemoryQueryMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List ordinary entities in ``namespace``, optionally of one ``kind``, in name order."""
+        return self._memory_queries.list_profile_entities(
+            namespace=namespace, kind=kind, limit=limit, after=after
+        )
+
     def fetch_profile_facts(
         self, *, node_uuids: list[str], namespace: str, limit: int
     ) -> list[dict[str, object]]:

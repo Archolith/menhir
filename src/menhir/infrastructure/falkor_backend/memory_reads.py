@@ -108,6 +108,15 @@ class MemoryReadsMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._list_profile_entities_impl(
+            namespace=namespace, kind=kind, limit=limit, after=after
+        )
+
     def fetch_profile_facts(
         self, *, node_uuids: list[str], namespace: str, limit: int
     ) -> list[dict[str, object]]:

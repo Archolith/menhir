@@ -44,6 +44,8 @@ from .routes_support import (
     FlagResponse,
     HealthResponse,
     ListClientsResponse,
+    ListEntitiesRequest,
+    ListEntitiesResponse,
     MemoryRequest,
     MemoryResponse,
     EpisodeAdmissionRequest,
@@ -101,7 +103,7 @@ from .routes_support import (
 from menhir.api.routes_core import logger, router, _INTERNAL_BACKEND_PREFIX
 from menhir.api.routes_system import health, ready
 from menhir.api.routes_recall import (
-    _log_api_recall_query, get_entity_profile, recall, recall_history, recall_timeline, scalar_authority_contributors, scalar_view_items,
+    _log_api_recall_query, get_entity_profile, list_entities, recall, recall_history, recall_timeline, scalar_authority_contributors, scalar_view_items,
 )
 from menhir.api.routes_bootstrap import bootstrap_flagged, bootstrap_context, context
 from menhir.api.routes_ingest import (
@@ -126,6 +128,7 @@ __all__ = [
     'recall_history',
     'recall_timeline',
     'get_entity_profile',
+    'list_entities',
     'scalar_authority_contributors',
     'scalar_view_items',
     'bootstrap_flagged',
@@ -194,6 +197,8 @@ __all__ = [
     'FlagResponse',
     'HealthResponse',
     'ListClientsResponse',
+    'ListEntitiesRequest',
+    'ListEntitiesResponse',
     'MemoryRequest',
     'MemoryResponse',
     'EpisodeAdmissionRequest',
