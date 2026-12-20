@@ -84,13 +84,15 @@ def test_open_graph_store_falkor_raises_actionable_error_when_runtime_missing(
         open_graph_store(settings)
 
 
+@pytest.mark.parametrize("explicit_path", [False, True])
 def test_runtime_preflight_routes_falkor_without_probing_neo4j(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, explicit_path: bool
 ) -> None:
-    db_file = tmp_path / "preflight.rdb"
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path))
+    db_file = tmp_path / ("preflight.rdb" if explicit_path else "menhir.rdb")
     settings = MemorySettings(
         graph_backend="falkor",
-        falkor_db_path=str(db_file),
+        falkor_db_path=str(db_file) if explicit_path else "",
         neo4j_uri="bolt://127.0.0.1:1",
     )
 
