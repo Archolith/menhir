@@ -28,6 +28,11 @@ import dotenv
 import dotenv.main
 
 
+def is_checkout(path: Path) -> bool:
+    """Return whether a candidate Menhir home has source checkout markers."""
+    return (path / "pyproject.toml").is_file() and (path / ".env.example").is_file()
+
+
 def resolve_env_file(*, local_dir: Path | None = Path("."), allow_relative_state: bool = True) -> Path | None:
     """Return the ``.env`` Menhir should read.
 
