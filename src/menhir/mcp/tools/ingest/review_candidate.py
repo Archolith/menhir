@@ -10,6 +10,11 @@ from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 
 _DECISIONS = ("approve", "reject")
+_PHASE_TEXT = {
+    "ingesting": "waiting for its evidence episode to be processed; it advances automatically",
+    "binding": "writing its facts",
+    "rejecting": "being rejected",
+}
 
 
 async def review_candidate(uuid: str, decision: str, namespace: str = "") -> str:
@@ -87,15 +92,21 @@ class ReviewCandidateTool(BaseTextTool):
 
         result = await backend.approve_candidate(uuid, **scope)
         if isinstance(result, dict) and result.get("status") == "unsupported":
-            raise McpToolRefusal(
-                str(result.get("reason") or "structured candidate approval is not available yet"),
-                code="unsupported",
-            )
+            reason = str(result.get("reason") or "structured candidate approval is not available yet")
+            if reason == "ingest_unavailable":
+                reason = (
+                    "enrichment is not available in this process, so a mention-form candidate "
+                    "cannot be approved here (ingest_unavailable)"
+                )
+            raise McpToolRefusal(reason, code="unsupported")
         if isinstance(result, dict) and result.get("status") == "approval_in_progress":
-            raise McpToolRefusal(
-                f"Candidate {uuid} is being approved by another caller; retry shortly.",
-                code="approval_in_progress",
+            phase = _PHASE_TEXT.get(str(result.get("phase") or ""))
+            detail = (
+                f"Candidate {uuid} is {phase}; retry shortly."
+                if phase
+                else f"Candidate {uuid} is being approved by another caller; retry shortly."
             )
+            raise McpToolRefusal(detail, code="approval_in_progress")
         if isinstance(result, dict) and result.get("status") == "failed":
             reason = str(result.get("reason") or "unknown error")
             raise McpToolRefusal(

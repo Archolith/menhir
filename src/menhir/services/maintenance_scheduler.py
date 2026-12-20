@@ -11,7 +11,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from uuid import uuid4
 
 from menhir.domain.projection_lifecycle import (
@@ -37,6 +37,7 @@ from menhir.services.scheduler_protocols import (
     SchedulerLifecycleService,
 )
 from menhir.services.scheduler_tasks import (
+    advance_candidate_approvals,
     derived_rederive,
     erasure_fence_orphans,
     erasure_twin_compensation,
@@ -78,6 +79,7 @@ __all__ = [
     '_RETAINED_INTERVAL_S',
     '_LeaseLostDuringJob',
     '_JobState',
+    'advance_candidate_approvals',
     'MaintenanceScheduler',
     '_ProjectionLane',
     'annotations',
@@ -232,6 +234,8 @@ class MaintenanceScheduler(
     projection_workers: tuple[ProjectionReconciler, ...] = field(default=(), repr=False)
     # One per published definition above version 1; its lane runs the retained-work pass.
     projection_retained: tuple[RetainedWorkResolver, ...] = field(default=(), repr=False)
+    # When set, the advance_candidate_approvals job resumes mention-form candidate approvals.
+    candidate_service: Any = None
     _task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
     _stop_event: asyncio.Event = field(default_factory=asyncio.Event, init=False, repr=False)
     # Set ONLY by _mark_lease_lost. Deliberately separate from _stop_event: an orderly stop
@@ -313,6 +317,8 @@ class MaintenanceScheduler(
         self._jobs["erasure_fence_orphans"] = _JobState(interval_s=300.0)
         # Rewrite or drop facts/entities an erasure flagged rederive_pending.
         self._jobs["derived_rederive"] = _JobState(interval_s=900.0)
+        if self.candidate_service is not None:
+            self._jobs["advance_candidate_approvals"] = _JobState(interval_s=60.0)
         if self.sidecar_compaction_interval_s > 0:
             self._jobs["sidecar_compaction"] = _JobState(interval_s=self.sidecar_compaction_interval_s)
         if len({worker.definition_id for worker in self.projection_workers}) != len(self.projection_workers):

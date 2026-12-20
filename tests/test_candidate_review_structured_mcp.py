@@ -176,7 +176,7 @@ async def test_list_leaves_a_plain_row_unmarked() -> None:
 @pytest.mark.unit
 def test_structured_candidate_capabilities_are_declared() -> None:
     assert _STRUCTURED_CANDIDATE_CAPABILITIES["structured_candidate_approval_entity"] is True
-    assert _STRUCTURED_CANDIDATE_CAPABILITIES["structured_candidate_approval"] is False
+    assert _STRUCTURED_CANDIDATE_CAPABILITIES["structured_candidate_approval"] is True
     assert _STRUCTURED_CANDIDATE_CAPABILITIES["structured_candidates"] is True
 
 

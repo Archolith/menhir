@@ -59,6 +59,7 @@ from menhir.services.scheduler_tasks_conflicts import (
 )
 from menhir.services.scheduler_tasks_counters import sync_experience_counters, sync_verifiers_job
 from menhir.services.scheduler_tasks_consolidate import _CallCounter, consolidate_personal_memory
+from menhir.services.scheduler_tasks_candidates import advance_candidate_approvals
 from menhir.services.scheduler_tasks_structure import refresh_structure_graphs
 from menhir.services.scheduler_tasks_telemetry import (
     _REAL_PROJECT_INDEX_PATH, _PROJECT_INDEX_PATH, _is_real_index_under_pytest, _write_project_index, prune_telemetry_tables, erasure_twin_compensation, erasure_fence_orphans, sidecar_compaction, derived_rederive, prune_telemetry_revisions,
@@ -81,6 +82,7 @@ __all__ = [
     'sync_verifiers_job',
     '_CallCounter',
     'consolidate_personal_memory',
+    'advance_candidate_approvals',
     'refresh_structure_graphs',
     '_REAL_PROJECT_INDEX_PATH',
     '_PROJECT_INDEX_PATH',
