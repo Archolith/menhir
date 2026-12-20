@@ -91,6 +91,47 @@ class BackendReadsMixin:
             read_epoch=read_epoch,
         )
 
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        from menhir.infrastructure.candidate_approval_repository import read_candidate_approval
+
+        return read_candidate_approval(self._store, uuid=uuid, namespace=namespace)
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        from menhir.infrastructure.candidate_approval_repository import claim_candidate_approval
+
+        return claim_candidate_approval(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            token=token,
+            tier=tier,
+            started_at=started_at,
+        )
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        from menhir.infrastructure.candidate_approval_repository import fail_candidate_approval
+
+        return fail_candidate_approval(
+            self._store, uuid=uuid, namespace=namespace, token=token, code=code
+        )
+
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
 

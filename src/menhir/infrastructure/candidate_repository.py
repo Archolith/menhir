@@ -404,6 +404,8 @@ class CandidateRepository:
                    OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed'])
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
+              AND (n.candidate_structured IS NULL
+                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed'])
             WITH n, n.uuid AS removed
             DETACH DELETE n
             RETURN count(removed) AS rejected

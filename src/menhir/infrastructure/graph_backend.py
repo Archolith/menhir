@@ -498,6 +498,31 @@ class GraphBackend(ABC):
         Provided natively by each backend (design ``design-e3-approval-saga.md`` Revision 2)."""
         raise GraphOperationNotImplemented(self.name, "write_approved_candidate")
 
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        raise GraphOperationNotImplemented(self.name, "read_candidate_approval")
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_approval")
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "fail_candidate_approval")
+
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3
     ) -> list[dict[str, Any]]:

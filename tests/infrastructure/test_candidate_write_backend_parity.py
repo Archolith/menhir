@@ -129,16 +129,20 @@ def _seed_candidate(
     namespace: str,
     approval_token: str,
     approval_state: str = "binding",
+    approval_subject_uuid: str | None = None,
+    approval_erasure_epoch: int = 0,
 ) -> None:
     store.execute(
         """
         CREATE (c:Entity {uuid:$c, name:'Apollo Service seats', test_tag:$t, namespace:$ns,
                           group_id:$ns, freshness:'ACTIVE', scope:'CANDIDATE',
-                          approval_state:$state, approval_token:$token})
+                          approval_state:$state, approval_token:$token,
+                          approval_subject_uuid:$subject, approval_erasure_epoch:$epoch})
         """,
         params={
             "c": candidate_uuid, "t": tag, "ns": namespace,
             "state": approval_state, "token": approval_token,
+            "subject": approval_subject_uuid, "epoch": approval_erasure_epoch,
         },
     )
 
@@ -287,11 +291,19 @@ def candidate_graph(store: Any) -> Iterator[dict[str, str]]:
         candidate_uuid=ids["candidate"],
         namespace=_NAMESPACE,
         approval_token=ids["token"],
+        approval_subject_uuid=ids["subject"],
+        approval_erasure_epoch=0,
     )
     store.execute(
         "MERGE (f:EvidenceNamespaceFence {namespace_key: $ns}) "
         "ON CREATE SET f.generation = 0, f.erasure_epoch = 0, f.erasing_ops = []",
         params={"ns": _NAMESPACE},
+    )
+    # The statement guard compares the stored claim epoch with read_epoch, and the shared
+    # 'default' fence keeps whatever epoch an earlier test left, so store the live one.
+    store.execute(
+        "MATCH (c:Entity {uuid: $c}) SET c.approval_erasure_epoch = $epoch",
+        params={"c": ids["candidate"], "epoch": read_copy_epoch(store, _NAMESPACE)},
     )
     yield ids
     _cleanup(store, tag)

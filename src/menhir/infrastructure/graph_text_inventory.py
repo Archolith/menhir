@@ -90,6 +90,10 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "_candidate_review_lock", "_artifact_supersede_lock", "_conflict_group_lock",
         "_merge_lock", "_correlation_lock", "_decay_compress_lock",
         "_decay_delete_lock", "_bridge_lock", "_conflict_resolve_lock",
+        # Candidate approval state machine (E3c-1): enum, uuids, epoch, tier enum, ISO instant,
+        # a short error code and an attempt count. No user text.
+        "approval_state", "approval_token", "approval_subject_uuid", "approval_erasure_epoch",
+        "approval_tier", "approval_started_at", "approval_error", "approval_attempts",
         # Conflict and supersession links (uuids and enums).
         "conflict_group_id", "conflict_status", "conflict_created_at", "conflict_confirmed_at",
         "conflict_pending_since",

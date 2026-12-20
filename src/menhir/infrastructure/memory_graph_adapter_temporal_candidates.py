@@ -136,3 +136,37 @@ class TemporalCandidateMixin:
             write=write,
             read_epoch=read_epoch,
         )
+
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        return self._backend.read_candidate_approval(uuid=uuid, namespace=namespace)
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        return self._backend.claim_candidate_approval(
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            token=token,
+            tier=tier,
+            started_at=started_at,
+        )
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        return self._backend.fail_candidate_approval(
+            uuid=uuid, namespace=namespace, token=token, code=code
+        )

@@ -294,6 +294,45 @@ def test_statement_guards_on_the_approval_token_and_binding_state(
     assert params["candidate_uuid"] == CANDIDATE_UUID
 
 
+def test_neo4j_statement_locks_the_candidate_then_rechecks_the_binding_under_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fails if Neo4j checks the binding state, token, subject and epoch without the lock."""
+    tx = _FakeTx(rows=[{"ids": ["a-1"]}])
+    _write(monkeypatch, tx)
+    query, params = tx.calls[0]
+    lock = query.index("SET c._candidate_review_lock = true")
+    recheck = query.index("c.approval_state = 'binding'")
+    assert lock < recheck
+    assert "c.approval_subject_uuid = $subject_uuid" in query
+    assert "c.approval_erasure_epoch = $read_epoch" in query
+    assert params["read_epoch"] == 3
+
+
+def test_falkor_statement_has_the_same_checks_without_the_lock() -> None:
+    """Fails if Falkor grafts the Neo4j lock or drops a binding check from the candidate WHERE."""
+    from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+
+    falkor = repo_module._candidate_guard(FALKOR)
+    assert "_candidate_review_lock" not in falkor
+    for check in (
+        "c.approval_state = 'binding'",
+        "c.approval_token = $approval_token",
+        "c.approval_subject_uuid = $subject_uuid",
+        "c.approval_erasure_epoch = $read_epoch",
+    ):
+        assert check in falkor
+        assert check in repo_module._candidate_guard(NEO4J)
+
+
+def test_statement_no_longer_sets_the_approval_subject(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if the write sets approval_subject_uuid again (the claim owns it)."""
+    tx = _FakeTx(rows=[{"ids": ["a-1"]}])
+    _write(monkeypatch, tx)
+    assert "SET c.approval_subject_uuid" not in tx.calls[0][0]
+    assert "c.approval_subject_uuid = $subject_uuid,\n" not in tx.calls[0][0]
+
+
 def test_statement_flips_the_candidate_to_done(monkeypatch: pytest.MonkeyPatch) -> None:
     tx = _FakeTx(rows=[{"ids": ["a-1"]}])
     _write(monkeypatch, tx)

@@ -74,6 +74,29 @@ def _marker_prefix(*, turn_id_param: str, dialect: CypherDialect, carry: str) ->
     )
 
 
+#: The binding compare-and-set the candidate must pass (spec-e3c1 step 2): state, token, and the
+#: subject and epoch the claim stored.
+_BINDING_CHECK = """c.approval_state = 'binding'
+  AND c.approval_token = $approval_token
+  AND c.approval_subject_uuid = $subject_uuid
+  AND c.approval_erasure_epoch = $read_epoch"""
+
+
+def _candidate_guard(dialect: CypherDialect) -> str:
+    """The binding re-check, dialect-correct.
+
+    Neo4j does not re-check a WHERE after waiting for a lock, so it takes the candidate lock first
+    (``_REVIEW_LOCK`` idiom) and re-checks scope and binding state under it. FalkorDB statements
+    are atomic on their own: the same checks go in the candidate WHERE.
+    """
+    if dialect.native:
+        return "\n  AND " + _BINDING_CHECK
+    return (
+        "\nSET c._candidate_review_lock = true\nREMOVE c._candidate_review_lock\nWITH c\n"
+        "WHERE c.scope = 'CANDIDATE'\n  AND " + _BINDING_CHECK
+    )
+
+
 def _row_params(write: CandidateWrite) -> list[dict[str, Any]]:
     """Per-row query parameters from the SHARED builder ``record_assertion`` uses.
 
@@ -117,12 +140,11 @@ def write_approved_candidate(
         if dialect.native else "row.name_embedding"
     )
     marker = _marker_prefix(turn_id_param="turn_id", dialect=dialect, carry="c, n")
+    candidate_guard = _candidate_guard(dialect)
     query = f"""
 MATCH (c:Entity {{uuid: $candidate_uuid}})
 WHERE c.scope = 'CANDIDATE'
-  AND c.approval_state = 'binding'
-  AND c.approval_token = $approval_token
-  AND {tenant_scope_cypher("c")}
+  AND {tenant_scope_cypher("c")}{candidate_guard}
 MATCH (n:Entity {{uuid: $subject_uuid}})
 WHERE {tenant_scope_cypher("n")}
   AND coalesce(n.scope, 'PERSISTENT') IN ['SESSION', 'PERSISTENT']
@@ -205,8 +227,7 @@ WITH c, collect(a.assertion_id) AS ids
 SET c.scope = 'PERSISTENT',
     c.freshness = 'ACTIVE',
     c.approval_state = 'done',
-    c.promoted_at = {now},
-    c.approval_subject_uuid = $subject_uuid
+    c.promoted_at = {now}
 RETURN ids AS ids
 """
     evidence_text = ensure_scrubbed(write.evidence_text)
@@ -214,6 +235,7 @@ RETURN ids AS ids
     params: dict[str, Any] = {
         "candidate_uuid": candidate_uuid,
         "approval_token": approval_token,
+        "read_epoch": read_epoch,
         "subject_uuid": subject_uuid,
         "turn_key": _namespace_scoped_key(write.turn_key, namespace),
         "namespace_key": normalize_namespace(namespace),
