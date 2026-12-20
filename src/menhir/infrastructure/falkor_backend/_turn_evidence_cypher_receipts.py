@@ -60,16 +60,19 @@ def read_snapshot_receipts_falkor(
             WHERE em.subject_uuid = n.uuid
             WITH namespace, n, count(em) AS em_cnt
             WHERE em_cnt = 0
-            OPTIONAL MATCH (g:Episodic {{uuid: n.resolved_episode_uuid, menhir_memory_uuid: n.uuid}})
-            WHERE {fence_key_cypher("g")} = namespace
+            OPTIONAL MATCH (g:Episodic)
+            WHERE g.uuid = n.resolved_episode_uuid AND g.menhir_memory_uuid = n.uuid
+              AND {fence_key_cypher("g")} = namespace
               AND g.erased_at IS NULL AND coalesce(g.processing_substage, '') <> 'deleted_by_user'
               AND g.ingest_graphiti_receipt_schema_version = $graphiti_receipt_schema_version
+            // Materialize the nullable twin key before the indexed marker lookup.
+            WITH namespace, n, g.uuid AS twin_uuid, g.ingest_graphiti_replay_outcome AS replay_outcome
             OPTIONAL MATCH (gem:ErasureMarker)
-            WHERE gem.subject_uuid = g.uuid
+            WHERE gem.subject_uuid = twin_uuid
             WITH namespace, n,
                  coalesce(size(n.content_embedding), 0) > 0 AS has_vector,
-                 collect(CASE WHEN g IS NOT NULL AND gem IS NULL
-                              THEN g.ingest_graphiti_replay_outcome ELSE null END) AS raw_caps
+                 collect(CASE WHEN twin_uuid IS NOT NULL AND gem IS NULL
+                              THEN replay_outcome ELSE null END) AS raw_caps
             WITH namespace, n, has_vector,
                  [c IN raw_caps WHERE c IS NOT NULL][..2] AS graphiti_captures
             RETURN namespace,
