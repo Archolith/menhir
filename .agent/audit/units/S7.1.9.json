@@ -29,9 +29,10 @@
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py#TimelineReplayMixin.carry_verbatim_replay"
   ],
   "tests": [
+    "tests/infrastructure/test_cf257_structure_write_fence.py",
+    "tests/infrastructure/test_falkor_schema.py",
+    "tests/infrastructure/test_falkor.py",
     "tests/test_s3_r3_read_contracts.py",
-    "tests/test_namespace_erase_predicate_callers.py",
-    "tests/test_structure_read_ordering.py",
     "tests/test_namespace_erase_subordinates.py"
   ],
   "invariants": [

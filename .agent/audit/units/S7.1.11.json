@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.1.11",
   "title": "Core graph types and package facades",
-  "responsibility": "The MemoryNode and Edge types and their enums, and the domain, infrastructure and services package facades with their lazy imports.",
+  "responsibility": "The MemoryNode and Edge types and their enums, and the domain, infrastructure and services package facades: the eager domain re-exports and the lazy infrastructure and services imports.",
   "parent": "S7.1",
   "risk": "medium",
   "owns": [

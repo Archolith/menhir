@@ -43,7 +43,7 @@
     },
     {
       "id": "I4",
-      "text": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py: FalkorEpisodeMaintenanceRepository.cleanup_orphan_episodes clamps the age floor to max(_ORPHAN_EPISODE_MIN_AGE_DAYS, min_age_days) (800), returns the read-only uuid count on a dry run (801-804), and journals the uuids captured from the mutation at INFO (808-816); _orphan_query applies the same clamp (823) and excludes episodes with entity edges or an :ErasureMarker (847-850)."
+      "text": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py: FalkorEpisodeMaintenanceRepository.cleanup_orphan_episodes clamps the age floor to max(_ORPHAN_EPISODE_MIN_AGE_DAYS, min_age_days) (800), returns the read-only uuid count on a dry run (801-804), and journals the uuids captured from the mutation at INFO (808-816); _orphan_query applies the same clamp (824) and excludes episodes with entity edges or an :ErasureMarker (847-850)."
     },
     {
       "id": "I5",

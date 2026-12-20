@@ -37,7 +37,7 @@
     },
     {
       "id": "I3",
-      "text": "src/menhir/services/recall_policies.py: _build_temporal_facts groups rows by node_uuid (233-237), orders them by content then created_at descending (243-244), caps each node at five facts (248-249), skips INVALID_BOUNDS/NOT_YET_KNOWN/NOT_YET_VALID roles (252-253) and maps the remaining roles to the temporal_role labels (258-264)."
+      "text": "src/menhir/services/recall_policies.py: _build_temporal_facts groups rows by node_uuid (233-237), orders them by content then created_at descending (243-244), caps each node at five facts (248-249), skips INVALID_BOUNDS/NOT_YET_KNOWN/NOT_YET_VALID roles (252-253), EXPIRED_WORLD under a world-only cutoff (254-255) and HISTORICAL unless include_invalidated is set (256-257), and maps the remaining roles to the temporal_role labels (258-264)."
     },
     {
       "id": "I4",
