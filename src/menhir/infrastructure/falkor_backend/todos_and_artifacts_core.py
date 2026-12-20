@@ -9,6 +9,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
+from menhir.domain.todo_location import TODO_LINK_RELATIONS
 from menhir.infrastructure.falkor import decode_instant
 from menhir.infrastructure.schema import ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS
 
@@ -21,12 +22,7 @@ RESOLUTION_RESOLVED = "resolved"
 RESOLUTION_UNRESOLVED = "unresolved"
 
 
-_TODO_LINK_RELATIONS: dict[str, str] = {
-    "addresses": "ADDRESSES_TODO",
-    "blocks": "BLOCKS_TODO",
-    "informs": "INFORMS_TODO",
-    "related": "RELATED_TO_TODO",
-}
+_TODO_LINK_RELATIONS = TODO_LINK_RELATIONS
 
 
 _TODO_LIFECYCLE_RELATIONS: dict[str, str] = {
@@ -38,6 +34,8 @@ _TODO_LIFECYCLE_RELATIONS: dict[str, str] = {
 _ALL_TODO_INBOUND_EDGES: list[str] = [
     *_TODO_LINK_RELATIONS.values(),
     *_TODO_LIFECYCLE_RELATIONS.values(),
+    # Older Falkor stores may contain these edges. Allow reads only.
+    "BLOCKS_TODO", "INFORMS_TODO", "RELATED_TO_TODO",
 ]
 
 

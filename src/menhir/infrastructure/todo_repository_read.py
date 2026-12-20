@@ -223,7 +223,7 @@ class TodoReadMixin:
         if linked_files:
             todo["linked_file_path"] = linked_files[0].get("structure_path")
             todo["linked_file_project"] = linked_files[0].get("structure_project")
-        todo["inbound_links"] = self.todo_inbound_links(uuid)
+        todo["inbound_links"] = self.todo_inbound_links(uuid, namespaces=namespaces)
         # Fetched separately for the same reason inbound links are: a third and fourth
         # collect over independent relationships would multiply intermediate rows.
         # Same silo filter the todo itself was matched under: a lineage uuid is still
