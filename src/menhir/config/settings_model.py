@@ -211,6 +211,12 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
     fact_ended_by_mode: str = "off"
 
+    # Subject relation binding (E2d part 3): off | on. Default off; with it on, a typed-scalar
+    # subject that is a relation said ("my brother") binds to the entity an episode called by that
+    # relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES),
+    # which is what stores the relation on the surface.
+    subject_relation_binding_mode: str = "off"
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.

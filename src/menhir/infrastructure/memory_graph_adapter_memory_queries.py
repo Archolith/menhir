@@ -321,6 +321,24 @@ class MemoryQueryMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        """Entities an episode in ``namespace`` called by the relation ``role`` ("my brother")."""
+        return self._memory_queries.find_entities_by_relation_said(
+            namespace=namespace, role=role, limit=limit
+        )
+
+    def find_entities_by_relation_said_seam(
+        self, namespace: str, role: str
+    ) -> list[dict[str, Any]]:
+        """Seam for typed-scalar binding: the relation read op with a small (limit 2) bound.
+
+        Limit 2 is deliberately just above unique: zero or one row binds, two distinct rows abstain
+        (the caller requires a UNIQUE match), so the bound can never hide an ambiguity.
+        """
+        return self.find_entities_by_relation_said(namespace=namespace, role=role, limit=2)
+
     def list_profile_entities(
         self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
     ) -> list[dict[str, Any]]:

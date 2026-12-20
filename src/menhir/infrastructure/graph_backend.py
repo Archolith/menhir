@@ -483,6 +483,11 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
 
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.find_entities_by_relation_said")
+
     def list_profile_entities(
         self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
     ) -> list[dict[str, Any]]:

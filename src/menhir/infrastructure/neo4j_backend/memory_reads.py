@@ -108,6 +108,15 @@ class MemoryReadMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._find_entities_by_relation_said_impl(
+            namespace=namespace, role=role, limit=limit
+        )
+
     def list_profile_entities(
         self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
     ) -> list[dict[str, Any]]:

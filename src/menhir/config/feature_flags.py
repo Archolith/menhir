@@ -54,6 +54,8 @@ _SETTINGS = (
         'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
     ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
         'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
+    ('subject_relation_binding_mode', 'MENHIR_SUBJECT_RELATION_BINDING', 'off', 'runtime',
+        'Subject relation binding (off | on): bind a typed-scalar subject that is a relation said ("my brother") to the entity an episode called by that relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES), which stores the relation on the surface.', False, ()),
     ('anchored_time_resolver_enabled', 'MENHIR_ANCHORED_TIME_RESOLVER', True, 'runtime',
         'Anchored time: resolve valid_at on edges from user turns with temporal cues, blind-check each time before it is written, and keep world-ended facts live (labelled ended).', True, ()),
     ('personal_memory_consolidation_disable_reasoning', 'MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING',

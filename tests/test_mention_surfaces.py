@@ -43,9 +43,12 @@ class _FakeTx:
         return []
 
 
-def _canonical(kind: str | None, name: str) -> str:
+def _canonical(kind: str | None, name: str, role: str | None = None) -> str:
+    payload: dict[str, Any] = {"k": kind or "", "s": name}
+    if role is not None:
+        payload["r"] = role
     return json.dumps(
-        {"k": kind or "", "s": name},
+        payload,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -62,7 +65,10 @@ async def test_two_names_same_uuid_both_recorded_in_order() -> None:
 
     surfaces = trace.surfaces_by_uuid()
     assert "uuid-1" in surfaces
-    assert surfaces["uuid-1"] == [_canonical("person", "Sam"), _canonical("person", "my brother")]
+    assert surfaces["uuid-1"] == [
+        _canonical("person", "Sam"),
+        _canonical("person", "my brother", role="brother"),
+    ]
 
 
 async def test_same_name_twice_deduplicated() -> None:
@@ -131,7 +137,10 @@ async def test_extra_writes_surfaces_on_mentions() -> None:
         assert params["uuid"] in ("uuid-1", "uuid-2")
         assert isinstance(params["surfaces"], list)
         if params["uuid"] == "uuid-1":
-            assert params["surfaces"] == [_canonical("person", "Sam"), _canonical("person", "my brother")]
+            assert params["surfaces"] == [
+                _canonical("person", "Sam"),
+                _canonical("person", "my brother", role="brother"),
+            ]
         else:
             assert params["surfaces"] == [_canonical("organization", "Alice")]
 
@@ -336,7 +345,7 @@ async def test_mention_surface_trace_keeps_base_trace_state() -> None:
     assert [op.node_uuid for op in trace.operations] == ["stored-1"]
     assert trace.recorder.surfaces_by_uuid() == {
         "new-1": [_canonical("person", "Sam")],
-        "stored-1": [_canonical("person", "my brother")],
+        "stored-1": [_canonical("person", "my brother", role="brother")],
     }
 
 
@@ -376,7 +385,7 @@ async def test_flag_on_without_capture_passes_plain_trace() -> None:
     assert isinstance(trace, MentionSurfaceTrace)
     assert trace.ended_by_candidate == {"edge-9"}
     writes = await _surface_writes(fence)
-    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother")]]
+    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother", role="brother")]]
 
 
 async def test_flag_on_with_capture_keeps_capture_as_the_trace() -> None:
@@ -389,7 +398,7 @@ async def test_flag_on_with_capture_keeps_capture_as_the_trace() -> None:
     assert capture.ended_by_candidate == {"edge-9"}
     assert capture.stored_node_uuids == {"stored-1"}
     writes = await _surface_writes(fence)
-    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother")]]
+    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother", role="brother")]]
     # The observer does not outlive the call.
     assert capture._resolution_observers == []
 

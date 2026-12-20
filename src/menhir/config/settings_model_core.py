@@ -116,3 +116,10 @@ def _parse_fact_ended_by_mode(raw: str) -> str:
     if value not in ("off", "on"):
         raise ValueError("MENHIR_FACT_ENDED_BY must be 'off' or 'on'")
     return value
+
+
+def _parse_subject_relation_binding_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_SUBJECT_RELATION_BINDING must be 'off' or 'on'")
+    return value

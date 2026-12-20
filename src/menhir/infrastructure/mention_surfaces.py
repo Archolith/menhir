@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from menhir.domain.entity_kinds import kind_for_labels
+from menhir.domain.relation_said import parse_relation_said
 
 try:  # the installed fork may predate the trace seam
     from graphiti_core.ingestion.change_set import ResolutionTrace as _TraceBase
@@ -40,7 +41,13 @@ _MAX_NAME_LENGTH = 200
 
 
 class SurfaceRecorder:
-    """Distinct ``{"k": kind, "s": name}`` surfaces per resolved uuid, in first-seen order."""
+    """Distinct canonical JSON surfaces per resolved uuid, in first-seen order.
+
+    A surface is ``{"k": kind, "s": name}``; when the name is a relation said ("my brother") it
+    also carries ``"r": role`` with the canonical role, so a later typed claim whose subject is
+    that relation can bind to the entity. Any other surface is unchanged and carries no ``"r"``
+    key.
+    """
 
     def __init__(self) -> None:
         self._surfaces: dict[str, list[str]] = {}
@@ -58,8 +65,12 @@ class SurfaceRecorder:
             return
         name = name[:_MAX_NAME_LENGTH]
         kind = kind_for_labels(getattr(extracted_node, "labels", None) or [])
+        payload: dict[str, Any] = {"k": kind or "", "s": name}
+        role = parse_relation_said(name)
+        if role is not None:
+            payload["r"] = role
         canonical = json.dumps(
-            {"k": kind or "", "s": name},
+            payload,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,

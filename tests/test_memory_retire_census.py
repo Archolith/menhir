@@ -63,6 +63,11 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
         "MemoryProvenanceMixin._list_profile_entities_impl",
         VISIBILITY,
     ): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._find_entities_by_relation_said_impl",
+        VISIBILITY,
+    ): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",

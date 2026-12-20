@@ -13,6 +13,7 @@ from typing import (
 )
 
 from menhir.domain.typed_assertion import TypedAssertion
+from menhir.domain.relation_said import parse_relation_said
 from menhir.services.typed_scalar_rules_semantics import classify_absolute_semantics
 
 from typing import TYPE_CHECKING
@@ -110,6 +111,12 @@ _POSSESSIVE_DETERMINERS = ("my ", "your ", "our ", "his ", "her ", "their ", "it
 #: same-namespace/group_id, nonblank uuid, and excludes derived Views); the caller applies the SAME
 #: unique fail-closed binder to them. None/absent means the fallback is disabled (local-only binding).
 LookupNamespaceEntities = Callable[["str | None", "list[str]"], "list[dict[str, Any]]"]
+
+#: A seam that resolves a subject which is a relation said ("my brother") to the entity an episode
+#: in the namespace called by that relation. Injected so the pure binder stays offline-testable.
+#: Returns candidate `{uuid, name}` rows; the caller requires EXACTLY ONE (zero or more than one
+#: abstains). None/absent means relation binding is disabled.
+LookupRelationEntities = Callable[[str, str], "list[dict[str, Any]]"]
 
 
 def _subject_variants(target: str) -> list[str]:
@@ -255,7 +262,9 @@ def _resolve_subject(
     subject_text: str, entities: list[dict[str, Any]], namespace: str | None,
     resolve_self_subject: ResolveSelfSubject | None,
     lookup_namespace_entities: LookupNamespaceEntities | None = None,
-    *, self_echo: bool = False,
+    *,
+    lookup_relation_entities: LookupRelationEntities | None = None,
+    self_echo: bool = False,
 ) -> tuple[str | None, str | None]:
     """Resolve a subject to (subject_uuid, subject_display), preferring the canonical self identity.
 
@@ -276,9 +285,16 @@ def _resolve_subject(
          same-namespace entities matching the bounded normalized spellings, then feed those rows
          through the SAME unique fail-closed binder. A local ambiguous or invalid match abstains
          without consulting another owner. No fuzzy/substring/stem/synonyms anywhere.
+      4. OPTIONAL relation-said lookup LAST, ONLY when the local pass was ABSENT AND the namespace
+         pass neither matched UNIQUE nor abstained AMBIGUOUS/INVALID: when `lookup_relation_entities`
+         is supplied AND `namespace` is nonblank AND the subject parses as a relation said ("my
+         brother"), ask the repository for the entities an episode called by that relation. EXACTLY
+         ONE row binds (display = its name); zero or more than one abstains. A local exact-name match
+         always wins over this step; a namespace-lookup ambiguity or invalid match abstains without
+         consulting it. Self subjects never reach it (step 1 handles first person).
 
-    When the self seam is absent, unavailable, or the subject is not first-person, and neither the
-    local nor (when enabled) namespace pass yields a unique match, binding abstains to (None, None) —
+    When the self seam is absent, unavailable, or the subject is not first-person, and none of the
+    local, namespace, or relation passes yields a unique match, binding abstains to (None, None) —
     the caller records an advisory, never an unverified owner."""
     if self_echo:
         if resolve_self_subject is None:
@@ -314,6 +330,7 @@ def _resolve_subject(
         return local.uuid, local.display
     if local.status is not _SubjectMatchStatus.ABSENT:
         return None, None
+    namespace_status = _SubjectMatchStatus.ABSENT
     if lookup_namespace_entities is not None and namespace:
         try:
             rows = lookup_namespace_entities(namespace, _subject_spellings(subject_text))
@@ -322,6 +339,28 @@ def _resolve_subject(
         namespace_match = _match_from_candidates(subject_text, rows or [])
         if namespace_match.status is _SubjectMatchStatus.UNIQUE:
             return namespace_match.uuid, namespace_match.display
+        namespace_status = namespace_match.status
+    # Step 4: relation said ("my brother"). Only when the namespace pass neither matched UNIQUE nor
+    # abstained AMBIGUOUS/INVALID, the seam is present, the namespace is nonblank, and the subject
+    # parses as a relation. Exactly one row binds; zero or more than one abstains.
+    if (
+        lookup_relation_entities is not None
+        and namespace
+        and namespace_status is _SubjectMatchStatus.ABSENT
+    ):
+        role = parse_relation_said(subject_text)
+        if role is not None:
+            try:
+                relation_rows = lookup_relation_entities(namespace, role)
+            except Exception:  # noqa: BLE001 - best-effort; never crash binding
+                relation_rows = []
+            candidates = [
+                row for row in (relation_rows or []) if str(row.get("uuid") or "").strip()
+            ]
+            if len(candidates) == 1:
+                uuid = str(candidates[0].get("uuid") or "").strip()
+                display = str(candidates[0].get("name") or "").strip() or subject_text
+                return uuid, display
     return None, None
 
 

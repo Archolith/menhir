@@ -5,6 +5,7 @@ Composed by menhir.infrastructure.memory_queries.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from menhir.domain.namespace import (
@@ -180,6 +181,95 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         row = dict(rows[0])
         row["merged_from"] = [str(value) for value in row.get("merged_from") or []]
         return row
+
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        """Entities an episode called by the relation ``role`` ("my brother") in ``namespace``.
+
+        Same eligibility predicate as ``fetch_profile_entity`` (reused helpers), restricted to
+        entities that have a ``MENTIONS`` edge from a visible, non-retired episode whose
+        ``surfaces`` list contains a string containing the exact needle ``"r":"<role>"``. The
+        needle is built once in Python and passed as a parameter. Distinct entities, ordered by
+        uuid, ``LIMIT $limit``. Read-only; the same rows on both engines.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).find_entities_by_relation_said(
+            namespace=namespace, role=role, limit=limit
+        )
+
+    def _find_entities_by_relation_said_impl(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        native = self._dialect.native
+        # The surface string is the canonical JSON dict; the needle is the exact "r":"<role>" key
+        # fragment, escaped by json.dumps so a role can never break out of the quoted value.
+        needle = '"r":' + json.dumps(role)
+        entity_predicate = (
+            f"{non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        )
+        # A native caller provides the mentioning-episode collections so the retired helper never
+        # emits a pattern comprehension that shadows the query's own `e` bound in MATCH (Neo4j and
+        # FalkorDB both reject that shadowing). An Episodic has no mentioning episodes, so `[]`.
+        retired_e = memory_retired_cypher(
+            'e', native=native, mentioning_episodes="[]"
+        )
+        episode_predicate = (
+            f"n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> '' "
+            f"AND {tenant_scope_cypher('e')}"
+        )
+        surface_predicate = "any(s IN coalesce(m.surfaces, []) WHERE s CONTAINS $needle)"
+        if native:
+            retired_n = memory_retired_cypher(
+                'n', native=True, mentioning_episodes="[(re:Episodic)-[:MENTIONS]->(n) | re]"
+            )
+            query = (Cypher()
+                .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+                .where(
+                    f"{entity_predicate} "
+                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE' "
+                    f"AND {episode_predicate} "
+                    f"AND {surface_predicate}"
+                )
+                # FalkorDB cannot use either retired check (pattern comprehensions) inside WHERE:
+                # project both first, then filter.
+                .with_clause(
+                    f"n, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active"
+                )
+                .where("_e_active AND _n_active")
+                .return_fields(("DISTINCT n.uuid AS uuid", "n.name AS name"))
+                .order_by("uuid")
+                .limit("$limit")
+                .build())
+        else:
+            query = (Cypher()
+                .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
+                .where(
+                    f"{entity_predicate} "
+                    f"AND {default_recall_visibility_cypher('n', include_retired=False, native=False)} "
+                    f"AND {episode_predicate} AND NOT {retired_e} "
+                    f"AND {surface_predicate}"
+                )
+                .return_fields(("DISTINCT n.uuid AS uuid", "n.name AS name"))
+                .order_by("uuid")
+                .limit("$limit")
+                .build())
+        rows = self.neo4j.execute(
+            query,
+            params={
+                "needle": needle,
+                "limit": max(1, int(limit)),
+                **tenant_scope_params(namespace),
+            },
+        )
+        return [
+            {"uuid": str(row.get("uuid") or ""), "name": str(row.get("name") or "")}
+            for row in rows
+            if row.get("uuid")
+        ]
 
     def list_profile_entities(
         self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
