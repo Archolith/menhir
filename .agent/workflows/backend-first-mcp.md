@@ -14,6 +14,10 @@ It now behaves as a client and requires a running backend server:
 
 ## Required backend
 
+When using embedded FalkorDBLite, give the server and hooks the same absolute
+`ENV_FILE`. Set `MENHIR_BACKEND_URL` for hooks that use the running server so
+they do not try to open its database a second time.
+
 The backend must be reachable before stdio MCP starts:
 
 ```powershell

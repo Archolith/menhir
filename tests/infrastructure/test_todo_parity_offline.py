@@ -155,7 +155,7 @@ def test_close_stale_todos_returns_actual_modified_count() -> None:
     assert "WITH n" in close_query
     assert "OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {type: 'TEMPORAL'})" in close_query
     assert "SET r.status = 'completed', r.last_accessed = $now" in close_query
-    assert "RETURN count(n) AS closed" in close_query
+    assert "RETURN count(DISTINCT n) AS closed" in close_query
 
 
 def test_close_stale_todos_bulk_close_preserves_namespace_filter() -> None:

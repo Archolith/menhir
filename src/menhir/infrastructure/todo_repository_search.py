@@ -128,9 +128,7 @@ class TodoSearchMixin:
 
         scoped = bool((namespace or "").strip())
         ns_filter = "AND n.namespace = $namespace" if scoped else ""
-        params: dict[str, Any] = {"days": safe_days}
-        if scoped:
-            params["namespace"] = normalize_namespace(namespace)
+        scope_params = {"namespace": normalize_namespace(namespace)} if scoped else {}
 
         # Find stale todos
         rows = self.neo4j.execute(
@@ -141,7 +139,7 @@ class TodoSearchMixin:
             RETURN n.uuid AS uuid, n.content AS content, n.created_at AS created_at
             ORDER BY n.created_at ASC
             """,
-            params,
+            {"days": safe_days, **scope_params},
         )
 
         stale_uuids = [str(r.get("uuid")) for r in rows]
@@ -155,18 +153,18 @@ class TodoSearchMixin:
                 "dry_run": dry_run,
             }
 
-        # Actually close them
+        # Recheck scope at write time. The UUID index is not a uniqueness constraint.
         closed = self.neo4j.execute(
-            """
-            MATCH (n:Todo {status: 'open'})
-            WHERE n.uuid IN $uuids
+            f"""
+            MATCH (n:Todo {{status: 'open'}})
+            WHERE n.uuid IN $uuids {ns_filter}
             SET n.status = 'closed', n.closed_at = $now
             WITH n
-            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {type: 'TEMPORAL', status: 'open'})
+            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL', status: 'open'}})
             SET r.status = 'completed', r.last_accessed = datetime($now)
-            RETURN count(n) AS closed
+            RETURN count(DISTINCT n) AS closed
             """,
-            {"uuids": stale_uuids, "now": now},
+            {"uuids": stale_uuids, "now": now, **scope_params},
         )
         closed_count = int(closed[0].get("closed", 0)) if closed else 0
 

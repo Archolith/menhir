@@ -175,9 +175,12 @@ class FalkorCandidateRepository:
         name_embedding: list[float] | None = None,
     ) -> bool:
         now = falkor_now()
+        ns = str(namespace).strip() if namespace is not None else ""
         # FalkorDBLite is an embedded store: a single process holds the exclusive file lock, and
         # every write dispatches through one RLock-guarded client, so writes are serialized per
         # process and no per-node review lock (Neo4j's _REVIEW_LOCK) is needed here.
+        # vecf32 is required: a list-typed name_embedding fails vec.cosineDistance for the whole
+        # name-vector search, not just this node (#1225).
         rows = self._repo.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
@@ -191,14 +194,14 @@ class FalkorCandidateRepository:
                 n.summary = CASE WHEN trim(coalesce(n.summary, '')) = ''
                                  THEN left(coalesce(n.content, ''), 1000) ELSE n.summary END
             FOREACH (_ IN CASE WHEN $emb IS NULL THEN [] ELSE [1] END |
-                SET n.name_embedding = $emb)
+                SET n.name_embedding = vecf32($emb))
             RETURN count(n) AS promoted
             """,
             {
                 "uuid": uuid,
                 "now": now,
                 "emb": name_embedding,
-                **tenant_scope_params(namespace),
+                **tenant_scope_params(ns or None),
             },
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)

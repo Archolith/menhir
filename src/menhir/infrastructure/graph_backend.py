@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.config.graph_backend_config import (
     VALID_GRAPH_BACKENDS as VALID_GRAPH_BACKENDS,
+    resolve_default_falkor_db_path,
     resolve_effective_backend,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
@@ -879,11 +880,7 @@ def resolve_falkor_db_path(settings: object) -> Path:
             )
         path = candidate.resolve()
     else:
-        # Same state-dir precedence as setup and every other runtime state file (#1203):
-        # MENHIR_STATE_DIR, then legacy WORKSPACE_ROOT/.agent, then ~/.menhir.
-        from menhir.infrastructure.paths import state_dir
-
-        path = (state_dir() / "menhir.rdb").resolve()
+        path = resolve_default_falkor_db_path()
     if path.exists() and path.is_dir():
         raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
     return path

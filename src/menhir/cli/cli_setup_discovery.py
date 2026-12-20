@@ -11,11 +11,7 @@ import tomllib
 from pathlib import Path
 from menhir.cli.hook import _entry_has_menhir_hook
 from menhir.cli.cli_setup_core import SetupError
-
-def is_checkout(path: Path) -> bool:
-    """True when *path* is a Menhir source checkout rather than a state directory."""
-
-    return (path / "pyproject.toml").is_file() and (path / ".env.example").is_file()
+from menhir.env_file import is_checkout as is_checkout
 
 
 def find_home(start: Path, *, explicit: bool = False) -> Path:
