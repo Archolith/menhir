@@ -75,7 +75,10 @@ For FalkorDBLite, use an absolute state directory or workspace root. If you prev
 used a relative directory, set `MENHIR_FALKOR_PATH` to the absolute path of your
 existing `menhir.rdb` before starting. Check the path with `menhir up --check`.
 Menhir does not move the database. Shell values, including empty values, mask the
-corresponding entries in the selected dotenv file.
+corresponding entries in the selected dotenv file. Unset empty `MENHIR_GRAPH_BACKEND`
+and `MENHIR_FALKOR_PATH` variables before Falkor setup. A shell-only database path
+applies to that process. To save it for future sessions, pass the same path with
+`--falkor-path`. Otherwise setup keeps an existing file setting or writes the default.
 
 ### Optional FalkorDBLite extra and third-party licenses
 
@@ -224,8 +227,8 @@ flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` 
 `claude-code`), so it must match the client name the server pins, and both variables must be in
 the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
 the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
-unrelated working-directory dotenv files. Use the same absolute `ENV_FILE` for the
-server and hooks when you have several configurations.
+unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
+after expanding `~`. Use the same absolute path for the server and hooks.
 
 ### Evidence and file-event producers
 

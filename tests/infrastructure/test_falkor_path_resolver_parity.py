@@ -50,6 +50,69 @@ def _runtime_path() -> Path:
     return resolve_falkor_db_path(MemorySettings.from_env())
 
 
+@pytest.mark.parametrize("key", ["MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH"])
+@pytest.mark.parametrize("value", ["", "   "])
+def test_setup_rejects_masked_falkor_options_before_mutation(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch, key: str, value: str
+) -> None:
+    from menhir.cli import cli_setup_apply as setup
+
+    env = isolated_env / ".env"
+    original = b"MENHIR_GRAPH_BACKEND=falkor\n# keep me\n"
+    env.write_bytes(original)
+    monkeypatch.setenv(key, value)
+    monkeypatch.setattr(setup, "_falkor_platform_note", lambda: None)
+    with pytest.raises(setup.SetupError, match=key):
+        setup.apply_setup(
+            isolated_env, configure_git_hooks=False, backend="falkor",
+            falkor_path=str(isolated_env / "chosen.rdb"),
+        )
+    assert env.read_bytes() == original
+
+
+def test_setup_rejects_relative_shell_path_even_when_cli_matches_cwd(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from menhir.cli import cli_setup_apply as setup
+
+    monkeypatch.chdir(isolated_env)
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", "chosen.rdb")
+    monkeypatch.setattr(setup, "_falkor_platform_note", lambda: None)
+    with pytest.raises(setup.SetupError, match="absolute"):
+        setup.apply_setup(
+            isolated_env, configure_git_hooks=False, backend="falkor",
+            falkor_path=str(isolated_env / "chosen.rdb"),
+        )
+    assert not (isolated_env / ".env").exists()
+
+
+@pytest.mark.parametrize("mode", ["default", "existing", "explicit"])
+def test_setup_keeps_shell_path_temporary_until_explicitly_selected(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from menhir.cli import cli_setup_apply as setup
+
+    env = isolated_env / ".env"
+    temporary = isolated_env / "temporary.rdb"
+    existing = isolated_env / "existing.rdb"
+    state = isolated_env / "state"
+    if mode == "existing":
+        env.write_text(f"MENHIR_FALKOR_PATH={existing.as_posix()}\n", encoding="utf-8")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.setenv("MENHIR_FALKOR_PATH", str(temporary))
+    monkeypatch.setattr(setup, "_falkor_platform_note", lambda: None)
+    setup.apply_setup(
+        isolated_env, configure_git_hooks=False, backend="falkor",
+        falkor_path=str(temporary) if mode == "explicit" else None,
+    )
+    load_dotenv(env, override=False)
+    assert _runtime_path() == temporary.resolve()
+    monkeypatch.delenv("MENHIR_FALKOR_PATH")
+    load_dotenv(env, override=False)
+    expected = {"existing": existing, "explicit": temporary, "default": state / "menhir.rdb"}
+    assert _runtime_path() == expected[mode].resolve()
+
+
 def test_runtime_delegates_default_only(isolated_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from menhir.infrastructure import graph_backend
 

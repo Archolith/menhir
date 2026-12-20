@@ -266,6 +266,7 @@ def _load_env() -> None:
     load_menhir_env(
         local_dir=checkout if source_dir.name == "src" and is_checkout(checkout) else None,
         allow_relative_state=False,
+        allow_relative_explicit=False,
     )
 
 

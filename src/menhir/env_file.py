@@ -15,7 +15,8 @@ Menhir therefore (1) always passes an explicit path: ``ENV_FILE`` if set, else t
 ``.env`` if present, else ``state_dir()/.env`` if present (where ``menhir setup`` writes on an
 install without a checkout, and where ``menhir up`` points ``ENV_FILE``), else nothing;
 and (2) turns a dependency's bare ``load_dotenv()`` into a no-op. Operator commands look for the
-local ``.env`` in the current directory. Hooks only look for it in their Menhir source checkout.
+local ``.env`` in the current directory. Hooks require an absolute ``ENV_FILE`` after home
+expansion and only look for a local ``.env`` in their Menhir source checkout.
 """
 
 from __future__ import annotations
@@ -33,18 +34,28 @@ def is_checkout(path: Path) -> bool:
     return (path / "pyproject.toml").is_file() and (path / ".env.example").is_file()
 
 
-def resolve_env_file(*, local_dir: Path | None = Path("."), allow_relative_state: bool = True) -> Path | None:
+def resolve_env_file(
+    *,
+    local_dir: Path | None = Path("."),
+    allow_relative_state: bool = True,
+    allow_relative_explicit: bool = True,
+) -> Path | None:
     """Return the ``.env`` Menhir should read.
 
     ``ENV_FILE`` takes precedence even if its target is missing. Otherwise try ``local_dir/.env``
     (the current directory by default, skipped when ``local_dir`` is ``None``), then
     ``state_dir()/.env``. Hooks can exclude state directories relative to the client's current
-    directory by setting ``allow_relative_state=False``. Return ``None`` if no candidate exists.
+    directory by setting ``allow_relative_state=False``. With ``allow_relative_explicit=False``,
+    a relative ``ENV_FILE`` raises ``ValueError`` after home expansion. Return ``None`` if no
+    candidate exists.
     """
 
     configured = os.getenv("ENV_FILE", "").strip()
     if configured:
-        return Path(configured).expanduser()
+        path = Path(configured).expanduser()
+        if not allow_relative_explicit and not path.is_absolute():
+            raise ValueError("Set ENV_FILE to an absolute path for Menhir hooks.")
+        return path
     if local_dir is not None:
         candidate = local_dir.absolute() / ".env"
         if candidate.is_file():
@@ -58,11 +69,19 @@ def resolve_env_file(*, local_dir: Path | None = Path("."), allow_relative_state
 
 
 def load_menhir_env(
-    *, override: bool = False, local_dir: Path | None = Path("."), allow_relative_state: bool = True
+    *,
+    override: bool = False,
+    local_dir: Path | None = Path("."),
+    allow_relative_state: bool = True,
+    allow_relative_explicit: bool = True,
 ) -> Path | None:
     """Load :func:`resolve_env_file` into the process environment. Returns the path used."""
 
-    path = resolve_env_file(local_dir=local_dir, allow_relative_state=allow_relative_state)
+    path = resolve_env_file(
+        local_dir=local_dir,
+        allow_relative_state=allow_relative_state,
+        allow_relative_explicit=allow_relative_explicit,
+    )
     if path is not None and path.is_file():
         _original_load_dotenv(dotenv_path=str(path), override=override)
         return path

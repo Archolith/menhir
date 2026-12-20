@@ -173,7 +173,7 @@ def _default_falkor_path(values: dict[str, str | None]) -> Path:
 
 
 def resolve_falkor_db_path(raw: str | None = None, *, env_path: Path | None = None) -> Path:
-    """Resolve and validate an explicit or default embedded FalkorDBLite `.rdb` path."""
+    """Choose the durable setup path. A shell-only override belongs to the running process."""
 
     candidate = (raw or "").strip()
     if candidate:
@@ -182,7 +182,7 @@ def resolve_falkor_db_path(raw: str | None = None, *, env_path: Path | None = No
     else:
         # A pinned file takes precedence even if the unused default is relative.
         values = _expanded_env(env_path)
-        configured = os.getenv("MENHIR_FALKOR_PATH", values.get("MENHIR_FALKOR_PATH") or "").strip()
+        configured = (values.get("MENHIR_FALKOR_PATH") or "").strip()
         if configured:
             path = Path(configured).expanduser()
             if not path.is_absolute():
@@ -193,6 +193,29 @@ def resolve_falkor_db_path(raw: str | None = None, *, env_path: Path | None = No
     if resolved.is_dir():
         raise ValueError(f"--falkor-path must be a file path, not a directory: {resolved}")
     return resolved
+
+
+def _validate_falkor_shell(falkor_path: str | None) -> None:
+    """Reject process values that would mask setup's choices at startup."""
+    # load_dotenv(override=False) preserves even empty variables.
+    for key in ("MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH"):
+        if key in os.environ and not os.environ[key].strip():
+            raise ValueError(f"Unset the empty {key} in your shell before setup. It overrides the .env file.")
+
+    raw = os.getenv("MENHIR_FALKOR_PATH", "").strip()
+    if not raw:
+        return
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise ValueError("MENHIR_FALKOR_PATH must be an absolute path. Unset it or supply the full path.")
+    if path.is_dir():
+        raise ValueError("MENHIR_FALKOR_PATH must point to a file, not a directory.")
+    requested = (falkor_path or "").strip()
+    if requested and Path(requested).expanduser().resolve() != path.resolve():
+        raise ValueError(
+            f"Process environment sets MENHIR_FALKOR_PATH={raw!r}, which overrides "
+            f"--falkor-path {falkor_path!r}. Unset MENHIR_FALKOR_PATH in your shell or pass the matching path."
+        )
 
 
 def validate_backend_options(
@@ -231,16 +254,8 @@ def validate_backend_options(
         raise ValueError(
             "--falkor-path requires --backend falkor (or MENHIR_GRAPH_BACKEND=falkor already configured)."
         )
-    if falkor_path and falkor_path.strip():
-        process_falkor_path = os.getenv("MENHIR_FALKOR_PATH", "").strip()
-        if process_falkor_path:
-            requested_resolved = Path(falkor_path.strip()).expanduser().resolve()
-            process_resolved = Path(process_falkor_path).expanduser().resolve()
-            if requested_resolved != process_resolved:
-                raise ValueError(
-                    f"Process environment sets MENHIR_FALKOR_PATH={process_falkor_path!r}, which overrides "
-                    f"--falkor-path {falkor_path!r}. Unset MENHIR_FALKOR_PATH in your shell or pass the matching path."
-                )
+    if effective_backend == "falkor":
+        _validate_falkor_shell(falkor_path)
 
 
 def falkor_runtime_status() -> tuple[bool, str | None]:

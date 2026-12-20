@@ -897,6 +897,7 @@ def _fake_svc(context_builder) -> object:
         ("installed", "falkor", "state.rdb"),
         ("checkout", "falkor", "checkout.rdb"),
         ("explicit", "falkor", "explicit.rdb"),
+        ("tilde_explicit", "falkor", "explicit.rdb"),
         ("missing_explicit", "neo4j", ""),
         ("untrusted_cwd", "neo4j", ""),
         ("relative_state", "neo4j", ""),
@@ -938,7 +939,7 @@ def test_recall_hook_discovers_trusted_env_file(
     if config_source != "untrusted_cwd":
         write_env(state / ".env", "falkor", "state.rdb")
 
-    if config_source in {"checkout", "explicit", "missing_explicit"}:
+    if config_source in {"checkout", "explicit", "tilde_explicit", "missing_explicit"}:
         checkout = tmp_path / "checkout"
         checkout.mkdir()
         (checkout / "pyproject.toml").write_text('[project]\nname = "archolith-menhir"\n', encoding="utf-8")
@@ -954,6 +955,9 @@ def test_recall_hook_discovers_trusted_env_file(
     for key in ("ENV_FILE", "MENHIR_GRAPH_BACKEND", "MENHIR_FALKOR_PATH", "PYTHON_DOTENV_DISABLED"):
         monkeypatch.delenv(key, raising=False)
     if config_source == "explicit":
+        monkeypatch.setenv("ENV_FILE", str(tmp_path / "explicit.env"))
+        write_env(tmp_path / "explicit.env", "falkor", "explicit.rdb")
+    elif config_source == "tilde_explicit":
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setenv("USERPROFILE", str(tmp_path))
         monkeypatch.setenv("ENV_FILE", "~/explicit.env")
@@ -994,6 +998,59 @@ def test_recall_hook_discovers_trusted_env_file(
     payload = json.loads(capsys.readouterr().out)
     assert payload["hookSpecificOutput"]["hookEventName"] == hook_event
     assert "remembered" in payload["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("restore_process_env")
+@pytest.mark.parametrize(
+    ("event", "hook_event"),
+    [("prompt", "UserPromptSubmit"), ("postcompact", "SessionStart"), ("capture", None)],
+)
+def test_graph_hook_rejects_relative_env_file(
+    event: str,
+    hook_event: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import Mock
+
+    from typer.testing import CliRunner
+
+    from menhir.cli import app
+    from menhir.config import MemorySettings
+    from menhir.env_file import resolve_env_file
+
+    server = tmp_path / "server"
+    project = tmp_path / "client-project"
+    server.mkdir()
+    project.mkdir()
+    (server / "selected.env").write_text("MENHIR_GRAPH_BACKEND=falkor\n", encoding="utf-8")
+    (server / ".env").write_text("MENHIR_GRAPH_BACKEND=falkor\n", encoding="utf-8")
+    (project / "selected.env").write_text("MENHIR_GRAPH_BACKEND=neo4j\n", encoding="utf-8")
+    monkeypatch.setenv("ENV_FILE", "selected.env")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(server))
+    monkeypatch.chdir(server)
+    assert resolve_env_file() == Path("selected.env")
+    monkeypatch.chdir(project)
+
+    load_settings = Mock(side_effect=AssertionError("hook reached graph settings"))
+    monkeypatch.setattr(MemorySettings, "from_env", load_settings)
+    result = CliRunner().invoke(
+        app,
+        ["hook", "run", "--event", event, "--frequency", "0"],
+        input=json.dumps({"prompt": "The deploy failed again.", "source": "compact"}),
+    )
+
+    load_settings.assert_not_called()
+    assert result.exit_code == 0
+    assert "Set ENV_FILE to an absolute path" in result.stderr
+    if hook_event is None:
+        assert result.stdout == ""
+    else:
+        payload = json.loads(result.stdout)
+        assert payload["continue"] is True
+        assert payload["hookSpecificOutput"]["hookEventName"] == hook_event
+        assert "Set ENV_FILE to an absolute path" in payload["hookSpecificOutput"]["additionalContext"]
 
 
 @pytest.mark.unit
