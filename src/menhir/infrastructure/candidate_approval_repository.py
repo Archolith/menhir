@@ -128,6 +128,7 @@ def _read_cypher() -> str:
 MATCH (n:Entity {{uuid: $uuid}})
 WHERE {tenant_scope_cypher("n")}
 RETURN {_APPROVAL_FIELDS},
+    coalesce(n.namespace, n.group_id) AS namespace,
     n.candidate_structured AS structured_json
 """
 

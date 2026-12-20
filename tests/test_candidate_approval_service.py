@@ -637,3 +637,24 @@ def test_reject_of_a_binding_or_done_structured_candidate_is_refused(
     assert result == {"status": expected, "uuid": CANDIDATE_UUID}
     assert "reject_candidate" not in adapter.calls
     assert [name for name, ident in adapter.threads if ident == loop_thread] == []
+
+
+@pytest.mark.unit
+def test_approve_without_caller_namespace_uses_the_candidates_namespace_everywhere() -> None:
+    adapter = _claiming_adapter(approval=_state(namespace="ns-b"))
+    result = _approve(adapter, namespace=None)
+
+    assert result["status"] == "approved"
+    assert adapter.claim_kwargs[0]["namespace"] == "ns-b"
+    assert adapter.writes[0]["namespace"] == "ns-b"
+    assert adapter.writes[0]["write"].namespace == "ns-b"
+    assert adapter.rebuilds == [(SUBJECT_UUID, "ns-b")]
+
+
+@pytest.mark.unit
+def test_fail_path_uses_the_candidates_namespace() -> None:
+    adapter = _claiming_adapter(approval=_state(namespace="ns-b"), profile=None)
+    result = _approve(adapter, namespace=None)
+
+    assert result["status"] == "failed"
+    assert adapter.fail_kwargs[0]["namespace"] == "ns-b"

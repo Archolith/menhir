@@ -83,6 +83,11 @@ async def approve_structured_candidate(
     if not subject_uuid:
         return _outcome("unsupported", uuid, reason="mention_form_not_available")
     subject_uuid = str(subject_uuid)
+    # Every call after the first read runs in the CANDIDATE's own namespace, not the caller's
+    # (which may be None = no filter, while the write/fence helpers would normalise it to 'default').
+    stored_ns = state.get("namespace")
+    data_ns: str | None = str(stored_ns) if stored_ns else namespace
+    namespace = data_ns
 
     async def reread() -> dict[str, Any] | None:
         return await asyncio.to_thread(

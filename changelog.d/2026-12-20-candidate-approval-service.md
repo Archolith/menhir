@@ -4,3 +4,4 @@
 - Operator-tier approvals record the rows at evidence tier `user`; every other caller records `agent`. A resumed approval keeps the tier it was claimed with.
 - `review_candidate` refuses with `approval_in_progress` (another caller holds the claim, or a reject targets a claimed or approved candidate) and `approval_failed` (fenced or subject unavailable; the candidate can be approved again or rejected). `list_candidates` shows `structured=yes` and the approval state for structured rows.
 - Capabilities report `structured_candidate_approval_entity: true`. Mention-form candidates still refuse approval (`mention_form_not_available`).
+- Fix: a structured approval with no caller namespace now claims, fences, writes and projects in the candidate's own namespace (read from the candidate node) instead of `default`; a subject in another namespace is `subject_unavailable`.

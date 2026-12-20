@@ -493,3 +493,73 @@ def test_approve_without_a_fence_node_is_approved(store: Any) -> None:
         assert state["approval_erasure_epoch"] == 0
     finally:
         _cleanup_tag(store, tag, ids["candidate"])
+
+
+def _approve_no_namespace(adapter: MemoryGraphAdapter, candidate_uuid: str) -> dict[str, Any]:
+    service = CandidateService(graph_adapter=adapter, lifecycle_service=_UnusedLifecycle())
+    return asyncio.run(service.approve(candidate_uuid, namespace=None, evidence_tier="agent"))
+
+
+def test_approve_without_caller_namespace_uses_the_candidates_namespace(store: Any) -> None:
+    """Fails if a no-namespace approve claims, writes or fences in 'default' not the candidate's ns."""
+
+    adapter = MemoryGraphAdapter(neo4j=store)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    other = f"{tag}-ns-b"
+    ids = _seed_pending_candidate(store, tag, namespace=other)
+    try:
+        _set_fence_epoch(store, "default", 3)
+        _set_fence_epoch(store, other, 11)
+
+        result = _approve_no_namespace(adapter, ids["candidate"])
+
+        assert result["status"] == "approved", result
+        assert result["assertion_ids"], result
+        rows = store.execute(
+            "MATCH (a:TypedAssertion) WHERE a.subject_uuid = $s RETURN a.namespace AS ns",
+            params={"s": ids["subject"]},
+        )
+        assert rows and {row["ns"] for row in rows} == {other}
+        evidence = store.execute(
+            "MATCH (t:TurnEvidence {session_id: $sess}) RETURN t.namespace AS ns",
+            params={"sess": "candidate:" + ids["candidate"]},
+        )
+        assert evidence and {row["ns"] for row in evidence} == {other}
+        state = _candidate_state(store, ids["candidate"])
+        assert state["approval_state"] == "done"
+        assert state["approval_erasure_epoch"] == read_copy_epoch(store, other) == 11
+    finally:
+        _cleanup_tag(store, tag, ids["candidate"])
+        store.execute(
+            "MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = $ns DETACH DELETE f",
+            params={"ns": other},
+        )
+        store.execute(
+            "MATCH (f:EvidenceNamespaceFence) WHERE f.namespace_key = 'default' "
+            "AND f.erasure_epoch = 3 DETACH DELETE f"
+        )
+
+
+def test_approve_without_caller_namespace_cannot_bind_a_foreign_subject(store: Any) -> None:
+    """Fails if the subject is looked up outside the candidate's namespace."""
+
+    adapter = MemoryGraphAdapter(neo4j=store)
+    tag = f"test-candidate-service-{uuidlib.uuid4()}"
+    ns_a, ns_b = f"{tag}-ns-a", f"{tag}-ns-b"
+    ids = _seed_pending_candidate(store, tag, namespace=ns_b)
+    foreign = str(uuidlib.uuid4())
+    _seed_subject(store, tag, foreign, ns_a)
+    store.execute(
+        "MATCH (c:Entity {uuid: $c}) SET c.candidate_structured = $s",
+        params={"c": ids["candidate"], "s": _structured_json(foreign)},
+    )
+    try:
+        result = _approve_no_namespace(adapter, ids["candidate"])
+
+        assert result["status"] == "failed", result
+        assert result["reason"] == "subject_unavailable", result
+        assert _assertion_count(store, tag) == 0
+        assert _subject_assertion_count(store, foreign) == 0
+        assert _candidate_state(store, ids["candidate"])["scope"] == "CANDIDATE"
+    finally:
+        _cleanup_tag(store, tag, ids["candidate"])
