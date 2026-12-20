@@ -5,8 +5,8 @@ Part of Neo4jBackend; composed by menhir.infrastructure.neo4j_backend.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
-
 from menhir.infrastructure.graph_repository_contracts import TypedAssertionRepositoryContract
 
 if TYPE_CHECKING:
@@ -77,6 +77,7 @@ class BackendReadsMixin:
         subject_uuid: str,
         write: Any,
         read_epoch: int | None,
+        extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Write an approved structured candidate's rows and flip it, in ONE fenced statement."""
         from menhir.infrastructure.candidate_write_repository import write_approved_candidate
@@ -89,6 +90,7 @@ class BackendReadsMixin:
             subject_uuid=subject_uuid,
             write=write,
             read_epoch=read_epoch,
+            extra_source_uuids=extra_source_uuids,
         )
 
     def read_candidate_approval(
@@ -142,6 +144,94 @@ class BackendReadsMixin:
             self._store, uuid=uuid, namespace=namespace, token=token, code=code
         )
 
+    def claim_candidate_ingest(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str,
+        tier: str,
+        started_at: str,
+    ) -> dict[str, Any] | None:
+        """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
+        from menhir.infrastructure.candidate_approval_repository import claim_candidate_ingest
+
+        return claim_candidate_ingest(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            tier=tier,
+            started_at=started_at,
+        )
+
+    def set_candidate_episode(
+        self, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+    ) -> bool:
+        """Store the evidence episode uuid on a claimed candidate ingest."""
+        from menhir.infrastructure.candidate_approval_repository import set_candidate_episode
+
+        return set_candidate_episode(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            episode_uuid=episode_uuid,
+        )
+
+    def bind_candidate_subject(
+        self, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+    ) -> dict[str, Any] | None:
+        """Bind the resolved subject to a claimed candidate ingest."""
+        from menhir.infrastructure.candidate_approval_repository import bind_candidate_subject
+
+        return bind_candidate_subject(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            subject_uuid=subject_uuid,
+        )
+
+    def begin_candidate_reject(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Begin rejecting a structured candidate, returning its approval fields."""
+        from menhir.infrastructure.candidate_approval_repository import begin_candidate_reject
+
+        return begin_candidate_reject(self._store, uuid=uuid, namespace=namespace)
+
+    def abort_candidate_reject(
+        self, *, uuid: str, namespace: str | None, code: str
+    ) -> bool:
+        """Abort a begun candidate rejection, marking it failed with ``code``."""
+        from menhir.infrastructure.candidate_approval_repository import abort_candidate_reject
+
+        return abort_candidate_reject(
+            self._store, uuid=uuid, namespace=namespace, code=code
+        )
+
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Structured candidates the scheduler should advance, across namespaces."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            list_stuck_candidate_approvals,
+        )
+
+        return list_stuck_candidate_approvals(
+            self._store, binding_older_than=binding_older_than, limit=limit
+        )
+
+    def fetch_mention_candidates(
+        self, *, episode_uuid: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Entities the queue episode or its twin mention, for subject resolution."""
+        from menhir.infrastructure.candidate_approval_repository import fetch_mention_candidates
+
+        return fetch_mention_candidates(
+            self._store, episode_uuid=episode_uuid, namespace=namespace
+        )
     def phase_one_constraint_duplicates(self) -> dict[str, int]:
         from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
 

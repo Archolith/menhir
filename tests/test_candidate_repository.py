@@ -336,7 +336,7 @@ def test_reject_allows_pending_and_failed_states() -> None:
     CandidateRepository(neo4j).reject_candidate("cand-1")
     query = neo4j.calls[0]["query"]
     assert "n.candidate_structured IS NULL" in query
-    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed']" in query
+    assert "coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting']" in query
 
 
 @pytest.mark.unit

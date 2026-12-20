@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -492,6 +492,7 @@ class GraphBackend(ABC):
         subject_uuid: str,
         write: Any,
         read_epoch: int | None,
+        extra_source_uuids: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
 
@@ -528,6 +529,54 @@ class GraphBackend(ABC):
     ) -> bool:
         """Mark a claimed candidate approval as failed with ``code``."""
         raise GraphOperationNotImplemented(self.name, "fail_candidate_approval")
+
+    def claim_candidate_ingest(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str,
+        tier: str,
+        started_at: str,
+    ) -> dict[str, Any] | None:
+        """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_ingest")
+
+    def set_candidate_episode(
+        self, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+    ) -> bool:
+        """Store the evidence episode uuid on a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "set_candidate_episode")
+
+    def bind_candidate_subject(
+        self, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+    ) -> dict[str, Any] | None:
+        """Bind the resolved subject to a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "bind_candidate_subject")
+
+    def begin_candidate_reject(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Begin rejecting a structured candidate, returning its approval fields."""
+        raise GraphOperationNotImplemented(self.name, "begin_candidate_reject")
+
+    def abort_candidate_reject(
+        self, *, uuid: str, namespace: str | None, code: str
+    ) -> bool:
+        """Abort a begun candidate rejection, marking it failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "abort_candidate_reject")
+
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Structured candidates the scheduler should advance, across namespaces."""
+        raise GraphOperationNotImplemented(self.name, "list_stuck_candidate_approvals")
+
+    def fetch_mention_candidates(
+        self, *, episode_uuid: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Entities the queue episode or its twin mention, for subject resolution."""
+        raise GraphOperationNotImplemented(self.name, "fetch_mention_candidates")
 
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3

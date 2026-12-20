@@ -101,6 +101,15 @@ def _evidence_text_and_spans(
     return text, spans
 
 
+def evidence_text_for(structured: StructuredCandidate) -> str:
+    """The evidence text of an approval: the distinct row quotes joined with ``"\\n"``.
+
+    The one source of the text, used by :func:`build_candidate_write` (the TurnEvidence text) and
+    by the mention-form evidence episode, so the two cannot drift. No length cap is applied here.
+    """
+    return _evidence_text_and_spans(structured.rows)[0]
+
+
 def build_candidate_write(
     *,
     candidate_uuid: str,
@@ -121,7 +130,8 @@ def build_candidate_write(
         raise ValueError(f"tier must be one of {APPROVAL_TIERS}, got {tier!r}")
 
     rows = structured.rows
-    evidence_text, spans = _evidence_text_and_spans(rows)
+    _, spans = _evidence_text_and_spans(rows)
+    evidence_text = evidence_text_for(structured)
     if len(evidence_text) > EVIDENCE_TEXT_CAP:
         raise ValueError("evidence too long")
 
@@ -186,5 +196,6 @@ __all__ = [
     "TURN_ID_NAMESPACE",
     "CandidateWrite",
     "build_candidate_write",
+    "evidence_text_for",
     "turn_evidence_metadata",
 ]

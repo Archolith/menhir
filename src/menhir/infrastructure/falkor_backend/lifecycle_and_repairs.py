@@ -212,7 +212,7 @@ class FalkorCandidateRepository:
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
               AND (n.candidate_structured IS NULL
-                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed'])
+                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting'])
               AND {tenant_scope_cypher("n")}
             WITH n, n.uuid AS removed
             DETACH DELETE n

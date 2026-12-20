@@ -391,8 +391,8 @@ class CandidateRepository:
 
         Guarded on scope='CANDIDATE' so only review-tier nodes can be deleted here, and on the
         caller's silo when ``namespace`` is supplied. A structured candidate is rejectable while
-        its ``approval_state`` is 'pending'/'failed' (or unset); once it is in another state this
-        plain path refuses it. Suppression bookkeeping (so a rejected signal does not silently
+        its ``approval_state`` is 'pending'/'failed'/'rejecting' (or unset); once it is in another
+        state this plain path refuses it. Suppression bookkeeping (so a rejected signal does not silently
         reappear) is the caller's responsibility.
         """
         ns = str(namespace).strip() if namespace is not None else ""
@@ -401,11 +401,11 @@ class CandidateRepository:
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
               AND (n.candidate_structured IS NULL
-                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed'])
+                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting'])
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
               AND (n.candidate_structured IS NULL
-                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed'])
+                   OR coalesce(n.approval_state, 'pending') IN ['pending', 'failed', 'rejecting'])
             WITH n, n.uuid AS removed
             DETACH DELETE n
             RETURN count(removed) AS rejected

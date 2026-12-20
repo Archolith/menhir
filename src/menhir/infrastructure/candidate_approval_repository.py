@@ -27,14 +27,25 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.recall_visibility import (
+    default_recall_visibility_cypher,
+    memory_retired_cypher,
+)
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.candidate_repository import _REVIEW_LOCK, _with_structured
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 
 __all__ = [
+    "abort_candidate_reject",
+    "begin_candidate_reject",
+    "bind_candidate_subject",
     "claim_candidate_approval",
+    "claim_candidate_ingest",
     "fail_candidate_approval",
+    "fetch_mention_candidates",
+    "list_stuck_candidate_approvals",
+    "set_candidate_episode",
     "pending_candidate_assertion_ids",
     "read_candidate_approval",
 ]
@@ -49,7 +60,15 @@ _APPROVAL_FIELDS = """
     n.approval_tier AS approval_tier,
     n.approval_started_at AS approval_started_at,
     n.approval_error AS approval_error,
-    n.approval_attempts AS approval_attempts"""
+    n.approval_attempts AS approval_attempts,
+    n.approval_episode_uuid AS approval_episode_uuid"""
+
+#: The candidate's own data namespace, returned alongside the approval fields by the E3c-2
+#: statements (spec R4.0: later steps use the candidate's namespace, not the caller's).
+_NAMESPACE_FIELD = "coalesce(n.namespace, n.group_id) AS namespace"
+
+#: Upper bound on the entities one mention read returns.
+_MENTION_LIMIT = 200
 
 
 def _subject_guards() -> str:
@@ -100,17 +119,22 @@ RETURN {_APPROVAL_FIELDS}
 
 
 def _fail_cypher(dialect: CypherDialect) -> str:
-    """The fail statement: a ``binding`` claim with this token -> ``failed`` with ``$code``."""
+    """The fail statement: a ``binding``/``ingesting`` claim with this token -> ``failed``.
+
+    Both states are listed and BOTH require the claim's own token (``approval_token = $token``),
+    so ``binding`` is not loosened: a stale attempt still cannot fail a newer claim.
+    """
+    state_check = "(n.approval_state = 'binding' OR n.approval_state = 'ingesting')"
     if dialect.native:
         candidate_guard = """WHERE n.scope = 'CANDIDATE'
-  AND n.approval_state = 'binding'
+  AND {state}
   AND n.approval_token = $token
-  AND {tenant}""".format(tenant=tenant_scope_cypher("n"))
+  AND {tenant}""".format(state=state_check, tenant=tenant_scope_cypher("n"))
         lock = ""
     else:
         candidate_guard = f"WHERE {tenant_scope_cypher('n')}"
         lock = f"""{_REVIEW_LOCK}
-            AND n.approval_state = 'binding'
+            AND {state_check}
             AND n.approval_token = $token
             """
     return f"""
@@ -120,6 +144,175 @@ MATCH (n:Entity {{uuid: $uuid}})
     n.approval_error = $code
 RETURN count(n) AS failed
 """
+
+
+def _guarded_match(dialect: CypherDialect, checks: str) -> tuple[str, str]:
+    """The candidate match guard and (Neo4j only) the review lock + re-check for ``checks``.
+
+    ``checks`` is a boolean Cypher fragment over ``n`` (state / token / structured). Neo4j checks
+    it again under the review lock; FalkorDB keeps it in the first ``WHERE`` with no lock.
+    """
+    if dialect.native:
+        guard = f"""WHERE n.scope = 'CANDIDATE'
+  AND {checks}
+  AND {tenant_scope_cypher("n")}"""
+        return guard, ""
+    guard = f"WHERE {tenant_scope_cypher('n')}"
+    lock = f"""{_REVIEW_LOCK}
+            AND {checks}
+            """
+    return guard, lock
+
+
+_STRUCTURED = "n.candidate_structured IS NOT NULL"
+
+
+def _claim_ingest_cypher(dialect: CypherDialect) -> str:
+    """``pending``/``failed`` -> ``ingesting`` in ONE statement (spec E3c-2 step 1)."""
+    guard, lock = _guarded_match(
+        dialect,
+        f"{_STRUCTURED} AND coalesce(n.approval_state, 'pending') IN ['pending', 'failed']",
+    )
+    return f"""
+MATCH (n:Entity {{uuid: $uuid}})
+{guard}
+{lock}SET n.approval_state = 'ingesting',
+    n.approval_token = $token,
+    n.approval_tier = $tier,
+    n.approval_started_at = $started_at,
+    n.approval_error = null,
+    n.approval_subject_uuid = null,
+    n.approval_attempts = coalesce(n.approval_attempts, 0) + 1
+RETURN {_APPROVAL_FIELDS},
+    {_NAMESPACE_FIELD}
+"""
+
+
+def _set_episode_cypher(dialect: CypherDialect) -> str:
+    """Store the evidence episode uuid on an ``ingesting`` claim with this token."""
+    guard, lock = _guarded_match(
+        dialect, "n.approval_state = 'ingesting' AND n.approval_token = $token"
+    )
+    return f"""
+MATCH (n:Entity {{uuid: $uuid}})
+{guard}
+{lock}SET n.approval_episode_uuid = $episode_uuid
+RETURN count(n) AS updated
+"""
+
+
+def _bind_cypher(dialect: CypherDialect) -> str:
+    """``ingesting`` -> ``binding`` with the resolved subject, in ONE statement (step 4)."""
+    guard, lock = _guarded_match(
+        dialect, "n.approval_state = 'ingesting' AND n.approval_token = $token"
+    )
+    return f"""
+MATCH (n:Entity {{uuid: $uuid}})
+{guard}
+{lock}MATCH (s:Entity {{uuid: $subject_uuid}})
+WHERE {_subject_guards()}
+OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+WITH n, coalesce(f.erasure_epoch, 0) AS epoch
+SET n.approval_state = 'binding',
+    n.approval_subject_uuid = $subject_uuid,
+    n.approval_erasure_epoch = epoch
+RETURN {_APPROVAL_FIELDS},
+    {_NAMESPACE_FIELD}
+"""
+
+
+def _begin_reject_cypher(dialect: CypherDialect) -> str:
+    """``pending``/``failed`` -> ``rejecting`` for a structured candidate."""
+    guard, lock = _guarded_match(
+        dialect,
+        f"{_STRUCTURED} AND coalesce(n.approval_state, 'pending') IN ['pending', 'failed']",
+    )
+    return f"""
+MATCH (n:Entity {{uuid: $uuid}})
+{guard}
+{lock}SET n.approval_state = 'rejecting'
+RETURN {_APPROVAL_FIELDS},
+    {_NAMESPACE_FIELD}
+"""
+
+
+def _abort_reject_cypher(dialect: CypherDialect) -> str:
+    """``rejecting`` -> ``failed`` with ``$code`` (the erase did not succeed)."""
+    guard, lock = _guarded_match(
+        dialect, f"{_STRUCTURED} AND n.approval_state = 'rejecting'"
+    )
+    return f"""
+MATCH (n:Entity {{uuid: $uuid}})
+{guard}
+{lock}SET n.approval_state = 'failed',
+    n.approval_error = $code
+RETURN count(n) AS aborted
+"""
+
+
+def _list_stuck_cypher() -> str:
+    """Structured candidates in ``ingesting``, or ``binding`` since before ``$binding_older_than``."""
+    return """
+MATCH (n:Entity)
+WHERE n.scope = 'CANDIDATE'
+  AND n.candidate_structured IS NOT NULL
+  AND (n.approval_state = 'ingesting'
+       OR (n.approval_state = 'binding' AND n.approval_started_at < $binding_older_than))
+RETURN n.uuid AS uuid,
+    coalesce(n.namespace, n.group_id) AS namespace,
+    n.approval_state AS approval_state
+ORDER BY n.approval_started_at
+LIMIT $limit
+"""
+
+
+def _mention_candidates_cypher(dialect: CypherDialect) -> str:
+    """Entities MENTIONED by the queue episode or its twin, with the recall visibility filters.
+
+    Mirrors ``_find_entities_by_relation_said_impl``: a native (FalkorDB) query projects the
+    retired checks with ``WITH ... AS _x_active`` and filters afterwards, never inlining a
+    pattern comprehension in ``WHERE``.
+    """
+    native = dialect.native
+    entity_predicate = (
+        f"{non_derived_view_cypher('n')} "
+        f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+    )
+    retired_e = memory_retired_cypher("e", native=native, mentioning_episodes="[]")
+    episode_predicate = (
+        f"n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> '' AND {tenant_scope_cypher('e')}"
+    )
+    source = """
+MATCH (q:Episodic {uuid: $episode_uuid})
+WITH q.uuid AS q_uuid, q.resolved_episode_uuid AS twin_uuid
+MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)
+"""
+    episode_match = "e.uuid IN [q_uuid, twin_uuid]"
+    returns = """RETURN n.uuid AS uuid, n.name AS name, labels(n) AS labels,
+    n.entity_kind AS entity_kind, collect(m.surfaces) AS surface_lists
+ORDER BY uuid
+LIMIT $limit
+"""
+    if native:
+        retired_n = memory_retired_cypher(
+            "n", native=True, mentioning_episodes="[(re:Episodic)-[:MENTIONS]->(n) | re]"
+        )
+        return f"""{source}WHERE {episode_match}
+  AND {entity_predicate}
+  AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'
+  AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'
+  AND {episode_predicate}
+WITH n, m, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active
+WHERE _e_active AND _n_active
+{returns}"""
+    visibility = default_recall_visibility_cypher(
+        "n", include_retired=False, native=False
+    )
+    return f"""{source}WHERE {episode_match}
+  AND {entity_predicate}
+  AND {visibility}
+  AND {episode_predicate} AND NOT {retired_e}
+{returns}"""
 
 
 def _read_cypher() -> str:
@@ -213,6 +406,148 @@ def fail_candidate_approval(
         },
     )
     return bool(rows and int(rows[0].get("failed", 0)) > 0)
+
+
+def claim_candidate_ingest(
+    neo4j: Any,
+    *,
+    uuid: str,
+    namespace: str | None,
+    token: str,
+    tier: str,
+    started_at: str,
+) -> dict[str, Any] | None:
+    """Claim a mention-form candidate: ``pending``/``failed`` -> ``ingesting`` (ONE statement).
+
+    Returns the approval fields plus ``approval_episode_uuid`` (kept, may be null) and the
+    candidate's own ``namespace``, or None when nothing matched (a wrong state, a non-structured
+    candidate or a missing one).
+    """
+    rows = neo4j.execute(
+        _claim_ingest_cypher(dialect_for(neo4j)),
+        {
+            "uuid": uuid,
+            "token": token,
+            "tier": tier,
+            "started_at": started_at,
+            **tenant_scope_params(namespace),
+        },
+    )
+    return dict(rows[0]) if rows else None
+
+
+def set_candidate_episode(
+    neo4j: Any, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+) -> bool:
+    """Store the evidence episode uuid, only while ``ingesting`` under this token."""
+    rows = neo4j.execute(
+        _set_episode_cypher(dialect_for(neo4j)),
+        {
+            "uuid": uuid,
+            "token": token,
+            "episode_uuid": episode_uuid,
+            **tenant_scope_params(namespace),
+        },
+    )
+    return bool(rows and int(rows[0].get("updated", 0)) > 0)
+
+
+def bind_candidate_subject(
+    neo4j: Any, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+) -> dict[str, Any] | None:
+    """Bind the resolved subject: ``ingesting`` -> ``binding`` under this token (ONE statement).
+
+    The subject guards are the E3c-1 claim's; the fence epoch is read in the same statement.
+    Returns the approval fields, or None when the state/token moved or the subject is not an
+    ordinary memory entity in the candidate's namespace.
+    """
+    rows = neo4j.execute(
+        _bind_cypher(dialect_for(neo4j)),
+        {
+            "uuid": uuid,
+            "token": token,
+            "subject_uuid": subject_uuid,
+            "namespace_key": normalize_namespace(namespace),
+            **tenant_scope_params(namespace),
+        },
+    )
+    return dict(rows[0]) if rows else None
+
+
+def begin_candidate_reject(
+    neo4j: Any, *, uuid: str, namespace: str | None
+) -> dict[str, Any] | None:
+    """CAS ``pending``/``failed`` -> ``rejecting`` for a structured candidate.
+
+    Returns the approval fields (including ``approval_episode_uuid``), or None.
+    """
+    rows = neo4j.execute(
+        _begin_reject_cypher(dialect_for(neo4j)),
+        {"uuid": uuid, **tenant_scope_params(namespace)},
+    )
+    return dict(rows[0]) if rows else None
+
+
+def abort_candidate_reject(
+    neo4j: Any, *, uuid: str, namespace: str | None, code: str
+) -> bool:
+    """CAS ``rejecting`` -> ``failed`` with ``approval_error = code``. True when one moved."""
+    rows = neo4j.execute(
+        _abort_reject_cypher(dialect_for(neo4j)),
+        {"uuid": uuid, "code": code, **tenant_scope_params(namespace)},
+    )
+    return bool(rows and int(rows[0].get("aborted", 0)) > 0)
+
+
+def list_stuck_candidate_approvals(
+    neo4j: Any, *, binding_older_than: str, limit: int
+) -> list[dict[str, Any]]:
+    """Structured candidates the scheduler should advance, across namespaces, oldest first.
+
+    ``ingesting`` candidates, plus ``binding`` ones whose ``approval_started_at`` is before
+    ``binding_older_than`` (an ISO instant). No tenant filter; bounded to 1..100 rows.
+    """
+    rows = neo4j.execute(
+        _list_stuck_cypher(),
+        {"binding_older_than": binding_older_than, "limit": max(1, min(int(limit), 100))},
+    )
+    return [dict(row) for row in rows]
+
+
+def fetch_mention_candidates(
+    neo4j: Any, *, episode_uuid: str, namespace: str | None
+) -> list[dict[str, Any]]:
+    """Entities the queue episode or its twin mention, for subject resolution.
+
+    Each row: ``uuid, name, labels, entity_kind, surfaces`` (the MENTIONS ``surfaces`` JSON
+    strings, merged across the two episodes). Candidates, ``GONE``, retired, derived-view and
+    structural entities are excluded, as in ``find_entities_by_relation_said``.
+    """
+    rows = neo4j.execute(
+        _mention_candidates_cypher(dialect_for(neo4j)),
+        {
+            "episode_uuid": episode_uuid,
+            "limit": _MENTION_LIMIT,
+            **tenant_scope_params(namespace),
+        },
+    )
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        surfaces: list[str] = []
+        for group in row.get("surface_lists") or []:
+            for item in group or []:
+                if item not in surfaces:
+                    surfaces.append(item)
+        out.append(
+            {
+                "uuid": row.get("uuid"),
+                "name": row.get("name"),
+                "labels": list(row.get("labels") or []),
+                "entity_kind": row.get("entity_kind"),
+                "surfaces": surfaces,
+            }
+        )
+    return out
 
 
 def pending_candidate_assertion_ids(

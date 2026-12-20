@@ -21,6 +21,7 @@ paths cannot drift.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 from menhir.domain.candidate_write import CandidateWrite, turn_evidence_metadata
@@ -116,6 +117,7 @@ def write_approved_candidate(
     subject_uuid: str,
     write: CandidateWrite,
     read_epoch: int | None,
+    extra_source_uuids: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Write an approved candidate's rows and flip it, in ONE fenced statement.
 
@@ -263,7 +265,9 @@ RETURN ids AS ids
             neo4j,
             namespace_key=normalize_namespace(namespace),
             read_epoch=read_epoch,
-            source_uuids=[candidate_uuid, subject_uuid, write.turn_id],
+            source_uuids=[
+                candidate_uuid, subject_uuid, write.turn_id, *extra_source_uuids,
+            ],
             work=work,
         )
     except CopyFenced as fenced:

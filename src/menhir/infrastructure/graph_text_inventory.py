@@ -94,6 +94,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         # a short error code and an attempt count. No user text.
         "approval_state", "approval_token", "approval_subject_uuid", "approval_erasure_epoch",
         "approval_tier", "approval_started_at", "approval_error", "approval_attempts",
+        "approval_episode_uuid",
         # Conflict and supersession links (uuids and enums).
         "conflict_group_id", "conflict_status", "conflict_created_at", "conflict_confirmed_at",
         "conflict_pending_since",
