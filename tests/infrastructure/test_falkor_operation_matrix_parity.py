@@ -478,12 +478,13 @@ def test_flagged_pins_recent_memories_and_session_neighbors_parity(
     assert v1 == v1_repeat
 
     # Adding a pin changes the bootstrap version deterministically on both engines.
+    second_ws = f"pin2-{uuid4().hex}"
     matrix_store.execute(
         f"CREATE (:Entity {{uuid: $u, name: 'Second WS Pin', summary: 'new ws rule', "
         f"namespace: $ns, group_id: $ns, scope: 'PERSISTENT', user_flagged: true, "
         f"bootstrap_scope: $ws_scope, created_at: {ts4}}})",
         {
-            "u": f"pin2-{uuid4().hex}",
+            "u": second_ws,
             "ns": ns,
             "ws_scope": f"workspace:{ws}",
             "t4": _iso_param(backend.name, base + timedelta(minutes=5)),
@@ -507,6 +508,31 @@ def test_flagged_pins_recent_memories_and_session_neighbors_parity(
         sess, eps[2], window=2, namespace=ns, sources=["chat"]
     )
     assert [row["uuid"] for row in chat_neighbors] == [eps[0], eps[1], eps[3]]
+
+    # #1359: sealing precedes graph deletion. No tombstone properties are set.
+    def seal(subject: str) -> None:
+        matrix_store.execute(
+            "CREATE (:ErasureMarker {namespace: $ns, subject_uuid: $subject})",
+            {"ns": ns, "subject": subject},
+        )
+
+    recent_ids = {row["uuid"] for row in backend.fetch_recent_memories(limit=20, namespace=ns)}
+    assert p_general in recent_ids
+    seal(p_general)
+    remaining = backend.fetch_flagged_memories(limit=10, workspace=ws, namespace=ns)
+    assert {row["uuid"] for row in remaining} == {p_ws, second_ws}
+    assert backend.fetch_flagged_pin_counts(workspace=ws, namespace=ns) == {f"workspace:{ws}": 2}
+    assert backend.fetch_flagged_memory_bootstrap_version(workspace=ws, namespace=ns) != v2
+    visible = backend.fetch_recent_memories(limit=20, namespace=ns)
+    assert {row["uuid"] for row in visible} == recent_ids - {p_general}
+
+    # Both sides must filter before LIMIT, allowing the next visible turns through.
+    seal(eps[1])
+    seal(eps[3])
+    adjacent = backend.get_session_episode_neighbors(sess, eps[2], window=1, namespace=ns)
+    assert [row["uuid"] for row in adjacent] == [eps[0], eps[4]]
+    seal(eps[2])
+    assert backend.get_session_episode_neighbors(sess, eps[2], window=1, namespace=ns) == []
 
 
 # ---------------------------------------------------------------------------
