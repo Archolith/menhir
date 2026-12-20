@@ -15,6 +15,7 @@ import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -98,7 +99,7 @@ def test_todo_stale_preview_write_and_reminder_parity(matrix_store: Any) -> None
             {"u": uuid},
         )["s"]
 
-    # MCP-shaped dry run with a custom threshold: preview only, no mutation.
+    # Repository dry run with a custom threshold: preview only, no mutation.
     preview = todos.close_stale_todos(older_than_days=5, dry_run=True, namespace="ns1")
     assert preview["dry_run"] is True
     assert preview["closed_count"] == 0
@@ -130,6 +131,86 @@ def test_todo_stale_preview_write_and_reminder_parity(matrix_store: Any) -> None
     assert todos.close_todo(fresh["uuid"]) is True
     assert reminder_status(fresh["uuid"]) == "completed"
     assert todos.close_todo(fresh["uuid"]) is False
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the registered tool through a real client, including its rendered counts (#1227)."""
+    from archolith_mcp_framework import create_gateway_server
+    from fastmcp import Client
+
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
+
+    store = matrix_store
+    todos = build_graph_backend(store).todos()
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=MemoryGraphAdapter(store)), process_session=None)
+    tool = CloseStaleTodosTool()
+    monkeypatch.setattr(tool, "get_backend", lambda: runtime)
+    server = create_gateway_server("todo-parity", always_visible=[tool.name])
+    tool.register(server)
+
+    def seed(name: str, silo: str, days: int) -> str:
+        uuid = todos.create_todo(content=name, namespace=silo, due_date="2028-01-01")["uuid"]
+        store.execute(
+            "MATCH (t:Todo {uuid:$u}) SET t.created_at = $ts",
+            {"u": uuid, "ts": _instant(store, datetime.now(UTC) - timedelta(days=days))},
+        )
+        return uuid
+
+    stale = seed("stale", "east", 8)
+    fresh = seed("fresh", "east", 2)
+    foreign = seed("foreign", "west", 8)
+    # A reminder join can return multiple rows for one closed TODO.
+    store.execute(
+        "MATCH (t:Todo {uuid:$u}) CREATE (t)-[:HAS_REMINDER]->(:Entity "
+        "{uuid:'extra-reminder', type:'TEMPORAL', status:'open', namespace:'east', group_id:'east'})",
+        {"u": stale},
+    )
+
+    def snapshot() -> list[dict[str, Any]]:
+        return [dict(row) for row in store.execute(
+            "MATCH (t:Todo)-[:HAS_REMINDER]->(r:Entity) WHERE t.uuid IN $ids "
+            "RETURN t.uuid AS todo, t.status AS status, t.closed_at AS closed_at, "
+            "r.uuid AS reminder, r.status AS state, r.last_accessed AS accessed "
+            "ORDER BY todo, reminder",
+            {"ids": [stale, fresh, foreign]},
+        )]
+
+    before = snapshot()
+    assert sorted(r["todo"] for r in before) == sorted([stale, stale, fresh, foreign])
+    assert all(r["status"] == r["state"] == "open" for r in before)
+
+    async with Client(server) as client:
+        async def call(namespace: str, dry_run: bool) -> list[str]:
+            response = await client.call_tool(
+                tool.name, {"older_than_days": 5, "dry_run": dry_run, "namespace": namespace},
+            )
+            assert not response.is_error
+            return response.content[0].text.splitlines()
+
+        assert await call("missing", True) == ["[DRY RUN] Stale todos older than 5 days:", "  Would close: 0"]
+        assert await call("missing", False) == ["Closed 0 stale todos (older than 5 days)"]
+        assert snapshot() == before
+        assert await call("east", True) == [
+            "[DRY RUN] Stale todos older than 5 days:", "  Would close: 1", "  UUIDs:", f"    - {stale}",
+        ]
+        assert snapshot() == before
+        assert await call("east", False) == [
+            "Closed 1 stale todos (older than 5 days)", "  UUIDs:", f"    - {stale}",
+        ]
+        after = snapshot()
+        assert [(r["todo"], r["reminder"]) for r in after] == [(r["todo"], r["reminder"]) for r in before]
+        for old, new in zip(before, after, strict=True):
+            if old["todo"] == stale:
+                assert new["status"] == "closed" and new["closed_at"]
+                assert new["state"] == "completed" and new["accessed"]
+            else:
+                assert new == old
+        assert await call("east", False) == ["Closed 0 stale todos (older than 5 days)"]
+        assert snapshot() == after
 
 
 # ---------------------------------------------------------------------------

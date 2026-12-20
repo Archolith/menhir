@@ -164,7 +164,7 @@ class TodoSearchMixin:
             WITH n
             OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {type: 'TEMPORAL', status: 'open'})
             SET r.status = 'completed', r.last_accessed = datetime($now)
-            RETURN count(n) AS closed
+            RETURN count(DISTINCT n) AS closed
             """,
             {"uuids": stale_uuids, "now": now},
         )
