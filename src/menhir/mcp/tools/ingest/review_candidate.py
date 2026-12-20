@@ -77,6 +77,11 @@ class ReviewCandidateTool(BaseTextTool):
             await self._not_found(backend, uuid, scope)
 
         result = await backend.approve_candidate(uuid, **scope)
+        if isinstance(result, dict) and result.get("status") == "unsupported":
+            raise McpToolRefusal(
+                str(result.get("reason") or "structured candidate approval is not available yet"),
+                code="unsupported",
+            )
         if not isinstance(result, dict) or result.get("status") != "approved":
             await self._not_found(backend, uuid, scope)
         # The contradiction check can merge the new memory into a near-duplicate, which deletes

@@ -148,6 +148,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
 ENTITY_KNOWN_TEXT_PROPERTIES: tuple[str, ...] = (
     "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
     "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
+    "candidate_structured",
 )
 
 GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (

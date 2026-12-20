@@ -1,0 +1,6 @@
+## 2026-12-19 - structured candidate payloads (entity registry E3a)
+
+- A candidate can now carry an optional structured payload: who it is about (`entity_uuid`, or a `mention` + `kind` with an optional `relation`) and 1-20 typed rows to write on approval, each grounded in a quote. MCP `add_candidate` takes a `structured` object; the payload is validated at the edge and stored immutably as `candidate_structured` with `approval_state='pending'`.
+- Approving a structured candidate is not available yet: the plain approve path refuses it (`status: "unsupported"`; MCP `review_candidate` returns an `unsupported` refusal), and `promote_candidate` matches only `candidate_structured IS NULL`. Reject is allowed while a structured candidate is pending/failed and refused otherwise.
+- `create_candidate` no longer refreshes candidate fields on an ON MATCH against a non-CANDIDATE node: the ON MATCH assignments are guarded on `scope = 'CANDIDATE'`, so re-adding a signal cannot mutate an already-approved PERSISTENT entity. A re-add whose payload differs from the stored one reports `structured_conflict: true`.
+- The server capability report (`/api/ready`, `/api/stats`) gains `structured_candidates: true` and `structured_candidate_approval: false`.

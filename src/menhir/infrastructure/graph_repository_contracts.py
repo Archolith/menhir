@@ -86,6 +86,7 @@ class CandidateRepositoryContract(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: Any = None,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(

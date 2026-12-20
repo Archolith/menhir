@@ -131,3 +131,34 @@ def test_approve_carries_namespace_into_contradiction_check() -> None:
     assert lifecycle.batches == [
         [{"uuid": "c1", "content": "x", "name": "n", "namespace": "tenant-a"}]
     ]
+
+
+@pytest.mark.unit
+def test_approve_structured_candidate_is_unsupported_and_does_not_promote() -> None:
+    adapter = _FakeAdapter(
+        candidate={
+            "uuid": "c1",
+            "content": "x",
+            "name": "n",
+            "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+        }
+    )
+    lifecycle = _FakeLifecycle()
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+
+    assert result["status"] == "unsupported"
+    assert result["uuid"] == "c1"
+    assert result["reason"] == "structured candidate approval is not available yet"
+    assert "promote:c1" not in adapter.calls
+    assert lifecycle.batches == []
+
+
+@pytest.mark.unit
+def test_approve_plain_candidate_none_structured_is_unchanged() -> None:
+    adapter = _FakeAdapter(
+        candidate={"uuid": "c1", "content": "x", "name": "n", "structured": None}
+    )
+    lifecycle = _FakeLifecycle()
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+    assert result["status"] == "approved"
+    assert "promote:c1" in adapter.calls

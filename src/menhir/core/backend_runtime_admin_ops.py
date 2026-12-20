@@ -909,7 +909,11 @@ class RuntimeProviderAdminOpsMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: Any = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.create_candidate,
@@ -927,6 +931,7 @@ class RuntimeProviderAdminOpsMixin:
                 notes=notes,
                 source_confidence=source_confidence,
                 namespace=namespace,
+                structured=parsed,
             )
         )
 

@@ -66,10 +66,12 @@ class TemporalBackend(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: Any = None,
     ) -> dict[str, Any]:
         """Create/refresh a CANDIDATE :Entity node (review tier). Bypasses enrichment queue.
 
         Idempotent on (source, cluster_id). Candidates are not recalled until approved.
+        ``structured`` carries an optional typed payload, stored only (approval is a later unit).
         """
         ...
 

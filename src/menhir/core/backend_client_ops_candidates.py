@@ -68,7 +68,11 @@ class BackendTemporalCandidateMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: Any = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return await self._request(
             "create_candidate",
             {
@@ -86,6 +90,7 @@ class BackendTemporalCandidateMixin:
                 "notes": notes,
                 "source_confidence": source_confidence,
                 "namespace": namespace,
+                "structured": parsed.to_json() if parsed is not None else None,
             },
         )
 

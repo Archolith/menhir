@@ -72,6 +72,7 @@ class TemporalCandidateMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: Any = None,
     ) -> dict[str, Any]:
         return self._candidates.create_candidate(
             content=content,
@@ -88,6 +89,7 @@ class TemporalCandidateMixin:
             notes=notes,
             source_confidence=source_confidence,
             namespace=namespace,
+            structured=structured,
         )
 
     def list_candidates(

@@ -95,6 +95,15 @@ class CandidateService:
         if candidate is None:
             return {"status": "not_found", "uuid": uuid}
 
+        if candidate.get("structured"):
+            # A structured candidate carries a typed payload whose approval saga is a later unit;
+            # refuse the plain path rather than promote it without its rows.
+            return {
+                "status": "unsupported",
+                "uuid": uuid,
+                "reason": "structured candidate approval is not available yet",
+            }
+
         embedding = await self._name_embedding(str(candidate.get("name") or ""))
         promote_kwargs = dict(scope)
         if embedding is not None:
