@@ -190,6 +190,9 @@ class _Adapter:
         self.calls.append(("fetch", (uuid,), kwargs))
         return self.candidate
 
+    def read_candidate_approval(self, *, uuid: str, namespace: str | None) -> None:
+        return None
+
     def promote_candidate(self, uuid: str, **kwargs: Any) -> bool:
         self.calls.append(("promote", (uuid,), kwargs))
         return True
@@ -597,7 +600,8 @@ async def test_a_retry_after_a_committed_approval_says_already_approved(decision
     backend.approve_candidate = AsyncMock(return_value={"status": "not_found", "uuid": "c-a"})
     backend.reject_candidate = AsyncMock(return_value=False)
     out = await _review(backend).execute(uuid="c-a", decision=decision)
-    error_of(out, code="not_found")
+    # A refused reject of an approved candidate now carries its own code (was not_found).
+    error_of(out, code="not_found" if decision == "approve" else "already_approved")
     assert "already approved" in text_of(out)
 
 

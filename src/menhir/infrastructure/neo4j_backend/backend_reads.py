@@ -99,6 +99,16 @@ class BackendReadsMixin:
 
         return read_candidate_approval(self._store, uuid=uuid, namespace=namespace)
 
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            pending_candidate_assertion_ids,
+        )
+
+        return pending_candidate_assertion_ids(self._store, uuid=uuid, namespace=namespace)
+
     def claim_candidate_approval(
         self,
         *,

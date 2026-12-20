@@ -72,9 +72,18 @@ class ReviewCandidateTool(BaseTextTool):
             raise McpToolRefusal(refusal, code="outside_namespace")
 
         if choice == "reject":
+            # A candidate mid-approval must not be deleted underneath the saga.
+            row = await backend.fetch_candidate(uuid, **scope)
+            if isinstance(row, dict) and row.get("approval_state") == "binding":
+                raise McpToolRefusal(
+                    f"Candidate {uuid} is being approved by another caller; retry shortly.",
+                    code="approval_in_progress",
+                )
             if await backend.reject_candidate(uuid, **scope):
                 return f"Rejected candidate {uuid}; it was deleted."
-            await self._not_found(backend, uuid, scope)
+            # A refused reject of an approved (done) structured candidate: fetch_candidate filters
+            # scope='CANDIDATE', so the state is read through the memory lookup instead.
+            await self._not_found(backend, uuid, scope, exists_code="already_approved")
 
         result = await backend.approve_candidate(uuid, **scope)
         if isinstance(result, dict) and result.get("status") == "unsupported":
@@ -82,8 +91,30 @@ class ReviewCandidateTool(BaseTextTool):
                 str(result.get("reason") or "structured candidate approval is not available yet"),
                 code="unsupported",
             )
+        if isinstance(result, dict) and result.get("status") == "approval_in_progress":
+            raise McpToolRefusal(
+                f"Candidate {uuid} is being approved by another caller; retry shortly.",
+                code="approval_in_progress",
+            )
+        if isinstance(result, dict) and result.get("status") == "failed":
+            reason = str(result.get("reason") or "unknown error")
+            raise McpToolRefusal(
+                f"Approval of candidate {uuid} failed: {reason}; it can be approved again or "
+                "rejected.",
+                code="approval_failed",
+            )
+        if isinstance(result, dict) and result.get("status") == "already_approved":
+            return f"Candidate {uuid} was already approved; it is a PERSISTENT memory."
         if not isinstance(result, dict) or result.get("status") != "approved":
             await self._not_found(backend, uuid, scope)
+        # A structured approval writes typed assertions to a subject entity; there is no
+        # memory with the candidate's uuid to look up.
+        if result.get("subject_uuid"):
+            assertion_ids = list(result.get("assertion_ids") or [])
+            return (
+                f"Approved candidate {uuid}; wrote {len(assertion_ids)} typed assertion(s) to "
+                f"subject {result['subject_uuid']}."
+            )
         # The contradiction check can merge the new memory into a near-duplicate, which deletes
         # it; say so rather than report a memory that no longer exists.
         if await backend.fetch_memory_by_uuid(uuid, **scope) is None:
@@ -106,13 +137,15 @@ class ReviewCandidateTool(BaseTextTool):
         return "\n".join(lines)
 
     @staticmethod
-    async def _not_found(backend: Any, uuid: str, scope: dict[str, Any]) -> NoReturn:
+    async def _not_found(
+        backend: Any, uuid: str, scope: dict[str, Any], exists_code: str = "not_found"
+    ) -> NoReturn:
         # A retry after a timed-out approval lands here; an existing memory with this uuid means
         # the earlier approval committed.
         if await backend.fetch_memory_by_uuid(uuid, **scope) is not None:
             raise McpToolRefusal(
                 f"Candidate {uuid} is no longer awaiting review: a memory with this uuid exists, "
                 "so it was already approved.",
-                code="not_found",
+                code=exists_code,
             )
         raise McpToolRefusal(f"No candidate awaiting review with uuid={uuid}.", code="not_found")

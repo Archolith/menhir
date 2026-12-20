@@ -1035,5 +1035,11 @@ class RuntimeProviderAdminOpsMixin:
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         # Service-level approval: name embedding + promote + synchronous contradiction check.
+        # The evidence tier is computed here, at the trusted boundary, never from a payload.
+        from menhir.mcp.service_access import get_request_tier
+
+        tier = "user" if get_request_tier() == "operator" else "agent"
         scope = {"namespace": namespace} if namespace else {}
-        return _to_jsonable(await self.built.candidate_service.approve(uuid, **scope))
+        return _to_jsonable(
+            await self.built.candidate_service.approve(uuid, evidence_tier=tier, **scope)
+        )

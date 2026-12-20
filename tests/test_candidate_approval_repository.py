@@ -14,6 +14,7 @@ from menhir.infrastructure import candidate_approval_repository as repo_module
 from menhir.infrastructure.candidate_approval_repository import (
     claim_candidate_approval,
     fail_candidate_approval,
+    pending_candidate_assertion_ids,
     read_candidate_approval,
 )
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
@@ -157,3 +158,27 @@ def test_claim_uses_the_falkor_statement_for_a_falkor_repository() -> None:
     )
     query, _params = neo4j.calls[0]
     assert "_candidate_review_lock" not in query
+
+
+def test_read_statement_returns_the_approval_fields_and_the_structured_payload() -> None:
+    query = repo_module._read_cypher()
+    assert "RETURN" in query
+    assert "structured_json" in query
+
+
+@pytest.mark.parametrize("fake_cls", [_FakeNeo4j, _FakeFalkor])
+def test_pending_read_statement_returns_assertion_ids_on_both_dialects(fake_cls: Any) -> None:
+    fake = fake_cls(rows=[{"assertion_id": "a-1"}])
+    assert pending_candidate_assertion_ids(fake, uuid=CANDIDATE_UUID, namespace=None) == ["a-1"]
+    query, _params = fake.calls[0]
+    assert "RETURN a.assertion_id AS assertion_id" in query
+    assert "FOUNDS" in query
+
+
+def test_pending_assertion_ids_reads_the_candidate_turn_evidence() -> None:
+    neo4j = _FakeNeo4j(rows=[{"assertion_id": "a-1"}, {"assertion_id": "a-2"}])
+    result = pending_candidate_assertion_ids(neo4j, uuid=CANDIDATE_UUID, namespace="tenant-a")
+    assert result == ["a-1", "a-2"]
+    query, params = neo4j.calls[0]
+    assert params == {"session_id": f"candidate:{CANDIDATE_UUID}"}
+    assert "coalesce(a.projection_pending, false) = true" in query

@@ -504,6 +504,12 @@ class GraphBackend(ABC):
         """Read a candidate's approval state for the approval saga."""
         raise GraphOperationNotImplemented(self.name, "read_candidate_approval")
 
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        raise GraphOperationNotImplemented(self.name, "pending_candidate_assertion_ids")
+
     def claim_candidate_approval(
         self,
         *,

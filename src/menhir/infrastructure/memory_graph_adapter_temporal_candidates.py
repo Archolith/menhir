@@ -143,6 +143,12 @@ class TemporalCandidateMixin:
         """Read a candidate's approval state for the approval saga."""
         return self._backend.read_candidate_approval(uuid=uuid, namespace=namespace)
 
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        return self._backend.pending_candidate_assertion_ids(uuid=uuid, namespace=namespace)
+
     def claim_candidate_approval(
         self,
         *,

@@ -24,6 +24,9 @@ class _FakeAdapter:
         self.calls.append(f"fetch:{uuid}")
         return self.candidate
 
+    def read_candidate_approval(self, *, uuid: str, namespace: str | None) -> None:
+        return None
+
     def promote_candidate(self, uuid: str) -> bool:
         self.calls.append(f"promote:{uuid}")
         return self.promote_result
@@ -144,11 +147,16 @@ def test_approve_structured_candidate_is_unsupported_and_does_not_promote() -> N
         }
     )
     lifecycle = _FakeLifecycle()
+    adapter.read_candidate_approval = lambda *, uuid, namespace: {
+        "uuid": uuid,
+        "approval_state": "pending",
+        "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+    }
     result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
 
     assert result["status"] == "unsupported"
     assert result["uuid"] == "c1"
-    assert result["reason"] == "structured candidate approval is not available yet"
+    assert result["reason"] == "mention_form_not_available"
     assert "promote:c1" not in adapter.calls
     assert lifecycle.batches == []
 

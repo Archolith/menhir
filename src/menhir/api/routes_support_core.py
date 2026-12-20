@@ -63,6 +63,7 @@ def _require_runtime_context(request: Request) -> RuntimeContext:
 _STRUCTURED_CANDIDATE_CAPABILITIES = {
     "structured_candidates": True,
     "structured_candidate_approval": False,
+    "structured_candidate_approval_entity": True,
 }
 
 

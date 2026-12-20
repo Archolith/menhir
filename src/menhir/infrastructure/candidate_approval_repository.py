@@ -35,6 +35,7 @@ from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 __all__ = [
     "claim_candidate_approval",
     "fail_candidate_approval",
+    "pending_candidate_assertion_ids",
     "read_candidate_approval",
 ]
 
@@ -131,6 +132,14 @@ RETURN {_APPROVAL_FIELDS},
 """
 
 
+#: The pending-assertion read: the candidate's turn evidence and the assertions it founds.
+_PENDING_ASSERTIONS_CYPHER = """
+MATCH (t:TurnEvidence {session_id: $session_id})-[:FOUNDS]->(a:TypedAssertion)
+WHERE coalesce(a.projection_pending, false) = true
+RETURN a.assertion_id AS assertion_id
+"""
+
+
 def read_candidate_approval(
     neo4j: Any, *, uuid: str, namespace: str | None
 ) -> dict[str, Any] | None:
@@ -203,3 +212,19 @@ def fail_candidate_approval(
         },
     )
     return bool(rows and int(rows[0].get("failed", 0)) > 0)
+
+
+def pending_candidate_assertion_ids(
+    neo4j: Any, *, uuid: str, namespace: str | None
+) -> list[str]:
+    """The assertion ids a candidate's turn evidence founds that are still pending projection.
+
+    ONE read statement: the candidate's ``TurnEvidence`` (keyed ``candidate:<uuid>``) is walked
+    to the ``TypedAssertion`` nodes it ``FOUNDS``, keeping only those whose
+    ``projection_pending`` flag is true. Rows without an ``assertion_id`` are skipped.
+    """
+    rows = neo4j.execute(
+        _PENDING_ASSERTIONS_CYPHER,
+        {"session_id": f"candidate:{uuid}"},
+    )
+    return [str(row["assertion_id"]) for row in rows if row.get("assertion_id") is not None]

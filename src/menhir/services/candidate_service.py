@@ -31,6 +31,7 @@ from typing import Any
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
+from menhir.services.candidate_approval import approve_structured_candidate
 from menhir.services.lifecycle_service import LifecycleService
 
 logger = logging.getLogger(__name__)
@@ -82,7 +83,9 @@ class CandidateService:
             return None
         return result or None
 
-    async def approve(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any]:
+    async def approve(
+        self, uuid: str, *, namespace: str | None = None, evidence_tier: str = "agent"
+    ) -> dict[str, Any]:
         """Approve a candidate: promote to PERSISTENT, then run the contradiction check.
 
         Returns a status dict. The contradiction check is best-effort - if semantic
@@ -92,17 +95,21 @@ class CandidateService:
         """
         scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
-        if candidate is None:
-            return {"status": "not_found", "uuid": uuid}
-
-        if candidate.get("structured"):
-            # A structured candidate carries a typed payload whose approval saga is a later unit;
-            # refuse the plain path rather than promote it without its rows.
-            return {
-                "status": "unsupported",
-                "uuid": uuid,
-                "reason": "structured candidate approval is not available yet",
-            }
+        if candidate is None or candidate.get("structured"):
+            # ``fetch_candidate`` filters scope='CANDIDATE', so an approved (PERSISTENT) structured
+            # candidate reads as missing; the approval read has no scope filter. ``evidence_tier``
+            # is computed at the trusted boundary and applies to the structured path only.
+            state = await asyncio.to_thread(
+                self.graph_adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+            )
+            if state is not None and state.get("structured"):
+                return await approve_structured_candidate(
+                    self.graph_adapter, uuid, state, namespace=namespace,
+                    evidence_tier=evidence_tier,
+                )
+            if candidate is None or candidate.get("structured"):
+                # Missing, or gone between the two reads: never fall to the plain promote path.
+                return {"status": "not_found", "uuid": uuid}
 
         embedding = await self._name_embedding(str(candidate.get("name") or ""))
         promote_kwargs = dict(scope)
@@ -149,8 +156,20 @@ class CandidateService:
         """
         scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
-        if candidate is None:
-            return {"status": "not_found", "uuid": uuid}
+        if candidate is None or candidate.get("structured"):
+            # ``fetch_candidate`` filters scope='CANDIDATE', so an approved (done) structured
+            # candidate reads as missing; read its state unfiltered. The repository refusal is
+            # the real guard; this only names the reason.
+            state = await asyncio.to_thread(
+                self.graph_adapter.read_candidate_approval, uuid=uuid, namespace=namespace
+            )
+            if state is not None and state.get("structured"):
+                if state.get("approval_state") == "done":
+                    return {"status": "already_approved", "uuid": uuid}
+                if state.get("approval_state") == "binding":
+                    return {"status": "approval_in_progress", "uuid": uuid}
+            if candidate is None:
+                return {"status": "not_found", "uuid": uuid}
 
         rejected = await asyncio.to_thread(self.graph_adapter.reject_candidate, uuid, **scope)
         if not rejected:
