@@ -16,7 +16,8 @@
     "src/menhir/infrastructure/anchored_time_prompt.py",
     "src/menhir/infrastructure/anchored_time_resolver.py",
     "src/menhir/infrastructure/anchored_time_since.py",
-    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py"
+    "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py"
   ],
   "watches": [
     "src/menhir/config/feature_flags.py",
@@ -26,7 +27,6 @@
     "src/menhir/infrastructure/graphiti_client_construction.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
-    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
     "src/menhir/services/graphiti_replay.py"
   ],
   "entry_points": [

@@ -7,7 +7,8 @@
   "risk": "high",
   "owns": [
     "src/menhir/services/context_builder.py",
-    "src/menhir/mcp/tools/recall/build_context.py"
+    "src/menhir/mcp/tools/recall/build_context.py",
+    "src/menhir/domain/context_packing.py"
   ],
   "watches": [
     "src/menhir/api/routes_support_context.py",

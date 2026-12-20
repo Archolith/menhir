@@ -6,11 +6,11 @@
   "parent": "S5.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+    "src/menhir/infrastructure/falkor_backend/misc.py",
     "src/menhir/infrastructure/structural_anchoring.py"
   ],
   "watches": [
-    "src/menhir/infrastructure/falkor_backend/misc.py",
-    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/neo4j_backend/projections.py",
     "src/menhir/infrastructure/neo4j_backend/backend_reads.py",

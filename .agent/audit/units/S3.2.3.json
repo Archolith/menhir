@@ -6,6 +6,7 @@
   "parent": "S3.2",
   "risk": "medium",
   "owns": [
+    "src/menhir/infrastructure/consolidation_queries_maintenance.py",
     "src/menhir/services/recall_support_adjacency.py"
   ],
   "watches": [
@@ -14,7 +15,6 @@
     "src/menhir/domain/recall.py",
     "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
-    "src/menhir/infrastructure/consolidation_queries_maintenance.py",
     "src/menhir/domain/namespace.py",
     "src/menhir/services/recall_policies.py"
   ],

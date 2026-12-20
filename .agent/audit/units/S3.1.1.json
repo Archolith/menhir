@@ -6,6 +6,7 @@
   "parent": "S3.1",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/query_privacy.py",
     "src/menhir/infrastructure/graphiti_client_search.py"
   ],
   "watches": [

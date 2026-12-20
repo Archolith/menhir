@@ -11,7 +11,8 @@
     "src/menhir/cli/serve_ops.py",
     "src/menhir/cli/console.py",
     "src/menhir/main.py",
-    "src/menhir/operator_diagnostics.py"
+    "src/menhir/operator_diagnostics.py",
+    "src/menhir/infrastructure/logging_config.py"
   ],
   "watches": [
     "src/menhir/api/server.py",

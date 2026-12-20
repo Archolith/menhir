@@ -9,7 +9,8 @@
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/scheduler_tasks_counters.py",
     "src/menhir/services/scheduler_tasks_telemetry.py",
-    "src/menhir/services/scheduler_protocols.py"
+    "src/menhir/services/scheduler_protocols.py",
+    "src/menhir/services/sidecar_compaction.py"
   ],
   "watches": [
     "src/menhir/services/failure_counter_bridge.py",

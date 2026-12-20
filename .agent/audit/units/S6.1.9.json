@@ -16,6 +16,10 @@
     "src/menhir/mcp/tools/base.py",
     "src/menhir/mcp/tools/ingest/__init__.py",
     "src/menhir/mcp/tools/ops/__init__.py",
+    "src/menhir/mcp/tools/ops/get_episode_trace.py",
+    "src/menhir/mcp/tools/ops/get_memory_stats.py",
+    "src/menhir/mcp/tools/ops/list_namespace_memories.py",
+    "src/menhir/mcp/tools/ops/recover_orphans.py",
     "src/menhir/mcp/tools/recall/__init__.py"
   ],
   "watches": [

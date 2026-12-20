@@ -6,9 +6,11 @@
   "parent": "S3.1",
   "risk": "medium",
   "owns": [
+    "src/menhir/domain/count_anchor_hint.py",
     "src/menhir/domain/source_memory_spread.py",
     "src/menhir/infrastructure/memory_queries_episode_search.py",
     "src/menhir/mcp/tools/recall/recall_memories.py",
+    "src/menhir/services/recall_pipeline_notes.py",
     "src/menhir/services/recall_pipeline_sources.py"
   ],
   "watches": [
@@ -24,7 +26,6 @@
     "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
     "src/menhir/services/recall_pipeline_history.py",
-    "src/menhir/services/recall_pipeline_notes.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/timeline_service.py"
   ],

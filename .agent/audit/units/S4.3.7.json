@@ -10,10 +10,10 @@
     "src/menhir/infrastructure/artifact_repository.py",
     "src/menhir/infrastructure/base/artifact_create.py",
     "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
-    "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py"
+    "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py",
+    "src/menhir/services/artifact_service.py"
   ],
   "watches": [
-    "src/menhir/services/artifact_service.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
     "src/menhir/infrastructure/graph_repository_contracts.py",
     "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",

@@ -11,6 +11,7 @@
     "src/menhir/core/backend_runtime_data_ops_queue.py",
     "src/menhir/domain/ingest.py",
     "src/menhir/domain/session.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
     "src/menhir/mcp/tools/ingest/add_memory.py",
     "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
     "src/menhir/mcp/tools/ingest/ingest_document.py",
@@ -27,7 +28,6 @@
     "src/menhir/domain/secret_scrub.py",
     "src/menhir/domain/truth/admission_gate.py",
     "src/menhir/domain/turn_role.py",
-    "src/menhir/infrastructure/episode_lifecycle_pending.py",
     "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
     "src/menhir/infrastructure/temporal_repository.py"
   ],

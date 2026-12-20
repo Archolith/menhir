@@ -6,6 +6,7 @@
   "parent": "S2.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/consolidation_audit.py",
     "src/menhir/infrastructure/reversion_repository.py",
     "src/menhir/services/lane_outcomes.py",
     "src/menhir/services/scalar_consolidation.py",
@@ -13,7 +14,6 @@
   ],
   "watches": [
     "src/menhir/api/routes_handlers.py",
-    "src/menhir/infrastructure/consolidation_audit.py",
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
     "src/menhir/services/maintenance_scheduler_jobs.py",
     "src/menhir/services/maintenance_scheduler_runloop.py"

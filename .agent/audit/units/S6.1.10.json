@@ -12,10 +12,10 @@
     "src/menhir/mcp/resources.py",
     "src/menhir/mcp/instructions.py",
     "src/menhir/mcp/namespace_note.py",
-    "src/menhir/mcp/__init__.py"
+    "src/menhir/mcp/__init__.py",
+    "src/menhir/mcp/service_access.py"
   ],
   "watches": [
-    "src/menhir/mcp/service_access.py",
     "src/menhir/mcp/local_profile.py",
     "src/menhir/mcp/contracts.py",
     "src/menhir/mcp/formatters.py",

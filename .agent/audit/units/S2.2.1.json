@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/exact_json.py",
     "src/menhir/domain/typed_assertion.py",
     "src/menhir/infrastructure/typed_assertion_models.py",
     "src/menhir/infrastructure/typed_assertion_reconciliation.py",

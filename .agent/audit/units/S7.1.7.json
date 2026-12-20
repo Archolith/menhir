@@ -6,7 +6,9 @@
   "parent": "S7.1",
   "risk": "high",
   "owns": [
-    "src/menhir/infrastructure/memory_graph_adapter.py"
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/memory_graph_adapter_merge.py",
+    "src/menhir/infrastructure/memory_graph_adapter_personal.py"
   ],
   "watches": [
     "src/menhir/infrastructure/memory_graph_adapter_conflicts.py",
@@ -18,8 +20,6 @@
     "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
     "src/menhir/infrastructure/memory_graph_adapter_l4_artifacts.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
-    "src/menhir/infrastructure/memory_graph_adapter_merge.py",
-    "src/menhir/infrastructure/memory_graph_adapter_personal.py",
     "src/menhir/infrastructure/memory_graph_adapter_structure.py",
     "src/menhir/infrastructure/memory_graph_adapter_temporal_candidates.py",
     "src/menhir/infrastructure/memory_graph_adapter_tool_events.py",

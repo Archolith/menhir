@@ -9,6 +9,7 @@
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_fence_cypher.py",
     "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
     "src/menhir/infrastructure/graph_text_inventory.py",
     "src/menhir/services/erasure_fence_registry.py",
     "src/menhir/services/erasure_veto.py",
@@ -17,7 +18,6 @@
   "watches": [
     "src/menhir/infrastructure/falkor_backend/exports_reads.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
-    "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/infrastructure/publish_fence.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",

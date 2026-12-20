@@ -9,7 +9,8 @@
     "src/menhir/services/timeline_service.py",
     "src/menhir/domain/timeline.py",
     "src/menhir/infrastructure/memory_queries_timeline.py",
-    "src/menhir/mcp/tools/recall/recall_timeline.py"
+    "src/menhir/mcp/tools/recall/recall_timeline.py",
+    "src/menhir/infrastructure/timeline_read_guards.py"
   ],
   "watches": [
     "src/menhir/infrastructure/falkor_backend/timeline.py",

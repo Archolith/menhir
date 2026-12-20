@@ -6,10 +6,10 @@
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
-    "src/menhir/mcp/tools/recall/recall_history.py"
+    "src/menhir/mcp/tools/recall/recall_history.py",
+    "src/menhir/services/recall_pipeline_history.py"
   ],
   "watches": [
-    "src/menhir/services/recall_pipeline_history.py",
     "src/menhir/services/recall_service.py",
     "src/menhir/core/backend_runtime_data_ops_recall.py",
     "src/menhir/mcp/contracts_tool.py",

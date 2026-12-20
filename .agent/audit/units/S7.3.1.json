@@ -10,6 +10,7 @@
     "src/menhir/infrastructure/telemetry/async_writer.py",
     "src/menhir/infrastructure/telemetry/helpers.py",
     "src/menhir/infrastructure/telemetry/recall_store.py",
+    "src/menhir/infrastructure/telemetry/recall_store_diagnostics.py",
     "src/menhir/infrastructure/telemetry/recorders.py",
     "src/menhir/infrastructure/telemetry/schema_migrations.py",
     "src/menhir/infrastructure/telemetry/store.py"

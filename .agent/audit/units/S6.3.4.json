@@ -11,16 +11,21 @@
     "src/menhir/cli/ingest_replay.py",
     "src/menhir/cli/ingest_reextract.py",
     "src/menhir/cli/replay_endpoint.py",
-    "src/menhir/cli/bolt_uri.py"
+    "src/menhir/cli/bolt_uri.py",
+    "src/menhir/domain/ingest_compat.py",
+    "src/menhir/domain/ingest_manifest.py",
+    "src/menhir/infrastructure/graphiti_migrate_paid_store.py",
+    "src/menhir/infrastructure/ingest_apply_runs.py",
+    "src/menhir/infrastructure/model_prices.py",
+    "src/menhir/services/embedding_identity.py",
+    "src/menhir/services/ingest_apply.py",
+    "src/menhir/services/source_embedding_write.py"
   ],
   "watches": [
-    "src/menhir/domain/ingest_manifest.py",
-    "src/menhir/services/ingest_apply.py",
     "src/menhir/services/ingest_apply_projections.py",
     "src/menhir/services/ingest_stage_contracts.py",
     "src/menhir/services/graphiti_replay.py",
-    "src/menhir/services/graphiti_reextract.py",
-    "src/menhir/infrastructure/ingest_apply_runs.py"
+    "src/menhir/services/graphiti_reextract.py"
   ],
   "entry_points": [
     "src/menhir/cli/ingest_plan.py#ingest_plan",

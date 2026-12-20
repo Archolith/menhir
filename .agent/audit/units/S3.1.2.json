@@ -9,10 +9,10 @@
     "src/menhir/domain/facets.py",
     "src/menhir/domain/facet_candidate_source.py",
     "src/menhir/infrastructure/facet_graph_reader.py",
-    "src/menhir/services/hybrid_retrieval.py"
+    "src/menhir/services/hybrid_retrieval.py",
+    "src/menhir/domain/facet_derivation.py"
   ],
   "watches": [
-    "src/menhir/domain/facet_derivation.py",
     "src/menhir/domain/retrieval_tuning.py",
     "src/menhir/domain/retrieval_trace_models.py",
     "src/menhir/domain/temporal_lexicon.py",

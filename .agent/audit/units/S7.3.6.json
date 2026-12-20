@@ -6,6 +6,8 @@
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/config/__init__.py",
+    "src/menhir/config/feature_scope.py",
     "src/menhir/config/loopback.py",
     "src/menhir/config/result_settings.py",
     "src/menhir/config/settings.py",
@@ -18,7 +20,6 @@
     "src/menhir/infrastructure/paths.py"
   ],
   "watches": [
-    "src/menhir/config/__init__.py",
     "src/menhir/config/feature_flags.py",
     "src/menhir/config/graph_backend_config.py",
     "src/menhir/config/authority_gates.py",

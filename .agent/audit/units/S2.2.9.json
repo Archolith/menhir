@@ -17,6 +17,7 @@
     "src/menhir/infrastructure/falkor_backend/projection_lifecycle_reconcile.py",
     "src/menhir/infrastructure/falkor_backend/projection_lifecycle_retained.py",
     "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
+    "src/menhir/infrastructure/graph_tx_types.py",
     "src/menhir/infrastructure/projection_lifecycle_repository.py",
     "src/menhir/infrastructure/projection_lifecycle_repository_encoding.py",
     "src/menhir/infrastructure/projection_lifecycle_repository_reads.py",

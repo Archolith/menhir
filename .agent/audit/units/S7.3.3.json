@@ -8,7 +8,8 @@
   "owns": [
     "src/menhir/infrastructure/telemetry/lifecycle_store.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
-    "src/menhir/infrastructure/telemetry/recall_store_sessions.py"
+    "src/menhir/infrastructure/telemetry/recall_store_sessions.py",
+    "src/menhir/services/merge_recoverability.py"
   ],
   "watches": [
     "src/menhir/infrastructure/telemetry/store.py",
@@ -16,7 +17,6 @@
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/services/scheduler_tasks_telemetry.py",
     "src/menhir/services/legacy_unmerge_coordinator.py",
-    "src/menhir/services/merge_recoverability.py",
     "src/menhir/cli/hook.py",
     "src/menhir/mcp/service_access.py"
   ],

@@ -6,6 +6,7 @@
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/graphiti_observation_store.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
     "src/menhir/infrastructure/telemetry/erasure_inventory.py",
     "src/menhir/infrastructure/telemetry/erasure_purge.py"
@@ -15,8 +16,7 @@
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/services/subject_export.py",
     "src/menhir/infrastructure/erasure_subjects.py",
-    "src/menhir/infrastructure/pending_actions.py",
-    "src/menhir/infrastructure/graphiti_observation_store.py"
+    "src/menhir/infrastructure/pending_actions.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/erasure_inventory.py#ContentColumn",

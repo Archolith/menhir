@@ -6,6 +6,8 @@
   "parent": "S6.1",
   "risk": "high",
   "owns": [
+    "src/menhir/core/__init__.py",
+    "src/menhir/core/reader_identity.py",
     "src/menhir/core/runtime.py",
     "src/menhir/core/runtime_core.py",
     "src/menhir/core/runtime_init.py",
