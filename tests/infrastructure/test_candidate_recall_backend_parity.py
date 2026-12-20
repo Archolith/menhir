@@ -62,9 +62,15 @@ async def test_approved_candidate_is_recalled_only_in_its_silo(
         try:
             await prepare_memory_runtime(built, schema_only=True)
 
-            async def recall(query: str, namespace: str) -> dict[str, Any]:
+            async def recall(
+                query: str, namespace: str, *, require_vector: bool = False
+            ) -> dict[str, Any]:
                 result = await built.recall_service.recall(query, namespace=namespace)
                 assert result.search_error is None, (query, namespace, result.search_error)
+                if require_vector:
+                    # A keyword-only fallback (KeywordOnlyEntityHits or the embed breaker)
+                    # surfaces as a "keyword-only" note: the name-vector lane did not run.
+                    assert "keyword-only" not in (result.note or ""), (query, namespace, result.note)
                 return {item.uuid: item for item in result.results}
 
             uuid = built.graph_adapter.create_candidate(
@@ -84,7 +90,7 @@ async def test_approved_candidate_is_recalled_only_in_its_silo(
             assert approved["name_embedded"] is True
 
             for query in (LEXICAL_QUERY, VECTOR_ONLY_QUERY):
-                found = await recall(query, SILO)
+                found = await recall(query, SILO, require_vector=query == VECTOR_ONLY_QUERY)
                 assert uuid in found, f"approved candidate not recalled for {query!r}"
                 item = found[uuid]
                 assert item.scope == "PERSISTENT"
@@ -99,13 +105,14 @@ async def test_approved_candidate_is_recalled_only_in_its_silo(
                 await built.graphiti_client.close()
 
 
-def test_blank_namespace_promotes_unscoped(store: Any) -> None:
-    """A whitespace namespace is "not scoped" on both engines, as in fetch, list and reject."""
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_blank_namespace_promotes_unscoped(store: Any, blank: str) -> None:
+    """A blank or whitespace namespace is "not scoped" on both engines, as in fetch, list and reject."""
     from menhir.infrastructure.graph_backend import build_graph_backend
 
     candidates = build_graph_backend(store).candidates()
     uuid = candidates.create_candidate(
         content="c", source="painscan", cluster_id="blank-ns", label="l", namespace=SILO
     )["uuid"]
-    assert candidates.fetch_candidate(uuid, namespace="  ") is not None
-    assert candidates.promote_candidate(uuid, namespace="  ") is True
+    assert candidates.fetch_candidate(uuid, namespace=blank) is not None
+    assert candidates.promote_candidate(uuid, namespace=blank) is True
