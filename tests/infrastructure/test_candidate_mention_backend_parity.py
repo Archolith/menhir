@@ -830,10 +830,12 @@ def test_fetch_mention_candidates_merges_surfaces_and_excludes_unbindable(
     assert ann["name"] == "Ann Kin"
     assert ann["entity_kind"] == "person"
     assert set(ann["labels"]) == {"Entity", "Person"}
-    assert ann["surfaces"] == [
+    # Surface order is not part of the contract (the merge across queue + twin collects in no
+    # fixed order, and the matcher treats surfaces as a set).
+    assert sorted(ann["surfaces"]) == sorted([
         _surface("Ann", role="sister"),
         _surface("Ann Kin"),
-    ]
+    ])
     bob = by_uuid[ids["bob"]]
     assert bob["name"] == "Bob Kin"
     assert bob["entity_kind"] is None

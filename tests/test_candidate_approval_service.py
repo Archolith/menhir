@@ -307,7 +307,7 @@ def test_a_missing_candidate_is_not_found_and_writes_nothing() -> None:
 
 
 @pytest.mark.unit
-def test_the_mention_form_is_unsupported_and_never_claims() -> None:
+def test_the_mention_form_without_an_ingest_service_is_unsupported_and_never_claims() -> None:
     adapter = _FakeAdapter(
         candidate=None,
         approval=_state(structured=_structured(entity_uuid=None)),
@@ -315,7 +315,7 @@ def test_the_mention_form_is_unsupported_and_never_claims() -> None:
     result = _approve(adapter)
 
     assert result["status"] == "unsupported"
-    assert result["reason"] == "mention_form_not_available"
+    assert result["reason"] == "ingest_unavailable"
     assert "claim_candidate_approval" not in adapter.calls
     assert "write_approved_candidate" not in adapter.calls
 

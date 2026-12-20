@@ -137,7 +137,7 @@ def test_approve_carries_namespace_into_contradiction_check() -> None:
 
 
 @pytest.mark.unit
-def test_approve_structured_candidate_is_unsupported_and_does_not_promote() -> None:
+def test_approve_mention_candidate_without_ingest_service_is_unsupported_and_does_not_promote() -> None:
     adapter = _FakeAdapter(
         candidate={
             "uuid": "c1",
@@ -156,7 +156,7 @@ def test_approve_structured_candidate_is_unsupported_and_does_not_promote() -> N
 
     assert result["status"] == "unsupported"
     assert result["uuid"] == "c1"
-    assert result["reason"] == "mention_form_not_available"
+    assert result["reason"] == "ingest_unavailable"
     assert "promote:c1" not in adapter.calls
     assert lifecycle.batches == []
 

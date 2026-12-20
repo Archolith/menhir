@@ -322,6 +322,7 @@ def build_memory_services(
         candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ingest_service,
         )
         return BuildArtifacts(
             settings=settings,

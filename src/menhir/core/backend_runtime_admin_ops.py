@@ -175,6 +175,9 @@ class RuntimeProviderAdminOpsMixin:
         row = dict(row)
         row.pop(EPISODE_RECALL_NAMESPACE_FIELD, None)
         row.pop(EPISODE_RECALL_VISIBLE_FIELD, None)
+        # Internal fields for candidate approval (spec E3c-2); not part of this admin shape.
+        for internal in ("retry_parked_reason", "retry_parked_for", "failed_at", "erased_or_marked"):
+            row.pop(internal, None)
         if "source_search_eligible" not in row:
             return _to_jsonable(row)
         from menhir.infrastructure.embedding_dimensions import (

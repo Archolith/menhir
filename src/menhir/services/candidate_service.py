@@ -31,7 +31,10 @@ from typing import Any
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
-from menhir.services.candidate_approval import approve_structured_candidate
+from menhir.services.candidate_approval import (
+    approve_structured_candidate,
+    reject_mention_candidate,
+)
 from menhir.services.lifecycle_service import LifecycleService
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,17 @@ class CandidateService:
 
     graph_adapter: MemoryGraphAdapter
     lifecycle_service: LifecycleService
+    #: Enqueues the evidence episode of a mention-form approval; None (explorer app) = unsupported.
+    ingest_service: Any = None
+    #: Overridable for tests; built lazily on the first mention-form reject.
+    erasure_coordinator: Any = None
+
+    def _coordinator(self) -> Any:
+        if self.erasure_coordinator is None:
+            from menhir.services.erasure_coordinator import ErasureCoordinator
+
+            self.erasure_coordinator = ErasureCoordinator(graph_adapter=self.graph_adapter)
+        return self.erasure_coordinator
 
     async def list_candidates(
         self, *, source: str | None = None, limit: int = 100, namespace: str | None = None
@@ -105,7 +119,7 @@ class CandidateService:
             if state is not None and state.get("structured"):
                 return await approve_structured_candidate(
                     self.graph_adapter, uuid, state, namespace=namespace,
-                    evidence_tier=evidence_tier,
+                    evidence_tier=evidence_tier, ingest_service=self.ingest_service,
                 )
             if candidate is None or candidate.get("structured"):
                 # Missing, or gone between the two reads: never fall to the plain promote path.
@@ -166,8 +180,17 @@ class CandidateService:
             if state is not None and state.get("structured"):
                 if state.get("approval_state") == "done":
                     return {"status": "already_approved", "uuid": uuid}
-                if state.get("approval_state") == "binding":
+                if state.get("approval_state") in ("binding", "ingesting"):
                     return {"status": "approval_in_progress", "uuid": uuid}
+                # Spec R4.4: a mention-form candidate that owns an evidence episode erases it first.
+                outcome = await reject_mention_candidate(
+                    self.graph_adapter, uuid, state, namespace=namespace,
+                    erasure_coordinator=self._coordinator(),
+                )
+                if outcome is not None:
+                    if outcome.get("status") == "rejected":
+                        outcome["cluster_id"] = (candidate or {}).get("cluster_id")
+                    return outcome
             if candidate is None:
                 return {"status": "not_found", "uuid": uuid}
 
