@@ -9,6 +9,7 @@ from typing import Any
 from menhir.config import MemorySettings
 from menhir.core.request_context import get_request_session
 from menhir.core.tenancy import pinned_namespace_for
+from menhir.domain.namespace import optional_recall_namespace
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
 from .backend_shared import _to_jsonable
 
@@ -177,6 +178,30 @@ class RecallReadsMixin:
         if payload.get("note") is None:
             payload.pop("note", None)
         return payload
+
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        from dataclasses import asdict
+
+        from menhir.services.entity_profile_service import run_entity_profile
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity profile unavailable: no graph adapter")
+        # Resolve the namespace exactly as recall_timeline does (timeline_service.py:350):
+        # decode the explicit-default aliases without changing omission policy, so None stays
+        # global and a named input is matched exactly. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _resolve_namespace over REST), as for the timeline.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_entity_profile(
+            adapter, subject=subject, namespace=namespace, changes=changes,
+        )
+        return _to_jsonable(asdict(result))
 
     async def view_entropy(
         self,

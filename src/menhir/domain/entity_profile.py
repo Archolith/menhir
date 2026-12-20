@@ -93,6 +93,10 @@ class ValueView:
     basis: str
     tier: str | None
     changes: tuple[ValueChange, ...] = ()
+    #: Date the current value was first stated, when that date is only when it was
+    #: said (a non-explicit ``time_basis``), not when the value began. ``since`` is
+    #: set instead only when the date is explicit; at most one of the two is set.
+    since_said_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,10 @@ class EndedValue:
     ended_at: str | None
     tier: str | None
     changes: tuple[ValueChange, ...] = ()
+    #: Date the value was first said to have ended, when that date is only when it
+    #: was said. Mirrors ``ValueView.since_said_at``; ``ended_at`` is set instead
+    #: only when the date is explicit.
+    ended_said_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +388,30 @@ def _tied_values(rows: Iterable[Mapping[str, Any]], slot_key: tuple[str, ...]) -
     return tuple(distinct[normalized] for normalized in sorted(distinct))
 
 
+def _expire_row_basis(
+    rows: Iterable[Mapping[str, Any]], contributor_ids: Iterable[str],
+) -> str | None:
+    """The ``time_basis`` of the chosen expire row for an expiry.
+
+    The chosen row is the last by ``(learned_at, assertion_id)`` among the
+    expiry's ``contributor_ids``, matching the fold's own choice. A missing row
+    or missing basis is ``None`` (callers treat that as "said", never explicit).
+    """
+    wanted = {str(cid) for cid in contributor_ids if cid}
+    candidates = [
+        row for row in rows
+        if str(row.get("assertion_id") or "") in wanted
+    ]
+    if not candidates:
+        return None
+    chosen = max(
+        candidates,
+        key=lambda r: (str(r.get("learned_at") or ""), str(r.get("assertion_id") or "")),
+    )
+    raw = chosen.get("time_basis")
+    return str(raw) if raw else None
+
+
 def build_values(
     entity_values: EntityValues,
     *,
@@ -399,12 +431,15 @@ def build_values(
         slot = changes_map.get(state.slot_key)
         if slot is not None and slot.truncated:
             upstream_cut = True
+        since = slot.since if slot is not None else None
+        explicit = slot is not None and slot.since_basis == "explicit"
         values.append(ValueView(
             attribute=state.attribute, scope=state.scope, value_kind=state.value_kind,
             unit=state.unit, value=state.value,
-            since=slot.since if slot is not None else None,
+            since=since if explicit else None,
             evidence_tier=state.effective_tier, basis=state.basis, tier=tier,
             changes=tuple(slot.changes) if slot is not None else (),
+            since_said_at=None if explicit else since,
         ))
     ended: list[EndedValue] = []
     for expiry in entity_values.result.expiries:
@@ -412,10 +447,14 @@ def build_values(
         if slot is not None and slot.truncated:
             upstream_cut = True
         attribute, scope, value_kind, unit = _slot_parts(expiry.slot_key)
+        ended_date = expiry.valid_at or None
+        explicit = _expire_row_basis(entity_values.rows, expiry.contributor_ids) == "explicit"
         ended.append(EndedValue(
             attribute=attribute, scope=scope, value_kind=value_kind, unit=unit,
-            last_value=expiry.expired_value, ended_at=expiry.valid_at or None, tier=tier,
+            last_value=expiry.expired_value,
+            ended_at=ended_date if explicit else None, tier=tier,
             changes=tuple(slot.changes) if slot is not None else (),
+            ended_said_at=None if explicit else ended_date,
         ))
     disputed: list[DisputedValue] = []
     for abstention in entity_values.result.abstentions:

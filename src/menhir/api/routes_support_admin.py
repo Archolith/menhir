@@ -31,6 +31,7 @@ _BACKEND_METHODS = {
     "recall",
     "recall_history",
     "recall_timeline",
+    "get_entity_profile",
     "get_scalar_view_items",
     "build_context",
     "view_entropy",

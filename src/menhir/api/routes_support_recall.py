@@ -258,3 +258,117 @@ class RecallTimelineResponse(BaseModel):
     histories: list[RecallTimelineHistoryResponse] = Field(default_factory=list)
     note: str | None = None
     time_basis: str = "recorded"
+
+
+class EntityProfileRequest(BaseModel):
+    subject: str = Field(min_length=1)
+    namespace: str | None = None
+    changes: str = Field(default="latest", pattern="^(latest|all)$")
+
+
+class EntityProfileValueChangeResponse(BaseModel):
+    kind: str
+    previous_value: Any = None
+    changed_at: str | None = None
+    said_at: str | None = None
+    learned_at: str | None = None
+    assertion_id: str = ""
+
+
+class EntityProfilePastFactResponse(BaseModel):
+    uuid: str
+    text: str
+    relation: str | None = None
+    source_uuid: str
+    source_name: str | None = None
+    target_uuid: str
+    target_name: str | None = None
+    kind: str
+    by_uuid: str | None = None
+    by_text: str | None = None
+    changed_at: str | None = None
+    said_at: str | None = None
+    learned_at: str | None = None
+    tier: str | None = None
+
+
+class EntityProfileFactResponse(BaseModel):
+    uuid: str
+    text: str
+    relation: str | None = None
+    source_uuid: str
+    source_name: str | None = None
+    target_uuid: str
+    target_name: str | None = None
+    valid_at: str | None = None
+    tier: str | None = None
+    disputed: bool = False
+    replaces: list[EntityProfilePastFactResponse] = Field(default_factory=list)
+
+
+class EntityProfileDisputeResponse(BaseModel):
+    kept_uuid: str
+    kept_text: str
+    cause_uuid: str
+    cause_text: str
+    kept_by: str | None = None
+    tier: str | None = None
+
+
+class EntityProfileNameCountResponse(BaseModel):
+    name: str
+    count: int
+
+
+class EntityProfileValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    value: Any = None
+    since: str | None = None
+    since_said_at: str | None = None
+    evidence_tier: str
+    basis: str
+    tier: str | None = None
+    changes: list[EntityProfileValueChangeResponse] = Field(default_factory=list)
+
+
+class EntityProfileEndedValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    last_value: Any = None
+    ended_at: str | None = None
+    ended_said_at: str | None = None
+    tier: str | None = None
+    changes: list[EntityProfileValueChangeResponse] = Field(default_factory=list)
+
+
+class EntityProfileDisputedValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    values: list[Any] = Field(default_factory=list)
+    tier: str | None = None
+
+
+class EntityProfileResponse(BaseModel):
+    uuid: str
+    name: str
+    kind: str | None = None
+    is_self: bool = False
+    names: list[EntityProfileNameCountResponse] = Field(default_factory=list)
+    facts: list[EntityProfileFactResponse] = Field(default_factory=list)
+    past_facts: list[EntityProfilePastFactResponse] = Field(default_factory=list)
+    values: list[EntityProfileValueResponse] = Field(default_factory=list)
+    ended_values: list[EntityProfileEndedValueResponse] = Field(default_factory=list)
+    disputed_facts: list[EntityProfileDisputeResponse] = Field(default_factory=list)
+    disputed_values: list[EntityProfileDisputedValueResponse] = Field(default_factory=list)
+    mention_count: int = 0
+    first_seen: str | None = None
+    last_seen: str | None = None
+    state_incomplete: bool = False
+    truncated: list[str] = Field(default_factory=list)

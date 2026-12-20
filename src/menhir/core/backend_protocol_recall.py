@@ -80,6 +80,17 @@ class RecallBackend(Protocol):
         TimelineResult-shaped dict."""
         ...
 
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        """What is currently known about one entity (uuid or name) and what each
+        current item replaced. Returns EntityProfile-shaped dict."""
+        ...
+
     async def build_context(
         self,
         query: str,

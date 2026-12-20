@@ -622,6 +622,17 @@ Navigate a recorded-time thread of saved memories on demand: page around an inst
 - Read-only: no access updates, no ranking changes.
 - Returns compact JSON with `thread`, `count`, and `entries[]` (`recorded_at`, `headline`, `uuid`, `source`, `is_anchor`, optional `content`/`facts`), plus `prev_cursor`/`next_cursor` when more pages exist, the `subject` when resolved, and `histories[]` (typed scalar/event pages) for subject threads. A `note` is set when a `query` seed matched nothing.
 
+### `get_entity_profile`
+Concept id: `mcp.tool.get_entity_profile`
+
+Get what is currently known about one entity (a person, place, or thing): its current facts, values with their change history, past facts, disputes and names. Computed live on each call; read-only.
+- **`subject`** (str, required): Entity name or uuid to profile.
+- **`namespace`** (str, optional): Silo to scope this operation to, subject to the client's configured pin.
+- **`changes`** (str, optional): `latest` (default: newest change per value) or `all`.
+- Read-only: nothing is stored and no access is updated.
+- Dates: `since` / `changed_at` / `ended_at` are dates the change is stated to have happened; `since_said_at` / `said_at` / `ended_said_at` are only when it was mentioned (a date known only from when it was said is never shown as a change date). `state_incomplete` means the entity changed under the read — retry later.
+- REST: `POST /api/entities/profile`. Returns the profile as plain JSON (`uuid`, `name`, `kind`, `names[]`, `facts[]` with `replaces[]`, `past_facts[]`, `values[]`, `ended_values[]`, `disputed_facts[]`, `disputed_values[]`, `mention_count`, `first_seen`, `last_seen`, `state_incomplete`, `truncated[]`). A bad argument or an unknown or ambiguous subject is a client error.
+
 ### `get_scalar_view_items`
 Concept id: `mcp.tool.get_scalar_view_items`
 

@@ -147,6 +147,18 @@ class BackendRecallMixin:
         }
         return await self._request("recall_timeline", params)
 
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        return await self._request(
+            "get_entity_profile",
+            {"subject": subject, "namespace": namespace, "changes": changes},
+        )
+
     async def view_entropy(
         self,
         *,

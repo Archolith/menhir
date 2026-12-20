@@ -49,6 +49,7 @@ EXPECTED_TOOL_NAMES = frozenset({
     "get_artifact_relationships",
     "get_client_context",
     "get_enrichment_status",
+    "get_entity_profile",
     "get_episode_trace",
     "get_scalar_view_items",
     "get_memory_stats",

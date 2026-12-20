@@ -47,7 +47,7 @@ UNSCRUBBED_FIELDS = frozenset({
     "uuid", "source_uuid", "target_uuid", "by_uuid", "kept_uuid", "cause_uuid", "assertion_id",
     "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
     "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by",
-    "truncated",
+    "truncated", "since_said_at", "ended_said_at",
 })
 
 

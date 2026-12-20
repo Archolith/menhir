@@ -242,6 +242,26 @@ def test_episode_reference_said_at_not_changed_at():
     assert sc.changes[0].changed_at is None
     assert sc.changes[0].said_at == D2
     assert sc.changes[0].learned_at == learned
+    assert sc.since == D2
+    assert sc.since_basis == "episode_reference"
+
+
+@pytest.mark.unit
+def test_since_basis_is_the_causing_rows_basis():
+    # Explicit causing row -> explicit basis; the run's date is a real change date.
+    sc = _one_slot([
+        _row(assertion_id="a1", value=5, valid_at=D1),
+        _row(assertion_id="a2", value=6, valid_at=D2, learned_at=D2, time_basis="explicit"),
+    ])
+    assert sc.since == D2 and sc.since_basis == "explicit"
+
+
+@pytest.mark.unit
+def test_since_basis_missing_counts_as_not_explicit():
+    row = _row(assertion_id="a1", value=5, valid_at=D1)
+    row.pop("time_basis", None)
+    sc = _one_slot([row])
+    assert sc.since == D1 and sc.since_basis is None
 
 
 @pytest.mark.unit

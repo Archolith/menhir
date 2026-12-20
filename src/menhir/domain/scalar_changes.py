@@ -42,6 +42,11 @@ class SlotChanges:
     since: str | None         # valid_at of the earliest point of the unbroken current run
     changes: tuple[ValueChange, ...]   # newest first
     truncated: bool
+    #: ``time_basis`` of the row that caused the first point of the current run
+    #: (the same row ``since`` is dated from). ``None`` when there is no run or
+    #: the causing row is unknown. A value other than ``"explicit"`` means the
+    #: date is only when the change was said, never when it happened.
+    since_basis: str | None = None
 
 
 @dataclass(frozen=True)
@@ -288,27 +293,54 @@ def _changes_for_outcomes(
     return changes
 
 
+def _point_row(
+    outcome: _Outcome, slot_rows: list[dict[str, Any]], by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    """The row that dates this point (the one ``_point_string`` reads ``valid_at`` from).
+
+    The causing row when it dates the point, else the lowest-``assertion_id`` row
+    at the point, else the causing row (its date differs from the point). ``None``
+    when no row can date it.
+    """
+    causing = _causing_row(outcome, slot_rows, by_id)
+    if causing is not None and _parsed_valid_at(causing) == outcome.point:
+        return causing
+    rows_at_point = [row for row in slot_rows if _parsed_valid_at(row) == outcome.point]
+    if rows_at_point:
+        return min(rows_at_point, key=lambda r: str(r.get("assertion_id") or ""))
+    return causing
+
+
 def _point_string(
     outcome: _Outcome, slot_rows: list[dict[str, Any]], by_id: dict[str, dict[str, Any]],
 ) -> str | None:
-    causing = _causing_row(outcome, slot_rows, by_id)
-    if causing is not None and _parsed_valid_at(causing) == outcome.point:
-        return str(causing.get("valid_at") or "")
-    rows_at_point = [row for row in slot_rows if _parsed_valid_at(row) == outcome.point]
-    if rows_at_point:
-        chosen = min(rows_at_point, key=lambda r: str(r.get("assertion_id") or ""))
-        return str(chosen.get("valid_at") or "")
-    if causing is not None:
-        return str(causing.get("valid_at") or "")
-    return None
+    row = _point_row(outcome, slot_rows, by_id)
+    if row is None:
+        return None
+    return str(row.get("valid_at") or "")
+
+
+def _point_basis(
+    outcome: _Outcome, slot_rows: list[dict[str, Any]], by_id: dict[str, dict[str, Any]],
+) -> str | None:
+    """The ``time_basis`` of the row that dates this point (None when unknown)."""
+    row = _point_row(outcome, slot_rows, by_id)
+    if row is None:
+        return None
+    return _opt_basis(row)
+
+
+def _opt_basis(row: dict[str, Any]) -> str | None:
+    raw = row.get("time_basis")
+    return str(raw) if raw else None
 
 
 def _since_for_outcomes(
     outcomes: list[_Outcome], slot_rows: list[dict[str, Any]],
     by_id: dict[str, dict[str, Any]], points_cut: bool = False,
-) -> str | None:
+) -> tuple[str | None, str | None]:
     if not outcomes:
-        return None
+        return None, None
     last = outcomes[-1]
     start = len(outcomes) - 1
     while start > 0 and _outcomes_equal(outcomes[start - 1], last):
@@ -316,8 +348,9 @@ def _since_for_outcomes(
     if points_cut and start == 0:
         # The run reaches the first retained point; earlier points were dropped,
         # so its true start is unknown.
-        return None
-    return _point_string(outcomes[start], slot_rows, by_id)
+        return None, None
+    return _point_string(outcomes[start], slot_rows, by_id), _point_basis(
+        outcomes[start], slot_rows, by_id)
 
 
 def _slot_changes_for_slot(
@@ -337,14 +370,17 @@ def _slot_changes_for_slot(
     by_id = _row_map(slot_rows)
     all_outcomes = [_outcome_at_point(slot_rows, slot_key, point) for point in points]
     outcomes = [outcome for outcome in all_outcomes if outcome.category != "none"]
-    since = _since_for_outcomes(outcomes, slot_rows, by_id, points_cut)
+    since, since_basis = _since_for_outcomes(outcomes, slot_rows, by_id, points_cut)
     chronological = _changes_for_outcomes(outcomes, slot_rows, by_id)
     if len(chronological) > max_changes:
         truncated = True
         kept = chronological[-max_changes:] if max_changes > 0 else []
     else:
         kept = chronological
-    return SlotChanges(since=since, changes=tuple(reversed(kept)), truncated=truncated)
+    return SlotChanges(
+        since=since, changes=tuple(reversed(kept)), truncated=truncated,
+        since_basis=since_basis,
+    )
 
 
 def slot_changes(

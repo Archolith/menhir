@@ -544,6 +544,65 @@ def test_value_without_known_start_has_no_since():
     assert values[0].since is None and cut is False
 
 
+# ---------------------------------------------------------------- honest dates (D1)
+
+async def test_explicit_basis_dates_since_and_ended_at():
+    # A value whose causing row is explicit: `since` carries the date, no said field.
+    rows = [arow("a1", "calm", valid_at=D1, time_basis="explicit")]
+    values, _, _, _ = ep.build_values(EntityValues(
+        result=fold_assertions(rows, as_of=NOW, include_occurrences=False),
+        changes=slot_changes(rows, as_of=NOW), rows=rows))
+    assert (values[0].since, values[0].since_said_at) == (D1, None)
+
+
+async def test_episode_reference_basis_dates_since_said_at_only():
+    # A row dated only when it was said: never shown as a change date.
+    rows = [arow("a1", "calm", valid_at=D1, time_basis="episode_reference")]
+    values, _, _, _ = ep.build_values(EntityValues(
+        result=fold_assertions(rows, as_of=NOW, include_occurrences=False),
+        changes=slot_changes(rows, as_of=NOW), rows=rows))
+    assert (values[0].since, values[0].since_said_at) == (None, D1)
+
+
+async def test_missing_basis_dates_since_said_at_only():
+    # A missing or unknown basis counts as said, never as explicit.
+    for basis in (None, "world"):
+        row = arow("a1", "calm", valid_at=D1, time_basis=basis)
+        row.pop("time_basis", None) if basis is None else None
+        rows = [row]
+        values, _, _, _ = ep.build_values(EntityValues(
+            result=fold_assertions(rows, as_of=NOW, include_occurrences=False),
+            changes=slot_changes(rows, as_of=NOW), rows=rows))
+        assert (values[0].since, values[0].since_said_at) == (None, D1), basis
+
+
+async def test_explicit_basis_dates_ended_at():
+    rows = [arow("a1", "calm", valid_at=D1),
+            arow("e1", "calm", operation="expire", valid_at=D2, time_basis="explicit")]
+    result = await profile(FakeAdapter(assertions={"ent-1": rows}))
+    (ended,) = result.ended_values
+    assert (ended.ended_at, ended.ended_said_at) == (D2, None)
+
+
+async def test_episode_reference_basis_dates_ended_said_at_only():
+    rows = [arow("a1", "calm", valid_at=D1),
+            arow("e1", "calm", operation="expire", valid_at=D2,
+                 time_basis="episode_reference")]
+    result = await profile(FakeAdapter(assertions={"ent-1": rows}))
+    (ended,) = result.ended_values
+    assert (ended.ended_at, ended.ended_said_at) == (None, D2)
+
+
+async def test_missing_basis_dates_ended_said_at_only():
+    for basis in (None, "world"):
+        expire = arow("e1", "calm", operation="expire", valid_at=D2, time_basis=basis)
+        expire.pop("time_basis", None) if basis is None else None
+        rows = [arow("a1", "calm", valid_at=D1), expire]
+        result = await profile(FakeAdapter(assertions={"ent-1": rows}))
+        (ended,) = result.ended_values
+        assert (ended.ended_at, ended.ended_said_at) == (None, D2), basis
+
+
 # ---------------------------------------------------------------- scrub
 
 async def test_secrets_scrubbed_everywhere_text_is_returned():
@@ -582,6 +641,7 @@ EXPECTED_UNSCRUBBED = frozenset({
     "uuid", "source_uuid", "target_uuid", "by_uuid", "kept_uuid", "cause_uuid", "assertion_id",
     "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
     "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by", "truncated",
+    "since_said_at", "ended_said_at",
 })
 
 
@@ -677,3 +737,298 @@ async def test_only_read_methods_are_used_and_others_raise():
     assert {name for name, _ in adapter.calls} <= READ_METHODS
     with pytest.raises(AssertionError):
         adapter.touch_last_accessed()
+
+
+# ---------------------------------------------------------------- REST route (E2d part 1)
+
+PROFILE_RESULT = {
+    "uuid": "ent-1", "name": "Rachel", "kind": "person", "is_self": False,
+    "names": [{"name": "Rachel", "count": 2}],
+    "facts": [], "past_facts": [], "ended_values": [], "disputed_facts": [],
+    "disputed_values": [], "mention_count": 1, "first_seen": D1, "last_seen": D2,
+    "state_incomplete": False, "truncated": [],
+    "values": [{
+        "attribute": "mood", "scope": "", "value_kind": "status", "unit": "",
+        "value": "calm", "since_said_at": D1, "evidence_tier": "user", "basis": "absolute",
+        "changes": [],
+    }],
+}
+
+
+class _ProfileBackend:
+    def __init__(self, result=None, error=None):
+        self._result = result
+        self._error = error
+        self.calls: list[dict] = []
+
+    async def get_entity_profile(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+def _profile_app(backend, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api import routes_recall
+    from menhir.api.routes import router
+
+    app = FastAPI()
+    app.include_router(router)
+    monkeypatch.setattr(routes_recall, "_get_backend", lambda _request: backend)
+    return TestClient(app)
+
+
+def test_rest_profile_happy_path_returns_profile_json(monkeypatch):
+    backend = _ProfileBackend(result=PROFILE_RESULT)
+    resp = _profile_app(backend, monkeypatch).post(
+        "/api/entities/profile", json={"subject": "Rachel"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["uuid"] == "ent-1" and body["name"] == "Rachel"
+    assert body["values"][0]["value"] == "calm"
+    # exclude_none: the honesty fields are present as said-only, ended_at is omitted.
+    assert body["values"][0]["since_said_at"] == D1 and "since" not in body["values"][0]
+    assert backend.calls[0]["subject"] == "Rachel" and backend.calls[0]["changes"] == "latest"
+
+
+def test_rest_profile_bad_changes_is_a_client_error(monkeypatch):
+    backend = _ProfileBackend(result=PROFILE_RESULT)
+    resp = _profile_app(backend, monkeypatch).post(
+        "/api/entities/profile", json={"subject": "Rachel", "changes": "bad"})
+    # Rejected by the request model before the backend is reached.
+    assert resp.status_code == 422 and not backend.calls
+
+
+@pytest.mark.parametrize("message", ["unknown subject", "ambiguous subject; candidates: a (u1)"])
+def test_rest_profile_unknown_and_ambiguous_are_client_errors(monkeypatch, message):
+    backend = _ProfileBackend(error=ValueError(message))
+    resp = _profile_app(backend, monkeypatch).post(
+        "/api/entities/profile", json={"subject": "Rachel"})
+    assert resp.status_code == 422 and message in resp.json()["detail"]
+
+
+def test_rest_profile_namespace_pin_overrides_caller_namespace(monkeypatch):
+    backend = _ProfileBackend(result=PROFILE_RESULT)
+    monkeypatch.setattr(
+        "menhir.api.routes_support_core.get_pinned_namespace", lambda _settings=None: "pinned-ns")
+    resp = _profile_app(backend, monkeypatch).post(
+        "/api/entities/profile", json={"subject": "Rachel", "namespace": "caller-ns"})
+    assert resp.status_code == 200
+    assert backend.calls[0]["namespace"] == "pinned-ns"
+
+
+def test_rest_profile_without_pin_uses_caller_namespace(monkeypatch):
+    backend = _ProfileBackend(result=PROFILE_RESULT)
+    monkeypatch.setattr(
+        "menhir.api.routes_support_core.get_pinned_namespace", lambda _settings=None: "")
+    resp = _profile_app(backend, monkeypatch).post(
+        "/api/entities/profile", json={"subject": "Rachel", "namespace": "caller-ns"})
+    assert resp.status_code == 200 and backend.calls[0]["namespace"] == "caller-ns"
+
+
+# ---------------------------------------------------------------- MCP tool + registries
+
+class _ToolBackend:
+    def __init__(self, result=None, error=None):
+        self._result = result
+        self._error = error
+        self.calls: list[dict] = []
+
+    async def get_entity_profile(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+async def test_mcp_profile_payload_is_the_profile_json(monkeypatch):
+    from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
+
+    backend = _ToolBackend(result=PROFILE_RESULT)
+    tool = GetEntityProfileTool()
+    monkeypatch.setattr(tool, "get_backend", lambda: backend)
+    payload = json.loads(await tool.endpoint(subject="Rachel"))
+    assert payload["uuid"] == "ent-1" and payload["values"][0]["value"] == "calm"
+    assert backend.calls[0]["subject"] == "Rachel"
+
+
+async def test_mcp_profile_value_error_is_a_client_error(monkeypatch):
+    from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
+    from tests.mcp.error_contract import error_of
+
+    backend = _ToolBackend(error=ValueError("unknown subject"))
+    tool = GetEntityProfileTool()
+    monkeypatch.setattr(tool, "get_backend", lambda: backend)
+    error = error_of(await tool.execute(subject="nobody"),
+                     code="invalid_argument", tool="get_entity_profile")
+    assert "unknown subject" in error["message"]
+
+
+def test_registered_in_recall_tools():
+    from menhir.mcp.tools.recall import RECALL_TOOLS
+
+    assert any(getattr(t, "name", "") == "get_entity_profile" for t in RECALL_TOOLS)
+
+
+def test_tool_policy_attributes():
+    from menhir.mcp.contracts import ToolScope
+    from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
+
+    tool = GetEntityProfileTool()
+    assert tool.scope == ToolScope.NAMESPACED
+    assert tool.required_tier == "readonly"
+    assert tool.oauth_scopes == ("menhir:read",)
+    assert tool.read_only_hint is True
+    assert tool.destructive_hint is False
+
+
+def test_in_agent_allowed_tools():
+    from menhir.access_contract import AGENT_ALLOWED_TOOLS
+
+    assert "get_entity_profile" in AGENT_ALLOWED_TOOLS
+
+
+def test_in_feature_taxonomy():
+    from menhir.explorer.feature_taxonomy import PARENTS
+
+    assert "get_entity_profile" in PARENTS["retrieve"]
+
+
+def test_in_backend_methods():
+    from menhir.api.routes_support import _BACKEND_METHODS
+
+    assert "get_entity_profile" in _BACKEND_METHODS
+
+
+def test_route_is_mapped_to_the_tool():
+    from menhir.api.route_tools import REST_ROUTE_TOOLS
+
+    assert REST_ROUTE_TOOLS[("POST", "/api/entities/profile")] == "get_entity_profile"
+
+
+def test_core_at_catalog_six():
+    from menhir.mcp.tool_profiles import CATALOG_VERSION, CORE, TOOL_PROFILE
+
+    assert CATALOG_VERSION >= 6
+    assert TOOL_PROFILE["get_entity_profile"] == (CORE, 6)
+
+
+def test_a_policy_pinned_to_catalog_five_withholds_get_entity_profile():
+    """The committed v3 fixture is pinned below the build catalog: the new tool is withheld."""
+    from pathlib import Path
+
+    from menhir.api.client_policy import load_client_policy
+    from menhir.mcp.tool_profiles import CATALOG_VERSION, production_tool_tiers
+
+    if CATALOG_VERSION <= 5:
+        pytest.skip("build catalog is not newer than 5")
+    v3 = Path(__file__).resolve().parent / "fixtures" / "client-policy.v3.synthetic.json"
+    payload = json.loads(v3.read_text(encoding="utf-8"))
+    assert payload["profile_catalog"] == 5
+    authority = load_client_policy(
+        str(v3), payload["canonical_digest"], tool_catalog=frozenset(production_tool_tiers()))
+    # An operator client with every profile still does not get a tool newer than its pin.
+    codex = "https://menhir.example.com/oauth/client-metadata/agent-smith.json?client=codex"
+    policy = authority.clients[codex]
+    assert "get_entity_profile" not in policy.allowed_tools
+    assert "get_entity_profile" in policy.denied_tools
+
+
+# ---------------------------------------------------------------- namespace resolution (E2d fix 2)
+
+def _runtime_for_profile(adapter):
+    from types import SimpleNamespace
+
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.domain.session import new_session
+
+    return RuntimeProvider(SimpleNamespace(graph_adapter=adapter), new_session("u"))
+
+
+async def _profile_namespace_seen(monkeypatch, namespace):
+    """Call RuntimeProvider.get_entity_profile and capture the namespace run_entity_profile saw."""
+    from menhir.services import entity_profile_service as svc
+
+    class _Captured(Exception):
+        def __init__(self, ns):
+            self.namespace = ns
+
+    async def fake_run(adapter, *, subject, namespace, changes="latest", **_kw):
+        raise _Captured(namespace)
+
+    monkeypatch.setattr(svc, "run_entity_profile", fake_run)
+    backend = _runtime_for_profile(object())
+    try:
+        await backend.get_entity_profile(subject="Rachel", namespace=namespace)
+    except _Captured as exc:
+        return exc.namespace
+    raise AssertionError("run_entity_profile was not called")
+
+
+@pytest.mark.parametrize("namespace", [None, "", "default", "my-silo"])
+async def test_none_namespace_reads_the_namespace_recall_timeline_would_use(monkeypatch, namespace):
+    """get_entity_profile must resolve the namespace through the same function as recall_timeline
+    (optional_recall_namespace), so an omitted or alias namespace means the same silo on both."""
+    from menhir.domain.namespace import optional_recall_namespace
+
+    assert await _profile_namespace_seen(monkeypatch, namespace) == optional_recall_namespace(
+        namespace
+    )
+
+
+async def test_none_namespace_stays_global_not_default(monkeypatch):
+    """Omission keeps the opt-in isolation contract: None is not silently scoped to 'default'."""
+    assert await _profile_namespace_seen(monkeypatch, None) is None
+
+
+async def test_default_alias_resolves_to_the_default_namespace(monkeypatch):
+    """An explicit default alias ('default' or '') names the default silo, matching recall_timeline."""
+    from menhir.domain.namespace import DEFAULT_NAMESPACE
+
+    assert await _profile_namespace_seen(monkeypatch, "default") == DEFAULT_NAMESPACE
+    assert await _profile_namespace_seen(monkeypatch, "") == DEFAULT_NAMESPACE
+
+
+def test_mcp_profile_pin_cannot_read_another_namespace(monkeypatch):
+    """A client pinned to one namespace cannot profile another namespace's entity through MCP:
+    the pin is forced onto the tool call before the endpoint runs."""
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_pinned_namespace", lambda: "pinned-ns")
+    monkeypatch.setattr("menhir.mcp.contracts_resource.get_pinned_namespace", lambda: "pinned-ns")
+    monkeypatch.setattr("menhir.mcp.contracts_scope.get_pinned_namespace", lambda: "pinned-ns")
+
+    from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
+
+    tool = GetEntityProfileTool()
+    # Omitted namespace: the pin supplies it.
+    assert tool._apply_pinned_namespace({"subject": "Rachel"})["namespace"] == "pinned-ns"
+    # Requested another namespace: the pin wins.
+    forced = tool._apply_pinned_namespace({"subject": "Rachel", "namespace": "other-ns"})
+    assert forced["namespace"] == "pinned-ns"
+
+
+def test_rest_profile_pin_cannot_read_another_namespace(monkeypatch):
+    """The same containment over REST: get_entity_profile's route resolves the namespace through
+    _resolve_namespace, so the server-side pin overrides the request body."""
+    from menhir.api import routes_support_core as routes_support
+
+    monkeypatch.setattr(routes_support, "get_pinned_namespace", lambda: "pinned-ns")
+
+    class _Req:
+        headers: dict = {}
+
+    assert routes_support._resolve_namespace(_Req(), "other-ns") == "pinned-ns"
+    assert routes_support._resolve_namespace(_Req(), None) == "pinned-ns"
+
+
+def test_get_entity_profile_tool_description_states_the_honest_dates():
+    """The client-visible description must explain since/changed_at/ended_at vs *_said_at and
+    state_incomplete, so callers do not read a mention time as a change time."""
+    from menhir.mcp.tools.recall.get_entity_profile import GetEntityProfileTool
+
+    desc = GetEntityProfileTool.description
+    assert "since" in desc and "changed_at" in desc and "ended_at" in desc
+    assert "*_said_at" in desc and "mentioned" in desc
+    assert "state_incomplete" in desc and "retry later" in desc
