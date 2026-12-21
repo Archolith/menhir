@@ -113,7 +113,9 @@ _BOOLEAN_UNCERTAIN_RE = re.compile(
     re.IGNORECASE,
 )
 _BOOLEAN_NEGATIVE_RE = re.compile(
-    r"\b(?:do\s+not|don't|does\s+not|doesn't)\b|\b(?:am|is|are)\s+not\b",
+    r"\b(?:do\s+not|don't|does\s+not|doesn't)\b|\b(?:am|is|are)\s+not\b|"
+    # negated possession: "I have not finished", "I have no passport", "she has never smoked"
+    r"\b(?:have|has)\s+(?:not|no|never)\b",
     re.IGNORECASE,
 )
 #: ENDED-STATE framing: the quoted state held before and does not hold now ("I quit smoking",
