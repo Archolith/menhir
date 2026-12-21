@@ -33,6 +33,7 @@ TRANSIENT_FENCE_REASONS = frozenset(
         "erasing_ops",
         "already_linked",
         "source_marked",
+        "dispatch_abandoned",
     }
 )
 
@@ -59,9 +60,10 @@ REASON_EVIDENCE = {
     "epoch_moved": "publish_fence.py:439 — _failed_check returns it when the fence epoch changed; transient, the erase epoch advanced.",
     "erasing_ops": "publish_fence.py:441 — _failed_check returns it while erasing ops are in flight; transient, the erase finishes.",
     "already_linked": "publish_fence.py:444 — _failed_check returns it when the twin is already linked; transient, finalize_from_link completes it on the next claim.",
+    "dispatch_abandoned": "falkor_publish.py DISPATCH_GUARD_CYPHER — a Falkor publish command refuses itself when the settle barrier for its interrupted dispatch ran first; transient, only that abandoned dispatch is refused and a new claim publishes normally.",
     "source_marked": "publish_fence.py:942 — execute_copy_fenced raises CopyFenced when a source has an ErasureMarker; transient, the erase finishes.",
     "uuid_not_reserved": "publish_fence.py:447 — _failed_check returns it when the episode uuid is not the claim's reserved twin; permanent, a structural mismatch.",
-    "link_target_missing": "publish_fence.py:558 — MenhirPublishFence.after_write raises PublishFenced when the link wrote no twin; permanent, the same structural failure on every retry.",
+    "link_target_missing": "publish_fence.py — MenhirPublishFence.after_write raises PublishFenced when the link wrote no twin (on Falkor, the composed command's commit or pending-finalize postcondition rolls it back); permanent, the same structural failure on every retry.",
     "namespace_mismatch": "publish_fence.py:428 — _failed_check returns it when the queue node's stored fence key differs from the claim namespace; permanent, structural.",
     "claim_namespace_blank": "publish_fence.py:426 — _failed_check returns it when the claim namespace key is blank; permanent, no fence can be locked for a blank key.",
     "key_node_missing": "publish_fence.py:921 — execute_copy_fenced raises CopyFenced when the key node is absent; permanent, structural.",

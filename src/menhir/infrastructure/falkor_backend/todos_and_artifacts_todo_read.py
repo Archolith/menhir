@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from menhir.domain.namespace import DEFAULT_NAMESPACE, namespace_spellings, normalize_namespace
+from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE, graphiti_search_scope_params, namespace_spellings, normalize_namespace,
+)
+from menhir.infrastructure.todo_repository_core import TODO_INBOUND_LINKS_CYPHER
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
@@ -148,7 +151,7 @@ class FalkorTodoReadMixin:
         age = _age_days(row.get("created_at"))
         row["age_days"] = age
         row["stale"] = age > stale_after
-        row["inbound_links"] = self.todo_inbound_links(uuid)
+        row["inbound_links"] = self.todo_inbound_links(uuid, namespaces=namespaces)
         row["supersession"] = self.todo_supersession(uuid, namespaces)
         return row
 
@@ -282,17 +285,12 @@ class FalkorTodoReadMixin:
             return {"linked": True, "relation": relation, "edge_type": edge_type}
         return {"linked": False, "reason": "ineligible_or_not_found", "relation": relation}
 
-    def todo_inbound_links(self, todo_uuid: str) -> list[dict[str, Any]]:
+    def todo_inbound_links(
+        self, todo_uuid: str, *, namespaces: list[str] | None = None
+    ) -> list[dict[str, Any]]:
         rows = self._repo.execute(
-            """
-            MATCH (m:Entity)-[r]->(t:Todo {uuid: $uuid})
-            WHERE type(r) IN $edge_types
-            RETURN type(r) AS relation,
-                   m.uuid AS memory_uuid,
-                   m.name AS memory_name,
-                   m.created_at AS created_at
-            ORDER BY m.created_at DESC
-            """,
-            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES},
+            TODO_INBOUND_LINKS_CYPHER,
+            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES,
+             **graphiti_search_scope_params(namespaces)},
         )
         return [dict(r) for r in rows]

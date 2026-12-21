@@ -8,12 +8,12 @@
   "owns": [
     "src/menhir/infrastructure/openai_calls.py",
     "src/menhir/infrastructure/openai_request_policy.py",
-    "src/menhir/infrastructure/model_profiles.py"
+    "src/menhir/infrastructure/model_profiles.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py"
   ],
   "watches": [
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/infrastructure/graphiti_request_log.py",
-    "src/menhir/infrastructure/graphiti_replay_serving.py",
     "src/menhir/infrastructure/graphiti_llm_adapter.py",
     "src/menhir/config/settings_model.py"
   ],

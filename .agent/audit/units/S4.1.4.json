@@ -2,12 +2,14 @@
   "schema": 1,
   "id": "S4.1.4",
   "title": "User-tier admission gate and assertion spans",
-  "responsibility": "Decide whether a claim declaring source user or manual earns the apex trust tier: require grounded turn evidence (user role, not agent-quoted, matching session and namespace) and compare the claim by equality against the whole captured turn or against one extracted single-assertion sentence; any failure downgrades the persisted source to agent_inference. The span extractor refuses every sentence it cannot vouch for.",
+  "responsibility": "Decide whether a claim declaring source user or manual earns the apex trust tier: require grounded turn evidence (user role, not agent-quoted, matching session and namespace) and compare the claim by equality against the whole captured turn or against one extracted single-assertion sentence; any failure downgrades the persisted source to agent_inference. The span extractor refuses every sentence it cannot vouch for. It also owns the unwired source-bound admission contracts (src/menhir/domain/admission.py: a claim may request authority but never mint it) and their :TurnEvidence provenance reader (src/menhir/infrastructure/admission_source.py).",
   "parent": "S4.1",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/admission.py",
     "src/menhir/domain/truth/admission_gate.py",
-    "src/menhir/domain/truth/assertion_spans.py"
+    "src/menhir/domain/truth/assertion_spans.py",
+    "src/menhir/infrastructure/admission_source.py"
   ],
   "watches": [
     "src/menhir/services/ingest_intake.py",
@@ -26,6 +28,8 @@
   "tests": [
     "tests/domain/test_admission_gate.py",
     "tests/domain/test_assertion_spans.py",
+    "tests/test_admission_contract.py",
+    "tests/test_admission_semantics_ownership.py",
     "tests/test_agent_quoted_evidence.py"
   ],
   "invariants": [

@@ -42,6 +42,7 @@ from menhir.infrastructure.identity_match_state import (
     match_lookup_for,
 )
 from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
+from menhir.infrastructure.falkor_publish import publish_capture_of
 from menhir.infrastructure.graphiti_edge_invalidation import (
     InvalidationGuardState,
     invalidation_guard_state,
@@ -67,6 +68,18 @@ from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED
 
 _MENTION_SURFACES_UNSUPPORTED_WARNED = False
 _IDENTITY_MATCH_NO_BACKEND_WARNED = False
+
+
+#: Falkor's in-command form of ``_entity_kind_extra``: ``kind_for_labels`` (the first
+#: ``ENTITY_KINDS`` name among the node's labels, compared in its stored case, lower-cased) and
+#: both self tiers as ``person``. A node with no kind is skipped, never cleared.
+ENTITY_KIND_MIRROR_CYPHER_NATIVE = (
+    "MATCH (:Episodic {uuid: $episode_uuid})-[:MENTIONS]->(n:Entity) "
+    "WITH n, CASE WHEN n.is_self = true OR n.entity_role IN $self_roles THEN 'person' "
+    "ELSE toLower(head([label IN $kind_labels WHERE label IN labels(n)])) END AS kind "
+    "WHERE kind IS NOT NULL AND coalesce(n.uuid, '') <> '' "
+    "SET n.entity_kind = kind"
+)
 
 
 class AddEpisodeMixin:
@@ -497,12 +510,26 @@ class AddEpisodeMixin:
 
         async def extra(tx: Any, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
             from menhir.infrastructure.anchored_time import _utc_date
-            from menhir.infrastructure.anchored_time_persist import persist_anchored_time_in_tx
+            from menhir.infrastructure.anchored_time_persist import (
+                persist_anchored_time_in_command,
+                persist_anchored_time_in_tx,
+            )
             from menhir.infrastructure.graphiti_extraction_policy import owned_anchored_time_report
             from menhir.infrastructure.publish_fence import _tx_run
 
             report = owned_anchored_time_report(receipt, owner)
             if report is None or report.status != "ok":
+                return
+            capture = publish_capture_of(tx)
+            if capture is not None:
+                persist_anchored_time_in_command(
+                    capture,
+                    report,
+                    episode_uuid=episode_uuid,
+                    group_id=group_id,
+                    edge_uuids=entity_edge_uuids,
+                    speech_date=_utc_date(reference_time),
+                )
                 return
             await persist_anchored_time_in_tx(
                 partial(_tx_run, tx),
@@ -541,6 +568,21 @@ class AddEpisodeMixin:
         async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
             from menhir.infrastructure.publish_fence import _tx_run
 
+            capture = publish_capture_of(tx)
+            if capture is not None:
+                # One composed Falkor command cannot read the rows back, so the same rule runs
+                # server-side: labels matched in their stored case, in ENTITY_KINDS order, and
+                # an entity with no kind keeps whatever entity_kind it already has.
+                capture.plan.write(
+                    ENTITY_KIND_MIRROR_CYPHER_NATIVE,
+                    {
+                        "episode_uuid": episode_uuid,
+                        "kind_labels": list(ENTITY_KINDS),
+                        "self_roles": sorted(_SELF_ENTITY_ROLES),
+                    },
+                    label="entity_kind",
+                )
+                return
             rows = await _tx_run(
                 tx,
                 "MATCH (:Episodic {uuid:$episode_uuid})-[:MENTIONS]->(n:Entity) "

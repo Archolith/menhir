@@ -1011,3 +1011,22 @@ def test_namespace_rebuild_edge_statement_clears_ended_by_on_survivors() -> None
     assert "REMOVE x.ended_by_reason, x.ended_by_episode, x.ended_by_edge" in flat
     assert "RETURN dead_uuids, live_n, size(conflicts) AS conflicts_deleted" in flat
     assert flat.index("DELETE x") < flat.index("REMOVE x.ended_by_reason")
+
+
+async def test_ended_by_is_skipped_in_a_composed_falkor_publish(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A composed Falkor publish cannot return rows, so a read there would fail every publish.
+    The extra must record nothing on the command and say so once."""
+    from menhir.infrastructure import fact_ended_by
+    from menhir.infrastructure.falkor_publish import PublishCapture
+
+    monkeypatch.setattr(fact_ended_by, "_FALKOR_UNSUPPORTED_WARNED", False)
+    capture = PublishCapture(object(), dict)
+    extra = ended_by_after_write_extra(InvalidationGuardState(owner="t", source="user"))
+    with caplog.at_level("WARNING"):
+        await extra(capture, episode_uuid=EP, entity_edge_uuids=["edge-1"])
+        await extra(capture, episode_uuid=EP, entity_edge_uuids=["edge-2"])
+
+    assert capture.plan.steps == []
+    assert caplog.text.count("not supported on FalkorDBLite") == 1

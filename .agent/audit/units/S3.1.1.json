@@ -6,15 +6,18 @@
   "parent": "S3.1",
   "risk": "high",
   "owns": [
-    "src/menhir/infrastructure/graphiti_client_search.py"
+    "src/menhir/domain/query_privacy.py",
+    "src/menhir/infrastructure/graphiti_client_search.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py"
   ],
   "watches": [
     "src/menhir/domain/namespace.py",
     "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
     "src/menhir/infrastructure/graphiti_client_breakers.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
     "src/menhir/infrastructure/graphiti_vector_search.py",
-    "src/menhir/infrastructure/memory_queries_candidate.py",
     "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/services/recall_pipeline_run.py"
   ],

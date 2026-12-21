@@ -33,7 +33,13 @@ if TYPE_CHECKING:
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.falkor_atomic import DeferredRows
 from menhir.infrastructure.falkor_instant import encode_instant
+from menhir.infrastructure.falkor_publish import (
+    FalkorPublishNotComposed,
+    PublishCapture,
+    publish_capture_of,
+)
 
 from menhir.domain.graphiti_replay_receipt import (
     GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
@@ -177,6 +183,34 @@ _RECHECK_CYPHER_NATIVE = (
     "size(coalesce(f.erasing_ops, [])) AS erasing_ops, "
     "q.resolved_episode_uuid AS resolved, "
     "coalesce(q.reserved_twin_uuids, []) AS reserved"
+)
+
+#: The fenced Falkor publish's guard (#1483): ``_failed_check(..., publish=True)`` as one read that
+#: yields the first failed check's name, inside the composed command. The command writes nothing
+#: when it is not null. ``$claim_namespace_blank`` and ``$uuid_is_claimed`` are the two checks that
+#: depend only on the claim; they keep their place in the order.
+PUBLISH_GUARD_CYPHER_NATIVE = (
+    "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) "
+    "WITH q, CASE WHEN q IS NULL THEN null ELSE " + fence_key_cypher('q') + " END AS node_key "
+    "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: node_key}) "
+    "OPTIONAL MATCH (em:ErasureMarker {subject_uuid: $q_uuid}) "
+    "WITH q, node_key, f, count(em) AS markers "
+    "RETURN CASE "
+    "WHEN q IS NULL THEN 'queue_node_missing' "
+    "WHEN $claim_namespace_blank THEN 'claim_namespace_blank' "
+    "WHEN node_key IS NULL OR node_key <> $namespace_key THEN 'namespace_mismatch' "
+    "WHEN NOT coalesce(q.processing_state = 'ENRICHING', false) THEN 'not_enriching' "
+    "WHEN NOT coalesce(q.processing_owner = $worker_id, "
+    "q.processing_owner IS NULL AND $worker_id IS NULL) THEN 'owner_changed' "
+    f"WHEN NOT coalesce({_INSTANT_OK_NATIVE}, false) THEN 'claim_instant_changed' "
+    "WHEN markers > 0 THEN 'erasure_marker' "
+    "WHEN $check_gate AND coalesce(f.erasure_epoch, 0) <> $gate_epoch THEN 'epoch_moved' "
+    "WHEN $check_gate AND size(coalesce(f.erasing_ops, [])) > 0 THEN 'erasing_ops' "
+    "WHEN q.resolved_episode_uuid IS NOT NULL THEN 'already_linked' "
+    "WHEN NOT $uuid_is_claimed "
+    "OR NOT coalesce($episode_uuid IN coalesce(q.reserved_twin_uuids, []), false) "
+    "THEN 'uuid_not_reserved' "
+    "ELSE null END AS veto"
 )
 
 LINK_CYPHER = (
@@ -341,6 +375,14 @@ def _is_falkor_tx(tx: Any) -> bool:
     return dialect_for(tx).native or dialect_for(getattr(tx, "_falkor_repo", None)).native
 
 
+def _refuse_uncomposed(tx: object) -> None:
+    """A Falkor publish hook outside the composed command would write statement by statement."""
+    if _is_falkor_tx(tx):
+        raise FalkorPublishNotComposed(
+            "a fenced Falkor publish must run through the Falkor session's one composed command"
+        )
+
+
 def _claim_params_for(claim: ClaimFence, *, native: bool) -> dict[str, Any]:
     params = _claim_params(claim)
     if native and params.get("claim_started_at") is not None:
@@ -359,6 +401,12 @@ async def _tx_run(
       ``await result.data()``.
     """
     params = params or {}
+    capture = publish_capture_of(tx)
+    if capture is not None:
+        # A fenced Falkor publish is composed into one command: record the write; its rows are
+        # not known yet, and reading them fails closed.
+        capture.capture(query, params)
+        return DeferredRows()  # type: ignore[return-value]
     execute = getattr(tx, "execute", None)
     if callable(execute):
         return [dict(row) for row in execute(query, params)]
@@ -452,6 +500,20 @@ def _failed_check(
     return None
 
 
+def publish_guard_params(
+    claim: ClaimFence, gate: GateFence | None, episode_uuid: str | None
+) -> dict[str, object]:
+    """Parameters of ``PUBLISH_GUARD_CYPHER_NATIVE``, in the order ``_failed_check`` uses."""
+    return {
+        **_claim_params_for(claim, native=True),
+        "claim_namespace_blank": not str(claim.namespace_key or "").strip(),
+        "check_gate": gate is not None,
+        "gate_epoch": int(gate.epoch) if gate is not None else 0,
+        "episode_uuid": episode_uuid,
+        "uuid_is_claimed": episode_uuid is not None and episode_uuid == claim.reserved_twin_uuid,
+    }
+
+
 def read_gate_fence(neo4j: Any, namespace_key: str) -> GateFence:
     """The namespace's current ``erasure_epoch`` (0 when it has no fence yet)."""
     rows = neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key})
@@ -502,14 +564,16 @@ class MenhirPublishFence:
         previous_episode_uuids: Sequence[str],
     ) -> None:
         claim = self.claim
-        native = _is_falkor_tx(tx)
-        if not native:
-            await _tx_run(tx, LOCK_CYPHER, _lock_params(claim))
-        rows = await _tx_run(
-            tx,
-            _RECHECK_CYPHER_NATIVE if native else RECHECK_CYPHER,
-            _claim_params_for(claim, native=native),
-        )
+        capture = publish_capture_of(tx)
+        if capture is not None:
+            capture.plan.guard(
+                PUBLISH_GUARD_CYPHER_NATIVE, publish_guard_params(claim, self.gate, episode_uuid)
+            )
+            capture.fenced = True
+            return
+        _refuse_uncomposed(tx)
+        await _tx_run(tx, LOCK_CYPHER, _lock_params(claim))
+        rows = await _tx_run(tx, RECHECK_CYPHER, _claim_params_for(claim, native=False))
         reason = _failed_check(
             rows[0] if rows else None,
             claim,
@@ -531,24 +595,117 @@ class MenhirPublishFence:
     ) -> None:
         """G-finished: link the twin and stamp replay capture state.
 
-        Writes are ordered so the commit marker is last: replay checks, then ``PENDING_FINALIZE``,
-        ``READ_CONTEXT`` edges, the caller's extras, then the final commit statement. On
-        FalkorDBLite there is no multi-statement rollback, so that final statement is the commit
-        point: ``_PUBLISH_COMMIT_CYPHER_NATIVE`` (publish_seq bump plus the LINK sets) when there is
-        a capture, otherwise plain ``LINK_CYPHER``.
-
-        Remaining gap: Graphiti's own entity/edge writes made before ``after_write`` are not undone
-        by a fence veto. ``cleanup_unlinked_twin`` removes the twin and exclusive edges, but shared
-        Entity nodes remain.
+        Neo4j runs these statements in the publish transaction, so their order is irrelevant: any
+        raise rolls the whole transaction back. A fenced Falkor publish adds them to its one
+        composed command instead (``_after_write_composed``), with the commit marker last.
         """
-        native = _is_falkor_tx(tx)
+        capture = publish_capture_of(tx)
+        if capture is not None:
+            await self._after_write_composed(
+                capture,
+                episode_uuid=episode_uuid,
+                entity_node_uuids=entity_node_uuids,
+                entity_edge_uuids=entity_edge_uuids,
+                previous_episode_uuids=previous_episode_uuids,
+            )
+            return
+        _refuse_uncomposed(tx)
+        link_params = self._link_params(episode_uuid, entity_node_uuids, entity_edge_uuids, previous_episode_uuids)
+        linked = await _tx_run(tx, LINK_CYPHER, link_params)
+        if not linked or not int(linked[0].get("linked") or 0):
+            raise PublishFenced("link_target_missing")
+        universe = self._checked_universe(previous_episode_uuids)
+        if universe is not None:
+            seq_rows = await _tx_run(
+                tx, PUBLISH_SEQ_CYPHER, self._seq_params(episode_uuid, universe)
+            )
+            if not seq_rows:
+                raise PublishFenced("link_target_missing")
+            pending_rows = await _tx_run(
+                tx, PENDING_FINALIZE_CYPHER, self._pending_params(episode_uuid, link_params)
+            )
+            if not pending_rows or not int(pending_rows[0].get("pending") or 0):
+                raise PublishFenced("link_target_missing")
+        previous = _ordered_targets(previous_episode_uuids)
+        if previous:
+            await _tx_run(
+                tx, READ_CONTEXT_EPISODES_CYPHER, {"episode_uuid": episode_uuid, "targets": previous}
+            )
+        repair = self._repair_targets()
+        if repair:
+            await _tx_run(
+                tx, READ_CONTEXT_TURNS_CYPHER, {"episode_uuid": episode_uuid, "targets": repair}
+            )
+        for extra in self.after_write_extras:
+            await extra(
+                tx, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
+            )
+
+    async def _after_write_composed(
+        self,
+        capture: PublishCapture,
+        *,
+        episode_uuid: str,
+        entity_node_uuids: Sequence[str],
+        entity_edge_uuids: Sequence[str],
+        previous_episode_uuids: Sequence[str],
+    ) -> None:
+        """The Falkor half of ``after_write``: steps of the one composed publish command.
+
+        The pending-finalize and commit counts are postconditions: when either matches nothing
+        the server rolls the whole command back and the session raises ``link_target_missing``.
+        Python-only checks (replay) raise here, before anything is sent.
+        """
+        capture.note_size(entity_nodes=len(entity_node_uuids), entity_edges=len(entity_edge_uuids))
+        plan = capture.plan
+        link_params = self._link_params(episode_uuid, entity_node_uuids, entity_edge_uuids, previous_episode_uuids)
+        universe = self._checked_universe(previous_episode_uuids)
+        if universe is not None:
+            plan.write(
+                PENDING_FINALIZE_CYPHER, self._pending_params(episode_uuid, link_params),
+                label="pending_finalize", at_least=1, failure="link_target_missing",
+            )
+        now = {"fence_now": encode_instant(datetime.now(UTC))}
+        previous = _ordered_targets(previous_episode_uuids)
+        if previous:
+            plan.write(
+                _READ_CONTEXT_EPISODES_CYPHER_NATIVE,
+                {"episode_uuid": episode_uuid, "targets": previous, **now},
+                label="read_context_episodes",
+            )
+        repair = self._repair_targets()
+        if repair:
+            plan.write(
+                _READ_CONTEXT_TURNS_CYPHER_NATIVE,
+                {"episode_uuid": episode_uuid, "targets": repair, **now},
+                label="read_context_turns",
+            )
+        for extra in self.after_write_extras:
+            await extra(
+                capture, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
+            )
+        if universe is not None:
+            commit, commit_params = _PUBLISH_COMMIT_CYPHER_NATIVE, {
+                **link_params, **self._seq_params(episode_uuid, universe),
+            }
+        else:
+            commit, commit_params = LINK_CYPHER, link_params
+        plan.write(commit, commit_params, label="commit", at_least=1, failure="link_target_missing")
+
+    def _link_params(
+        self,
+        episode_uuid: str,
+        entity_node_uuids: Sequence[str],
+        entity_edge_uuids: Sequence[str],
+        previous_episode_uuids: Sequence[str],
+    ) -> dict[str, object]:
         outcome = self._link_outcome(entity_node_uuids, entity_edge_uuids)
         # A committed twin is publication evidence. Even with an extraction decision, this
         # boundary has no accepted observation artifact or proof of the candidate universe.
         capture = BlockedOutcome(
             outcome="failed" if outcome["outcome"] == LINK_OUTCOME_COLLAPSED else "unavailable"
         )
-        link_params = {
+        return {
             "q_uuid": self.claim.q_uuid,
             "episode_uuid": episode_uuid,
             **outcome,
@@ -556,94 +713,51 @@ class MenhirPublishFence:
             "replay_outcome": capture.outcome,
             **_dependency_fingerprints(previous_episode_uuids, self.request_log),
         }
-        if not native:
-            linked = await _tx_run(tx, LINK_CYPHER, link_params)
-            if not linked or not int(linked[0].get("linked") or 0):
-                raise PublishFenced("link_target_missing")
+
+    def _checked_universe(self, previous_episode_uuids: Sequence[str]) -> dict[str, Any] | None:
+        """The candidate universe summary, after the replay checks; None without a capture."""
         if self.candidate_capture is None and active_replay_context() is not None:
             # A replay without a capture cannot run point 1, so it must not publish.
             raise active_replay_context().note_divergence("candidates", "replay_without_capture")
-        if self.candidate_capture is not None:
-            universe = self.candidate_capture.summary()
-            replay = active_replay_context()
-            if replay is not None:
-                # Verification point 1, where the source stamped its digest; a raise rolls back.
-                from menhir.infrastructure.graphiti_receipt_fields import CANDIDATE_SCOPE
+        if self.candidate_capture is None:
+            return None
+        universe = self.candidate_capture.summary()
+        replay = active_replay_context()
+        if replay is not None:
+            # Verification point 1, where the source stamped its digest; a raise rolls back.
+            from menhir.infrastructure.graphiti_receipt_fields import CANDIDATE_SCOPE
 
-                replay.check_universe(
-                    "add_episode", universe["universe_sha256"], CANDIDATE_SCOPE,
-                    causal_prefix_sha256(previous_episode_uuids),
-                )
-            if not native:
-                # Neo4j: one transaction, so the order is irrelevant; it rolls back as a unit.
-                seq_rows = await _tx_run(
-                    tx,
-                    PUBLISH_SEQ_CYPHER,
-                    {
-                        "episode_uuid": episode_uuid,
-                        "namespace_key": self.claim.namespace_key,
-                        "candidate_status": universe["status"],
-                        "universe_sha256": universe["universe_sha256"],
-                        "incomplete_reasons": universe["incomplete_reasons"] or None,
-                    },
-                )
-                if not seq_rows:
-                    raise PublishFenced("link_target_missing")
-            pending = BlockedOutcome(
-                outcome=capture.outcome,
-                reason=None if capture.outcome == "failed" else PENDING_FINALIZE,
+            replay.check_universe(
+                "add_episode", universe["universe_sha256"], CANDIDATE_SCOPE,
+                causal_prefix_sha256(previous_episode_uuids),
             )
-            pending_rows = await _tx_run(
-                tx,
-                PENDING_FINALIZE_CYPHER,
-                {
-                    "episode_uuid": episode_uuid,
-                    "replay_outcome": pending.outcome,
-                    "replay_reason": pending.reason,
-                    "capture_id": self.candidate_capture.capture_id,
-                },
-            )
-            if not pending_rows or not int(pending_rows[0].get("pending") or 0):
-                raise PublishFenced("link_target_missing")
-        now_extra = {"fence_now": encode_instant(datetime.now(UTC))} if native else {}
-        previous = _ordered_targets(previous_episode_uuids)
-        if previous:
-            await _tx_run(
-                tx,
-                _READ_CONTEXT_EPISODES_CYPHER_NATIVE if native else READ_CONTEXT_EPISODES_CYPHER,
-                {"episode_uuid": episode_uuid, "targets": previous, **now_extra},
-            )
-        provider = self.repair_turn_ids_provider
-        repair = sorted(
-            {str(t) for t in (provider() if provider is not None else ()) if t}
+        return universe
+
+    def _seq_params(self, episode_uuid: str, universe: Mapping[str, Any]) -> dict[str, object]:
+        return {
+            "episode_uuid": episode_uuid,
+            "namespace_key": self.claim.namespace_key,
+            "candidate_status": universe["status"],
+            "universe_sha256": universe["universe_sha256"],
+            # Code-defined reason slugs, never content; null unless incomplete.
+            "incomplete_reasons": universe["incomplete_reasons"] or None,
+        }
+
+    def _pending_params(self, episode_uuid: str, link_params: Mapping[str, object]) -> dict[str, object]:
+        pending = BlockedOutcome(
+            outcome=str(link_params["replay_outcome"]),
+            reason=None if link_params["replay_outcome"] == "failed" else PENDING_FINALIZE,
         )
-        if repair:
-            await _tx_run(
-                tx,
-                _READ_CONTEXT_TURNS_CYPHER_NATIVE if native else READ_CONTEXT_TURNS_CYPHER,
-                {"episode_uuid": episode_uuid, "targets": repair, **now_extra},
-            )
-        for extra in self.after_write_extras:
-            await extra(
-                tx, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
-            )
-        if native:
-            if self.candidate_capture is not None:
-                commit_params = {
-                    **link_params,
-                    "namespace_key": self.claim.namespace_key,
-                    "candidate_status": universe["status"],
-                    "universe_sha256": universe["universe_sha256"],
-                    # Code-defined reason slugs, never content; null unless incomplete.
-                    "incomplete_reasons": universe["incomplete_reasons"] or None,
-                }
-                linked = await _tx_run(tx, _PUBLISH_COMMIT_CYPHER_NATIVE, commit_params)
-            else:
-                linked = await _tx_run(tx, LINK_CYPHER, link_params)
-            if not linked or not int(linked[0].get("linked") or 0):
-                raise PublishFenced("link_target_missing")
+        return {
+            "episode_uuid": episode_uuid,
+            "replay_outcome": pending.outcome,
+            "replay_reason": pending.reason,
+            "capture_id": self.candidate_capture.capture_id if self.candidate_capture else None,
+        }
 
-
+    def _repair_targets(self) -> list[str]:
+        provider = self.repair_turn_ids_provider
+        return sorted({str(t) for t in (provider() if provider is not None else ()) if t})
 
     def _link_outcome(
         self, entity_node_uuids: Sequence[str], entity_edge_uuids: Sequence[str]

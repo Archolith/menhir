@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "S7.1.10",
+  "title": "Falkor multi-repository modules",
+  "responsibility": "FalkorDBLite modules that hold repositories or queries for several sections in one file, and their shared clock helper.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/falkor_backend/misc.py",
+    "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+    "src/menhir/infrastructure/falkor_backend/queries.py",
+    "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"
+  ],
+  "watches": [],
+  "entry_points": [
+    "src/menhir/infrastructure/falkor_backend/clock.py#falkor_now",
+    "src/menhir/infrastructure/falkor_backend/queries.py#timeline_page_falkor",
+    "src/menhir/infrastructure/falkor_backend/queries.py#fetch_memory_overview_falkor",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py#FalkorCandidateRepository",
+    "src/menhir/infrastructure/falkor_backend/publication_and_counting.py#FalkorEvidencePublicationIntentRepository",
+    "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py#FalkorViewProjectionRepairRepository"
+  ],
+  "tests": [
+    "tests/infrastructure/test_candidate_parity_offline.py",
+    "tests/infrastructure/test_orphan_cleanup_parity_offline.py",
+    "tests/infrastructure/test_repair_parity_offline.py",
+    "tests/infrastructure/test_verifier_parity_offline.py",
+    "tests/test_consolidation_discovery_read_contract.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/falkor_backend/clock.py: falkor_now encodes datetime.now(UTC) through encode_instant (10-12), and falkor_cutoff and falkor_future fold seconds, hours and days into one total_seconds delta applied as now - delta (15-18) and now + delta (21-24)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/falkor_backend/queries.py: timeline_page_falkor clamps the limit to 1..50 (368), orders by (n.valid_at, coalesce(n.created_at, $epoch), n.uuid) with the direction chosen by whether before is set (407-417), and reverses the DESC rows so the caller always receives ASC (419-422)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/falkor_backend/queries.py: fetch_memory_overview_falkor passes the stale-pending cutoff as the canonical instant parameter falkor_cutoff(seconds=STALE_PENDING_CONFLICT_SECONDS) (474-476), counts :TurnEvidence and :ADMITTED_ON edges in two separate namespace-scoped statements (542-553), and assembles latest_conflict_attention_at in Python as the max of the unresolved instant and the stale instant shifted by the same constant (586-589)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py: FalkorEpisodeMaintenanceRepository.cleanup_orphan_episodes clamps the age floor to max(_ORPHAN_EPISODE_MIN_AGE_DAYS, min_age_days) (800), returns the read-only uuid count on a dry run (801-804), and journals the uuids captured from the mutation at INFO (808-816); _orphan_query applies the same clamp (824) and excludes episodes with entity edges or an :ErasureMarker (847-850)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py: FalkorEvidencePublicationIntentRepository._exec rewrites datetime($param) to the bare parameter and datetime() to $now, injecting falkor_now() when $now is used and absent (126-131); claim_pending clamps limit to 1..200 and lease_seconds to 5..3600 (288-289) and substitutes $lease_expires_at for the duration expression (293-295)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py: FalkorViewProjectionRepairRepository.claim_pending rejects a blank owner_id, a non-positive limit and a non-positive lease_seconds with ValueError (170-176), and complete requires the claim owner, token, unexpired lease, every claimed_* field and the claimed fence generation to still match before setting status 'complete' (282-296)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

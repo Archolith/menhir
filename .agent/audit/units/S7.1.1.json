@@ -2,18 +2,18 @@
   "schema": 1,
   "id": "S7.1.1",
   "title": "Graph drivers (Neo4j, FalkorDBLite, Falkor atomic writes)",
-  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py; the structure-publication code at the end of falkor.py (from _bind_project_parameters on) is mixed content that this unit makes no claims about.",
+  "responsibility": "Neo4j and FalkorDBLite driver behaviour: Neo4j retry, mutation window and ownership revocation; the embedded Falkor store lock, namespace fence locks and unlinked-twin cleanup; and the Falkor atomic write composer. Owns src/menhir/infrastructure/neo4j.py, falkor.py and falkor_atomic.py; the structure-publication code at the end of falkor.py (from _bind_project_parameters on) is mixed content that this unit makes no claims about. It also owns src/menhir/infrastructure/graph_telemetry.py.",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/neo4j.py",
     "src/menhir/infrastructure/falkor.py",
-    "src/menhir/infrastructure/falkor_atomic.py"
+    "src/menhir/infrastructure/falkor_atomic.py",
+    "src/menhir/infrastructure/graph_write_plan.py",
+    "src/menhir/infrastructure/graph_telemetry.py"
   ],
   "watches": [
     "src/menhir/infrastructure/erasure_fence.py",
-    "src/menhir/infrastructure/graph_telemetry.py",
-    "src/menhir/infrastructure/graph_write_plan.py",
     "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
     "src/menhir/infrastructure/structure_write_fence.py"

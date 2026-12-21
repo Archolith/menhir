@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/exact_json.py",
     "src/menhir/domain/typed_assertion.py",
     "src/menhir/infrastructure/typed_assertion_models.py",
     "src/menhir/infrastructure/typed_assertion_reconciliation.py",
@@ -18,6 +19,7 @@
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+    "src/menhir/infrastructure/scalar_read_guards.py",
     "src/menhir/services/recall_support_frontier.py"
   ],
   "entry_points": [

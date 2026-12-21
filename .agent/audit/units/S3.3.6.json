@@ -17,7 +17,11 @@
     "src/menhir/services/oracle_executor.py",
     "src/menhir/services/recall_policies.py",
     "src/menhir/services/assertion_pipeline.py",
-    "src/menhir/services/rerank_oracle.py"
+    "src/menhir/services/rerank_oracle.py",
+    "src/menhir/domain/facet_derivation.py",
+    "src/menhir/domain/query_privacy.py",
+    "src/menhir/services/recall_support_core.py",
+    "src/menhir/infrastructure/audit_trail.py"
   ],
   "entry_points": [
     "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._apply_frontier",

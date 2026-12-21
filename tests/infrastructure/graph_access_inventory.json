@@ -529,8 +529,8 @@
   },
   "src/menhir/infrastructure/falkor.py": {
     "construction": 9,
-    "driver": 3,
-    "query": 5
+    "driver": 4,
+    "query": 6
   },
   "src/menhir/infrastructure/falkor_backend/__init__.py": {
     "graphiti": 1

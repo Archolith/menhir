@@ -5,6 +5,7 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
@@ -88,7 +89,19 @@ class CorrelationSnapshotMixin:
         labels, params = dialect.labels("absorbed_labels", list(absorbed_labels))
         params.update(dialect.now_params("restored_at"))
         restored_at = dialect.now("restored_at")
+        restore_name_embedding = ""
         if dialect.native:
+            # Falkor's Python driver decodes Vectorf32 as a list and the snapshot
+            # preserves that list. Bind it separately so the map SET can't restore it
+            # as a list and break cosine search. Keep other snapshot properties intact.
+            name_embedding = absorbed_properties.get("name_embedding")
+            if isinstance(name_embedding, list) and name_embedding and all(
+                type(value) in (int, float) and isfinite(value) for value in name_embedding
+            ):
+                absorbed_properties = dict(absorbed_properties)
+                del absorbed_properties["name_embedding"]
+                params["absorbed_name_embedding"] = name_embedding
+                restore_name_embedding = "a.name_embedding = vecf32($absorbed_name_embedding),\n                "
             # FalkorDB 4.22 has no dynamic relationship types (#1215): one restore block per type,
             # each type a validated literal so a snapshot value can never inject Cypher.
             groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
@@ -111,7 +124,7 @@ class CorrelationSnapshotMixin:
             MATCH (s:Entity {uuid: $survivor})
             CREATE (a__LABELS__)
             SET a = $absorbed_properties,
-                a.restored_from_merge = $survivor,
+                __RESTORE_NAME_EMBEDDING__a.restored_from_merge = $survivor,
                 a.restored_by_op = $operation_id,
                 a.restored_at = __RESTORED_AT__,
                 // The snapshot TTL may already be past, and a restored node must not be sweepable.
@@ -216,6 +229,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             .replace("__RETENTION_SOURCE_TENANT__", same_tenant_cypher("source", "s"))
             .replace("__LABELS__", labels)
             .replace("__RESTORED_AT__", restored_at)
+            .replace("__RESTORE_NAME_EMBEDDING__", restore_name_embedding)
             .replace("__REL_BLOCKS__", rel_blocks)
         )
         rows = self._neo4j.execute(

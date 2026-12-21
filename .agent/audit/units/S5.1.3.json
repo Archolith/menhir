@@ -12,7 +12,8 @@
     "src/menhir/core/backend_runtime_data_ops_ingest.py",
     "src/menhir/core/backend_runtime_data_ops_structure.py",
     "src/menhir/services/remote_projects.py",
-    "src/menhir/services/observation_apply.py"
+    "src/menhir/services/observation_apply.py",
+    "src/menhir/core/ingest_guard.py"
   ],
   "watches": [
     "src/menhir/core/backend_runtime_data_ops.py",
@@ -21,7 +22,6 @@
     "src/menhir/services/project_identity_service.py",
     "src/menhir/infrastructure/structure_write_fence.py",
     "src/menhir/infrastructure/repo_topology.py",
-    "src/menhir/core/ingest_guard.py",
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/infrastructure/project_scanner.py",

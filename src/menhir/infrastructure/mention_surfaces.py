@@ -193,12 +193,19 @@ def surfaces_after_write_extra(recorder: SurfaceRecorder) -> AfterWriteExtra:
     async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
         from menhir.infrastructure.publish_fence import _tx_run
 
-        for uuid, surface_list in recorder.surfaces_by_uuid().items():
-            await _tx_run(
-                tx,
-                "MATCH (:Episodic {uuid:$episode_uuid})-[m:MENTIONS]->(n:Entity {uuid:$uuid}) "
-                "SET m.surfaces = $surfaces",
-                {"episode_uuid": episode_uuid, "uuid": uuid, "surfaces": surface_list},
-            )
+        rows = [
+            {"uuid": uuid, "surfaces": surface_list}
+            for uuid, surface_list in recorder.surfaces_by_uuid().items()
+        ]
+        if not rows:
+            return
+        # One statement for all entities: a composed Falkor publish has a step limit.
+        await _tx_run(
+            tx,
+            "UNWIND $rows AS row "
+            "MATCH (:Episodic {uuid:$episode_uuid})-[m:MENTIONS]->(n:Entity {uuid:row.uuid}) "
+            "SET m.surfaces = row.surfaces",
+            {"episode_uuid": episode_uuid, "rows": rows},
+        )
 
     return extra

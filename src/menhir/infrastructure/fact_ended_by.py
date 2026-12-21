@@ -32,15 +32,22 @@ Fork facts (``graphiti_core.edge_invalidation`` and
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import Any
 
+from menhir.infrastructure.falkor_publish import publish_capture_of
 from menhir.infrastructure.graphiti_edge_invalidation import (
     AllowedEnding,
     InvalidationGuardState,
     _as_utc,
 )
 from menhir.infrastructure.publish_fence import AfterWriteExtra
+
+logger = logging.getLogger(__name__)
+
+_FALKOR_UNSUPPORTED_WARNED = False
+
 ENDED_BY_EDGE_ATTRIBUTES = ("ended_by_reason", "ended_by_episode", "ended_by_edge")
 
 ENDED_BY_READ_CYPHER = (
@@ -373,11 +380,22 @@ def ended_by_after_write_extra(state: InvalidationGuardState) -> AfterWriteExtra
     been mutated by then. One read covers the union of target uuids, cause
     uuids and published edge uuids; one ``UNWIND`` write follows when the plan
     is non-empty. A Cypher error propagates.
+
+    On FalkorDBLite nothing is written: a fenced publish there is one composed command, which
+    cannot return the stored edges the proof needs. The properties stay absent, never guessed.
     """
 
     async def extra(tx: object, *, episode_uuid: str, entity_edge_uuids: Sequence[str]) -> None:
         from menhir.infrastructure.publish_fence import _tx_run
 
+        if publish_capture_of(tx) is not None:
+            global _FALKOR_UNSUPPORTED_WARNED
+            if not _FALKOR_UNSUPPORTED_WARNED:
+                _FALKOR_UNSUPPORTED_WARNED = True
+                logger.warning(
+                    "MENHIR_FACT_ENDED_BY is not supported on FalkorDBLite; ended-by links are not recorded"
+                )
+            return
         allowed = list(getattr(state, "allowed", None) or [])
         published = [_text(uuid) for uuid in (entity_edge_uuids or []) if _text(uuid)]
         if not allowed and not published:

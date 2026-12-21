@@ -6,6 +6,7 @@
   "parent": "S6.1",
   "risk": "high",
   "owns": [
+    "src/menhir/__init__.py",
     "src/menhir/api/mcp_remote.py",
     "src/menhir/mcp/served_metadata.py"
   ],

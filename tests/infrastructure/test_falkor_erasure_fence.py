@@ -216,8 +216,9 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
                 lambda _tx: pytest.fail("stale-epoch copy must be vetoed"),
             )
 
-        # 3. Mid-publish exception triggers unlinked-twin cleanup while preserving shared Entity
-        #    and scrubbing the unlinked twin from shared RELATES_TO.episodes.
+        # 3. A publish that raises before its command is sent writes nothing (#1483: the fenced
+        #    publish is one composed command). The shared edge keeps the twin uuid an older
+        #    version's partial publish left in it; the startup sweep is what cleans that up.
         repo.execute("CREATE (:Entity {uuid: 'shared-entity', name: 'Shared', group_id: 'tenant-a'})")
         repo.execute(
             """
@@ -253,7 +254,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
             {"cnt": 0}
         ]
         assert repo.execute("MATCH ()-[r:RELATES_TO {uuid: 'edge-shared'}]->() RETURN r.episodes AS eps") == [
-            {"eps": ["older-ep"]}
+            {"eps": ["older-ep", "twin-1"]}
         ]
         assert repo.execute("MATCH (e:Entity {uuid: 'shared-entity'}) RETURN count(e) AS cnt") == [
             {"cnt": 1}

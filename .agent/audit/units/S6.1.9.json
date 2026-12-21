@@ -12,10 +12,16 @@
     "src/menhir/mcp/contracts_resource.py",
     "src/menhir/mcp/contracts_scope.py",
     "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/mcp/telemetry/tracker.py",
     "src/menhir/mcp/tools/__init__.py",
     "src/menhir/mcp/tools/base.py",
     "src/menhir/mcp/tools/ingest/__init__.py",
     "src/menhir/mcp/tools/ops/__init__.py",
+    "src/menhir/mcp/tools/ops/get_episode_trace.py",
+    "src/menhir/mcp/tools/ops/get_memory_stats.py",
+    "src/menhir/mcp/tools/ops/list_namespace_memories.py",
+    "src/menhir/mcp/tools/ops/recover_orphans.py",
     "src/menhir/mcp/tools/recall/__init__.py"
   ],
   "watches": [
@@ -23,10 +29,11 @@
     "src/menhir/mcp/service_access.py",
     "src/menhir/mcp/tools/conflict/__init__.py",
     "src/menhir/mcp/tools/ingest/snapshot_staging.py",
-    "src/menhir/mcp/telemetry/tracker.py",
     "src/menhir/mcp/server.py",
     "src/menhir/api/mcp_remote.py",
-    "src/menhir/tiers.py"
+    "src/menhir/tiers.py",
+    "src/menhir/mcp/tools/ingest/close_memory.py",
+    "src/menhir/mcp/formatters.py"
   ],
   "entry_points": [
     "src/menhir/mcp/contracts_tool.py#BaseTool",

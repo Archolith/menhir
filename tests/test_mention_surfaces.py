@@ -130,20 +130,20 @@ async def test_extra_writes_surfaces_on_mentions() -> None:
     tx = _FakeTx()
     await extra(tx, episode_uuid="ep-1", entity_edge_uuids=["edge-1", "edge-2"])
 
-    assert len(tx.calls) == 2
-    for query, params in tx.calls:
-        assert "MATCH (:Episodic {uuid:$episode_uuid})-[m:MENTIONS]->(n:Entity {uuid:$uuid})" in query
-        assert "SET m.surfaces = $surfaces" in query
-        assert params["episode_uuid"] == "ep-1"
-        assert params["uuid"] in ("uuid-1", "uuid-2")
-        assert isinstance(params["surfaces"], list)
-        if params["uuid"] == "uuid-1":
-            assert params["surfaces"] == [
+    # One statement however many entities: a composed Falkor publish has a step limit.
+    [(query, params)] = tx.calls
+    assert "MATCH (:Episodic {uuid:$episode_uuid})-[m:MENTIONS]->(n:Entity {uuid:row.uuid})" in query
+    assert "SET m.surfaces = row.surfaces" in query
+    assert params == {
+        "episode_uuid": "ep-1",
+        "rows": [
+            {"uuid": "uuid-1", "surfaces": [
                 _canonical("person", "Sam"),
                 _canonical("person", "my brother", role="brother"),
-            ]
-        else:
-            assert params["surfaces"] == [_canonical("organization", "Alice")]
+            ]},
+            {"uuid": "uuid-2", "surfaces": [_canonical("organization", "Alice")]},
+        ],
+    }
 
 
 async def test_extra_no_entries_no_statements() -> None:
@@ -386,7 +386,7 @@ async def test_flag_on_without_capture_passes_plain_trace() -> None:
     assert isinstance(trace, MentionSurfaceTrace)
     assert trace.ended_by_candidate == {"edge-9"}
     writes = await _surface_writes(fence)
-    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother", role="brother")]]
+    assert [r["surfaces"] for _, p in writes for r in p["rows"]] == [[_canonical("person", "my brother", role="brother")]]
 
 
 async def test_flag_on_with_capture_keeps_capture_as_the_trace() -> None:
@@ -399,7 +399,7 @@ async def test_flag_on_with_capture_keeps_capture_as_the_trace() -> None:
     assert capture.ended_by_candidate == {"edge-9"}
     assert capture.stored_node_uuids == {"stored-1"}
     writes = await _surface_writes(fence)
-    assert [p["surfaces"] for _, p in writes] == [[_canonical("person", "my brother", role="brother")]]
+    assert [r["surfaces"] for _, p in writes for r in p["rows"]] == [[_canonical("person", "my brother", role="brother")]]
     # The observer does not outlive the call.
     assert capture._resolution_observers == []
 
