@@ -355,3 +355,96 @@ def test_review_edges_accept_legacy_default_silo(test_neo4j_repo, spelling) -> N
                                             at="2026-10-05T00:00:00Z") == 1
     finally:
         neo4j.execute("MATCH (n) WHERE n.uuid IN $ids DETACH DELETE n", {"ids": ids})
+
+
+def _assert_first_change_flags_preexisting_register(graph, monkeypatch) -> None:
+    """#1451: the counter and its belief reference predate the verifier binding."""
+    from menhir.services import verifier_sync
+
+    adapter = MemoryGraphAdapter(neo4j=graph)
+    repo = adapter._backend.verifiers()
+    tag = "verifier-first-change-" + uuid4().hex
+    slot = dict(subject=tag, counter="enabled", namespace=tag)
+    foreign_slot = {**slot, "namespace": tag + "-foreign"}
+    previous = adapter.record_counter(**slot, value=0)
+    foreign_register = adapter.record_counter(**foreign_slot, value=0)
+    belief, other = tag + "-belief", tag + "-other"
+    for uid, silo in ((belief, tag), (other, foreign_slot["namespace"])):
+        graph.execute(
+            "CREATE (:Entity {uuid:$u, name:$u, content:'The job is disabled.', "
+            "scope:'PERSISTENT', type:'SEMANTIC', freshness:'ACTIVE', namespace:$ns, group_id:$ns})",
+            {"u": uid, "ns": silo},
+        )
+    assert repo.link_reference(belief_uuid=belief, register_uuid=previous["uuid"])
+    assert repo.link_reference(belief_uuid=other, register_uuid=foreign_register["uuid"])
+
+    vid = repo.upsert_verifier(
+        kind="env_key", params={"key": "MENHIR_TEST_DRIFT"},
+        register_subject=tag, register_counter="enabled", namespace=tag,
+    )
+    assert adapter.fetch_counter(**slot)["uuid"] == previous["uuid"]
+
+    def linked_registers() -> set[str]:
+        return {
+            row["uuid"]
+            for row in graph.execute(
+                "MATCH (r:Entity)-[:VERIFIED_BY]->(:Entity {uuid:$v}) RETURN r.uuid AS uuid",
+                {"v": vid},
+            )
+        }
+
+    def review_state() -> dict:
+        return {
+            row["uuid"]: row
+            for row in graph.execute(
+                "MATCH (b:Entity) WHERE b.uuid IN $ids RETURN b.uuid AS uuid, "
+                "coalesce(b.needs_review, false) AS flagged, b.review_flagged_at AS flagged_at",
+                {"ids": [belief, other]},
+            )
+        }
+
+    assert linked_registers() == set()
+    assert not review_state()[belief]["flagged"]
+
+    monkeypatch.setenv("MENHIR_TEST_DRIFT", "true")
+    monkeypatch.setattr(verifier_sync, "_utc_now_iso", lambda: "2026-12-21T00:00:00+00:00")
+    first = sync_verifiers(repo=repo, graph_adapter=adapter, context=VerifierContext())
+    assert len(first) == 1
+    assert first[0]["verifier"] == vid
+    assert first[0]["status"] == "refreshed"
+    assert first[0]["changed"] is True
+    assert first[0]["beliefs_flagged"] == 1
+    current = adapter.fetch_counter(**slot)
+    assert current["value"] == 1
+    assert current["uuid"] != previous["uuid"]
+    assert linked_registers() == {previous["uuid"], current["uuid"]}
+    flagged = review_state()
+    assert flagged[belief]["flagged"]
+    assert flagged[belief]["flagged_at"] is not None
+    assert not flagged[other]["flagged"]
+    assert adapter.fetch_counter(**foreign_slot)["value"] == 0
+
+    # A later identical observation must not reflag the belief or reset its review timestamp.
+    monkeypatch.setattr(verifier_sync, "_utc_now_iso", lambda: "2026-12-21T00:01:00+00:00")
+    second = sync_verifiers(repo=repo, graph_adapter=adapter, context=VerifierContext())
+    assert len(second) == 1
+    assert second[0]["status"] == "refreshed"
+    assert second[0]["changed"] is False
+    assert second[0]["beliefs_flagged"] == 0
+    assert review_state() == flagged
+
+
+@pytest.mark.online
+def test_neo4j_first_change_flags_preexisting_register(test_neo4j_repo, monkeypatch) -> None:
+    _assert_first_change_flags_preexisting_register(test_neo4j_repo, monkeypatch)
+
+
+@pytest.mark.online
+def test_falkor_first_change_flags_preexisting_register(tmp_path, monkeypatch) -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    graph = FalkorLiteRepository(tmp_path / "first-change.rdb")
+    try:
+        _assert_first_change_flags_preexisting_register(graph, monkeypatch)
+    finally:
+        graph.close()
