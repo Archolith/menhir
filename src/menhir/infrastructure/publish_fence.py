@@ -67,6 +67,7 @@ __all__ = [
     "MenhirPublishFence",
     "PublishFenced",
     "check_fence",
+    "find_fence_exception",
     "read_gate_fence",
     "requeue_fenced",
     "run_fenced",
@@ -125,6 +126,37 @@ class FenceLost(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+def find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | None:
+    """The first PublishFenced / FenceLost in ``exc``'s cause/context chain and nested groups.
+
+    Follows ``__cause__``, then ``__context__`` (only when ``__suppress_context__`` is false), then
+    ``BaseExceptionGroup``/``ExceptionGroup`` children depth-first, with cycle protection.
+    """
+    seen: set[int] = set()
+
+    def visit(current: BaseException | None) -> PublishFenced | FenceLost | None:
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            if isinstance(current, (PublishFenced, FenceLost)):
+                return current
+            cause = current.__cause__
+            found = visit(cause)
+            if found is not None:
+                return found
+            if isinstance(current, BaseExceptionGroup):
+                for child in current.exceptions:
+                    found = visit(child)
+                    if found is not None:
+                        return found
+            if not getattr(current, "__suppress_context__", False):
+                current = current.__context__
+            else:
+                current = None
+        return None
+
+    return visit(exc)
 
 
 # --------------------------------------------------------------------------- statements

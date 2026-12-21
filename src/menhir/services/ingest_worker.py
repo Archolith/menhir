@@ -69,6 +69,7 @@ from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
     PublishFenced,
+    find_fence_exception as _find_fence_exception,
 )
 from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
 from menhir.services.ingest_gate import IngestGate
@@ -86,37 +87,6 @@ class LlmBudgetExceeded(LlmUsageControlSignal, RuntimeError):
     Raised from the usage callback at the moment a call is reserved, so the call never
     dispatches. Distinct from a provider error: nothing failed, the work was refused.
     """
-
-
-def _find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | None:
-    """The first PublishFenced / FenceLost in ``exc``'s cause/context chain and nested groups.
-
-    Follows ``__cause__``, then ``__context__`` (only when ``__suppress_context__`` is false), then
-    ``BaseExceptionGroup``/``ExceptionGroup`` children depth-first, with cycle protection.
-    """
-    seen: set[int] = set()
-
-    def visit(current: BaseException | None) -> PublishFenced | FenceLost | None:
-        while current is not None and id(current) not in seen:
-            seen.add(id(current))
-            if isinstance(current, (PublishFenced, FenceLost)):
-                return current
-            cause = current.__cause__
-            found = visit(cause)
-            if found is not None:
-                return found
-            if isinstance(current, BaseExceptionGroup):
-                for child in current.exceptions:
-                    found = visit(child)
-                    if found is not None:
-                        return found
-            if not getattr(current, "__suppress_context__", False):
-                current = current.__context__
-            else:
-                current = None
-        return None
-
-    return visit(exc)
 
 
 class IngestWorkerMixin:
