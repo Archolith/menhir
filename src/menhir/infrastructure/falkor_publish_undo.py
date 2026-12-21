@@ -23,21 +23,29 @@ The undo
       still the one the publish wrote. A relationship is followed by its uuid, so a fact another
       writer moved to a new endpoint is restored there rather than deleted.
     * The reserved twin, when the publish created it, goes last with ``cleanup_unlinked_twin`` and
-      everything attached to it that no statement addressed by uuid (``READ_CONTEXT`` edges).
-    A publish whose commit statement already linked the twin is committed and is never undone.
+      everything attached to it that no statement addressed by uuid (``READ_CONTEXT`` edges),
+      unless the queue node links it. A twin that already existed gets its own properties and its
+      ``READ_CONTEXT`` edges put back as they were before the publish.
+    The undo starts with a write barrier, then checks whether the commit statement linked the twin:
+    a publish that committed, even in the statement a cancel interrupted, is never undone.
 
 Durability
     Each publish appends to a JSON-lines file of its own beside the database. The undo runs under
-    the namespace fence lock and is retried there. If it still fails, the journal stays, and every
-    later publish in that namespace first tries to finish it; until it can, those publishes are
-    vetoed with the transient reason ``rollback_pending``, so no later publish commits on top of
-    an unfinished one. A crash leaves the journal for the next start, which undoes journals newest
-    first and sets aside any file it cannot read.
+    the namespace fence lock and is retried there; what it reads back is journaled too, so a later
+    retry does not read it again. If it still fails, the journal stays, and every later publish in
+    that namespace first tries to finish it, both before its paid extraction and at publish. Until
+    it can, those publishes are vetoed with the transient reason ``rollback_pending``; after
+    ``UNDO_FAILURE_LIMIT`` failed attempts, or when a file cannot be read, the reason becomes the
+    permanent ``rollback_failed`` or ``rollback_unreadable`` and publishes are parked for review.
+    No later publish commits on top of an unfinished one. A crash leaves the journal for the next
+    start, which undoes journals newest first and sets aside any file it cannot read.
 
 Limits
     Another writer that does not take the namespace lock and writes, during the publish, exactly
     the value the publish wrote to the same property has that value undone too: the two cannot be
-    told apart. Readers can see a publish's writes before they are undone.
+    told apart. So does one that writes a record a statement addresses while that one statement
+    runs, since the reads before and after it cannot tell whose change it was. Readers can see a
+    publish's writes before they are undone.
 """
 
 from __future__ import annotations
@@ -49,6 +57,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -151,7 +160,24 @@ COMMITTED_CYPHER = (
     "RETURN count(q) AS committed"
 )
 TWIN_CYPHER = "MATCH (g:Episodic {uuid: $twin_uuid}) RETURN count(g) AS present"
-DELETE_TWIN_CYPHER = "MATCH (g:Episodic {uuid: $twin_uuid}) DETACH DELETE g"
+#: Deletes the twin unless the queue node links it: a committed publish keeps its twin.
+DELETE_TWIN_CYPHER = (
+    "MATCH (g:Episodic {uuid: $twin_uuid}) "
+    "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) WHERE q.resolved_episode_uuid = $twin_uuid "
+    "WITH g, count(q) AS linked WHERE linked = 0 DETACH DELETE g RETURN count(*) AS deleted"
+)
+#: The twin's READ_CONTEXT edges carry no uuid, so a twin that already existed has them read whole.
+TWIN_CONTEXT_CYPHER = (
+    "MATCH (g:Episodic {uuid: $twin_uuid})-[r:READ_CONTEXT]->(o) "
+    "RETURN r.kind AS kind, coalesce(o.uuid, o.turn_id) AS target, properties(r) AS props"
+)
+_TWIN_CONTEXT_MATCH = (
+    "MATCH (g:Episodic {uuid: $twin_uuid})-[x:READ_CONTEXT]->(o) "
+    "WHERE x.kind = $kind AND coalesce(o.uuid, o.turn_id) = $target"
+)
+
+#: Undo attempts after which a namespace's unfinished undo parks its publishes for review.
+UNDO_FAILURE_LIMIT = 5
 
 #: A write that matches nothing. FalkorDB runs write queries one at a time per graph, so this
 #: returns only after a write already sent (a cancelled statement still in flight) has finished.
@@ -214,7 +240,8 @@ def _same(left: object, right: object) -> bool:
         return len(left) == len(right) and all(_same(a, b) for a, b in zip(left, right, strict=True))
     if isinstance(left, dict) and isinstance(right, dict):
         return left.keys() == right.keys() and all(_same(left[k], right[k]) for k in left)
-    return bool(left == right)
+    # A type change (1 to 1.0 or True) is a change: Python equality would hide it.
+    return type(left) is type(right) and bool(left == right)
 
 
 # --------------------------------------------------------------------------- journal state
@@ -236,10 +263,18 @@ class JournalState:
     owned: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: statement number -> {"ids", "conflicts", "before"} for statements with no after-read yet.
     pending: dict[int, dict[str, Any]] = field(default_factory=dict)
+    #: A twin that already existed: its READ_CONTEXT edges before the publish (no uuid on them).
+    twin_context: list[dict[str, Any]] | None = None
+    #: Undo attempts that failed for this journal, across publishes and starts.
+    failed_attempts: int = 0
 
     def apply(self, event: Mapping[str, Any]) -> None:
         if "twin_existed" in event:
             self.twin_existed = bool(event["twin_existed"])
+        if "twin_context" in event:
+            self.twin_context = list(event["twin_context"])
+        if "undo_failed" in event:
+            self.failed_attempts += 1
         if "before" in event:
             self.pending[int(event["stmt"])] = {
                 "ids": list(event["ids"]),
@@ -253,13 +288,20 @@ class JournalState:
 
     def record(self, before: Mapping[str, Record], after: Mapping[str, Record]) -> None:
         """Fold one statement's own changes (``after`` minus ``before``) into what it owns."""
-        for record in before.values():
-            if record_key(record) not in self.created:
+        created_owners = {owner_key(r) for r in self.created.values()}
+        for key, record in before.items():
+            # A record the publish created, even one another writer since moved, stays created.
+            if key not in self.created and owner_key(record) not in created_owners:
                 self.preexisting.add(owner_key(record))
+        gone = {owner_key(before[key]): before[key] for key in before.keys() - after.keys()}
         for key, new in after.items():
             old = before.get(key)
-            if old is None:
-                self.created[key] = new  # it appeared while this statement ran
+            if old is None and key not in self.created:
+                moved = gone.get(owner_key(new)) if new["kind"] == "edge" else None
+                if moved is not None and record_key(moved) not in self.created:
+                    self._own(moved, new)  # an existing edge moved to new endpoints, not a new one
+                else:
+                    self.created[key] = new  # it appeared while this statement ran
                 continue
             if key in self.created:
                 self.created[key] = new
@@ -377,9 +419,10 @@ def _restore(entry: Mapping[str, Any], cur: Record) -> Statement | None:
     return text, params
 
 
-#: Deletes a node the publish created unless something outside the publish links to it.
+#: Deletes a node the publish created unless something outside the publish links to it. It runs
+#: after the publish's own edges are deleted, so only links to the twin (removed last) are its own.
 _GUARDED_NODE_DELETE = (
-    " OPTIONAL MATCH (x)-[r]-(o) WHERE NOT coalesce(o.uuid, '') IN $created"
+    " OPTIONAL MATCH (x)-[r]-(o) WHERE coalesce(o.uuid, '') <> $twin_uuid"
     " WITH x, count(r) AS outside WHERE outside = 0 DETACH DELETE x RETURN count(*) AS deleted"
 )
 
@@ -394,23 +437,19 @@ def plan_undo(state: JournalState, current: Mapping[str, Record]) -> dict[str, l
     created_edge_owners = {
         owner_key(r) for r in state.created.values() if r["kind"] == "edge"
     } - state.preexisting
-    created_nodes = sorted(
-        {r["uuid"] for r in state.created.values() if r["kind"] != "edge" and r["uuid"]}
-        | ({state.twin_uuid} if state.twin_existed is False else set())
-    )
     edges: list[Statement] = []
     nodes: list[Statement] = []
     restores: list[Statement] = []
     for key, cur in sorted(current.items()):
-        if key == twin:
-            continue
+        if key == twin and state.twin_existed is not True:
+            continue  # a twin the publish created goes whole, last
         if cur["kind"] == "edge" and (key in state.created or owner_key(cur) in created_edge_owners):
             match, params = _match(cur)
             edges.append((f"{match} DELETE x", params))  # created by the publish, wherever it is now
             continue
         if key in state.created and cur["kind"] != "edge":
             match, params = _match(cur)
-            nodes.append((match + _GUARDED_NODE_DELETE, {**params, "created": created_nodes}))
+            nodes.append((match + _GUARDED_NODE_DELETE, {**params, "twin_uuid": state.twin_uuid}))
             continue
         if key in state.created:
             continue
@@ -439,25 +478,73 @@ def _known_ids(state: JournalState) -> tuple[set[str], bool]:
     return ids - {state.q_uuid}, conflicts
 
 
+def _context_key(row: Mapping[str, Any]) -> str:
+    return json.dumps([row.get("kind"), row.get("target")])
+
+
+def read_twin_context(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {"kind": row.get("kind"), "target": row.get("target"), "props": dict(row.get("props") or {})}
+        for row in rows
+        if row.get("target") is not None
+    ]
+
+
+def plan_twin_context(state: JournalState, current: Iterable[Mapping[str, Any]]) -> list[Statement]:
+    """Put a twin that already existed back to its READ_CONTEXT edges from before the publish."""
+    if state.twin_existed is not True or state.twin_context is None:
+        return []
+    original = {_context_key(row): row for row in state.twin_context}
+    statements: list[Statement] = []
+    for row in current:
+        params = {"twin_uuid": state.twin_uuid, "kind": row["kind"], "target": row["target"]}
+        old = original.get(_context_key(row))
+        if old is None:
+            statements.append((f"{_TWIN_CONTEXT_MATCH} DELETE x", params))
+            continue
+        props = {
+            name: [old["props"].get(name, _MISSING), value]
+            for name, value in row["props"].items()
+            if not _same(old["props"].get(name, _MISSING), value)
+        }
+        sets, removes = _property_changes({"props": props}, {"props": row["props"]}, params)
+        if sets or removes:
+            text = _TWIN_CONTEXT_MATCH + (" SET " + ", ".join(sets) if sets else "")
+            text += " REMOVE " + ", ".join(removes) if removes else ""
+            statements.append((text, params))
+    return statements
+
+
 def undo_publish(
-    state: JournalState, query: SyncQuery, cleanup_twin: Callable[[str, str], object]
+    state: JournalState,
+    query: SyncQuery,
+    cleanup_twin: Callable[[str, str], object],
+    persist: Callable[[Mapping[str, Any]], object] | None = None,
 ) -> bool:
     """Undo one journaled publish with blocking queries. False when it had already committed.
 
-    Raises on any failure; every step is safe to run again.
+    ``persist`` journals the read-back of statements that never reported back, so a later retry
+    does not read them again and take another writer's changes for the publish's own. Raises on
+    any failure; every step is safe to run again.
     """
+    # First let anything this publish already sent finish, the commit statement included.
+    query(BARRIER_CYPHER, {"key": uuid4().hex})
     rows = query(COMMITTED_CYPHER, {"q_uuid": state.q_uuid, "twin_uuid": state.twin_uuid})
     if rows and int(rows[0].get("committed") or 0):
         return False
-    query(BARRIER_CYPHER, {"key": uuid4().hex})
     # A statement that never reported back: whatever it did is visible now, and is its own.
     for stmt in sorted(state.pending):
         pending = state.pending[stmt]
-        state.record(pending["before"], snapshot(query, pending["ids"], conflicts=pending["conflicts"]))
-    state.pending.clear()
+        event = {"stmt": stmt, "after": snapshot(query, pending["ids"], conflicts=pending["conflicts"])}
+        if persist is not None:
+            persist(event)
+        state.apply(event)
     ids, conflicts = _known_ids(state)
     plan = plan_undo(state, snapshot(query, ids, conflicts=conflicts))
-    for cypher, params in (*plan["edges"], *plan["restores"]):
+    context = plan_twin_context(
+        state, read_twin_context(query(TWIN_CONTEXT_CYPHER, {"twin_uuid": state.twin_uuid}))
+    ) if state.twin_existed is True else []
+    for cypher, params in (*plan["edges"], *context, *plan["restores"]):
         query(cypher, params)
     for cypher, params in plan["nodes"]:
         result = query(cypher, params)
@@ -471,7 +558,7 @@ def undo_publish(
         if present and int(present[0].get("present") or 0):
             # The twin goes with what only it used, then itself even if the queue node is gone.
             cleanup_twin(state.q_uuid, state.twin_uuid)
-            query(DELETE_TWIN_CYPHER, {"twin_uuid": state.twin_uuid})
+            query(DELETE_TWIN_CYPHER, {"twin_uuid": state.twin_uuid, "q_uuid": state.q_uuid})
     return True
 
 
@@ -511,12 +598,52 @@ def _newest_first(paths: Iterable[Path]) -> list[Path]:
     return sorted(paths, key=lambda path: path.name.split("-", 1)[-1], reverse=True)
 
 
-def namespace_journals(db_path: Path, namespace: str) -> list[Path]:
+def namespace_journals(db_path: Path | None, namespace: str) -> list[Path]:
     """This namespace's unfinished journals, newest first."""
+    if db_path is None:
+        return []
     directory = journal_dir(db_path)
     if not directory.is_dir():
         return []
     return _newest_first(directory.glob(f"{_namespace_tag(namespace)}-*.jsonl"))
+
+
+def namespace_hold_reason(db_path: Path | None, namespace: str) -> str | None:
+    """Why a publish in this namespace must wait for an earlier undo, or None.
+
+    ``rollback_unreadable`` and ``rollback_failed`` are permanent: an operator has to look at the
+    files under the database's ``.publish-undo`` folder. ``rollback_pending`` clears on a retry.
+    """
+    if db_path is None:
+        return None
+    directory = journal_dir(db_path)
+    if not directory.is_dir():
+        return None
+    tag = _namespace_tag(namespace)
+    if any(directory.glob(f"{tag}-*.jsonl.unreadable")):
+        return "rollback_unreadable"
+    paths = namespace_journals(db_path, namespace)
+    if not paths:
+        return None
+    for path in paths:
+        try:
+            if load_journal(path).failed_attempts >= UNDO_FAILURE_LIMIT:
+                return "rollback_failed"
+        except Exception:
+            return "rollback_unreadable"
+    return "rollback_pending"
+
+
+def append_event(path: Path, event: Mapping[str, Any]) -> None:
+    """Append one event to an existing journal. It starts on a fresh line: the last may be torn."""
+    line = json.dumps(_encode(dict(event)), separators=(",", ":"))
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + line + "\n")
+        handle.flush()
+
+
+class JournalUnwritable(Exception):
+    """The journal could not be written, so the statement was not sent (the session vetoes it)."""
 
 
 class PublishUndoJournal:
@@ -535,18 +662,43 @@ class PublishUndoJournal:
         )
         self._stmt = 0
         self._started = False
+        self._closed = False
+        self._torn = False
+        self._lock = threading.Lock()
+
+    @property
+    def memory_only(self) -> bool:
+        return self.path is None
 
     def _write(self, event: Mapping[str, Any]) -> None:
-        if self.path is None:
-            return
+        with self._lock:
+            if self._closed or self.path is None:
+                return  # discarded: a late write must not bring back a file with no header
+            try:
+                line = json.dumps(_encode(dict(event)), separators=(",", ":"))
+            except (TypeError, ValueError):
+                # Only crash safety is lost for this publish; the in-process undo still has it all.
+                logger.warning(
+                    "Falkor publish journal for %s kept in memory only", self.state.twin_uuid, exc_info=True
+                )
+                self._remove()
+                self.path = None
+                return
+            try:
+                self._append(line)
+            except OSError:
+                self._torn = True  # a partial line may be on disk: the next one starts fresh
+                raise
+
+    def append(self, event: Mapping[str, Any]) -> None:
+        """Journal an event outside a statement (an undo's read-back). Never raises."""
         try:
-            line = json.dumps(_encode(dict(event)), separators=(",", ":"))
-        except (TypeError, ValueError):
-            # Only crash safety is lost for this publish; the in-process undo still has it all.
-            logger.warning("Falkor publish journal for %s kept in memory only", self.state.twin_uuid, exc_info=True)
-            self.discard()
-            self.path = None
-            return
+            self._write(event)
+        except Exception:
+            logger.warning("Falkor publish journal write failed", exc_info=True)
+
+    def _append(self, line: str) -> None:
+        assert self.path is not None
         if not self._started:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             header = {
@@ -561,8 +713,9 @@ class PublishUndoJournal:
                 handle.write(json.dumps(header) + "\n")
             self._started = True
         with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+            handle.write(("\n" if self._torn else "") + line + "\n")
             handle.flush()
+        self._torn = False
 
     async def _snapshot(self, ids: Iterable[str], conflicts: bool) -> dict[str, Record]:
         wanted = sorted(set(ids))
@@ -578,6 +731,9 @@ class PublishUndoJournal:
         if self.state.twin_existed is None:
             rows = await self._query(TWIN_CYPHER, {"twin_uuid": self.state.twin_uuid})
             event["twin_existed"] = bool(rows and int(rows[0].get("present") or 0))
+            if event["twin_existed"]:
+                context = await self._query(TWIN_CONTEXT_CYPHER, {"twin_uuid": self.state.twin_uuid})
+                event["twin_context"] = read_twin_context(context)
         twin_existed = event.get("twin_existed", self.state.twin_existed)
         exclude = (self.state.q_uuid,) if twin_existed else (self.state.q_uuid, self.state.twin_uuid)
         # A created twin goes whole, so its own changes need no undo and its text stays out.
@@ -587,7 +743,12 @@ class PublishUndoJournal:
         event.update(
             {"stmt": self._stmt, "ids": sorted(ids), "conflicts": conflicts, "before": await self._snapshot(ids, conflicts)}
         )
-        await asyncio.to_thread(self._write, event)
+        try:
+            await asyncio.to_thread(self._write, event)
+        except OSError as exc:
+            # Nothing ran yet: without a journal the statement could not be undone after a crash.
+            logger.warning("Falkor publish journal could not be written", exc_info=True)
+            raise JournalUnwritable(str(exc)) from exc
         self.state.apply(event)
         return self._stmt
 
@@ -614,12 +775,15 @@ class PublishUndoJournal:
             return
         event = {"stmt": stmt, "after": pending["before"]}
         self.state.apply(event)
-        try:
-            self._write(event)
-        except Exception:
-            logger.warning("Falkor publish journal write failed", exc_info=True)
+        self.append(event)
 
     def discard(self) -> None:
+        """The publish committed or was undone: drop the file, and write nothing to it again."""
+        with self._lock:
+            self._closed = True
+            self._remove()
+
+    def _remove(self) -> None:
         if self.path is None:
             return
         try:
@@ -629,7 +793,12 @@ class PublishUndoJournal:
 
 
 def load_journal(path: Path) -> JournalState:
-    """Fold a journal file. A torn last line (a crash mid-write) is ignored."""
+    """Fold a journal file. A torn line (a crash or a failed write mid-line) is skipped.
+
+    Every event is written before what it describes can happen (a statement runs only once its
+    ``before`` is on disk), so a torn ``before`` names a statement that never ran, and a torn
+    ``after`` leaves its statement pending, to be read back by the undo.
+    """
     lines = path.read_text(encoding="utf-8").splitlines()
     if not lines:
         raise ValueError("empty publish undo journal")
@@ -643,12 +812,15 @@ def load_journal(path: Path) -> JournalState:
         seq=int(header["seq"]),
     )
     for index, line in enumerate(lines[1:], start=2):
+        if not line.strip():
+            continue
         try:
             event = _decode(json.loads(line))
         except json.JSONDecodeError:
-            if index == len(lines):
-                break
-            raise
+            logger.warning("Falkor publish undo journal %s: torn line %d skipped", path.name, index)
+            continue
+        if not isinstance(event, dict):
+            raise ValueError(f"line {index} of {path.name} is not an event")
         state.apply(event)
     return state
 
@@ -667,25 +839,48 @@ def finish_journals(
             state = load_journal(path)
         except Exception:
             counts["unreadable"] += 1
-            logger.exception("Falkor publish undo journal %s cannot be read; set aside", path.name)
+            logger.exception(
+                "Falkor publish undo journal %s cannot be read; set aside, and publishes in its "
+                "namespace are parked until an operator removes it",
+                path.name,
+            )
             try:
                 os.replace(path, path.with_name(path.name + ".unreadable"))
             except OSError:
                 logger.exception("Falkor publish undo journal %s could not be set aside", path.name)
             continue
         try:
-            undone = undo_publish(state, query, cleanup_twin)
+            undone = undo_publish(state, query, cleanup_twin, lambda event, p=path: append_event(p, event))
         except Exception:
             counts["failed"] += 1
             logger.exception("Falkor publish undo for %s failed; it stays for the next try", path.name)
+            _note_failure(path, state)
             continue
         counts["undone" if undone else "committed"] += 1
         if undone:
             logger.warning(
                 "Undid an unfinished Falkor publish for q_uuid=%s twin_uuid=%s", state.q_uuid, state.twin_uuid
             )
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Falkor publish undo journal %s is finished but could not be removed", path.name)
     return counts
+
+
+def _note_failure(path: Path, state: JournalState) -> None:
+    try:
+        append_event(path, {"undo_failed": True})
+    except Exception:
+        logger.exception("Falkor publish undo journal %s: failure not recorded", path.name)
+        return
+    if state.failed_attempts + 1 >= UNDO_FAILURE_LIMIT:
+        logger.error(
+            "Falkor publish undo for %s failed %d times; publishes in its namespace are parked until "
+            "it is finished (it is retried on each publish and at start) or the file is removed",
+            path.name,
+            state.failed_attempts + 1,
+        )
 
 
 def recover_publish_undo_journals(

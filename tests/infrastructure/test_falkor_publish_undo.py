@@ -107,7 +107,7 @@ def test_created_nodes_are_deleted_only_when_nothing_else_links_to_them() -> Non
     assert [params["uuid"] for _, params in plan["nodes"]] == ["c", "d"]
     for cypher, params in plan["nodes"]:
         assert "WHERE outside = 0 DETACH DELETE x" in cypher
-        assert params["created"] == ["c", "d", "twin"]  # the publish's own links do not count
+        assert params["twin_uuid"] == "twin"  # links to the twin, removed last, do not count
 
 
 def test_restores_handle_vectors_unusual_names_labels_and_other_writers() -> None:
@@ -174,16 +174,18 @@ def test_undo_reads_back_a_statement_that_never_reported_and_removes_the_twin_la
     store = _Store([_node("c")])
     cleaned: list[tuple[str, str]] = []
     assert undo.undo_publish(state, store, lambda q, t: cleaned.append((q, t))) is True
-    assert store.seen[:2] == [undo.COMMITTED_CYPHER, undo.BARRIER_CYPHER]
+    # The barrier first: a commit statement still in flight finishes before the committed check.
+    assert store.seen[:2] == [undo.BARRIER_CYPHER, undo.COMMITTED_CYPHER]
     assert any("DETACH DELETE x" in cypher for cypher in store.seen)
     assert cleaned == [("q", "twin")]
     assert store.seen[-1] == undo.DELETE_TWIN_CYPHER
+    assert "linked = 0" in undo.DELETE_TWIN_CYPHER  # a twin the queue node links is never deleted
 
 
 def test_undo_leaves_a_committed_publish_and_a_twin_that_already_existed() -> None:
     store = _Store([], committed=1)
     assert undo.undo_publish(_state(), store, lambda q, t: pytest.fail("committed")) is False
-    assert store.seen == [undo.COMMITTED_CYPHER]
+    assert store.seen == [undo.BARRIER_CYPHER, undo.COMMITTED_CYPHER]
     store = _Store([])
     undo.undo_publish(_state(twin_existed=True), store, lambda q, t: pytest.fail("not created"))
     assert undo.DELETE_TWIN_CYPHER not in store.seen
@@ -211,8 +213,14 @@ async def test_journal_file_round_trips_and_keeps_awkward_values(tmp_path: Path)
     with journal.path.open("a", encoding="utf-8") as handle:
         handle.write('{"stmt": 2, "bef')  # torn last line
     assert undo.load_journal(journal.path).owned["node:a"]["props"] == {"summary": ["old", "new"]}
+    # An event appended after the torn line (an undo's read-back) still reads, on its own line.
+    undo.append_event(journal.path, {"undo_failed": True})
+    loaded = undo.load_journal(journal.path)
+    assert loaded.failed_attempts == 1 and loaded.owned["node:a"]["props"] == {"summary": ["old", "new"]}
     journal.discard()
     assert not journal.path.exists()
+    journal.append({"stmt": 9, "after": {}})  # a late write after the discard
+    assert not journal.path.exists()  # never brings back a file with no header
 
 
 async def test_a_value_that_cannot_be_journaled_keeps_the_undo_in_memory(tmp_path: Path) -> None:
@@ -244,7 +252,7 @@ def test_recovery_runs_newest_first_sets_aside_unreadable_files_and_keeps_failed
     bad.write_text("not json\n", encoding="utf-8")
     order: list[str] = []
 
-    def fake_undo(state: undo.JournalState, query: Any, cleanup: Any) -> bool:
+    def fake_undo(state: undo.JournalState, query: Any, cleanup: Any, persist: Any = None) -> bool:
         order.append(state.q_uuid)
         if state.q_uuid == "q1":
             raise OSError("still unavailable")
@@ -260,19 +268,35 @@ def test_recovery_runs_newest_first_sets_aside_unreadable_files_and_keeps_failed
 
 
 class _Locks:
+    def __init__(self) -> None:
+        import threading
+
+        self.lock = threading.Lock()
+
     @contextlib.asynccontextmanager
     async def hold_async(self, keys: Any) -> Any:
         yield
 
+    @contextlib.contextmanager
+    def hold(self, keys: Any, *, deadline: float | None = None) -> Any:
+        if not self.lock.acquire(timeout=max(0.0, (deadline or time.monotonic()) - time.monotonic())):
+            raise TimeoutError
+        try:
+            yield
+        finally:
+            self.lock.release()
+
 
 class _Repo:
-    fence_locks = _Locks()
-
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path | None) -> None:
+        self.fence_locks = _Locks()
         self.path = path
         self.executed: list[str] = []
 
-    def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def execute(
+        self, query: str, params: dict[str, Any] | None = None, *, timeout_s: float | None = None
+    ) -> list[dict[str, Any]]:
+        assert timeout_s is not None  # an undo query is always bounded
         self.executed.append(query)
         return []
 
@@ -347,7 +371,7 @@ async def test_every_failed_publish_is_undone_to_the_end(
     sess, _repo = session
     finished: list[bool] = []
 
-    def slow_undo(state: undo.JournalState, query: Any, cleanup: Any) -> bool:
+    def slow_undo(state: undo.JournalState, query: Any, cleanup: Any, persist: Any = None) -> bool:
         time.sleep(0.2)
         finished.append(True)
         return True
@@ -364,6 +388,8 @@ async def test_every_failed_publish_is_undone_to_the_end(
     with pytest.raises((type(error), asyncio.CancelledError)):
         await task
     assert finished == [True]  # the lock was held until the undo finished
+    # The finished undo dropped its journal even though a cancel interrupted the wait for it.
+    assert undo.namespace_journals(_repo.path, "ns") == []
 
 
 async def test_a_namespace_with_an_unfinished_undo_refuses_new_publishes(
@@ -387,3 +413,153 @@ async def test_a_namespace_with_an_unfinished_undo_refuses_new_publishes(
 
     await sess.execute_write(ok, publish_fence=_Fence())
     assert ran == [True] and undo.namespace_journals(repo.path, "ns") == []
+
+
+def test_a_type_change_is_a_change() -> None:
+    state = _state()
+    state.record(_keyed(_node("a", weight=1)), _keyed(_node("a", weight=1.0)))
+    assert state.owned["node:a"]["props"] == {"weight": [1, 1.0]}
+    assert not undo._same(True, 1) and undo._same(float("nan"), float("nan"))
+
+
+def test_an_edge_moved_during_a_statement_is_not_counted_as_created() -> None:
+    state = _state()
+    state.record(_keyed(_edge("e", "a", "b", fact="x")), _keyed(_edge("e", "s", "b", fact="y")))
+    assert state.created == {}
+    plan = undo.plan_undo(state, _keyed(_edge("e", "s", "b", fact="y")))
+    assert plan["edges"] == []  # restored where it is, not deleted
+    [(cypher, params)] = plan["restores"]
+    assert "x.`fact` = $p" in cypher and params["start"] == "s"
+
+
+def test_a_twin_that_already_existed_gets_its_properties_and_context_back() -> None:
+    state = _state(twin_existed=True)
+    state.apply({"twin_context": [{"kind": "previous_episode", "target": "p1",
+                                   "props": {"kind": "previous_episode", "position": 0}}]})
+    twin0 = _node("twin", ["Episodic"], content="old")
+    twin1 = _node("twin", ["Episodic"], content="new")
+    state.record(_keyed(twin0), _keyed(twin1))
+    [(cypher, _params)] = undo.plan_undo(state, _keyed(twin1))["restores"]
+    assert cypher.startswith("MATCH (x:`Episodic` {uuid: $uuid}) SET x.`content`")
+    current = [
+        {"kind": "previous_episode", "target": "p1", "props": {"kind": "previous_episode", "position": 3}},
+        {"kind": "repair_turn", "target": "t9", "props": {"kind": "repair_turn"}},
+    ]
+    restore, delete = undo.plan_twin_context(state, current)
+    assert "SET x.`position` = $p" in restore[0] and restore[1]["target"] == "p1"
+    assert delete[0].endswith("DELETE x") and delete[1]["target"] == "t9"
+
+
+def test_a_read_back_is_journaled_so_a_retry_does_not_read_it_again(tmp_path: Path) -> None:
+    db = tmp_path / "g.rdb"
+    path = _journal_file(db, "ns", 1, [{"twin_existed": True, "stmt": 1, "ids": ["c"], "conflicts": False,
+                                        "before": {}}])
+    store = _Store([_node("c")])
+
+    def failing(cypher: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        if "DETACH DELETE x" in cypher:
+            raise OSError("lost")
+        return store(cypher, params)
+
+    assert undo.finish_journals([path], failing, lambda q, t: None)["failed"] == 1
+    state = undo.load_journal(path)
+    assert state.pending == {} and "node:c" in state.created  # read back once, and kept
+    assert state.failed_attempts == 1
+
+
+def test_a_namespace_hold_turns_permanent_after_repeated_failures_or_an_unreadable_file(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "g.rdb"
+    assert undo.namespace_hold_reason(db, "ns") is None
+    path = _journal_file(db, "ns", 1, [])
+    assert undo.namespace_hold_reason(db, "ns") == "rollback_pending"
+    for _ in range(undo.UNDO_FAILURE_LIMIT):
+        undo.append_event(path, {"undo_failed": True})
+    assert undo.namespace_hold_reason(db, "ns") == "rollback_failed"
+    path.unlink()
+    path.with_name(path.name + ".unreadable").write_text("x", encoding="utf-8")
+    assert undo.namespace_hold_reason(db, "ns") == "rollback_unreadable"
+    assert undo.namespace_hold_reason(db, "other") is None
+    from menhir.infrastructure.fence_reasons import fence_reason_class
+
+    assert fence_reason_class("rollback_failed") == fence_reason_class("rollback_unreadable") == "permanent"
+    assert fence_reason_class("rollback_pending") == fence_reason_class("undo_journal_unwritable") == "transient"
+
+
+async def test_an_undo_with_no_journal_file_still_holds_its_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
+    import menhir.infrastructure.publish_fence as pf
+
+    monkeypatch.setattr(pf, "claim_lock_key", lambda repo, claim, error: "ns")
+    monkeypatch.setattr(fk, "cleanup_unlinked_twin", lambda repo, **kw: None)
+    repo = _Repo(None)  # no file: the journal lives in memory only
+    sess = fk._build_shared_falkor_session_class(_Base, repo)(_Graph())
+    monkeypatch.setattr(undo, "undo_publish", lambda *a: (_ for _ in ()).throw(OSError("unavailable")))
+
+    async def fails(tx: Any, publish_fence: Any) -> None:
+        await tx.run("CREATE (:A {uuid: $uuid})", uuid="a")
+        raise RuntimeError("failed")
+
+    with pytest.raises(RuntimeError):
+        await sess.execute_write(fails, publish_fence=_Fence())
+    assert fk.finish_namespace_undos(repo, "ns", wait_s=1) == "rollback_pending"
+
+    async def body(tx: Any, publish_fence: Any) -> None:
+        pytest.fail("must not publish on top of an unfinished undo")
+
+    with pytest.raises(PublishFenced, match="rollback_pending"):
+        await sess.execute_write(body, publish_fence=_Fence())
+    monkeypatch.setattr(undo, "undo_publish", lambda *a: True)
+    assert fk.finish_namespace_undos(repo, "ns", wait_s=1) is None
+
+
+def test_the_early_check_does_not_wait_out_a_running_publish(tmp_path: Path) -> None:
+    repo = _Repo(tmp_path / "g.rdb")
+    _journal_file(repo.path, "ns", 1, [])
+    with repo.fence_locks.hold(["ns"], deadline=time.monotonic() + 1):
+        started = time.monotonic()
+        assert fk.finish_namespace_undos(repo, "ns", wait_s=0.1) is None  # the publish checks again
+        assert time.monotonic() - started < 1
+
+
+class _SlowGraph(_Graph):
+    def __init__(self) -> None:
+        super().__init__()
+        self.finished: list[str] = []
+
+    async def query(self, cypher: str, params: dict[str, Any]) -> Any:
+        if cypher.startswith("SLOW"):
+            await asyncio.sleep(0.2)
+            self.finished.append(cypher)
+            return None
+        return await super().query(cypher, params)
+
+
+async def test_a_cancel_waits_for_the_statement_already_sent_and_reads_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import menhir.infrastructure.publish_fence as pf
+
+    monkeypatch.setattr(pf, "claim_lock_key", lambda repo, claim, error: "ns")
+    monkeypatch.setattr(fk, "cleanup_unlinked_twin", lambda repo, **kw: None)
+    repo = _Repo(tmp_path / "g.rdb")
+    graph = _SlowGraph()
+    sess = fk._build_shared_falkor_session_class(_Base, repo)(graph)
+    pending_at_undo: list[dict[int, Any]] = []
+
+    def record_undo(state: undo.JournalState, query: Any, cleanup: Any, persist: Any = None) -> bool:
+        pending_at_undo.append(dict(state.pending))
+        return True
+
+    monkeypatch.setattr(undo, "undo_publish", record_undo)
+
+    async def body(tx: Any, publish_fence: Any) -> None:
+        await tx.run("SLOW SET", uuid="a")
+
+    task = asyncio.ensure_future(sess.execute_write(body, publish_fence=_Fence()))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert graph.finished == ["SLOW SET"]
+    assert pending_at_undo == [{}]  # it was read back before the undo started

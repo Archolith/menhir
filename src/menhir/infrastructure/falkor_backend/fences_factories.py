@@ -26,6 +26,10 @@ from menhir.infrastructure.graph_repository_contracts import (
 )
 from menhir.infrastructure.graph_telemetry import graph_operations
 
+#: How long the pre-extraction check waits for a publish that holds the namespace lock.
+_UNDO_CHECK_WAIT_S = 5.0
+
+
 class FencesFactoriesMixin:
     """Publish/erasure fences and repository factory accessors."""
 
@@ -45,9 +49,19 @@ class FencesFactoriesMixin:
         return read_gate_fence(self._store, namespace_key)
 
     def check_publish_fence(self, claim: ClaimFence, gate: GateFence | None) -> None:
-        from menhir.infrastructure.publish_fence import check_fence
+        from menhir.infrastructure.falkor import FalkorLiteRepository, finish_namespace_undos
+        from menhir.infrastructure.publish_fence import FenceLost, check_fence, claim_lock_key
 
-        check_fence(self._store, claim, gate)
+        store = self._store
+        if isinstance(store, FalkorLiteRepository):
+            # #1347: an earlier publish in this namespace that is not yet undone blocks this one;
+            # finish it (or refuse) before the paid extraction rather than only at publish.
+            reason = finish_namespace_undos(
+                store, claim_lock_key(store, claim, error=FenceLost), wait_s=_UNDO_CHECK_WAIT_S
+            )
+            if reason is not None:
+                raise FenceLost(reason)
+        check_fence(store, claim, gate)
 
     def run_publish_fenced[T](
         self, claim: ClaimFence, gate: GateFence | None, call: Callable[[Any], T]

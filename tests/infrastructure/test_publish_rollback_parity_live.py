@@ -104,11 +104,23 @@ def _plain(value: Any) -> Any:
     return str(value)  # Neo4j temporal values
 
 
-def _dump(store: Any) -> dict[str, Any]:
-    """Every node and relationship with its labels or type and all its properties."""
-    nodes = store.execute("MATCH (n) RETURN labels(n) AS labels, properties(n) AS props")
+#: A node of the test's namespace: the Neo4j database is shared by parallel test workers.
+_IN_NS = (
+    "(coalesce({v}.group_id, {v}.namespace, {v}.namespace_key, '') = $ns "
+    "OR coalesce({v}.uuid, '') STARTS WITH $ns)"
+)
+
+
+def _dump(store: Any, ns: str) -> dict[str, Any]:
+    """Every node and relationship of the namespace with its labels or type and all its properties."""
+    nodes = store.execute(
+        f"MATCH (n) WHERE {_IN_NS.format(v='n')} RETURN labels(n) AS labels, properties(n) AS props",
+        {"ns": ns},
+    )
     rels = store.execute(
-        "MATCH (a)-[r]->(b) RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS props"
+        f"MATCH (a)-[r]->(b) WHERE {_IN_NS.format(v='a')} OR {_IN_NS.format(v='b')} "
+        "RETURN type(r) AS type, a.uuid AS a, b.uuid AS b, properties(r) AS props",
+        {"ns": ns},
     )
     return {
         "nodes": sorted(
@@ -138,7 +150,7 @@ class _Graph:
         self.old_fact, self.new_fact = f"{ns}-fact-paris", f"{ns}-fact-rome"
 
 
-async def _seed(store: Any, driver: Any, g: _Graph, *, odd_keys: bool = False) -> None:
+async def _seed(store: Any, driver: Any, g: _Graph, *, odd_keys: bool = False, twin: bool = False) -> None:
     from graphiti_core.edges import EntityEdge, EpisodicEdge
     from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
     from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
@@ -176,6 +188,15 @@ async def _seed(store: Any, driver: Any, g: _Graph, *, odd_keys: bool = False) -
     mention = EpisodicEdge(group_id=g.ns, source_node_uuid=g.ep0, target_node_uuid=g.ada, created_at=_T0)
     await add_nodes_and_edges_bulk(driver, [ep0], [mention], [ada, paris], [fact], embedder=None)
     store.execute("MATCH ()-[r:RELATES_TO {uuid: $u}]->() SET r.weight = 1.0", {"u": g.old_fact})
+    if twin:
+        # The reserved twin is already there (an earlier attempt that kept it), with context.
+        store.execute(
+            "MATCH (p:Episodic {uuid: $ep0}) "
+            "CREATE (g:Episodic {uuid: $twin, group_id: $ns, name: 'ep1', content: 'draft', "
+            "source: 'message', source_description: 'test', entity_edges: []}) "
+            "CREATE (g)-[:READ_CONTEXT {kind: 'previous_episode', inferred: true, position: 4}]->(p)",
+            {"ep0": g.ep0, "twin": g.twin, "ns": g.ns},
+        )
 
 
 def _fence(g: _Graph, store: Any, extra: Any, *, capture: bool) -> pf.MenhirPublishFence:
@@ -205,7 +226,7 @@ async def _publish(store: Any, driver: Any, g: _Graph, extra: Any, *, capture: b
                       name_embedding=[0.5, 0.5, 0.0], created_at=_T1, labels=["Entity"])
     new_fact = EntityEdge(
         uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
-        created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin],
+        created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
         valid_at=_T1, fact_embedding=_NEW_VEC,
     )
     expired = EntityEdge(
@@ -233,8 +254,16 @@ def _production_writes(g: _Graph, store: Any) -> Any:
             kept_fact="Ada lives in Paris", cause_edge_uuid=g.new_fact,
             cause_fact="Ada lives in Rome", cause_source="test",
         )
+        # A second sighting with a new natural key: a conflict record the publish creates.
+        fresh = KeptEdge(
+            reason="contradiction", kept_edge_uuid=g.new_fact, kept_group_id=g.ns,
+            kept_fact="Ada lives in Rome", cause_edge_uuid=g.old_fact,
+            cause_fact="Ada lives in Paris", cause_source="test",
+        )
         run = partial(pf._tx_run, tx)
-        await record_kept_conflicts_in_tx(run, [kept], cause_episode_uuid=episode_uuid, native=_native(store))
+        await record_kept_conflicts_in_tx(
+            run, [kept, fresh], cause_episode_uuid=episode_uuid, native=_native(store)
+        )
         await run(
             "UNWIND $uuids AS u MATCH (n:Entity {uuid: u}) SET n.entity_kind = $kind",
             {"uuids": [g.ada, g.rome], "kind": "person"},
@@ -311,11 +340,22 @@ def _break(point: str, store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(pf, "LINK_CYPHER", _BROKEN)
 
 
+def _syntax_error(store: Any) -> type[BaseException]:
+    """What the server answers to the broken statement: the failure the test injected, not another."""
+    if _native(store):
+        from redis.exceptions import ResponseError
+
+        return ResponseError
+    from neo4j.exceptions import CypherSyntaxError
+
+    return CypherSyntaxError
+
+
 _FAILURES = {
     "extra_fails": lambda g, store: (_then(_production_writes(g, store), InjectedFailure("extra failed")), InjectedFailure),
     "veto": lambda g, store: (_then(_production_writes(g, store), pf.PublishFenced("erasing_ops")), pf.PublishFenced),
-    "graphiti_save": lambda g, store: (_production_writes(g, store), Exception),
-    "commit": lambda g, store: (_production_writes(g, store), Exception),
+    "graphiti_save": lambda g, store: (_production_writes(g, store), _syntax_error(store)),
+    "commit": lambda g, store: (_production_writes(g, store), _syntax_error(store)),
 }
 
 
@@ -328,7 +368,7 @@ async def test_failed_publish_leaves_graph_unchanged(
     store, driver = backend
     g = _Graph("rollback-" + uuid4().hex[:10])
     await _seed(store, driver, g)
-    before = _dump(store)
+    before = _dump(store, g.ns)
     extra, error = _FAILURES[point](g, store)
 
     with monkeypatch.context() as patch:
@@ -336,7 +376,7 @@ async def test_failed_publish_leaves_graph_unchanged(
         with pytest.raises(error):
             await _publish(store, driver, g, extra, capture=capture)
 
-    assert _dump(store) == before
+    assert _dump(store, g.ns) == before
     await _assert_native_vectors(store, driver, g)
     assert _journals(store) == []
 
@@ -351,10 +391,10 @@ async def test_properties_with_unusual_names_are_restored(backend: tuple[Any, An
     store, driver = backend
     g = _Graph("oddkeys-" + uuid4().hex[:10])
     await _seed(store, driver, g, odd_keys=True)
-    before = _dump(store)
+    before = _dump(store, g.ns)
     with pytest.raises(InjectedFailure):
         await _publish(store, driver, g, _then(_production_writes(g, store), InjectedFailure("x")))
-    assert _dump(store) == before
+    assert _dump(store, g.ns) == before
 
 
 @pytest.mark.timeout(120)
@@ -367,7 +407,7 @@ async def test_falkor_statement_that_never_reported_back_is_undone(
     store, driver = falkor
     g = _Graph("unread-" + uuid4().hex[:10])
     await _seed(store, driver, g)
-    before = _dump(store)
+    before = _dump(store, g.ns)
     real_after = undo.PublishUndoJournal.after
 
     async def lost(self: Any, stmt: int) -> None:
@@ -378,7 +418,7 @@ async def test_falkor_statement_that_never_reported_back_is_undone(
     monkeypatch.setattr(undo.PublishUndoJournal, "after", lost)
     with pytest.raises(asyncio.CancelledError):
         await _publish(store, driver, g, _then(_production_writes(g, store), asyncio.CancelledError()))
-    assert _dump(store) == before
+    assert _dump(store, g.ns) == before
     await _assert_native_vectors(store, driver, g)
 
 
@@ -434,7 +474,7 @@ async def test_falkor_failed_undo_holds_the_namespace_until_it_is_finished(
     store, driver = falkor
     g = _Graph("held-" + uuid4().hex[:10])
     await _seed(store, driver, g)
-    before = _dump(store)
+    before = _dump(store, g.ns)
     real_undo = undo.undo_publish
 
     def unavailable(*_args: Any, **_kwargs: Any) -> bool:
@@ -444,15 +484,23 @@ async def test_falkor_failed_undo_holds_the_namespace_until_it_is_finished(
     with pytest.raises(InjectedFailure):
         await _publish(store, driver, g, _then(_production_writes(g, store), InjectedFailure("x")))
     [journal] = _journals(store)
-    left = _dump(store)
+    left = _dump(store, g.ns)
     assert left != before
 
     with pytest.raises(pf.PublishFenced, match="rollback_pending"):
         await _publish(store, driver, g, _passes)
-    assert _dump(store) == left and _journals(store) == [journal]
+    assert _dump(store, g.ns) == left and _journals(store) == [journal]
+    # The check before the paid extraction refuses too, so a retry does not pay for it again.
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+
+    claim = pf.ClaimFence(g.q, _WORKER, encode_instant(_T1), g.ns, g.twin)
+    with pytest.raises(pf.FenceLost, match="rollback_pending"):
+        FalkorBackend(store).check_publish_fence(claim, pf.GateFence(epoch=0))
 
     monkeypatch.setattr(undo, "undo_publish", real_undo)
-    await _publish(store, driver, g, _passes)  # finishes the old undo first, then publishes
+    FalkorBackend(store).check_publish_fence(claim, pf.GateFence(epoch=0))  # finishes the old undo
+    assert _dump(store, g.ns) == before and _journals(store) == []
+    await _publish(store, driver, g, _passes)
     _committed(store, g, capture=True)
 
 
@@ -467,7 +515,7 @@ async def test_falkor_publish_interrupted_by_a_crash_is_undone_at_startup(
     store, driver = falkor
     g = _Graph("crash-" + uuid4().hex[:10])
     await _seed(store, driver, g)
-    before = _dump(store)
+    before = _dump(store, g.ns)
     real_after = undo.PublishUndoJournal.after
 
     async def dies(self: Any, stmt: int) -> None:
@@ -483,14 +531,14 @@ async def test_falkor_publish_interrupted_by_a_crash_is_undone_at_startup(
         patch.setattr(falkor_module, "_undo_failed_publish", no_undo)
         with pytest.raises(Crash):
             await _publish(store, driver, g, _passes)
-    assert _dump(store) != before
+    assert _dump(store, g.ns) != before
     [journal] = _journals(store)
     with journal.open("a", encoding="utf-8") as handle:
         handle.write('{"stmt": 99, "after": {"to')  # the crash cut the last line short
 
     FalkorBackend(store).prepare_runtime()
 
-    assert _dump(store) == before
+    assert _dump(store, g.ns) == before
     await _assert_native_vectors(store, driver, g)
     assert _journals(store) == []
     await _publish(store, driver, g, _passes)
@@ -516,3 +564,88 @@ async def test_falkor_barrier_waits_for_a_write_already_sent(falkor: tuple[Falko
     await slow
     print("barrier probe: read before the barrier saw", seen_before, "of", count)
     assert seen_after == count
+
+
+@pytest.mark.timeout(120)
+async def test_a_twin_that_already_existed_is_put_back(backend: tuple[Any, Any]) -> None:
+    """The publish overwrites an existing twin and re-sets its context: both come back as they were."""
+    store, driver = backend
+    g = _Graph("twin-" + uuid4().hex[:10])
+    await _seed(store, driver, g, twin=True)
+    before = _dump(store, g.ns)
+    with pytest.raises(InjectedFailure):
+        await _publish(store, driver, g, _then(_production_writes(g, store), InjectedFailure("x")))
+    assert _dump(store, g.ns) == before
+    assert _journals(store) == []
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_new_entity_another_writer_linked_to_is_kept(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """Deleting Rome would take another writer's relationship with it, so it stays (and is logged)."""
+    store, driver = falkor
+    g = _Graph("linked-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    other = f"{g.ns}-other"
+
+    async def links_rome(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        store.execute(
+            "MATCH (r:Entity {uuid: $rome}) CREATE (o:Entity {uuid: $o, group_id: $ns, name: 'Lazio'})"
+            "-[:RELATES_TO {uuid: $link, group_id: $ns, fact: 'Lazio contains Rome'}]->(r)",
+            {"rome": g.rome, "o": other, "ns": g.ns, "link": f"{other}-link"},
+        )
+        raise InjectedFailure("publish failed after another writer linked Rome")
+
+    with pytest.raises(InjectedFailure):
+        await _publish(store, driver, g, links_rome)
+    rows = store.execute(
+        "MATCH (o:Entity {uuid: $o})-[r:RELATES_TO]->(x:Entity {uuid: $rome}) RETURN r.uuid AS link",
+        {"o": other, "rome": g.rome},
+    )
+    assert rows == [{"link": f"{other}-link"}]
+    assert store.execute("MATCH (n:Episodic {uuid: $u}) RETURN n.uuid AS u", {"u": g.twin}) == []
+    [ada] = store.execute("MATCH (n:Entity {uuid: $u}) RETURN n.summary AS summary", {"u": g.ada})
+    assert ada == {"summary": "Ada lives in Paris."}
+    assert _journals(store) == []
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_cancel_during_a_slow_statement_is_undone(
+    falkor: tuple[FalkorLiteRepository, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel lands while a large write is still running on the server: the session waits for it,
+    reads it back, and the undo removes what it created."""
+    from menhir.infrastructure import falkor_publish_undo as undo
+
+    store, driver = falkor
+    g = _Graph("slow-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    before = _dump(store, g.ns)
+    uuids = [f"{g.ns}-bulk-{i}" for i in range(20_000)]
+    sent = asyncio.Event()
+    real_before = undo.PublishUndoJournal.before
+
+    async def marks(self: Any, params: Any) -> int:
+        stmt = await real_before(self, params)
+        if params.get("bulk"):
+            sent.set()  # the slow statement goes out next
+        return stmt
+
+    monkeypatch.setattr(undo.PublishUndoJournal, "before", marks)
+
+    async def slow(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        await pf._tx_run(
+            tx,
+            "UNWIND $uuids AS u CREATE (:Entity {uuid: u, group_id: $ns, name: u, bulk: $bulk})",
+            {"uuids": uuids, "ns": g.ns, "bulk": True},
+        )
+
+    task = asyncio.ensure_future(_publish(store, driver, g, slow))
+    await asyncio.wait_for(sent.wait(), timeout=60)
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert _dump(store, g.ns) == before
+    assert _journals(store) == []

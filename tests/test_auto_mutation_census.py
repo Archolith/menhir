@@ -191,6 +191,8 @@ CLASSIFIED = {
         ("derived", "removes a node a failed fenced publish created when nothing else links to it (#1347)"),
     _I + "falkor_publish_undo.py::DELETE_TWIN_CYPHER":
         ("derived", "removes the twin a failed fenced publish created, last in its undo (#1347)"),
+    _I + "falkor_publish_undo.py::plan_twin_context":
+        ("derived", "removes READ_CONTEXT edges a failed fenced publish added to a twin that already existed (#1347)"),
     _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
     _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
