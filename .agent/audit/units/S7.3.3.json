@@ -19,7 +19,8 @@
     "src/menhir/services/scheduler_tasks_telemetry.py",
     "src/menhir/services/legacy_unmerge_coordinator.py",
     "src/menhir/cli/hook.py",
-    "src/menhir/mcp/service_access.py"
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/domain/legacy_snapshot.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/lifecycle_store.py#TelemetryLifecycleStoreMixin",

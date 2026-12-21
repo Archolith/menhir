@@ -2,12 +2,13 @@
   "schema": 1,
   "id": "S2.2.5",
   "title": "Counting consolidation",
-  "responsibility": "Extract single happenings as occurrence assertions, decide counted/repeat/same_event/uncertain under the counting fence, and rebuild affected scalar Views.",
+  "responsibility": "Extract single happenings as occurrence assertions, decide counted/repeat/same_event/uncertain under the counting fence, and rebuild affected scalar Views. It also owns the dormant counting-only target planning for the default-silo cutover (src/menhir/domain/counting_targets.py).",
   "parent": "S2.2",
   "risk": "high",
   "owns": [
     "src/menhir/domain/count_decide.py",
     "src/menhir/domain/count_match.py",
+    "src/menhir/domain/counting_targets.py",
     "src/menhir/infrastructure/count_decision_repository.py",
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
     "src/menhir/infrastructure/memory_graph_adapter_counting.py",
@@ -34,6 +35,7 @@
     "src/menhir/infrastructure/count_decision_repository.py#CountDecisionRepository.record_count_decisions"
   ],
   "tests": [
+    "tests/domain/test_counting_targets.py",
     "tests/test_count_decide_live.py",
     "tests/test_count_decision_live.py",
     "tests/test_count_match_bridges.py",

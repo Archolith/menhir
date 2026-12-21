@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.4",
   "title": "Offline snapshot ingest operations",
-  "responsibility": "The offline snapshot ingest operator commands in src/menhir/cli/ingest_plan.py (ingest-plan dry run and ingest-export of aggregate receipts), src/menhir/cli/ingest_apply.py (approved, budgeted embeddings/projections stage work), src/menhir/cli/ingest_replay.py (ingest-replay and ingest-migrate of captured Graphiti episodes into an empty target), src/menhir/cli/ingest_reextract.py (in-place Graphiti layer rebuild), src/menhir/cli/replay_endpoint.py (explicit Bolt and offline FalkorDBLite .rdb endpoints) and src/menhir/cli/bolt_uri.py (direct Bolt URI validation). It also owns the services behind these commands (graphiti_replay.py, graphiti_reextract.py, ingest_apply.py and ingest_stage_contracts.py) and the snapshot receipt counts on both engines (infrastructure/ingest_receipt_inventory.py and falkor_backend/_turn_evidence_cypher_receipts.py).",
+  "responsibility": "The offline snapshot ingest operator commands in src/menhir/cli/ingest_plan.py (ingest-plan dry run and ingest-export of aggregate receipts), src/menhir/cli/ingest_apply.py (approved, budgeted embeddings/projections stage work), src/menhir/cli/ingest_replay.py (ingest-replay and ingest-migrate of captured Graphiti episodes into an empty target), src/menhir/cli/ingest_reextract.py (in-place Graphiti layer rebuild), src/menhir/cli/replay_endpoint.py (explicit Bolt and offline FalkorDBLite .rdb endpoints) and src/menhir/cli/bolt_uri.py (direct Bolt URI validation). It also owns the services behind these commands (graphiti_replay.py, graphiti_reextract.py, ingest_apply.py and ingest_stage_contracts.py) and the snapshot receipt counts on both engines (infrastructure/ingest_receipt_inventory.py and falkor_backend/_turn_evidence_cypher_receipts.py). It also owns the replay and re-extract outcome records the ingest CLIs report (src/menhir/infrastructure/graphiti_replay_outcomes.py).",
   "parent": "S6.3",
   "risk": "high",
   "owns": [
@@ -26,7 +26,8 @@
     "src/menhir/services/graphiti_replay.py",
     "src/menhir/services/ingest_stage_contracts.py",
     "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
-    "src/menhir/infrastructure/falkor_backend/timeline_replay.py"
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+    "src/menhir/infrastructure/graphiti_replay_outcomes.py"
   ],
   "watches": [
     "src/menhir/services/ingest_apply_projections.py",
@@ -51,7 +52,8 @@
   "tests": [
     "tests/test_ingest_plan.py",
     "tests/test_ingest_apply_cli.py",
-    "tests/test_cli_ingest.py"
+    "tests/test_cli_ingest.py",
+    "tests/infrastructure/test_replay_recovery_backend_parity.py"
   ],
   "invariants": [
     {

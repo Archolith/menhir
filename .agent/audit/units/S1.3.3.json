@@ -29,6 +29,8 @@
     "src/menhir/api/routes_mutations.py",
     "src/menhir/core/backend_runtime_data_ops_admin.py",
     "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/domain/merge_snapshot.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/infrastructure/falkor_backend/clock.py",

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.1",
   "title": "CLI app composition, serve lifecycle, console, diagnostics",
-  "responsibility": "The menhir CLI Typer app composition in src/menhir/cli/__init__.py (subcommand registration, bare `menhir` runs up(check=True), inline check/diagnostics/console commands), the serve and serve-watch lifecycle in src/menhir/cli/serve_ops.py (port-in-use exit 3, embedding-mismatch exit 4, startup grace, watchdog restart backoff), the read-only operator dashboard in src/menhir/cli/console.py (least-privileged key, https-on-remote scheme rules), the app entry points in src/menhir/main.py and src/menhir/cli/__main__.py, and the redacted operator diagnostics snapshot in src/menhir/operator_diagnostics.py.",
+  "responsibility": "The menhir CLI Typer app composition in src/menhir/cli/__init__.py (subcommand registration, bare `menhir` runs up(check=True), inline check/diagnostics/console commands), the serve and serve-watch lifecycle in src/menhir/cli/serve_ops.py (port-in-use exit 3, embedding-mismatch exit 4, startup grace, watchdog restart backoff), the read-only operator dashboard in src/menhir/cli/console.py (least-privileged key, https-on-remote scheme rules), the app entry points in src/menhir/main.py and src/menhir/cli/__main__.py, and the redacted operator diagnostics snapshot in src/menhir/operator_diagnostics.py. It also owns the package entry point src/menhir/__main__.py, which only calls main().",
   "parent": "S6.3",
   "risk": "high",
   "owns": [
@@ -12,7 +12,8 @@
     "src/menhir/cli/console.py",
     "src/menhir/main.py",
     "src/menhir/operator_diagnostics.py",
-    "src/menhir/infrastructure/logging_config.py"
+    "src/menhir/infrastructure/logging_config.py",
+    "src/menhir/__main__.py"
   ],
   "watches": [
     "src/menhir/api/server.py",

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S2.1.6",
   "title": "Compositional scalar identity (unwired)",
-  "responsibility": "Research-only compositional scalar identity sidecar: compose_scalar_identity builds a deterministic, non-persisted CompositionalScalarIdentity from an already grounded TypedScalarProposal (the caller supplies the relation/target seam, defaulting to the safe 'state' relation), and compose_structural_scalar_identity derives a relation plus a literal open target from narrow sentence grammars, returning an abstained receipt with identity=None on every failed check so structural failure can never be mistaken for a composed identity. UNWIRED: this code is research code with no production caller. Repo grep `grep -rlE 'compositional_scalar_identity|structural_scalar_composer|scalar_identity' src scripts` returns only the unit's own files (compositional_scalar_identity.py, structural_scalar_composer.py plus its constants/rules/safety modules), the research importers (compositional_scalar_identity <- structural_scalar_composer, research_scalar_dependency_rules, research_scalar_isolated_adapter_cues; structural_scalar_composer <- research_scalar_adapter, research_scalar_isolated_adapter*), and scripts/quality_ratchet_baseline.json; no production pipeline (typed_scalar_service etc.) imports them. Only tests and the research cluster reference these modules.",
+  "responsibility": "Research-only compositional scalar identity sidecar: compose_scalar_identity builds a deterministic, non-persisted CompositionalScalarIdentity from an already grounded TypedScalarProposal (the caller supplies the relation/target seam, defaulting to the safe 'state' relation), and compose_structural_scalar_identity derives a relation plus a literal open target from narrow sentence grammars, returning an abstained receipt with identity=None on every failed check so structural failure can never be mistaken for a composed identity. UNWIRED: this code is research code with no production caller. Repo grep `grep -rlE 'compositional_scalar_identity|structural_scalar_composer|scalar_identity' src scripts` returns only the unit's own files (compositional_scalar_identity.py, structural_scalar_composer.py plus its constants/rules/safety modules), the S2.1.7 research importers (compositional_scalar_identity <- structural_scalar_composer, research_scalar_dependency_rules, research_scalar_isolated_adapter_cues; structural_scalar_composer <- research_scalar_adapter, research_scalar_isolated_adapter*), and scripts/quality_ratchet_baseline.json; no production pipeline (typed_scalar_service etc.) imports them. Only tests and the research cluster reference these modules.",
   "parent": "S2.1",
   "risk": "medium",
   "owns": [
@@ -76,6 +76,8 @@
     "X02",
     "X03"
   ],
-  "related": [],
+  "related": [
+    "S2.1.7"
+  ],
   "exclusions": []
 }
