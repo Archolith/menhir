@@ -523,7 +523,8 @@ async def _surface_writes(fence: Any) -> list[dict[str, Any]]:
 
     tx = _Tx()
     await fence.after_write_extras[-1](tx, episode_uuid="ep-1", entity_edge_uuids=[])
-    return [params for query, params in tx.calls if "m.surfaces" in query]
+    # One statement carries every entity, as `rows`.
+    return [row for query, params in tx.calls if "m.surfaces" in query for row in params["rows"]]
 
 
 async def test_end_to_end_near_name_kept_new_with_proposal() -> None:
