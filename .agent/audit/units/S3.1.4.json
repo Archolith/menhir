@@ -41,6 +41,7 @@
     "src/menhir/services/recall_pipeline_sources.py#_build_source_memories"
   ],
   "tests": [
+    "tests/test_recall_memories_compact_bounds.py",
     "tests/test_recall_memories_tool.py",
     "tests/test_source_memory_controls_171.py",
     "tests/test_source_memory_lane.py",
@@ -69,11 +70,11 @@
     },
     {
       "id": "I5",
-      "text": "Failure degrades the lane, not recall: _build_source_memories catches Exception from embedding/search/spread/neighbor expansion and returns (None,'Source-memory lane unavailable',elapsed_ms), logging at info for a circuit-open cause and error otherwise; a non-GraphOperationNotImplemented neighbor failure is logged as a warning and expansion is skipped with the main rows kept, while GraphOperationNotImplemented from neighbors is re-raised into the outer catch and thus also degrades the whole lane to the same note. The episode search itself does not swallow errors except for the native mixed-dimension fallback, which pages in 256-row batches and scores in Python when the vector index reports a dimension mismatch."
+      "text": "Failure degrades the lane, not recall: _build_source_memories catches Exception from embedding/search/spread/neighbor expansion and returns (None,'Source-memory lane unavailable',elapsed_ms), logging at info for a circuit-open cause and error otherwise; neighbor expansion failures do not degrade the lane — GraphOperationNotImplemented is logged at debug and any other neighbor Exception is logged at warning, both setting neighbors=[] so the direct hits are kept. The episode search itself does not swallow errors except for the native mixed-dimension fallback, which pages in 256-row batches and scores in Python when the vector index reports a dimension mismatch."
     },
     {
       "id": "I6",
-      "text": "RecallMemoriesTool.endpoint compact bounding applies only to source_memories and only in compact mode (explicit compact wins, else MENHIR_RECALL_COMPACT 1/true/yes): with no explicit source_memory_limit it asks the backend for min(5,deployment frontier_source_memory_limit) when that deployment limit is known in-process, or lets the server apply its own limit and then locally keeps the 5 highest-cosine entries in server order when unknown; an explicit source_memory_limit keeps its count. Independently, _bound_source_memories copies entries and cuts content over 1000 chars to 999 chars plus '…' with truncated=true, and a source_memories_note is emitted only when the count was reduced or content was cut."
+      "text": "RecallMemoriesTool.endpoint compact bounding applies only to source_memories and only in compact mode (explicit compact wins, else MENHIR_RECALL_COMPACT 1/true/yes): an omitted source_memory_limit is left omitted on the backend.recall call (never substituted from local env or runtime) so compact mode never enables the lane when disabled, and presentation bounds are applied locally via _compact_sources — keeping the top 5 highest-cosine direct hits in backend display order (or up to an explicit source_memory_limit) while preserving additive session-window neighbors (cosine==0.0). Independently, _bound_source_memories copies entries and cuts content over 1000 chars to 999 chars plus '…' with truncated=true, and a source_memories_note is emitted only when direct-hit count was reduced or content was cut."
     }
   ],
   "audits": [
