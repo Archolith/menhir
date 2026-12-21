@@ -35,6 +35,7 @@
     "src/menhir/infrastructure/count_decision_repository.py#CountDecisionRepository.record_count_decisions"
   ],
   "tests": [
+    "tests/domain/test_counting_targets.py",
     "tests/test_count_decide_live.py",
     "tests/test_count_decision_live.py",
     "tests/test_count_match_bridges.py",

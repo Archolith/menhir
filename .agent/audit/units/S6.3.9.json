@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.9",
   "title": "Extraction Lab, served",
-  "responsibility": "The served Explorer Extraction Lab: src/menhir/explorer/extraction_lab.py runs multi-arm extraction experiments replicating the production Graphiti pipeline under a process-global prompt patch (sequential arms, mandatory restore, read-time history redaction), src/menhir/explorer/extraction_lab_models.py holds the bounded extra=forbid request/response models and prompt-variant literals, src/menhir/explorer/extraction_lab_prompts.py holds the variant prompt edits and the patch/restore of graphiti-core prompt_library, and src/menhir/explorer/extraction_lab_scoring.py holds exact plus LLM fuzzy gold scoring. Only extraction_lab.py has direct served importers (explorer app and router); the other three files are served transitively through it, and the extraction_lab_* experiment modules that import through that facade are owned here too; the shadow labs stay in the baseline.",
+  "responsibility": "The served Explorer Extraction Lab: src/menhir/explorer/extraction_lab.py runs multi-arm extraction experiments replicating the production Graphiti pipeline under a process-global prompt patch (sequential arms, mandatory restore, read-time history redaction), src/menhir/explorer/extraction_lab_models.py holds the bounded extra=forbid request/response models and prompt-variant literals, src/menhir/explorer/extraction_lab_prompts.py holds the variant prompt edits and the patch/restore of graphiti-core prompt_library, and src/menhir/explorer/extraction_lab_scoring.py holds exact plus LLM fuzzy gold scoring. Only extraction_lab.py has direct served importers (explorer app and router); the other three files are served transitively through it, and the extraction_lab_* experiment modules that import through that facade are owned here too. It also owns the offline shadow-composition validation labs (src/menhir/explorer/shadow_contrastive_judge_lab.py, shadow_llm_judge_lab.py and shadow_semantic_similarity_lab.py), which are not served and run only from scripts/run_shadow_*_lab.py.",
   "parent": "S6.3",
   "risk": "medium",
   "owns": [
@@ -18,7 +18,10 @@
     "src/menhir/explorer/extraction_lab_metadata_production.py",
     "src/menhir/explorer/extraction_lab_models.py",
     "src/menhir/explorer/extraction_lab_prompts.py",
-    "src/menhir/explorer/extraction_lab_scoring.py"
+    "src/menhir/explorer/extraction_lab_scoring.py",
+    "src/menhir/explorer/shadow_contrastive_judge_lab.py",
+    "src/menhir/explorer/shadow_llm_judge_lab.py",
+    "src/menhir/explorer/shadow_semantic_similarity_lab.py"
   ],
   "watches": [
     "src/menhir/explorer/explorer_app_router.py",
@@ -41,7 +44,10 @@
     "tests/explorer/test_cf88_prompt_patch_serialization.py",
     "tests/explorer/test_extraction_lab_edge_hooks_265.py",
     "tests/test_extraction_lab_history_redaction.py",
-    "tests/test_cf179_lab_table_erasure.py"
+    "tests/test_cf179_lab_table_erasure.py",
+    "tests/explorer/test_shadow_contrastive_judge_lab.py",
+    "tests/explorer/test_shadow_llm_judge_lab.py",
+    "tests/explorer/test_shadow_semantic_similarity_lab.py"
   ],
   "invariants": [
     {

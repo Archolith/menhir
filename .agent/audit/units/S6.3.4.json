@@ -52,7 +52,8 @@
   "tests": [
     "tests/test_ingest_plan.py",
     "tests/test_ingest_apply_cli.py",
-    "tests/test_cli_ingest.py"
+    "tests/test_cli_ingest.py",
+    "tests/infrastructure/test_replay_recovery_backend_parity.py"
   ],
   "invariants": [
     {

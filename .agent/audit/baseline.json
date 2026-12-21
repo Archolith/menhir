@@ -2,18 +2,6 @@
   "base_ref": "9972c91891e2a34d2301b35594495617671c6e01",
   "entries": [
     {
-      "path": "src/menhir/explorer/shadow_contrastive_judge_lab.py",
-      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_contrastive_judge_lab.py and covered by tests/explorer/test_shadow_contrastive_judge_lab.py (ownership plan R3)."
-    },
-    {
-      "path": "src/menhir/explorer/shadow_llm_judge_lab.py",
-      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_llm_judge_lab.py and covered by tests/explorer/test_shadow_llm_judge_lab.py (ownership plan R3)."
-    },
-    {
-      "path": "src/menhir/explorer/shadow_semantic_similarity_lab.py",
-      "reason": "Offline shadow-composition validation lab, not wired into production; the production shadow-composition module it measured was removed. Run by scripts/run_shadow_semantic_similarity_lab.py and covered by tests/explorer/test_shadow_semantic_similarity_lab.py (ownership plan R3)."
-    },
-    {
       "path": "src/menhir/pipeline/__init__.py",
       "reason": "Empty package marker: the package has no other modules and nothing imports it, so no unit has behaviour to own here (ownership plan R3)."
     }

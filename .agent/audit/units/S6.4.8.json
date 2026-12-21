@@ -43,7 +43,12 @@
     "tests/test_reconciliation_gate.py",
     "tests/test_saga_review_fixes.py",
     "tests/test_saga_operator.py",
-    "tests/test_saga_recovery_matrix_live.py"
+    "tests/test_saga_recovery_matrix_live.py",
+    "tests/test_legacy_unmerge_live.py",
+    "tests/test_merge_coordinator_live.py",
+    "tests/test_merge_delta.py",
+    "tests/test_merge_snapshot.py",
+    "tests/test_unmerge_coordinator_live.py"
   ],
   "invariants": [
     {

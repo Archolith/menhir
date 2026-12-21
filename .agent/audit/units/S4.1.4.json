@@ -28,6 +28,8 @@
   "tests": [
     "tests/domain/test_admission_gate.py",
     "tests/domain/test_assertion_spans.py",
+    "tests/test_admission_contract.py",
+    "tests/test_admission_semantics_ownership.py",
     "tests/test_agent_quoted_evidence.py"
   ],
   "invariants": [

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S2.3.5",
   "title": "Experience counters and Metric write saga",
-  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga. It also owns the sidecar folds that feed the counters: src/menhir/infrastructure/telemetry/recall_store_folds.py. It also owns the one-time Metric migration batch manifests (src/menhir/infrastructure/migration_batches.py): apply reads the approved, SHA-pinned UUID list and never re-runs the classifier.",
+  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga. It also owns the sidecar folds that feed the counters: src/menhir/infrastructure/telemetry/recall_store_folds.py. It also owns the dormant one-time Metric migration batch store (src/menhir/infrastructure/migration_batches.py, no production caller): SHA-checked dry-run, approve, applied and reversed state transitions over a frozen target manifest.",
   "parent": "S2.3",
   "risk": "high",
   "owns": [
