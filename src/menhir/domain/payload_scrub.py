@@ -1,9 +1,10 @@
 """Credential scrub for structured read output (#577).
 
-``scrub_payload`` walks dicts, lists, tuples and sets and redacts every string leaf with the
-same detector the write path uses. Dict keys and non-string leaves are untouched, so JSON
-structure survives. ``off`` returns the value as given. Fails closed: a scan error raises
-``PayloadScrubFailed`` instead of returning unchecked text.
+``scrub_payload`` walks dicts, lists, tuples and sets and redacts every string leaf and string
+dict key with the same detector the write path uses. Non-string leaves are untouched, so JSON
+structure survives. ``off`` returns the value as given. Fails closed: a scan error or a
+redacted dictionary key collision raises ``PayloadScrubFailed`` instead of returning unchecked
+text or silently discarding entries.
 """
 from __future__ import annotations
 
@@ -25,7 +26,13 @@ def _walk(value: Any) -> Any:
     if isinstance(value, str):
         return redact(value)[0] if value else value
     if isinstance(value, dict):
-        return {(_walk(k) if isinstance(k, str) else k): _walk(v) for k, v in value.items()}
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            new_k = _walk(k) if isinstance(k, str) else k
+            if new_k in out:
+                raise ValueError("Redacted dictionary key collision")
+            out[new_k] = _walk(v)
+        return out
     if isinstance(value, list):
         return [_walk(v) for v in value]
     if isinstance(value, tuple):
