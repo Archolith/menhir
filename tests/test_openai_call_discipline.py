@@ -71,6 +71,8 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
         1, "2 s bound on the identity-match evidence graph read (no OpenAI call)"),
     INFRA + "circuit_breaker.py": (
         1, "bounded wait on another call's half-open probe event (#640); no call of its own"),
+    "services/recall_entity_profiles.py": (
+        1, "graph reads, no OpenAI call"),
 }
 
 

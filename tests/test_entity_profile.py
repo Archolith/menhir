@@ -37,6 +37,7 @@ READ_METHODS = {
     "resolve_timeline_subject", "fetch_profile_entity", "fetch_profile_facts",
     "fetch_profile_facts_by_uuid", "fetch_fact_conflicts", "fetch_profile_mentions",
     "fetch_mention_bands", "count_current_assertions", "scalar_state_service",
+    "fetch_entity_kinds",
 }
 
 
@@ -122,7 +123,8 @@ class FakeAdapter:
     """Only the profile's read methods exist; everything else raises."""
 
     def __init__(self, entities=None, facts=(), by_uuid=(), conflicts=(), mentions=None,
-                 assertions=None, pending=0, resolve=None, entity_hook=None, bands=None):
+                 assertions=None, pending=0, resolve=None, entity_hook=None, bands=None,
+                 entity_kinds=None, kinds_error=None):
         self.entities = dict(entities if entities is not None else {"ent-1": entity()})
         self.facts = list(facts)
         self.by_uuid = {row["uuid"]: row for row in by_uuid}
@@ -134,6 +136,8 @@ class FakeAdapter:
         self.resolve = resolve
         self.entity_hook = entity_hook
         self.bands = bands or {"mentions": [], "existing_uuids": [], "sampled": False}
+        self.entity_kinds = dict(entity_kinds or {})
+        self.kinds_error = kinds_error
         self.calls: list[tuple[str, dict]] = []
 
     def __getattr__(self, name):
@@ -178,6 +182,12 @@ class FakeAdapter:
     def fetch_mention_bands(self, *, node_uuid, namespace, edge_limit=500):
         self._log("fetch_mention_bands", node_uuid=node_uuid, edge_limit=edge_limit)
         return self.bands
+
+    def fetch_entity_kinds(self, uuids, namespace):
+        self._log("fetch_entity_kinds", uuids=list(uuids))
+        if self.kinds_error is not None:
+            raise self.kinds_error
+        return {u: self.entity_kinds[u] for u in uuids if u in self.entity_kinds}
 
     def count_current_assertions(self, subject_uuids, *, namespace=None):
         self._log("count_current_assertions", subject_uuids=list(subject_uuids))
@@ -688,7 +698,9 @@ async def test_facts_cap_drops_the_extra_row_before_classifying():
     rows.append(fact("extra", "EXTRA-ROW-TEXT", expired_at=D3))
     adapter = FakeAdapter(facts=rows)
     result = await profile(adapter)
-    assert len(result.facts) == 200 and result.truncated == ("facts",)
+    # 200 current facts to one endpoint also truncate the relation list (cap 50), so the
+    # additive "relations" flag joins "facts" here.
+    assert len(result.facts) == 200 and result.truncated == ("facts", "relations")
     assert "EXTRA-ROW-TEXT" not in repr(result) and result.past_facts == ()
     assert [c[1]["limit"] for c in adapter.calls if c[0] == "fetch_profile_facts"] == [201]
 
@@ -840,6 +852,8 @@ EXPECTED_UNSCRUBBED = frozenset({
     "valid_at", "changed_at", "said_at", "learned_at", "ended_at", "since", "first_seen",
     "last_seen", "kind", "tier", "evidence_tier", "basis", "value_kind", "kept_by", "truncated",
     "since_said_at", "ended_said_at", "attribution", "proposed_merges",
+    "role", "source", "holder_is_self_entity", "to_self", "current", "fact_uuid",
+    "other_uuid", "episodes", "until",
 })
 
 
@@ -1230,3 +1244,193 @@ def test_get_entity_profile_tool_description_states_the_honest_dates():
     assert "since" in desc and "changed_at" in desc and "ended_at" in desc
     assert "*_said_at" in desc and "mentioned" in desc
     assert "state_incomplete" in desc and "retry later" in desc
+
+
+# ---------------------------------------------------------------- relations (E4 unit 1c)
+
+def rel_surface(name, role, kind="person"):
+    """One mention surface row carrying the canonical relation role under ``r``."""
+    return {
+        "surface": json.dumps({"k": kind, "s": name, "r": role},
+                              sort_keys=True, separators=(",", ":")),
+        "episode_uuid": f"ep-{name}",
+        "first_seen": D1,
+        "last_seen": D2,
+    }
+
+
+def _relations_of(result):
+    return {r.label: r for r in result.relations}
+
+
+async def test_father_of_fact_yields_family_father_relation_from_source_end():
+    """profiled(entity) FATHER_OF other -> payload has relations with family:father and the
+    holder flag set, and the other side read once through the batch kind read."""
+    row = fact("f1", "Sam is Rachel's father", src="ent-1", tgt="ent-9",
+               src_name="Rachel", tgt_name="Sam", relation="FATHER_OF")
+    adapter = FakeAdapter(facts=[row], entity_kinds={"ent-9": "person"})
+    result = await profile(adapter)
+    (relation,) = result.relations
+    assert relation.label == "family:father"
+    assert relation.kind == "family"
+    assert relation.holder_is_self_entity is True
+    assert relation.other_uuid == "ent-9"
+    assert relation.other_name == "Sam"
+    payload = svc.profile_payload(result)
+    assert payload["relations"][0]["label"] == "family:father"
+    assert payload["relations"][0]["episodes"] == []
+    # Exactly one kinds read, with the other endpoint.
+    assert [c[1]["uuids"] for c in adapter.calls if c[0] == "fetch_entity_kinds"] == [["ent-9"]]
+
+
+async def test_father_of_fact_from_target_end_holder_flag_clear():
+    """other FATHER_OF profiled(entity) -> profiled entity is the target, does not hold it."""
+    row = fact("f1", "Sam is Rachel's father", src="ent-9", tgt="ent-1",
+               src_name="Sam", tgt_name="Rachel", relation="FATHER_OF")
+    adapter = FakeAdapter(facts=[row], entity_kinds={"ent-9": "person"})
+    result = await profile(adapter)
+    (relation,) = result.relations
+    assert relation.label == "family:father"
+    assert relation.holder_is_self_entity is False
+    assert relation.other_uuid == "ent-9"
+
+
+async def test_kinds_batch_read_happens_once_and_is_skipped_without_facts():
+    row = fact("f1", "x", src="ent-1", tgt="ent-9", relation="FATHER_OF")
+    with_facts = FakeAdapter(facts=[row], entity_kinds={"ent-9": "person"})
+    await profile(with_facts)
+    assert with_facts.count("fetch_entity_kinds") == 1
+    empty = FakeAdapter(facts=[])
+    result = await profile(empty)
+    assert empty.count("fetch_entity_kinds") == 0
+    assert result.relations == ()
+    assert "relations" not in svc.profile_payload(result)
+
+
+async def test_fetch_entity_kinds_failure_still_returns_profile_with_unknown_kinds():
+    """A failure of the kinds read degrades to an empty mapping, not a failed profile."""
+    row = fact("f1", "x", src="ent-1", tgt="ent-9", src_name="Rachel", tgt_name="Sam",
+               relation="FATHER_OF")
+    adapter = FakeAdapter(facts=[row], kinds_error=RuntimeError("graph down"))
+    result = await profile(adapter)
+    (relation,) = result.relations
+    # Unknown kinds still classify the symmetric social family relation.
+    assert relation.label == "family:father"
+    assert relation.other_uuid == "ent-9"
+
+
+async def test_mention_role_surface_yields_a_relation_to_self():
+    """A mention surface carrying ``r`` yields a self-anchored relation (to_self=True)."""
+    bands = {"mentions": [rel_surface("my brother", "brother")], "existing_uuids": [],
+             "sampled": False}
+    result = await profile(FakeAdapter(bands=bands))
+    (relation,) = result.relations
+    assert relation.label == "family:brother"
+    assert relation.source == "mention"
+    assert relation.to_self is True
+    assert relation.holder_is_self_entity is True
+    assert relation.other_uuid == SELF_A
+    payload = svc.profile_payload(result)
+    assert payload["relations"][0]["to_self"] is True
+    assert payload["relations"][0]["source"] == "mention"
+
+
+async def test_relation_raw_and_other_name_are_scrubbed():
+    """``raw`` and ``other_name`` run through the same scrub as every other text field."""
+    s = SECRET
+    row = fact("f1", "x", src="ent-1", tgt="ent-9", src_name="Rachel",
+               tgt_name=f"Sam{s}", relation=f"FATHER_OF{s}")
+    result = await profile(FakeAdapter(facts=[row]))
+    (relation,) = result.relations
+    assert s not in relation.raw and "[REDACTED" in relation.raw
+    assert s not in relation.other_name and "[REDACTED" in relation.other_name
+    # The unscrubbed fixed words and ids survive verbatim.
+    assert relation.source == "fact"
+    assert relation.other_uuid == "ent-9"
+    assert relation.since == D1
+
+
+async def test_profile_without_relations_has_no_relations_key():
+    result = await profile(FakeAdapter(facts=[fact("f1", "likes tea", relation="")]))
+    assert result.relations == ()
+    payload = svc.profile_payload(result)
+    assert "relations" not in payload
+
+
+async def test_fact_episodes_feed_relation_but_not_the_fact_payload():
+    row = fact("f1", "x", src="ent-1", tgt="ent-9", relation="FATHER_OF",
+               episodes=["ep-a", "ep-b", "ep-a"])
+    result = await profile(FakeAdapter(facts=[row], entity_kinds={"ent-9": "person"}))
+    (current,) = result.facts
+    assert current.episodes == ("ep-a", "ep-b")  # distinct, in order
+    (relation,) = result.relations
+    assert relation.episodes == ("ep-a", "ep-b")
+    payload = svc.profile_payload(result)
+    assert payload["relations"][0]["episodes"] == ["ep-a", "ep-b"]
+    assert "episodes" not in payload["facts"][0]  # fact payloads stay unchanged
+
+
+async def test_fact_episodes_capped_at_ten_distinct():
+    many = [f"ep-{i:02d}" for i in range(25)]
+    row = fact("f1", "x", src="ent-1", tgt="ent-9", relation="FATHER_OF", episodes=many)
+    result = await profile(FakeAdapter(facts=[row]))
+    assert result.facts[0].episodes == tuple(many[:10])
+    assert result.relations[0].episodes == tuple(many[:10])
+
+
+# ---------------------------------------------------------------- recall mode (E2 compact)
+
+async def test_recall_mode_uses_small_limits_in_the_single_read_pass():
+    """run_entity_profile_recall reads at most RECALL_FACTS facts and RECALL_MENTION_ROWS rows."""
+    adapter = FakeAdapter(facts=[fact("f1", "likes tea")])
+    await svc.run_entity_profile_recall(adapter, subject="ent-1", namespace=NS, now=NOW)
+    assert [c[1]["limit"] for c in adapter.calls if c[0] == "fetch_profile_facts"] == [
+        svc.RECALL_FACTS + 1]
+    assert [c[1]["surface_limit"] for c in adapter.calls
+            if c[0] == "fetch_profile_mentions"] == [svc.RECALL_MENTION_ROWS]
+    assert [c[1]["edge_limit"] for c in adapter.calls
+            if c[0] == "fetch_mention_bands"] == [svc.RECALL_MENTION_ROWS]
+
+
+async def test_recall_mode_is_exactly_one_read_pass_even_when_the_entity_changes():
+    """No before/after re-read: the entity changing during the read never triggers a second pass."""
+    adapter = FakeAdapter(facts=[fact("f1", "a")], entity_hook=_hook_rename_during_first_pass(1))
+    await svc.run_entity_profile_recall(adapter, subject="ent-1", namespace=NS, now=NOW)
+    assert adapter.count("fetch_profile_facts") == 1
+    assert adapter.count("scalar_state_service") == 1
+
+
+async def test_recall_mode_only_read_methods_are_used_and_others_raise():
+    adapter = FakeAdapter(facts=[fact("f1", "a")])
+    await svc.run_entity_profile_recall(adapter, subject="ent-1", namespace=NS, now=NOW)
+    assert {name for name, _ in adapter.calls} <= READ_METHODS
+    with pytest.raises(AssertionError):
+        adapter.touch_last_accessed()
+
+
+async def test_recall_mode_unknown_and_ambiguous_subject_raise_like_the_full_profile():
+    with pytest.raises(ValueError, match="^unknown subject$"):
+        await svc.run_entity_profile_recall(FakeAdapter(), subject="nobody", namespace=NS, now=NOW)
+    two = [{"uuid": "u1", "name": "Rachel"}, {"uuid": "u2", "name": None}]
+    with pytest.raises(ValueError, match=r"^ambiguous subject; candidates: Rachel \(u1\), u2 \(u2\)$"):
+        await svc.run_entity_profile_recall(
+            FakeAdapter(resolve=two), subject="Rachel", namespace=NS, now=NOW)
+
+
+async def test_recall_mode_output_is_scrubbed_like_the_full_profile():
+    s = SECRET
+    adapter = FakeAdapter(facts=[fact("f1", f"likes {s}")],
+                          mentions={"mention_count": 1, "first_seen": D1, "last_seen": D2,
+                                    "sampled": False,
+                                    "surfaces": [*surface(f"alias{s}", 1)]})
+    result = await svc.run_entity_profile_recall(adapter, subject="ent-1", namespace=NS, now=NOW)
+    assert s not in repr(result) and "[REDACTED" in repr(result)
+
+
+async def test_recall_mode_facts_cap_drops_the_extra_row_before_classifying():
+    rows = [fact(f"f{i:03d}", f"t{i}") for i in range(svc.RECALL_FACTS)]
+    rows.append(fact("extra", "RECALL-EXTRA-ROW", expired_at=D3))
+    adapter = FakeAdapter(facts=rows)
+    result = await svc.run_entity_profile_recall(adapter, subject="ent-1", namespace=NS, now=NOW)
+    assert len(result.facts) == svc.RECALL_FACTS and "facts" in result.truncated
+    assert "RECALL-EXTRA-ROW" not in repr(result)

@@ -31,7 +31,7 @@ from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
 import asyncio
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from time import perf_counter
@@ -113,6 +113,15 @@ from menhir.services.recall_policies import (
     _scalar_history_records_change,
     _select_candidate_content,
 )
+
+
+@dataclass(frozen=True)
+class _ProfileResult:
+    """One ranked result paired with its candidate metadata, as entity-profile recall reads it."""
+
+    uuid: str
+    memory_type: str
+    metadata: dict[str, Any]
 
 
 def _facet_shadow_from_active(
@@ -2158,6 +2167,27 @@ async def _run_recall(
         count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
         _count_unavailable_note(service, query, namespace, authority_layer),
     ]
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): profile the top typed
+    # entities named by the ranked results. Flag-off -> no reads, `entity_profiles` stays None,
+    # and the response is byte-identical. Best-effort: any failure leaves the section empty.
+    entity_profiles: list[dict[str, Any]] | None = None
+    if getattr(service, "entity_profile_recall_enabled", False) and top_results:
+        from menhir.services.recall_entity_profiles import (
+            build_recall_profiles,
+            compact_payloads,
+        )
+        _profile_inputs = [
+            _ProfileResult(
+                uuid=row.uuid, memory_type=row.memory_type,
+                metadata=metadata_by_uuid.get(row.uuid) or {},
+            )
+            for row in top_results
+        ]
+        _profiles = await build_recall_profiles(
+            service.graph_adapter, _profile_inputs, namespace=namespace,
+        )
+        if _profiles:
+            entity_profiles = compact_payloads(_profiles)
     return RecallResult(
         warden_status=warden_status if include_warden_status else None,
         warden_notice=warden_status.notice(),
@@ -2172,4 +2202,5 @@ async def _run_recall(
         authority_layer=tuple(authority_layer) or None,
         source_memories=source_memories,
         query_hint=" ".join(h for h in _hints if h) or None,
+        entity_profiles=entity_profiles,
     )

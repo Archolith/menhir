@@ -183,6 +183,62 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         row["merged_from"] = [str(value) for value in row.get("merged_from") or []]
         return row
 
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        """Fetch the stored ``entity_kind`` of each visible entity, keyed by uuid."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_entity_kinds(
+            uuids, namespace
+        )
+
+    def _fetch_entity_kinds_impl(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        # Same eligibility predicate as ``fetch_profile_entity`` (reused helpers). One batched
+        # read, capped at 200 distinct uuids so a caller can never widen the parameter list.
+        # Entities with no stored kind are omitted, so the result maps only the visible
+        # entities that carry one.
+        uuids = list(dict.fromkeys(uuids))[:200]
+        if not uuids:
+            return {}
+        native = self._dialect.native
+        fields = ("n.uuid AS uuid", "n.entity_kind AS entity_kind")
+        base_where = (
+            f"n.uuid IN $uuids AND {non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        )
+        if native:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} "
+                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
+                )
+                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
+                .where("_n_active")
+                .return_fields(fields)
+                .build())
+        else:
+            query = (Cypher()
+                .match("(n:Entity)")
+                .where(
+                    f"{base_where} AND "
+                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
+                )
+                .return_fields(fields)
+                .build())
+        rows = self.neo4j.execute(
+            query, params={"uuids": uuids, **tenant_scope_params(namespace)}
+        )
+        return {
+            str(row["uuid"]): str(row["entity_kind"])
+            for row in rows
+            if row.get("entity_kind") is not None
+        }
+
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3
     ) -> list[dict[str, Any]]:
@@ -403,27 +459,45 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         self, match_predicate: str, *, order_by: str, limit_param: str | None
     ) -> str:
         native = self._dialect.native
-        builder = Cypher().match("(a:Entity)-[r:RELATES_TO]->(b:Entity)")
+        edge_where = (
+            f"{match_predicate} AND {self._fact_text_present} "
+            f"AND {FACT_NOT_REDERIVE_PENDING} AND {tenant_scope_cypher('r')}"
+        )
         if native:
-            builder = (builder
-                .where(
-                    f"{match_predicate} AND {self._fact_text_present} "
-                    f"AND {FACT_NOT_REDERIVE_PENDING} AND {tenant_scope_cypher('r')}"
-                )
-                .with_clause(
-                    "a, r, b, "
-                    f"NOT {memory_retired_cypher('a', native=True)} AS _a_active, "
-                    f"NOT {memory_retired_cypher('b', native=True)} AS _b_active"
-                )
-                .where("_a_active AND _b_active"))
-        else:
-            builder = builder.where(
-                f"{match_predicate} AND {self._fact_text_present} "
-                f"AND {FACT_NOT_REDERIVE_PENDING} "
-                f"AND NOT {memory_retired_cypher('a', native=False)} "
-                f"AND NOT {memory_retired_cypher('b', native=False)} "
-                f"AND {tenant_scope_cypher('r')}"
+            # Retirement once per distinct endpoint: evaluating it per input row materialized every
+            # mentioning episode per fact (O(rows x mentions)), because DISTINCT dedupes results only
+            # after the expression has run for each row. So collect the distinct endpoints first,
+            # unwind them, and retire-filter the deduplicated nodes, then re-match the facts keeping
+            # only edges whose both endpoints survived. Zero live endpoints -> `IN live` is false, so
+            # zero matching rows still return zero rows. (The builder cannot chain a second MATCH after
+            # the WITH chain, so this branch is assembled by hand.)
+            live_predicate = f"NOT {memory_retired_cypher('n', native=True)}"
+            query = (
+                "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
+                f"WHERE {edge_where}\n"
+                "WITH collect(DISTINCT a) + collect(DISTINCT b) AS ends\n"
+                "UNWIND ends AS n\n"
+                "WITH DISTINCT n\n"
+                # FalkorDB cannot evaluate the predicate's pattern comprehensions in a WHERE here;
+                # project it in a WITH and filter on the alias (as the old per-row query did).
+                f"WITH n, {live_predicate} AS _n_live\n"
+                "WHERE _n_live\n"
+                "WITH collect(n.uuid) AS live\n"
+                "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
+                f"WHERE {edge_where} AND a.uuid IN live AND b.uuid IN live\n"
+                f"RETURN {',\n       '.join(_PROFILE_FACT_FIELDS)}\n"
+                f"ORDER BY {order_by}"
             )
+            if limit_param is not None:
+                query = f"{query}\nLIMIT {limit_param}"
+            return query
+        builder = (Cypher()
+            .match("(a:Entity)-[r:RELATES_TO]->(b:Entity)")
+            .where(
+                f"{edge_where} "
+                f"AND NOT {memory_retired_cypher('a', native=False)} "
+                f"AND NOT {memory_retired_cypher('b', native=False)}"
+            ))
         builder = builder.return_fields(_PROFILE_FACT_FIELDS).order_by(order_by)
         if limit_param is not None:
             builder = builder.limit(limit_param)

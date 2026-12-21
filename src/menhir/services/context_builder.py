@@ -21,6 +21,7 @@ from menhir.domain.recall import (
     ScoredMemory,
     SourceMemory,
 )
+from menhir.domain.profile_line import render_profile_line
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 
@@ -527,6 +528,14 @@ class ContextBuilderService:
                     f"continue at offset {verdict.next_offset} for View {verdict.view_uuid or 'synthetic'}"
                 )
             if not budget.offer(_one_block("\n".join(authority_lines))):
+                break
+
+        # Entity profiles (MENHIR_ENTITY_PROFILE_RECALL): one line per profile, packed AFTER the
+        # authority layer and BEFORE the ranked memories. Additive and untouched by the flag-off /
+        # no-profile path: when no profiles are present this loop adds no lines and the context is
+        # byte-identical to today.
+        for profile in recall_result.entity_profiles or ():
+            if not budget.offer(_one_block(render_profile_line(profile))):
                 break
 
         # Preserve the replay-tested hint ordering while budgeting its separator.

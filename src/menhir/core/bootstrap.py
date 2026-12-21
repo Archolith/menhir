@@ -303,6 +303,9 @@ def build_memory_services(
             ingest_service=ingest_service,
             lifecycle_service=None if read_only else lifecycle_service,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
+            entity_profile_recall_enabled=bool(
+                getattr(settings, "entity_profile_recall_enabled", False)
+            ),
             scalar_history_enabled=scalar_history_recall_effective(settings),
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=bool(

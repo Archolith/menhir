@@ -18,6 +18,7 @@ from .settings_model_core import (
     _normalize_reconcile_mode,
     _parse_auto_mutation_mode,
     _parse_entity_mention_surfaces_mode,
+    _parse_entity_profile_recall,
     _parse_entity_types_mode,
     _parse_fact_ended_by_mode,
     _parse_identity_match_mode,
@@ -148,6 +149,9 @@ class MemorySettingsEnvMixin:
             ),
             identity_match_mode=_parse_identity_match_mode(
                 _getenv("MENHIR_IDENTITY_MATCH", default=cls.identity_match_mode)
+            ),
+            entity_profile_recall_enabled=_parse_entity_profile_recall(
+                _getenv("MENHIR_ENTITY_PROFILE_RECALL", default=str(cls.entity_profile_recall_enabled))
             ),
             fact_ended_by_mode=_parse_fact_ended_by_mode(
                 _getenv("MENHIR_FACT_ENDED_BY", default=cls.fact_ended_by_mode)

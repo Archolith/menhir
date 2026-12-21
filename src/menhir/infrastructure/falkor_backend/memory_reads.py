@@ -108,6 +108,15 @@ class MemoryReadsMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_entity_kinds_impl(  # noqa: SLF001 - composed read mixin, same package
+            uuids, namespace
+        )
+
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3
     ) -> list[dict[str, Any]]:

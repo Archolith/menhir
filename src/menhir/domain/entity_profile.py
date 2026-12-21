@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.domain.assertion_operations import sets_value
+from menhir.domain.profile_relations import Relation
 from menhir.domain.scalar_changes import EntityValues, SlotChanges, ValueChange
 from menhir.domain.scalar_state_fold import AMBIGUOUS_ANCHOR
 from menhir.domain.temporal import parse_iso8601
@@ -30,6 +31,8 @@ LATEST_PAST_FACTS = 10
 LATEST_CHANGES = 1
 ALL_CHANGES = 20
 LATEST_REPLACES = 1
+#: Cap on a fact's distinct supporting-episode uuids (matches ``profile_relations``' default).
+MAX_EPISODES = 10
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -54,6 +57,9 @@ class PastFact:
     #: supporting episodes ("high"/"medium"/"low"), or ``None`` when none is scored.
     #: Additive: dropped from the payload entirely when nothing is scored anywhere.
     attribution: str | None = None
+    #: Distinct supporting-episode uuids of the fact row (``r.episodes``), in order, capped at
+    #: ``MAX_EPISODES``. Additive: feeds relation views only; never serialized in a fact payload.
+    episodes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,9 @@ class Fact:
     #: Best identity band among this entity's MENTIONS surfaces on the fact's
     #: supporting episodes, or ``None`` when none is scored. Additive; see ``PastFact``.
     attribution: str | None = None
+    #: Distinct supporting-episode uuids of the fact row (``r.episodes``), in order, capped at
+    #: ``MAX_EPISODES``. Additive: feeds relation views only; never serialized in a fact payload.
+    episodes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +183,9 @@ class EntityProfile:
     #: True when the name-grouping read hit its newest-500-rows cap, so per-name counts
     #: cover only those rows. Additive: dropped from the payload when False.
     names_sampled: bool = False
+    #: Fact- and mention-derived relation views for this entity. Additive: dropped from the
+    #: payload entirely when empty.
+    relations: tuple[Relation, ...] = ()
 
 
 def _text(value: object) -> str:
@@ -208,7 +220,26 @@ def fact_from_row(
         target_uuid=_text(row.get("target_uuid")),
         target_name=_opt_text(row.get("target_name")),
         valid_at=_opt_text(row.get("valid_at")), tier=tier, attribution=attribution,
+        episodes=_row_episodes(row),
     )
+
+
+def _row_episodes(row: Mapping[str, Any]) -> tuple[str, ...]:
+    """Distinct non-empty ``episodes`` uuids of a fact row, in order, capped at ``MAX_EPISODES``."""
+    raw = row.get("episodes")
+    if raw is None:
+        return ()
+    seen: set[str] = set()
+    episodes: list[str] = []
+    for item in raw:
+        episode = _text(item)
+        if not episode or episode in seen:
+            continue
+        seen.add(episode)
+        episodes.append(episode)
+        if len(episodes) >= MAX_EPISODES:
+            break
+    return tuple(episodes)
 
 
 def _past_kind_for_expired(
@@ -291,7 +322,7 @@ def classify_facts(
             target_uuid=base.target_uuid, target_name=base.target_name,
             kind=kind, by_uuid=by_uuid, by_text=by_text,
             changed_at=changed_at, said_at=said_at, learned_at=expired_raw, tier=tier,
-            attribution=attribution,
+            attribution=attribution, episodes=base.episodes,
         )
         effective_dt = invalid_dt or parse_iso8601(_opt_text(row.get("created_at"))) or _EPOCH
         past_records.append((past, effective_dt))
@@ -686,6 +717,8 @@ def assemble_profile(
     changes_mode: str = "latest",
     identity: IdentitySummary | None = None,
     names_sampled: bool = False,
+    relations: Iterable[Relation] = (),
+    relations_truncated: bool = False,
 ) -> EntityProfile:
     """Assemble the profile from UNCAPPED pieces; cap once and set ``truncated``.
 
@@ -705,6 +738,8 @@ def assemble_profile(
         truncated.add("surfaces")
     if slot_changes_truncated:
         truncated.add("changes")
+    if relations_truncated:
+        truncated.add("relations")
     latest = changes_mode == "latest"
 
     names_list = _cap_names(names, truncated)
@@ -719,4 +754,5 @@ def assemble_profile(
         mention_count=mention_count, first_seen=first_seen, last_seen=last_seen,
         state_incomplete=state_incomplete, truncated=tuple(sorted(truncated)),
         identity=identity, names_sampled=names_sampled,
+        relations=tuple(relations),
     )

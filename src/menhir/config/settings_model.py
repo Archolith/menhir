@@ -211,6 +211,11 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # surfaces are both on; otherwise behaviour is identical to today (no graph reads).
     identity_match_mode: str = "off"
 
+    # Entity profile recall: carry the stored entity kind into candidate metadata and results.
+    # Default off; requires MENHIR_ENTITY_TYPES=on, which is what writes the kind. Off leaves
+    # recall output byte-identical.
+    entity_profile_recall_enabled: bool = False
+
     # Fact ended-by (E2c): off | on. Default off; with it on, record which stored fact ended a
     # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
     fact_ended_by_mode: str = "off"

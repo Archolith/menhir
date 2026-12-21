@@ -923,3 +923,154 @@ def test_ranked_source_pack_skips_large_entries_and_preserves_atomic_display_ord
     assert cut and cost == len(section) <= 130
     assert "large" not in section and "\n\n" not in section
     assert section.index("old\ntext") < section.index("new\ntext")
+
+
+# ---------------------------------------------------------------------------
+# Entity profiles (MENHIR_ENTITY_PROFILE_RECALL)
+# ---------------------------------------------------------------------------
+
+
+def _profile(**over) -> dict:
+    base = {
+        "uuid": "ent-1", "name": "Sam", "kind": "person", "names": ["Sammy"],
+        "relations": [], "state": [], "facts": [],
+        "disputed": False, "state_incomplete": False,
+    }
+    base.update(over)
+    return base
+
+
+def _with_profiles(base: RecallResult, profiles: list[dict] | None) -> RecallResult:
+    return replace(base, entity_profiles=profiles)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_no_profiles_is_byte_identical() -> None:
+    """No entity_profiles (flag off / None / empty) -> output unchanged."""
+    mem = _mem("old", "I owned 20", "old observation", 0.9)
+    none_result = _recall_result([mem])
+    empty_result = _with_profiles(_recall_result([mem]), [])
+    on_result = _with_profiles(_recall_result([mem]), None)
+
+    none_ctx = await _build_service(none_result).build_context("how many now", max_tokens=2000)
+    empty_ctx = await _build_service(empty_result).build_context("how many now", max_tokens=2000)
+    on_ctx = await _build_service(on_result).build_context("how many now", max_tokens=2000)
+
+    assert none_ctx.context == empty_ctx.context == on_ctx.context
+    assert "[Profile]" not in none_ctx.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_renders_profiles_after_authority_before_ranked_memories() -> None:
+    base = _recall_result([_mem("old", "I owned 20", "old observation", 0.9)])
+    result = replace(
+        base,
+        authority_layer=(ScalarAuthorityVerdict(
+            kind="current", status="leads", subject_uuid="ent-self", attribute="owned",
+            scope="", value_kind="count", unit="", value=37,
+            valid_at="2026-07-02T00:00:00+00:00", view_uuid="view-37",
+            has_foundation=True,
+            contributors=(ScalarAuthorityContributor(
+                assertion_id="a37", relation="CURRENT_ANCHOR", operation="absolute",
+                value=37, stated_span="I own 37 rare coins",
+                valid_at="2026-07-02T00:00:00+00:00", evidence_tier="user",
+                episode_uuid="ep37"),), contributors_total=1,
+        ),),
+        entity_profiles=[_profile()],
+    )
+
+    context = await _build_service(result).build_context("how many now", max_tokens=2000)
+
+    assert (
+        context.context.index("[Scalar authority:")
+        < context.context.index("[Profile] Sam")
+        < context.context.index("[Memory 1]")
+    )
+    assert "family:" not in context.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profile_line_content_uses_the_renderer() -> None:
+    base = _recall_result([_mem("m", "note", "content", 0.9)])
+    result = _with_profiles(base, [_profile(
+        relations=[{"kind": "works_at", "label": "works_at", "other_name": "Acme",
+                    "to_self": False, "holder_is_self_entity": True}],
+        state=[{"attribute": "status", "value": "contractor", "change_kind": "corrected",
+                "changed_at": None, "previous_value": "electrician"}],
+    )])
+
+    context = await _build_service(result).build_context("where does Sam work", max_tokens=2000)
+
+    assert "[Profile] Sam (person; also \"Sammy\"): works_at Acme; " \
+           "status = contractor (corrected, was electrician)" in context.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profile_line_dropped_when_budget_exhausted() -> None:
+    """A profile line that cannot fit is dropped (and truncation flagged), never forcing
+    the ranked memory out of the budget by itself."""
+    filler = _mem("filler", "Filler", "x" * 400, 0.95)
+    result = _with_profiles(_recall_result([filler]), [_profile()])
+
+    # Very tight budget: the ranked memory cannot even fit, so nothing is packed and the
+    # abstention message's flags survive; the profile line must not appear.
+    tight = await _build_service(result).build_context("q", max_tokens=1)
+    assert "[Profile]" not in tight.context
+    assert tight.token_estimate <= 1
+
+    # A budget just large enough for the profile line but not the long memory: the profile is
+    # packed (it comes first) while the memory is dropped.
+    with_profiles = await _build_service(result).build_context("q", max_tokens=80)
+    without_profiles = await _build_service(_recall_result([filler])).build_context("q", max_tokens=80)
+    assert with_profiles.token_estimate <= 80
+    # The profile line is only present if it fit; when present the long memory still must not
+    # have displaced it (memory line would be far larger than the profile line).
+    if "[Profile]" in with_profiles.context:
+        assert with_profiles.context.index("[Profile]") < with_profiles.context.index("[Memory")
+    # With profiles consuming budget, no more memories can fit than without them.
+    assert with_profiles.memory_count <= without_profiles.memory_count
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_recall_omits_entity_profiles_when_absent() -> None:
+    import json
+
+    from menhir.mcp.tools.recall.recall_memories import RecallMemoriesTool
+
+    backend = MagicMock()
+    backend.recall = AsyncMock(return_value={
+        "preset": "knowledge", "results": [], "candidates_evaluated": 0,
+        "entity_profiles": None,
+    })
+    tool = RecallMemoriesTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    payload = json.loads(await tool.execute(query="q"))
+
+    assert "entity_profiles" not in payload
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_recall_includes_entity_profiles_when_present() -> None:
+    import json
+
+    from menhir.mcp.tools.recall.recall_memories import RecallMemoriesTool
+
+    profiles = [_profile()]
+    backend = MagicMock()
+    backend.recall = AsyncMock(return_value={
+        "preset": "knowledge", "results": [], "candidates_evaluated": 0,
+        "entity_profiles": profiles,
+    })
+    tool = RecallMemoriesTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    payload = json.loads(await tool.execute(query="q"))
+
+    assert payload["entity_profiles"] == profiles

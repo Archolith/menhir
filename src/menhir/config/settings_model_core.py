@@ -118,6 +118,11 @@ def _parse_identity_match_mode(raw: str) -> str:
     return value
 
 
+def _parse_entity_profile_recall(raw: str) -> bool:
+    value = str(raw).strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
 def _parse_fact_ended_by_mode(raw: str) -> str:
     value = str(raw).strip().lower()
     if value not in ("off", "on"):

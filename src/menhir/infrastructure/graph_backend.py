@@ -484,6 +484,11 @@ class GraphBackend(ABC):
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
 
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_entity_kinds")
+
     def write_approved_candidate(
         self,
         *,

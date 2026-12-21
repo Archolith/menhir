@@ -321,6 +321,12 @@ class MemoryQueryMixin:
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        """Fetch the stored ``entity_kind`` of each visible entity, keyed by uuid."""
+        return self._memory_queries.fetch_entity_kinds(uuids, namespace)
+
     def find_entities_by_relation_said(
         self, *, namespace: str, role: str, limit: int = 3
     ) -> list[dict[str, Any]]:

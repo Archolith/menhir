@@ -25,7 +25,11 @@ if TYPE_CHECKING:
     from menhir.infrastructure.publish_fence import AfterWriteExtra
 
 from menhir.domain.entity_kinds import kind_for_labels
-from menhir.domain.relation_said import parse_relation_said
+from menhir.domain.relation_said import (
+    copula_role_for,
+    parse_relation_said,
+    relations_in_noun_phrase,
+)
 
 try:  # the installed fork may predate the trace seam
     from graphiti_core.ingestion.change_set import ResolutionTrace as _TraceBase
@@ -69,6 +73,26 @@ def parse_surface_match(surface: str) -> tuple[str | None, tuple[str, ...], str 
     return (band, reasons, proposed)
 
 
+def _role_from_name_or_summary(name: str, extracted_node: object) -> str | None:
+    """A single canonical role from the name's noun phrase, else from the node's summary.
+
+    ``relations_in_noun_phrase`` on ``name`` is tried first. The node's ``summary`` attribute
+    (coerced to ``str``, non-strings ignored) is read only through ``copula_role_for``, so the
+    summary must say ``<name> is|was <owner> <role>`` at a sentence start; prose that merely
+    mentions a relation, or a relation sentence about another subject, yields no role.
+    """
+    roles = relations_in_noun_phrase(name)
+    if len(roles) == 1:
+        return next(iter(roles))
+    return copula_role_for(name, _summary_of(extracted_node))
+
+
+def _summary_of(extracted_node: object) -> str:
+    """The node's ``summary`` attribute as a string, or "" when absent or not a string."""
+    summary = getattr(extracted_node, "summary", "")
+    return summary if isinstance(summary, str) else ""
+
+
 class SurfaceRecorder:
     """Distinct canonical JSON surfaces per resolved uuid, in first-seen order.
 
@@ -100,6 +124,8 @@ class SurfaceRecorder:
         kind = kind_for_labels(getattr(extracted_node, "labels", None) or [])
         payload: dict[str, Any] = {"k": kind or "", "s": name}
         role = parse_relation_said(name)
+        if role is None:
+            role = _role_from_name_or_summary(name, extracted_node)
         if role is not None:
             payload["r"] = role
         self._add_match_keys(payload, extracted_node, resolved_uuid)

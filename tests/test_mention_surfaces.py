@@ -495,3 +495,130 @@ def test_parse_surface_match_wrong_types() -> None:
     assert parse_surface_match(surface) == (None, (), None)
     mixed = _match_payload("person", "Sam", c=["name", 4])
     assert parse_surface_match(mixed) == (None, ("name",), None)
+
+
+# --------------------------------------------------------------- noun-phrase role on surfaces
+class _FakeNodeWithSummary:
+    def __init__(
+        self,
+        name: str,
+        summary: Any = None,
+        labels: list[str] | None = None,
+    ) -> None:
+        self.name = name
+        self.labels = labels or []
+        if summary is not None:
+            self.summary = summary
+
+
+async def test_noun_phrase_appositive_name_gets_role() -> None:
+    recorder = SurfaceRecorder()
+    recorder.record(_FakeExtractedNode("sam, my brother", ["Entity", "Person"]), "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "sam, my brother", role="brother")
+    ]
+
+
+async def test_noun_phrase_copula_name_gets_role() -> None:
+    recorder = SurfaceRecorder()
+    recorder.record(_FakeExtractedNode("sam is my brother", ["Entity", "Person"]), "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "sam is my brother", role="brother")
+    ]
+
+
+async def test_existing_path_relation_said_unchanged() -> None:
+    """A name "my brother" still gets its role from parse_relation_said."""
+    recorder = SurfaceRecorder()
+    recorder.record(_FakeExtractedNode("my brother", ["Entity", "Person"]), "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "my brother", role="brother")
+    ]
+
+
+async def test_role_falls_back_to_summary_single_role() -> None:
+    """Name "Sam" (no role) + summary "Sam is the user's brother" -> surface r=brother."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary("Sam", summary="Sam is the user's brother", labels=["Entity", "Person"])
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "Sam", role="brother")
+    ]
+
+
+async def test_summary_with_two_roles_adds_no_r() -> None:
+    """A summary naming two relations ("sam is my brother and my boss") leaves no "r"."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary(
+        "sam", summary="sam is my brother and my boss", labels=["Entity", "Person"]
+    )
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "sam")]
+
+
+async def test_third_party_and_unknown_roles_add_no_r() -> None:
+    recorder = SurfaceRecorder()
+    recorder.record(_FakeExtractedNode("his brother", ["Entity", "Person"]), "uuid-1")
+    recorder.record(_FakeExtractedNode("sam's wife", ["Entity", "Person"]), "uuid-2")
+    recorder.record(_FakeExtractedNode("my pilot", ["Entity", "Person"]), "uuid-3")
+    assert recorder.surfaces_by_uuid() == {
+        "uuid-1": [_canonical("person", "his brother")],
+        "uuid-2": [_canonical("person", "sam's wife")],
+        "uuid-3": [_canonical("person", "my pilot")],
+    }
+
+
+async def test_no_role_surface_byte_identical() -> None:
+    """A surface with no role serializes byte-identically to the no-role encoding."""
+    recorder = SurfaceRecorder()
+    recorder.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "Sam")]
+
+
+async def test_summary_non_string_ignored() -> None:
+    """A non-string summary adds no role and does not raise."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary("Sam", summary=123, labels=["Entity", "Person"])
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "Sam")]
+
+
+async def test_summary_synonym_maps_to_canonical() -> None:
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary("Sam", summary="sam is my mom", labels=["Entity", "Person"])
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "Sam", role="mother")
+    ]
+
+
+async def test_summary_copula_sentence_about_the_node_gets_role() -> None:
+    """Counterexample: the summary's first sentence names the node itself -> r=brother."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary(
+        "Sam", summary="Sam is the user's brother. He works at Acme.", labels=["Entity", "Person"]
+    )
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [
+        _canonical("person", "Sam", role="brother")
+    ]
+
+
+async def test_summary_copula_about_another_subject_adds_no_r() -> None:
+    """Counterexample: the summary's relation sentence is about someone else -> no "r"."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary(
+        "Tom", summary="Tom is a friend. The user's brother is Sam.", labels=["Entity", "Person"]
+    )
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "Tom")]
+
+
+async def test_summary_prose_mentioning_a_relation_adds_no_r() -> None:
+    """Counterexample: prose that merely mentions a relation is not a copula claim -> no "r"."""
+    recorder = SurfaceRecorder()
+    node = _FakeNodeWithSummary(
+        "Sam", summary="Sam met the user's brother at work.", labels=["Entity", "Person"]
+    )
+    recorder.record(node, "uuid-1")
+    assert recorder.surfaces_by_uuid()["uuid-1"] == [_canonical("person", "Sam")]

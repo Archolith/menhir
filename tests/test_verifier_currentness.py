@@ -35,6 +35,7 @@ def test_candidate_query_projects_persisted_review_metadata() -> None:
     assert "AS review_reason" in calls[0]
     assert "AS review_flagged_at" in calls[0]
     assert "AS verifier_evidence" in calls[0]
+    assert "n.entity_kind AS entity_kind" in calls[0]
 
 
 class _RegisterStore:

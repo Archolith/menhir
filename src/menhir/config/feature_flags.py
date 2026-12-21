@@ -54,6 +54,8 @@ _SETTINGS = (
         'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
     ('identity_match_mode', 'MENHIR_IDENTITY_MATCH', 'off', 'runtime',
         'Identity match (off | on): score a person mention against person candidates and keep a low-band mention as a new entity with a merge proposal on its surface. Effective only with MENHIR_ENTITY_TYPES=on and MENHIR_ENTITY_MENTION_SURFACES=on.', False, ()),
+    ('entity_profile_recall_enabled', 'MENHIR_ENTITY_PROFILE_RECALL', False, 'runtime',
+        'Entity profile recall: adds compact profiles of the top typed entities to recall results and build_context. Requires MENHIR_ENTITY_TYPES=on; off leaves recall output unchanged.', True, ()),
     ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
         'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
     ('subject_relation_binding_mode', 'MENHIR_SUBJECT_RELATION_BINDING', 'off', 'runtime',
@@ -204,11 +206,13 @@ _ENV_ONLY = (
 _REQUIRES = {
     "personal_memory_observation_dedup_enabled": ("personal_memory_scalar_state_enabled",),
     "personal_memory_counting_enabled": ("personal_memory_scalar_state_enabled",),
+    "entity_profile_recall_enabled": ("entity_types_mode",),
 }
 # These describe scoped prerequisites/data producers; they do not impose runtime validation.
 _REQUIREMENT_SCOPE = {
     "personal_memory_observation_dedup_enabled": "Dedup only acts on observations the scalar view authority lane injects.",
     "personal_memory_counting_enabled": "The counting lane runs after the scalar phase and reads scalar state.",
+    "entity_profile_recall_enabled": "The entity kind is only written when typed entity extraction is on.",
 }
 _VERSIONED: frozenset[str] = frozenset()
 _OBSERVATION = frozenset({"frontier_shadow",

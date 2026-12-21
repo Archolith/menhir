@@ -142,6 +142,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
         authority_layer=result.get("authority_layer"),
         source_memories=result.get("source_memories"),
         query_hint=result.get("query_hint"),
+        entity_profiles=result.get("entity_profiles"),
     )
 
 

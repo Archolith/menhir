@@ -164,6 +164,45 @@ class SourceMemoryResponse(BaseModel):
     retired: bool = False
 
 
+class CompactProfileRelationResponse(BaseModel):
+    """One current relation in a compact entity profile (mirrors ``compact_payload``)."""
+
+    label: str
+    other_name: str
+    to_self: bool
+    holder_is_self_entity: bool
+
+
+class CompactProfileStateResponse(BaseModel):
+    """One current typed value in a compact entity profile."""
+
+    attribute: str
+    value: Any = None
+    change_kind: str | None = None
+    changed_at: str | None = None
+
+
+class CompactProfileFactResponse(BaseModel):
+    """One current fact (and the text it replaced) in a compact entity profile."""
+
+    text: str
+    replaced_text: str | None = None
+
+
+class CompactProfileResponse(BaseModel):
+    """Compact projection of one recalled entity, mirroring ``compact_payload`` keys."""
+
+    uuid: str
+    name: str
+    kind: str | None = None
+    names: list[str] = Field(default_factory=list)
+    relations: list[CompactProfileRelationResponse] = Field(default_factory=list)
+    state: list[CompactProfileStateResponse] = Field(default_factory=list)
+    facts: list[CompactProfileFactResponse] = Field(default_factory=list)
+    disputed: bool = False
+    state_incomplete: bool = False
+
+
 class RecallResponse(BaseModel):
     query: str
     preset: str
@@ -176,6 +215,10 @@ class RecallResponse(BaseModel):
     authority_layer: list[ScalarAuthorityVerdictResponse] | None = None
     source_memories: list[SourceMemoryResponse] | None = None
     query_hint: str | None = None
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL); None when the flag is off
+    # or nothing was built, so it is omitted from the exclude-none response exactly like the
+    # other optional sections.
+    entity_profiles: list[CompactProfileResponse] | None = None
 
 
 class RecallHistoryRequest(BaseModel):
