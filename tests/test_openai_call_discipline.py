@@ -69,6 +69,8 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     INFRA + "dns_cache.py": (1, "connect-timeout bound on a getaddrinfo lookup (no OpenAI call)"),
     INFRA + "circuit_breaker.py": (
         1, "bounded wait on another call's half-open probe event (#640); no call of its own"),
+    INFRA + "falkor_publish.py": (
+        1, "bound on the settle barrier read after an interrupted Falkor publish (#1483); no OpenAI call"),
 }
 
 

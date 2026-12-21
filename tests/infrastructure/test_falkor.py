@@ -565,20 +565,34 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
             reserved_twin_uuid="twin-1",
         )
     )
+    sent = len(graph.calls)
 
     async def vetoed(_tx, **kwargs):
         raise PublishFenced("epoch_moved")
 
     with pytest.raises(PublishFenced):
         await session.execute_write(vetoed, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [], "veto happens before writes and must not trigger cleanup"
 
-    async def mid_publish_crash(_tx, **kwargs):
+    async def mid_publish_crash(tx, **kwargs):
+        await tx.run("CREATE (:Episodic {uuid: $u})", u="twin-1")
         raise RuntimeError("injected mid-publish failure")
 
     with pytest.raises(RuntimeError, match="injected mid-publish failure"):
         await session.execute_write(mid_publish_crash, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [("q-1", "twin-1")]
+
+    # #1483: a fenced publish is composed and sent as one command, so a raise before the send
+    # writes nothing and needs no twin cleanup.
+    assert len(graph.calls) == sent
+    assert cleanups == []
+
+    async def unfenced_hooks(tx, **kwargs):
+        await tx.run("CREATE (:Episodic {uuid: $u})", u="twin-1")
+
+    from menhir.infrastructure.falkor_publish import FalkorPublishNotComposed
+
+    with pytest.raises(FalkorPublishNotComposed):
+        await session.execute_write(unfenced_hooks, publish_fence=fence, fence_episode_uuid="twin-1")
+    assert len(graph.calls) == sent
 
 
 def test_sweep_unlinked_reserved_twins_skips_linked_and_cleans_unlinked(tmp_path, monkeypatch):

@@ -492,7 +492,7 @@ _ENGINE_SWITCH_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/memory_queries_rederive.py", "native: bool"): 1,
     ("infrastructure/memory_queries_retention.py", "native: bool"): 1,
     ("infrastructure/namespace_rebuild_erase.py", "isinstance-falkor"): 1,
-    ("infrastructure/publish_fence.py", "_is_falkor_tx"): 2,
+    ("infrastructure/publish_fence.py", "_is_falkor_tx"): 1,
     ("infrastructure/publish_fence.py", "isinstance-falkor"): 7,
     ("infrastructure/publish_fence.py", "native: bool"): 1,
     ("infrastructure/typed_assertion_models.py", "native: bool"): 1,

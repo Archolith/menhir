@@ -26,13 +26,17 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE,
     namespace_spellings,
     tenant_scope_cypher,
 )
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.falkor_atomic import CommandOutcome
+    from menhir.infrastructure.falkor_publish import PublishCapture
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +229,52 @@ async def persist_anchored_time_in_tx(
     if expiry and records:
         report.stamped = int(records[0]["stamped"] or 0)
     report.persist = "ok"
+
+
+#: Per-row form of ``EXPIRY_PERSIST_CYPHER``'s ``stamped`` column, for a composed command.
+STAMPED_ROW_EXPRESSION = "CASE WHEN stamp THEN 1 ELSE 0 END"
+
+
+def persist_anchored_time_in_command(
+    capture: PublishCapture,
+    report: object,
+    *,
+    episode_uuid: str | None,
+    group_id: str,
+    edge_uuids: Iterable[str],
+    speech_date: date | None,
+) -> None:
+    """Same write as a step of a fenced Falkor publish's one composed command.
+
+    The written and stamped counts are result columns of that command, so ``report`` is filled in
+    once it commits. A failure anywhere rolls the contract back with the rest of the publish.
+    """
+    prepared = persist_statement(
+        report,
+        episode_uuid=episode_uuid,
+        group_id=group_id,
+        edge_uuids=edge_uuids,
+        speech_date=speech_date,
+    )
+    if prepared is None:
+        return
+    statement, params, expiry = prepared
+    capture.plan.write(
+        statement,
+        params,
+        label="anchored_time",
+        outputs={"stamped": STAMPED_ROW_EXPRESSION} if expiry else None,
+    )
+
+    def committed(outcome: CommandOutcome | None) -> None:
+        report.persist = "ok"  # type: ignore[attr-defined]
+        if outcome is None:
+            return  # settled after an interrupted dispatch: the counts were never read
+        report.persisted = outcome.counts["anchored_time"]  # type: ignore[attr-defined]
+        if expiry:
+            report.stamped = outcome.outputs["anchored_time"]["stamped"]  # type: ignore[attr-defined]
+
+    capture.on_commit(committed)
 
 
 async def persist_anchored_time(
