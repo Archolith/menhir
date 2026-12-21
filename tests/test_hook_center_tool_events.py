@@ -799,6 +799,31 @@ def test_unscoped_project_none_atomic_single_project_guard_falkor():
     assert len(fake_unique.executed) == 1
 
 
+@pytest.mark.unit
+def test_falkor_unknown_project_eligibility_and_mark_are_one_command():
+    from menhir.infrastructure.falkor_backend.queries import (
+        mark_structure_files_dirty_unknown_project_falkor_detail,
+    )
+
+    for response, expected in [
+        ({"known": True, "matched": 0}, (True, 0, None)),
+        ({"known": False, "matched": 0}, (False, 0, None)),
+        ({"known": False, "matched": 1, "matched_project": "p1"}, (False, 1, "p1")),
+    ]:
+        fake = _seq_fake([response])
+        result = mark_structure_files_dirty_unknown_project_falkor_detail(
+            fake, ["src/foo.py"], "alias", "edit", None, None, "claude_code"
+        )
+        assert result == expected
+        assert len(fake.executed) == 1
+        query, params = fake.executed[0]
+        assert "WITH count(k) > 0 AS known" in query
+        assert "NOT known AND nproj = 1 AS can_mark" in query
+        assert "FOREACH (f IN CASE WHEN can_mark THEN files ELSE [] END" in query
+        assert params["project"] == "alias"
+        assert params["paths"] == ["src/foo.py"]
+
+
 @pytest.mark.online
 def test_online_no_project_does_not_mark_ambiguous_path_across_projects(test_neo4j_repo):
     _file(test_neo4j_repo, "p1", "README.md")

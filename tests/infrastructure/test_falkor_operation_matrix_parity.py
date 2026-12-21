@@ -1101,6 +1101,26 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
         [shared_path], None, "edit", "hash3", now_iso, "pytest"
     ) == 0
 
+    alias = f"alias-{uuid4().hex[:6]}"
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        [shared_path], alias, "edit", "ambiguous", now_iso, "pytest"
+    ) == (False, 0, None)
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        [f"absent-{uuid4().hex}.py"], alias, "edit", "absent", now_iso, "pytest"
+    ) == (False, 0, None)
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        ["src/service.py"], other_proj, "edit", "refused", now_iso, "pytest"
+    ) == (True, 0, None)
+    assert matrix_store.execute(
+        "MATCH (f:Entity {structure_role: 'file', structure_path: $path}) "
+        "WHERE f.structure_dirty = true RETURN count(f) AS dirty",
+        {"path": shared_path},
+    )[0]["dirty"] == 0
+    assert matrix_store.execute(
+        "MATCH (f:Entity {uuid: $uuid}) RETURN f.last_event_after_hash AS hash",
+        {"uuid": file_uuid},
+    )[0]["hash"] == "hash2"
+
     dirty_rows = backend.list_dirty_files(project=proj_name)
     assert [row["path"] for row in dirty_rows] == ["src/service.py"]
 

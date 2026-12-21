@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
@@ -46,6 +46,9 @@ from menhir.infrastructure.timeline_read_guards import (
     timeline_return_cypher,
     timeline_subject_where_cypher,
 )
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
 
 # Timeline cursor keys are normalized with encode_instant (_canonical_timeline_instant).
 # Use its stored-time spelling for missing created_at so a cursor taken from that row
@@ -143,7 +146,7 @@ def _timeline_episode_where(*, namespace: str | None, params: dict[str, Any]) ->
 
 
 def mark_structure_files_dirty_falkor_detail(
-    repo: Any,
+    repo: FalkorLiteRepository,
     paths: list[str],
     project: str | None,
     op: str,
@@ -219,7 +222,7 @@ def mark_structure_files_dirty_falkor_detail(
 
 
 def mark_structure_files_dirty_falkor(
-    repo: Any,
+    repo: FalkorLiteRepository,
     paths: list[str],
     project: str | None,
     op: str,
@@ -234,7 +237,7 @@ def mark_structure_files_dirty_falkor(
 
 
 def mark_structure_files_dirty_unknown_project_falkor_detail(
-    repo: Any,
+    repo: FalkorLiteRepository,
     paths: list[str],
     project: str,
     op: str,
@@ -245,29 +248,53 @@ def mark_structure_files_dirty_unknown_project_falkor_detail(
     """Dirty files for ``project`` only when that project has no structural entities yet.
 
     Returns ``(project_known, matched, matched_project)``: ``project_known`` is True when the
-    project already owns structural entities (nothing is written), otherwise the candidate files
-    are marked dirty atomically in one statement only when they all resolve to exactly one project.
+    project already owns structural entities (nothing is written). Eligibility, ambiguity,
+    and the dirty write are evaluated together in a single native command.
     """
-    known_rows = repo.execute(
+    rows = repo.execute(
         """
         MATCH (k:Entity {structure_project: $project})
         WHERE k.structure_path IS NOT NULL
-        RETURN count(k) AS cnt
+        WITH count(k) > 0 AS known
+        OPTIONAL MATCH (f:Entity {structure_role: 'file'})
+        WHERE NOT known AND f.structure_path IN $paths
+        WITH known, collect(f) AS files,
+             collect(DISTINCT f.structure_project) AS projects,
+             count(DISTINCT coalesce(f.structure_project, '')) AS nproj
+        WITH known, files, projects, NOT known AND nproj = 1 AS can_mark
+        FOREACH (f IN CASE WHEN can_mark THEN files ELSE [] END |
+            SET f.structure_dirty = true,
+                f.dirty_at = $dirty_at,
+                f.last_event_op = $op,
+                f.last_event_after_hash = $after_hash,
+                f.last_event_mtime = $mtime,
+                f.last_event_source_client = $source_client
+        )
+        RETURN known,
+               CASE WHEN can_mark THEN size(files) ELSE 0 END AS matched,
+               CASE WHEN can_mark THEN head(projects) ELSE null END AS matched_project
         """,
-        params={"project": project},
+        params={
+            "project": project,
+            "paths": list(paths),
+            "op": op,
+            "after_hash": after_hash,
+            "mtime": mtime,
+            "source_client": source_client,
+            "dirty_at": falkor_now(),
+        },
     )
-    if known_rows and int(known_rows[0].get("cnt") or 0) > 0:
-        return (True, 0, None)
-    if not paths:
-        return (False, 0, None)
-    matched, matched_project = mark_structure_files_dirty_falkor_detail(
-        repo, paths, None, op, after_hash, mtime, source_client
-    )
-    return (False, matched, matched_project)
+    if not rows:
+        return False, 0, None
+    row = rows[0]
+    known = bool(row.get("known"))
+    matched = int(row.get("matched") or 0)
+    matched_project = row.get("matched_project") if matched > 0 else None
+    return known, matched, (str(matched_project) if matched_project else None)
 
 
 def mark_structure_files_dirty_unknown_project_falkor(
-    repo: Any,
+    repo: FalkorLiteRepository,
     paths: list[str],
     project: str,
     op: str,
