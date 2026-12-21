@@ -135,7 +135,7 @@ def test_conflict_records_are_matched_by_their_natural_key() -> None:
     new = {**old, "props": {**old["props"], "seen_count": 2}}
     state.record(_keyed(old), _keyed(new))
     [(cypher, params)] = undo.plan_undo(state, _keyed(new))["restores"]
-    assert "x.kept_edge_uuid = $kept AND x.cause_edge_uuid = $cause" in cypher
+    assert "{kept_edge_uuid: $kept, cause_edge_uuid: $cause}" in cypher
     assert params["kept"] == "e" and params["group"] == "ns"
 
 

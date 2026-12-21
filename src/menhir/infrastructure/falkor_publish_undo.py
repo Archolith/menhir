@@ -301,9 +301,10 @@ def _match(record: Record) -> tuple[str, dict[str, Any]]:
     if record["kind"] == "conflict":
         props = record["props"]
         return (
-            f"MATCH (x:{literal_identifier(CONFLICT_LABEL)}) WHERE x.kept_edge_uuid = $kept "
-            "AND x.cause_edge_uuid = $cause "
-            "AND (x.group_id = $group OR ($group IS NULL AND x.group_id IS NULL))",
+            # The record's own identity, not a tenancy filter: a missing group id matches only
+            # another missing group id.
+            f"MATCH (x:{literal_identifier(CONFLICT_LABEL)} {{kept_edge_uuid: $kept, cause_edge_uuid: $cause}}) "
+            "WHERE coalesce(x.group_id, '') = coalesce($group, '')",
             {
                 "kept": props.get("kept_edge_uuid"),
                 "cause": props.get("cause_edge_uuid"),
