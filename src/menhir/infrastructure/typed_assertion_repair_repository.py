@@ -7,12 +7,21 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
 from menhir.domain.exact_json import dumps_exact
+from menhir.domain.namespace import normalize_namespace, silo_key_cypher
 from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.typed_assertion_models import (
     ScalarStateActivationError,
     _RECORD_CYPHER,
 )
+
+
+def _canonical_namespace_allowlist(namespaces: list[str] | None) -> list[str] | None:
+    """Map each caller namespace to its canonical silo name ('' / NULL / 'default' -> 'default'),
+    de-duplicated, so it matches the ``silo_key_cypher`` expression the queries filter on."""
+    if namespaces is None:
+        return None
+    return list(dict.fromkeys(normalize_namespace(namespace) for namespace in namespaces))
 
 
 def _scalar_value_json(value: Any) -> str:
@@ -88,8 +97,8 @@ class TypedAssertionRepairMixin:
         ]
         params: dict[str, Any] = {"limit": int(limit)}
         if namespaces is not None:
-            where.append("a.namespace IN $namespaces")
-            params["namespaces"] = list(namespaces)
+            where.append(f"{silo_key_cypher('a')} IN $namespaces")
+            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion)
@@ -253,8 +262,8 @@ class TypedAssertionRepairMixin:
         where = ["NOT coalesce(a.superseded, false)", "NOT coalesce(a.binding_pending, false)"]
         params: dict[str, Any] = {"limit": int(limit)}
         if namespaces is not None:
-            where.append("a.namespace IN $namespaces")
-            params["namespaces"] = list(namespaces)
+            where.append(f"{silo_key_cypher('a')} IN $namespaces")
+            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion)

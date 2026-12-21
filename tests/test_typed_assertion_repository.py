@@ -706,7 +706,7 @@ def test_pending_advisory_assertions_returns_current_pending_with_reconstruct_fi
     # selects rows needing binding OR projection repair, current only, restricted to the allowlist
     assert "coalesce(a.binding_pending, false) OR coalesce(a.projection_pending, false)" in q
     assert "NOT coalesce(a.superseded, false)" in q                   # current only, never revived
-    assert "a.namespace IN $namespaces" in q and p["namespaces"] == ["ns"]
+    assert f"{silo_key_cypher('a')} IN $namespaces" in q and p["namespaces"] == ["ns"]
     # returns binding_pending + subject_uuid so repair can distinguish advisory from projection-only
     assert "coalesce(a.binding_pending, false) AS binding_pending" in q
     assert "a.subject_uuid AS subject_uuid" in q
@@ -715,6 +715,26 @@ def test_pending_advisory_assertions_returns_current_pending_with_reconstruct_fi
                   "value_json", "stated_span", "episode_uuid", "span_start", "span_end",
                   "claim_ordinal", "perceiver_version"):
         assert f"a.{field} AS {field}" in q or f"a.{field}" in q
+
+
+@pytest.mark.unit
+def test_repair_namespace_allowlist_matches_canonical_default_silo():
+    """A repair allowlist naming the default silo must match every spelling of it (blank, the literal
+    'default', and a NULL namespace), exactly like claim_due_scalar_activations does."""
+    fake = FakeNeo4j(default=[])
+    repo = TypedAssertionRepository(fake)
+
+    repo.pending_advisory_assertions(namespaces=["default", ""], limit=5)
+    pending_q, pending_p = fake.executed[-1]
+    assert f"{silo_key_cypher('a')} IN $namespaces" in pending_q
+    assert "a.namespace IN $namespaces" not in pending_q
+    assert pending_p == {"limit": 5, "namespaces": ["default"]}
+
+    repo.orphaned_assertions(namespaces=["", "default", " tenant-a "], limit=3)
+    orphan_q, orphan_p = fake.executed[-1]
+    assert f"{silo_key_cypher('a')} IN $namespaces" in orphan_q
+    assert "a.namespace IN $namespaces" not in orphan_q
+    assert orphan_p == {"limit": 3, "namespaces": ["default", "tenant-a"]}
 
 
 @pytest.mark.unit
