@@ -358,7 +358,9 @@ def _token_stem(token: str) -> str:
 
 
 def _attribute_positions(attribute: str, quote: str) -> list[int]:
-    """Where the quote names this attribute. Every meaningful word of its name must appear."""
+    """Where the quote names this attribute: one position per meaningful word of its name (the first
+    occurrence of each). Every such word must appear, and each position is returned so a negation or
+    hedge on ANY later word is visible to the caller, not only on the first one."""
     tokens = [t for t in attribute.lower().split("_") if t and t not in _SOURCE_NEUTRAL_TOKENS]
     if not tokens:
         return []
@@ -374,7 +376,7 @@ def _attribute_positions(attribute: str, quote: str) -> list[int]:
         if not found:
             return []
         first_matches.append(min(found))
-    return [min(first_matches)]
+    return first_matches
 
 
 def _status_positions(value: Any, quote: str) -> list[int]:
@@ -442,7 +444,7 @@ def _scalar_source_mismatch(
     if sentence_end is not None and sentence_end.group() == "?":
         return "hedged_value"
 
-    hedged = negated = False
+    hedged = negated = admitted = False
     for position in positions:
         # Read back past the quote's own start: a model can quote "a vegetarian" from
         # "I'm not a vegetarian".
@@ -466,9 +468,15 @@ def _scalar_source_mismatch(
             if value is False:
                 is_negated = not (is_negated or _ended_state(quote))
         if not is_hedged and not is_negated:
-            return None
+            admitted = True
+            continue
         hedged = hedged or is_hedged
         negated = negated or is_negated
+    # A True boolean needs every required token of its attribute unhedged: a negation or hedge on any
+    # of them ("I have cats but no allergy") contradicts it. Other kinds, and False, admit when any
+    # stated occurrence is clean.
+    if admitted and not (value_kind == "boolean" and value is not False and (hedged or negated)):
+        return None
     return "hedged_value" if hedged else "negated_value"
 
 

@@ -156,3 +156,11 @@ def test_a_stated_record_is_kept_even_in_the_past_tense():
     proposal, drops = _parse("duration", "My best time was 25:50.", "25:50", attribute="best_time")
     assert drops == []
     assert proposal is not None and proposal.value == 1550
+
+
+@pytest.mark.unit
+def test_negation_on_a_later_attribute_token_rejects_a_true_value():
+    # "cats" is stated cleanly, but the negation governs "allergy", a later token of cat_allergy.
+    proposal, drops = _parse("boolean", "I have cats but no allergy.", True, attribute="cat_allergy")
+    assert proposal is None
+    assert drops == ["negated_value"]
