@@ -200,14 +200,9 @@ async def test_recall_profiles_are_ranked_bounded_and_fast(
     """Fails if the fan-out drops, reorders, over-caps or overruns its budget at scale."""
 
     adapter = MemoryGraphAdapter(neo4j=store)
-    # Warm the query-plan cache: Neo4j compiles each query shape once per server (~3 s cold);
-    # the budget is for warm serving.
-    try:
-        await run_entity_profile_recall(
-            adapter, subject=self_uuid_for_namespace(_NS), namespace=_NS
-        )
-    except ValueError:
-        pass
+    # Warm the query-plan cache with the timed read path: Neo4j compiles each query shape once
+    # per server (~3 s cold), and the budget is for warm serving.
+    await run_entity_profile_recall(adapter, subject=scale_graph[-1], namespace=_NS)
     started = time.perf_counter()
     profiles = await build_recall_profiles(adapter, _ranked(scale_graph), namespace=_NS)
     elapsed = time.perf_counter() - started
@@ -225,14 +220,9 @@ async def test_recall_profile_reports_truncated_facts_and_is_fast(
     """Fails if the 300-fact entity is not ``truncated`` on facts or reads slowly."""
 
     adapter = MemoryGraphAdapter(neo4j=store)
-    # Warm the query-plan cache: Neo4j compiles each query shape once per server (~3 s cold);
-    # the budget is for warm serving.
-    try:
-        await run_entity_profile_recall(
-            adapter, subject=self_uuid_for_namespace(_NS), namespace=_NS
-        )
-    except ValueError:
-        pass
+    # Warm the query-plan cache with the timed read path: Neo4j compiles each query shape once
+    # per server (~3 s cold), and the budget is for warm serving.
+    await run_entity_profile_recall(adapter, subject=scale_graph[-1], namespace=_NS)
     started = time.perf_counter()
     profile = await run_entity_profile_recall(
         adapter, subject=scale_graph[0], namespace=_NS
