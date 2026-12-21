@@ -544,41 +544,39 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
     batch_res = await session.run([("CREATE (:A)", {"x": 1}), ("CREATE (:B)", {"y": 2})])
     assert batch_res.data() == []
 
-    cleanups: list[tuple[str, str]] = []
+    from menhir.infrastructure.falkor_publish_undo import COMMITTED_CYPHER
 
-    def fake_cleanup(_repo, *, q_uuid, episode_uuid):
-        cleanups.append((q_uuid, episode_uuid))
-        return {"twins_deleted": 1, "pruned_edges": 0}
+    executed: list[str] = []
 
-    monkeypatch.setattr(falkor_mod, "cleanup_unlinked_twin", fake_cleanup)
+    def fake_execute(query, params=None, **_kwargs):
+        executed.append(query)
+        # S1 W4: the fence key is read from the queue node; model the node's stored namespace.
+        return [{"node_key": "tenant-a"}]
+
+    monkeypatch.setattr(repo, "execute", fake_execute)
 
     class PublishFenced(Exception):
         pass
 
-    # S1 W4: the fence key is read from the queue node; model the node's stored namespace.
-    monkeypatch.setattr(repo, "execute", lambda *_a, **_k: [{"node_key": "tenant-a"}])
-
     fence = SimpleNamespace(
-        claim=SimpleNamespace(
-            q_uuid="q-1",
-            namespace_key="tenant-a",
-            reserved_twin_uuid="twin-1",
-        )
+        claim=SimpleNamespace(q_uuid="q-1", namespace_key="tenant-a", reserved_twin_uuid="twin-1")
     )
 
     async def vetoed(_tx, **kwargs):
         raise PublishFenced("epoch_moved")
 
-    with pytest.raises(PublishFenced):
-        await session.execute_write(vetoed, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [], "veto happens before writes and must not trigger cleanup"
-
-    async def mid_publish_crash(_tx, **kwargs):
+    async def failed(_tx, **kwargs):
         raise RuntimeError("injected mid-publish failure")
 
-    with pytest.raises(RuntimeError, match="injected mid-publish failure"):
-        await session.execute_write(mid_publish_crash, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [("q-1", "twin-1")]
+    # #1347: a veto and a failure are both undone by the publish journal, as Neo4j rolls back.
+    for body, error in ((vetoed, PublishFenced), (failed, RuntimeError)):
+        executed.clear()
+        with pytest.raises(error):
+            await session.execute_write(body, publish_fence=fence, fence_episode_uuid="twin-1")
+        assert COMMITTED_CYPHER in executed
+    assert not (tmp_path / "session.rdb.publish-undo").exists() or not any(
+        (tmp_path / "session.rdb.publish-undo").iterdir()
+    )
 
 
 def test_sweep_unlinked_reserved_twins_skips_linked_and_cleans_unlinked(tmp_path, monkeypatch):

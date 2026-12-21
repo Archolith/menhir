@@ -33,6 +33,8 @@ TRANSIENT_FENCE_REASONS = frozenset(
         "erasing_ops",
         "already_linked",
         "source_marked",
+        "rollback_pending",
+        "undo_journal_unwritable",
     }
 )
 
@@ -46,6 +48,8 @@ PERMANENT_FENCE_REASONS = frozenset(
         "key_node_missing",
         "key_mismatch",
         "stage_refused",
+        "rollback_failed",
+        "rollback_unreadable",
     }
 )
 
@@ -59,6 +63,10 @@ REASON_EVIDENCE = {
     "epoch_moved": "publish_fence.py:439 — _failed_check returns it when the fence epoch changed; transient, the erase epoch advanced.",
     "erasing_ops": "publish_fence.py:441 — _failed_check returns it while erasing ops are in flight; transient, the erase finishes.",
     "already_linked": "publish_fence.py:444 — _failed_check returns it when the twin is already linked; transient, finalize_from_link completes it on the next claim.",
+    "rollback_pending": "falkor.py:_run_journaled_publish — a FalkorDBLite publish waits while an earlier failed publish in its namespace is not yet undone; transient, the next attempt finishes that undo first (#1347).",
+    "undo_journal_unwritable": "falkor.py:_journaled_statement — a FalkorDBLite publish statement is not sent because its undo journal could not be written (a full or read-only disk); transient, a later attempt writes it (#1347).",
+    "rollback_failed": "falkor_publish_undo.py:namespace_hold_reason — an earlier FalkorDBLite publish in the namespace failed to undo UNDO_FAILURE_LIMIT times; permanent, parked for an operator, who finds the journal under the database's .publish-undo folder (#1347).",
+    "rollback_unreadable": "falkor_publish_undo.py:namespace_hold_reason — an undo journal for the namespace could not be read and was set aside as *.unreadable; permanent, an operator has to check the graph and remove the file (#1347).",
     "source_marked": "publish_fence.py:942 — execute_copy_fenced raises CopyFenced when a source has an ErasureMarker; transient, the erase finishes.",
     "uuid_not_reserved": "publish_fence.py:447 — _failed_check returns it when the episode uuid is not the claim's reserved twin; permanent, a structural mismatch.",
     "link_target_missing": "publish_fence.py:558 — MenhirPublishFence.after_write raises PublishFenced when the link wrote no twin; permanent, the same structural failure on every retry.",

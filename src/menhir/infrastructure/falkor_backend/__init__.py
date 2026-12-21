@@ -79,6 +79,13 @@ class FalkorBackend(
         return self._store.snapshot_store_identity()
 
     def prepare_runtime(self) -> None:
-        from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
+        from menhir.infrastructure.falkor import cleanup_unlinked_twin, sweep_unlinked_reserved_twins
+        from menhir.infrastructure.falkor_publish_undo import recover_publish_undo_journals
 
+        # A publish interrupted by a crash is undone first; the twin sweep stays as a backstop.
+        recover_publish_undo_journals(
+            self._store.path,
+            self._store.execute,
+            lambda q_uuid, twin_uuid: cleanup_unlinked_twin(self._store, q_uuid=q_uuid, episode_uuid=twin_uuid),
+        )
         sweep_unlinked_reserved_twins(self._store)
