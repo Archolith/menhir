@@ -70,7 +70,15 @@ def _surface(name: str, role: str | None = None) -> str:
 
 
 def _cleanup(store: Any, tag: str) -> None:
-    store.execute("MATCH (n) WHERE n.test_tag = $t DETACH DELETE n", params={"t": tag})
+    # Delete in batches: one DETACH DELETE of ~30,000 seeded nodes was a ~190k-command transaction
+    # that CI's Neo4j could not apply, which left the shared database refusing every transaction.
+    while True:
+        rows = store.execute(
+            "MATCH (n) WHERE n.test_tag = $t WITH n LIMIT 2000 DETACH DELETE n RETURN count(*) AS c",
+            params={"t": tag},
+        )
+        if not rows or int(rows[0].get("c") or 0) == 0:
+            return
 
 
 def _seed_entities(store: Any, tag: str, uuids: list[str]) -> None:
