@@ -37,6 +37,22 @@ def _toy_client() -> TestClient:
     async def boom():
         raise HTTPException(status_code=418, detail="teapot")
 
+    @r.get("/boom-secret")
+    async def boom_secret():
+        raise HTTPException(
+            status_code=418,
+            detail=f"leaked {AWS}",
+            headers={"X-Notice": f"tok {GH}", "X-Keep": "ok"},
+        )
+
+    @r.get("/boom-dict-secret")
+    async def boom_dict_secret():
+        raise HTTPException(status_code=422, detail={"msg": f"bad {GH}", "code": 7})
+
+    @r.get("/key-collision")
+    async def key_collision():
+        return {GH: "first", "[REDACTED:GitHub Token]": "second"}
+
     app = FastAPI()
     app.include_router(r)
     return TestClient(app)
@@ -79,6 +95,51 @@ def test_http_exception_propagates():
     resp = _toy_client().get("/boom")
     assert resp.status_code == 418
     assert resp.json()["detail"] == "teapot"
+
+
+def test_http_exception_scrubs_detail_and_headers():
+    resp = _toy_client().get("/boom-secret")
+    assert resp.status_code == 418
+    assert AWS not in resp.text
+    assert "[REDACTED:" in resp.json()["detail"]
+    assert GH not in resp.headers["x-notice"]
+    assert "[REDACTED:" in resp.headers["x-notice"]
+    assert resp.headers["x-keep"] == "ok"
+
+
+def test_http_exception_scrubs_structured_detail():
+    resp = _toy_client().get("/boom-dict-secret")
+    assert resp.status_code == 422
+    assert GH not in resp.text
+    detail = resp.json()["detail"]
+    assert "[REDACTED:" in detail["msg"]
+    assert detail["code"] == 7
+
+
+def test_http_exception_detector_failure_withholds(monkeypatch):
+    def _raise(*_a, **_k):
+        raise RuntimeError("detector down")
+
+    monkeypatch.setattr("menhir.domain.payload_scrub.redact", _raise)
+    resp = _toy_client().get("/boom-secret")
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Output withheld: the credential scan failed."}
+    assert AWS not in resp.text
+    assert "x-notice" not in resp.headers
+
+
+def test_http_exception_policy_off_keeps_detail(monkeypatch):
+    monkeypatch.setenv("MENHIR_SECRET_POLICY", "off")
+    resp = _toy_client().get("/boom-secret")
+    assert resp.status_code == 418
+    assert AWS in resp.json()["detail"]
+
+
+def test_redacted_key_collision_withholds_response():
+    resp = _toy_client().get("/key-collision")
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Output withheld: the credential scan failed."}
+    assert GH not in resp.text
 
 
 def test_main_router_uses_scrubbing_route():

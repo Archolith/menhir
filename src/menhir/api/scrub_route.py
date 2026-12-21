@@ -10,11 +10,28 @@ import asyncio
 import json
 from typing import Any, Callable, Coroutine
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from menhir.domain.payload_scrub import WITHHELD_MESSAGE, PayloadScrubFailed, scrub_payload
+
+
+def _scrub_http_exception(exc: StarletteHTTPException) -> HTTPException | JSONResponse:
+    """Scrub ``HTTPException`` detail and headers before FastAPI renders the error response."""
+    try:
+        scrubbed_detail = scrub_payload(exc.detail)
+        scrubbed_headers = (
+            scrub_payload(dict(exc.headers)) if exc.headers is not None else None
+        )
+    except PayloadScrubFailed:
+        return JSONResponse(status_code=500, content={"detail": WITHHELD_MESSAGE})
+    return HTTPException(
+        status_code=exc.status_code,
+        detail=scrubbed_detail,
+        headers=scrubbed_headers,
+    )
 
 
 def _scrub_response(response: Response) -> Response:
@@ -54,7 +71,13 @@ class ScrubbingAPIRoute(APIRoute):
         original_handler = super().get_route_handler()
 
         async def scrubbing_handler(request: Request) -> Response:
-            response = await original_handler(request)
+            try:
+                response = await original_handler(request)
+            except StarletteHTTPException as exc:
+                outcome = await asyncio.to_thread(_scrub_http_exception, exc)
+                if isinstance(outcome, Response):
+                    return outcome
+                raise outcome from exc
             return await asyncio.to_thread(_scrub_response, response)
 
         return scrubbing_handler
