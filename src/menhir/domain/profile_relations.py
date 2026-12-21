@@ -233,7 +233,7 @@ def _relation_for(
         kind = "other"
         role = None
         label = f"{_OTHER_LABEL_PREFIX}{raw}"
-        holder_is_self_entity = False
+        holder_is_self_entity = not to_self_side
     else:
         kind = cls.kind
         role = cls.role

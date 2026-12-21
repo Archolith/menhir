@@ -9,7 +9,11 @@ Relation wording (deterministic, placeholder-safe). The profiled entity is
 ``<name>``; the other side is ``<other>`` -- ``other_name``, or ``you`` when
 ``to_self`` is set:
 
-* ``kind`` ``"other"`` (label ``other:...``) -> ``<label> <other>``.
+* ``kind`` ``"other"`` (label ``other:<VERB>``) -> the ``other:`` prefix is
+  dropped, ``_`` becomes a space and the result is lowercased to ``<verb>``;
+  ``holder_is_self_entity`` True -> ``<verb> <other>`` (e.g. ``works on Acme``),
+  False -> ``<other> <verb> <name>`` (e.g. ``you gave as gift Sam``). A label
+  that is empty once the prefix is dropped renders nothing.
 * ``holder_is_self_entity`` True: a family label -> ``family:<role> of <other>``
   (e.g. ``family:brother of you``, ``family:father of Lily``); any other label
   -> ``<label> <other>`` (e.g. ``works_at Acme``, ``manager_of you``).
@@ -45,6 +49,7 @@ MAX_ALSO_NAMES = 3
 _WHITESPACE = re.compile(r"\s+")
 _FAMILY_PREFIX = "family:"
 _OTHER_KIND = "other"
+_OTHER_PREFIX = "other:"
 
 
 def _squash(value: object) -> str:
@@ -59,6 +64,13 @@ def _role_of(label: str) -> str:
     return label
 
 
+def _verb_of(label: str) -> str:
+    """The bare verb of an ``other:<VERB>`` label: prefix dropped, ``_`` -> space, lowercased."""
+    if label.startswith(_OTHER_PREFIX):
+        label = label[len(_OTHER_PREFIX):]
+    return label.replace("_", " ").lower()
+
+
 def _render_relation(relation: Mapping[str, Any], name: str) -> str | None:
     """One relation clause, or ``None`` when it carries no usable label."""
     label = _squash(relation.get("label"))
@@ -68,7 +80,12 @@ def _render_relation(relation: Mapping[str, Any], name: str) -> str | None:
     if relation.get("to_self"):
         other = "you"
     if relation.get("kind") == _OTHER_KIND:
-        return f"{label} {other}"
+        verb = _verb_of(label)
+        if not verb:
+            return None
+        if relation.get("holder_is_self_entity"):
+            return f"{verb} {other}"
+        return f"{other} {verb} {name}"
     family = label.startswith(_FAMILY_PREFIX)
     if relation.get("holder_is_self_entity"):
         if family:

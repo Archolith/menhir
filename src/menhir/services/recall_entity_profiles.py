@@ -4,24 +4,28 @@ For the top few ranked recall results that name a typed entity, build a small
 compact profile of that entity (bounded, single-pass graph reads) and return the
 payload list. Entirely additive and best-effort: HP is opt-in behind
 ``RecallService.entity_profile_recall_enabled``; one total wall-clock budget caps
-the fan-out; a full concurrency semaphore skips an entity rather than waiting; and
-any per-entity failure is skipped rather than raised.
+the fan-out; a full concurrency semaphore makes an entity wait at most
+``PROFILE_RECALL_SLOT_WAIT_S`` for a free slot before it is skipped; and any
+per-entity failure is skipped rather than raised.
 
 No OpenAI call is made here: the only work is bounded graph reads through the
-entity-profile service, so the single ``asyncio.wait_for`` around the fan-out is
-listed in the openai-call-discipline guard as "graph reads, no OpenAI call".
+entity-profile service, so the two ``asyncio.wait_for`` calls (the fan-out budget
+and the bounded wait for a profile slot) are listed in the openai-call-discipline
+guard as "graph reads and a wait for a profile slot, no OpenAI call".
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from menhir.domain.compact_profile import CompactProfile, compact_payload, compact_profile
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.services.entity_profile_service import run_entity_profile_recall
 
 logger = logging.getLogger(__name__)
@@ -32,12 +36,16 @@ PROFILE_RECALL_MAX_ENTITIES = 3
 PROFILE_RECALL_MAX_CONCURRENT = 4
 #: One total wall-clock budget (seconds) for the whole profile fan-out.
 PROFILE_RECALL_BUDGET_S = 1.5
+#: Longest one profile waits for a free slot, inside the total budget.
+PROFILE_RECALL_SLOT_WAIT_S = 0.5
 
 #: Synthetic rows that are never an ordinary typed entity worth a profile.
 _SYNTHETIC_MEMORY_TYPES = frozenset({"OBSERVATION", "SCALAR_STATE", "SCALAR_HISTORY"})
 
 _semaphore: asyncio.Semaphore | None = None
 _semaphore_loop: asyncio.AbstractEventLoop | None = None
+#: Strong references to in-flight profile builds, so a shielded build is never collected.
+_build_tasks: set[asyncio.Task[None]] = set()
 
 
 def _get_semaphore() -> asyncio.Semaphore:
@@ -108,7 +116,11 @@ def _is_profile_candidate(result: object, meta: Mapping[str, object]) -> str | N
 def _candidates(
     results: Iterable[object], *, namespace: str | None,
 ) -> list[_Candidate]:
-    """The ranked-order profile candidates: first ``PROFILE_RECALL_MAX_ENTITIES``, deduped."""
+    """The ranked-order profile candidates: first ``PROFILE_RECALL_MAX_ENTITIES``, deduped.
+
+    The self entity of a candidate's resolved namespace (anchored or inferred) is never a
+    candidate, so it never takes one of the ``PROFILE_RECALL_MAX_ENTITIES`` slots.
+    """
     found: list[_Candidate] = []
     seen: set[str] = set()
     for result in results:
@@ -119,6 +131,8 @@ def _candidates(
         resolved = namespace or _entity_namespace(meta)
         if not resolved:
             continue
+        if uuid in (self_uuid_for_namespace(resolved), inferred_self_uuid_for_namespace(resolved)):
+            continue
         seen.add(uuid)
         found.append(_Candidate(
             result=result, uuid=uuid, subject=uuid, namespace=resolved, ordinal=len(found),
@@ -126,6 +140,32 @@ def _candidates(
         if len(found) >= PROFILE_RECALL_MAX_ENTITIES:
             break
     return found
+
+
+async def _run_in_slot(
+    sem: asyncio.Semaphore, build_fn: Callable[[], Coroutine[Any, Any, None]], *, uuid: str,
+) -> None:
+    """Run ``build_fn`` holding one permit, or skip it when no slot frees up in time.
+
+    The build runs in its own task and is awaited through ``shield``: the graph read runs in
+    a thread, which keeps running when its awaiter is cancelled, so the permit is released
+    when the BUILD ends, not when the recall stops waiting for it. ``build_fn`` handles its
+    own errors.
+    """
+    try:
+        await asyncio.wait_for(sem.acquire(), PROFILE_RECALL_SLOT_WAIT_S)
+    except TimeoutError:
+        logger.debug("entity profile recall: semaphore saturated; skipping uuid=%s", uuid)
+        return
+    build = asyncio.create_task(build_fn())
+    _build_tasks.add(build)
+
+    def _done(task: asyncio.Task[None]) -> None:
+        _build_tasks.discard(task)
+        sem.release()
+
+    build.add_done_callback(_done)
+    await asyncio.shield(build)
 
 
 async def build_recall_profiles(
@@ -143,9 +183,10 @@ async def build_recall_profiles(
     and, when the recall is global, the entity's own ``namespace``). At most
     ``PROFILE_RECALL_MAX_ENTITIES`` distinct typed entities are profiled; the whole
     fan-out shares one ``budget_s`` wall-clock deadline and a process-wide semaphore
-    that is never waited on. A ValueError, a missing/erased entity, a full semaphore or
-    any other per-entity failure skips that entity and never raises; output order is the
-    ranked order of the candidates that produced a profile.
+    that an entity waits on for at most ``PROFILE_RECALL_SLOT_WAIT_S`` before it is
+    skipped. A ValueError, a missing/erased entity, a saturated semaphore or any other
+    per-entity failure skips that entity and never raises; output order is the ranked
+    order of the candidates that produced a profile.
     """
     candidates = _candidates(results, namespace=namespace)
     if not candidates:
@@ -153,13 +194,7 @@ async def build_recall_profiles(
     sem = _get_semaphore()
     finished: list[tuple[int, CompactProfile]] = []
 
-    async def _guarded(candidate: _Candidate) -> None:
-        # Check and take in one synchronous step: on an unlocked semaphore ``acquire``
-        # returns without yielding, so a saturated one skips instead of queueing.
-        if sem.locked():
-            logger.debug("entity profile recall: semaphore saturated; skipping uuid=%s", candidate.uuid)
-            return
-        await sem.acquire()
+    async def _build(candidate: _Candidate) -> None:
         try:
             profile = await run_entity_profile_recall(
                 adapter, subject=candidate.subject,
@@ -169,10 +204,11 @@ async def build_recall_profiles(
         except Exception:  # noqa: BLE001 - one entity never breaks recall
             logger.debug(
                 "entity profile recall: skipped uuid=%s", candidate.uuid, exc_info=True)
-        finally:
-            sem.release()
 
-    tasks = [asyncio.ensure_future(_guarded(candidate)) for candidate in candidates]
+    tasks = [
+        asyncio.ensure_future(_run_in_slot(sem, partial(_build, candidate), uuid=candidate.uuid))
+        for candidate in candidates
+    ]
     try:
         # One total wall-clock budget; ``finished`` collects each profile as its task completes,
         # so profiles that already landed survive the deadline.
@@ -200,6 +236,7 @@ __all__ = [
     "PROFILE_RECALL_BUDGET_S",
     "PROFILE_RECALL_MAX_CONCURRENT",
     "PROFILE_RECALL_MAX_ENTITIES",
+    "PROFILE_RECALL_SLOT_WAIT_S",
     "build_recall_profiles",
     "compact_payloads",
 ]

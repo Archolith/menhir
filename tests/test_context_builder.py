@@ -963,7 +963,7 @@ async def test_context_no_profiles_is_byte_identical() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_context_renders_profiles_after_authority_before_ranked_memories() -> None:
+async def test_context_renders_profiles_after_authority_and_ranked_memories() -> None:
     base = _recall_result([_mem("old", "I owned 20", "old observation", 0.9)])
     result = replace(
         base,
@@ -985,8 +985,8 @@ async def test_context_renders_profiles_after_authority_before_ranked_memories()
 
     assert (
         context.context.index("[Scalar authority:")
-        < context.context.index("[Profile] Sam")
         < context.context.index("[Memory 1]")
+        < context.context.index("[Profile] Sam")
     )
     assert "family:" not in context.context
 
@@ -1011,10 +1011,11 @@ async def test_context_profile_line_content_uses_the_renderer() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_context_profile_line_dropped_when_budget_exhausted() -> None:
-    """A profile line that cannot fit is dropped (and truncation flagged), never forcing
-    the ranked memory out of the budget by itself."""
+    """A profile that does not fit changes nothing else: the packed lines, the
+    ``truncated`` flag and the memory count are those of the profile-off context."""
     filler = _mem("filler", "Filler", "x" * 400, 0.95)
-    result = _with_profiles(_recall_result([filler]), [_profile()])
+    base = _recall_result([filler])
+    result = _with_profiles(base, [_profile()])
 
     # Very tight budget: the ranked memory cannot even fit, so nothing is packed and the
     # abstention message's flags survive; the profile line must not appear.
@@ -1022,17 +1023,50 @@ async def test_context_profile_line_dropped_when_budget_exhausted() -> None:
     assert "[Profile]" not in tight.context
     assert tight.token_estimate <= 1
 
-    # A budget just large enough for the profile line but not the long memory: the profile is
-    # packed (it comes first) while the memory is dropped.
-    with_profiles = await _build_service(result).build_context("q", max_tokens=80)
-    without_profiles = await _build_service(_recall_result([filler])).build_context("q", max_tokens=80)
-    assert with_profiles.token_estimate <= 80
-    # The profile line is only present if it fit; when present the long memory still must not
-    # have displaced it (memory line would be far larger than the profile line).
-    if "[Profile]" in with_profiles.context:
-        assert with_profiles.context.index("[Profile]") < with_profiles.context.index("[Memory")
-    # With profiles consuming budget, no more memories can fit than without them.
-    assert with_profiles.memory_count <= without_profiles.memory_count
+    # A budget that the memory fills: the profile is dropped without touching the context,
+    # the memory count or the truncated flag. 67 tokens is exactly the profile-off context
+    # (the memory line plus its source-time line), so no leftover budget remains for the
+    # profile line.
+    with_profiles = await _build_service(result).build_context("q", max_tokens=67)
+    without_profiles = await _build_service(base).build_context("q", max_tokens=67)
+    assert "[Profile]" not in with_profiles.context
+    assert with_profiles.context == without_profiles.context
+    assert with_profiles.memory_count == without_profiles.memory_count
+    assert with_profiles.truncated == without_profiles.truncated
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profiles_use_only_leftover_budget() -> None:
+    """With source memories filling the budget, profiles change nothing; with room left,
+    the profile-off context is a prefix of the profile-on context."""
+    from menhir.domain.recall import SourceMemory
+
+    source = SourceMemory("ep-1", "s" * 200, "2026-07-01", 0.9, None, rank=1)
+    base = replace(
+        _recall_result([_mem("m", "note", "content", 0.9)]),
+        source_memories=(source,),
+    )
+    result = _with_profiles(base, [_profile()])
+
+    # A budget the memory and the source block fill: the profile is dropped and nothing else
+    # changes. 135 tokens is the smallest budget that still packs the whole profile-off
+    # context (memory line, source-time line and the source block), so no leftover budget
+    # remains for the profile line.
+    full_on = await _build_service(result).build_context("q", max_tokens=135)
+    full_off = await _build_service(base).build_context("q", max_tokens=135)
+    assert "[Profile]" not in full_on.context
+    assert full_on.context == full_off.context
+    assert full_on.memory_count == full_off.memory_count
+    assert full_on.truncated == full_off.truncated
+
+    # With room to spare the profile is appended after everything else.
+    room_on = await _build_service(result).build_context("q", max_tokens=2000)
+    room_off = await _build_service(base).build_context("q", max_tokens=2000)
+    assert room_on.context.startswith(room_off.context)
+    assert room_on.context[len(room_off.context):].lstrip().startswith("[Profile] Sam")
+    assert room_on.memory_count == room_off.memory_count
+    assert room_on.truncated == room_off.truncated
 
 
 @pytest.mark.unit

@@ -16,6 +16,7 @@ import pytest
 
 from menhir.domain.compact_profile import CompactProfile, compact_profile
 from menhir.domain.entity_profile import EntityProfile, NameCount
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.services import recall_entity_profiles as rep
 from menhir.services.recall_entity_profiles import (
     PROFILE_RECALL_BUDGET_S,
@@ -206,6 +207,7 @@ async def test_slow_profile_ends_within_budget_keeping_finished_ones(monkeypatch
 
 @pytest.mark.asyncio
 async def test_locked_semaphore_skips_without_waiting(monkeypatch) -> None:
+    """Every permit held elsewhere -> the candidate waits out the slot wait, then skips."""
     calls: list[str] = []
 
     async def fake(adapter, *, subject, namespace, now=None):
@@ -213,8 +215,9 @@ async def test_locked_semaphore_skips_without_waiting(monkeypatch) -> None:
         return _profile(subject)
 
     _patch_run(monkeypatch, fake)
+    monkeypatch.setattr(rep, "PROFILE_RECALL_SLOT_WAIT_S", 0.05)
     sem = rep._get_semaphore()
-    # Saturate every permit: the next call sees a locked semaphore and skips.
+    # Saturate every permit: the next call waits PROFILE_RECALL_SLOT_WAIT_S, then skips.
     for _ in range(PROFILE_RECALL_MAX_CONCURRENT):
         await sem.acquire()
     try:
@@ -231,7 +234,7 @@ async def test_locked_semaphore_skips_without_waiting(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_all_permits_held_skips_every_entity_within_50ms(monkeypatch) -> None:
-    """4 permits held elsewhere -> every candidate is skipped, and nothing waits."""
+    """4 permits held elsewhere -> every candidate waits out the slot wait, then skips."""
     calls: list[str] = []
 
     async def fake(adapter, *, subject, namespace, now=None):
@@ -239,6 +242,7 @@ async def test_all_permits_held_skips_every_entity_within_50ms(monkeypatch) -> N
         return _profile(subject)
 
     _patch_run(monkeypatch, fake)
+    monkeypatch.setattr(rep, "PROFILE_RECALL_SLOT_WAIT_S", 0.05)
     sem = rep._get_semaphore()
     for _ in range(PROFILE_RECALL_MAX_CONCURRENT):
         await sem.acquire()
@@ -255,17 +259,17 @@ async def test_all_permits_held_skips_every_entity_within_50ms(monkeypatch) -> N
 
     assert profiles == []
     assert calls == []
-    assert elapsed < 0.05
+    assert elapsed < 0.05 + 0.4  # the slot wait plus small slack
 
 
 @pytest.mark.asyncio
-async def test_one_permit_free_builds_exactly_one_profile(monkeypatch) -> None:
-    """3 of 4 permits held -> exactly one candidate is built, the rest are skipped."""
+async def test_one_permit_free_builds_every_candidate_in_turn(monkeypatch) -> None:
+    """3 of 4 permits held -> the one free permit is handed on, so all 3 are built."""
     calls: list[str] = []
 
     async def fake(adapter, *, subject, namespace, now=None):
         calls.append(subject)
-        await asyncio.sleep(0.05)  # hold the permit so the other tasks see it taken
+        await asyncio.sleep(0.01)  # hold the permit briefly so the others queue on it
         return _profile(subject)
 
     _patch_run(monkeypatch, fake)
@@ -280,8 +284,138 @@ async def test_one_permit_free_builds_exactly_one_profile(monkeypatch) -> None:
         for _ in range(PROFILE_RECALL_MAX_CONCURRENT - 1):
             sem.release()
 
-    assert len(profiles) == 1
-    assert len(calls) == 1
+    assert sorted(calls) == ["e0", "e1", "e2"]
+    assert [p.uuid for p in profiles] == ["e0", "e1", "e2"]
+
+
+@pytest.mark.asyncio
+async def test_permit_freed_during_the_wait_builds_the_profile(monkeypatch) -> None:
+    """A permit released while a candidate waits is taken: the profile is built, not skipped."""
+    calls: list[str] = []
+
+    async def fake(adapter, *, subject, namespace, now=None):
+        calls.append(subject)
+        return _profile(subject)
+
+    _patch_run(monkeypatch, fake)
+    monkeypatch.setattr(rep, "PROFILE_RECALL_SLOT_WAIT_S", 0.5)
+    sem = rep._get_semaphore()
+    for _ in range(PROFILE_RECALL_MAX_CONCURRENT):
+        await sem.acquire()
+
+    async def _release_soon() -> None:
+        await asyncio.sleep(0.05)
+        sem.release()
+
+    releaser = asyncio.ensure_future(_release_soon())
+    try:
+        profiles = await build_recall_profiles(object(), [_result("e0")], namespace="ns")
+    finally:
+        await releaser
+        for _ in range(PROFILE_RECALL_MAX_CONCURRENT - 1):
+            sem.release()
+
+    assert calls == ["e0"]
+    assert [p.uuid for p in profiles] == ["e0"]
+
+
+@pytest.mark.asyncio
+async def test_self_rows_ranked_first_do_not_use_a_slot(monkeypatch) -> None:
+    """The canonical and inferred self rows are never candidates, so the 3 others are built."""
+    calls: list[str] = []
+
+    async def fake(adapter, *, subject, namespace, now=None):
+        calls.append(subject)
+        return _profile(subject)
+
+    _patch_run(monkeypatch, fake)
+    results = [
+        _result(self_uuid_for_namespace("ns")),
+        _result(inferred_self_uuid_for_namespace("ns")),
+        _result("e0"),
+        _result("e1"),
+        _result("e2"),
+    ]
+
+    profiles = await build_recall_profiles(object(), results, namespace="ns")
+
+    assert calls == ["e0", "e1", "e2"]
+    assert [p.uuid for p in profiles] == ["e0", "e1", "e2"]
+
+
+@pytest.mark.asyncio
+async def test_self_rows_ranked_first_do_not_use_a_slot_in_global_recall(monkeypatch) -> None:
+    """With ``namespace=None`` the row's own namespace in metadata decides self identity."""
+    calls: list[str] = []
+
+    async def fake(adapter, *, subject, namespace, now=None):
+        calls.append(subject)
+        return _profile(subject)
+
+    _patch_run(monkeypatch, fake)
+    results = [
+        _result(self_uuid_for_namespace("alpha"), namespace="alpha"),
+        _result(inferred_self_uuid_for_namespace("alpha"), namespace="alpha"),
+        _result("e0", namespace="alpha"),
+        _result("e1", namespace="alpha"),
+        _result("e2", namespace="alpha"),
+    ]
+
+    profiles = await build_recall_profiles(object(), results, namespace=None)
+
+    assert calls == ["e0", "e1", "e2"]
+    assert [p.uuid for p in profiles] == ["e0", "e1", "e2"]
+
+
+@pytest.mark.asyncio
+async def test_deadline_during_a_build_keeps_the_permit_until_the_build_ends(monkeypatch) -> None:
+    """The budget returns ``[]`` while the build runs; its permit is released when it ends."""
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fake(adapter, *, subject, namespace, now=None):
+        started.set()
+        await release.wait()
+        return _profile(subject)
+
+    _patch_run(monkeypatch, fake)
+    sem = rep._get_semaphore()
+    assert sem._value == PROFILE_RECALL_MAX_CONCURRENT
+
+    profiles = await build_recall_profiles(object(), [_result("e0")], namespace="ns", budget_s=0.05)
+
+    assert profiles == []
+    assert started.is_set()
+    # The build is still running, so its permit is still held.
+    assert sem._value == PROFILE_RECALL_MAX_CONCURRENT - 1
+
+    release.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert sem._value == PROFILE_RECALL_MAX_CONCURRENT
+
+
+@pytest.mark.asyncio
+async def test_a_build_that_raises_releases_its_permit_exactly_once(monkeypatch) -> None:
+    """A failing build releases one permit, not two, and the semaphore is back at max."""
+    calls: list[str] = []
+
+    async def fake(adapter, *, subject, namespace, now=None):
+        calls.append(subject)
+        raise RuntimeError("graph exploded")
+
+    _patch_run(monkeypatch, fake)
+    sem = rep._get_semaphore()
+
+    assert await build_recall_profiles(object(), [_result("e0")], namespace="ns") == []
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert calls == ["e0"]
+    assert sem._value == PROFILE_RECALL_MAX_CONCURRENT
+
+
 # --- namespace resolution ----------------------------------------------------
 
 

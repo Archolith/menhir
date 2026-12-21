@@ -179,7 +179,8 @@ def test_works_on_person_project_is_other_label() -> None:
     assert rel.kind == "other"
     assert rel.role is None
     assert rel.label == "other:WORKS_ON"
-    assert rel.holder_is_self_entity is False
+    # Self is the source of the unclassified edge, so self is the holder.
+    assert rel.holder_is_self_entity is True
 
 
 # --------------------------------------------------------------- past facts
@@ -262,7 +263,8 @@ def test_text_fallback_third_person_mention_stays_other_visited() -> None:
     rel = _build([fact], other_kinds={OTHER: "person"})[0]
     assert rel.kind == "other"
     assert rel.label == "other:VISITED"
-    assert rel.holder_is_self_entity is False
+    # Self is the source of the unclassified edge, so self is the holder.
+    assert rel.holder_is_self_entity is True
 
 
 def test_text_fallback_first_person_mention_classifies_when_profiled_is_non_self() -> None:
@@ -578,3 +580,26 @@ def test_build_relations_combines_facts_and_mentions() -> None:
         mention_roles=["sister"], anchored_self_uuid=SELF,
     )
     assert all(rel.to_self for rel in rels if rel.source == "mention")
+
+
+def test_gave_as_gift_relation_is_other_kind_from_both_endpoints() -> None:
+    # ``user -GAVE_AS_GIFT-> sister``: GAVE_AS_GIFT is unclassified, so the relation is
+    # kind "other". From the sister's side the other endpoint is the self uuid, so
+    # to_self is True and the sister does not hold the role; from the user's side the
+    # user holds it and the other endpoint is named "sister".
+    fact = _fact(
+        "GAVE_AS_GIFT", source_uuid=SELF, target_uuid=OTHER,
+        source_name="the user", target_name="sister",
+    )
+    sister_rel = build_fact_relations(
+        entity_uuid=OTHER, entity_kind="person", facts=[fact], past_facts=[],
+        other_kinds={SELF: "person"}, self_uuids=frozenset({SELF}),
+    )[0]
+    assert sister_rel.kind == "other"
+    assert sister_rel.holder_is_self_entity is False
+    assert sister_rel.to_self is True
+
+    user_rel = _build([fact])[0]
+    assert user_rel.kind == "other"
+    assert user_rel.holder_is_self_entity is True
+    assert user_rel.other_name == "sister"

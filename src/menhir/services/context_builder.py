@@ -530,14 +530,6 @@ class ContextBuilderService:
             if not budget.offer(_one_block("\n".join(authority_lines))):
                 break
 
-        # Entity profiles (MENHIR_ENTITY_PROFILE_RECALL): one line per profile, packed AFTER the
-        # authority layer and BEFORE the ranked memories. Additive and untouched by the flag-off /
-        # no-profile path: when no profiles are present this loop adds no lines and the context is
-        # byte-identical to today.
-        for profile in recall_result.entity_profiles or ():
-            if not budget.offer(_one_block(render_profile_line(profile))):
-                break
-
         # Preserve the replay-tested hint ordering while budgeting its separator.
         hint_line = _one_block(f"Query note: {recall_result.query_hint}") if recall_result.query_hint else None
         hint_only = not budget.lines
@@ -671,6 +663,17 @@ class ContextBuilderService:
                 note = "Memory search was unavailable; these results may be incomplete."
             if note:
                 budget.offer(_one_block(f"Memory note: {note}"))
+
+        # Entity profiles are supplementary: they come after the memories, the source
+        # block, the hint and the memory/search note, and use only leftover budget, so a
+        # profile can never displace source text. A profile that does not fit changes
+        # nothing else -- not the packed lines, not the `truncated` flag -- and the next
+        # profile is still tried.
+        if memory_ids:
+            for profile in recall_result.entity_profiles or ():
+                was_truncated = budget.truncated
+                if not budget.offer(_one_block(render_profile_line(profile))):
+                    budget.truncated = was_truncated
 
         context = budget.text()
         return ContextResult(

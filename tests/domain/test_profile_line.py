@@ -86,7 +86,7 @@ def test_other_kind_is_label_and_other() -> None:
         _relation("other:WORKS_ON", to_self=False, holder_is_self_entity=False,
                   other="Acme", kind="other"),
     ]))
-    assert "other:WORKS_ON Acme" in line
+    assert "Acme works on Sam" in line
 
 
 def test_other_kind_to_self_uses_you_as_other() -> None:
@@ -94,7 +94,39 @@ def test_other_kind_to_self_uses_you_as_other() -> None:
         _relation("other:WORKS_ON", to_self=True, holder_is_self_entity=False,
                   other="Acme", kind="other"),
     ]))
-    assert "other:WORKS_ON you" in line
+    assert "you works on Sam" in line
+
+
+def test_other_kind_holder_false_to_self_is_you_verb_name() -> None:
+    line = render_profile_line(_profile(
+        name="sister",
+        relations=[
+            _relation("other:GAVE_AS_GIFT", to_self=True, holder_is_self_entity=False,
+                      other="Acme", kind="other"),
+        ],
+    ))
+    assert "you gave as gift sister" in line
+    assert "other:" not in line
+    assert "gave as gift you" not in line
+
+
+def test_other_kind_holder_self_is_verb_and_other() -> None:
+    line = render_profile_line(_profile(relations=[
+        _relation("other:WORKS_ON", to_self=False, holder_is_self_entity=True,
+                  other="Acme", kind="other"),
+    ]))
+    assert "works on Acme" in line
+
+
+def test_other_kind_holder_false_is_other_verb_name() -> None:
+    line = render_profile_line(_profile(
+        name="suburbs",
+        relations=[
+            _relation("other:MOVED_BACK_TO", to_self=False, holder_is_self_entity=False,
+                      other="Rachel", kind="other"),
+        ],
+    ))
+    assert "Rachel moved back to suburbs" in line
 
 
 def test_family_holder_self_to_self_is_of_you() -> None:

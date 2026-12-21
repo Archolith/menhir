@@ -72,7 +72,7 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     INFRA + "circuit_breaker.py": (
         1, "bounded wait on another call's half-open probe event (#640); no call of its own"),
     "services/recall_entity_profiles.py": (
-        1, "graph reads, no OpenAI call"),
+        2, "graph reads and a wait for a profile slot, no OpenAI call"),
     INFRA + "falkor_publish.py": (
         1, "bound on the settle barrier read after an interrupted Falkor publish (#1483); no OpenAI call"),
 }
