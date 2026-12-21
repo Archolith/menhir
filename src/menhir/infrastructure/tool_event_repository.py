@@ -122,8 +122,8 @@ class ToolEventRepository:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> int:
-        return self._backend.mark_structure_files_dirty(
+    ) -> tuple[int, str | None]:
+        return self._backend.mark_structure_files_dirty_detail(
             paths, project, op, after_hash, mtime, source_client
         )
 
@@ -135,9 +135,9 @@ class ToolEventRepository:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> tuple[bool, int]:
+    ) -> tuple[bool, int, str | None]:
         """Path-only fallback for a `project` the graph has no entities for (#964)."""
-        return self._backend.mark_structure_files_dirty_unknown_project(
+        return self._backend.mark_structure_files_dirty_unknown_project_detail(
             paths, project, op, after_hash, mtime, source_client
         )
 
@@ -153,17 +153,20 @@ class ToolEventRepository:
         source_client: str | None = None,
     ) -> dict[str, Any]:
         """Mark the affected file `:Entity` node(s) dirty. Returns
-        `{accepted, matched, marked_dirty, paths, project_fallback_used}`. `matched` = how many
-        existing file nodes were found; a file not in the structure graph yet -> accepted, matched
-        0 (no error). NO content is stored -- only the optional `after_hash`/`mtime` provenance.
+        `{accepted, matched, marked_dirty, paths, project_fallback_used, matched_project}`.
+        `matched` = how many existing file nodes were found; a file not in the structure graph
+        yet -> accepted, matched 0 (no error). NO content is stored -- only the optional
+        `after_hash`/`mtime` provenance.
 
         With `project` given the match is scoped to that structure_project. An event naming an
         indexed project never marks another project's files. If the scoped match finds nothing and
         the project is UNKNOWN to the graph, a path-only fallback marks the files only when every
         match belongs to ONE project (worktree / renamed-directory aliases keep working).
         Residual: an unknown project whose path exists in exactly one indexed project still marks
-        that file. `project_fallback_used` is True whenever that fallback was eligible, even if it
-        matched nothing. With `project=None` the match is path-only across projects."""
+        that file; `project_fallback_used` is True whenever that fallback was eligible (even if it
+        matched nothing), and `matched_project` names the target project when a file was marked.
+        With `project=None` the match is path-only and marks files only when every match belongs
+        to ONE project (ambiguous multi-project paths mark nothing)."""
         text = (path or "").strip()
         if not text:
             raise ValueError("record_file_event requires a non-empty path")
@@ -171,10 +174,12 @@ class ToolEventRepository:
         if op not in FILE_OPERATIONS:
             raise ValueError(f"operation must be one of {FILE_OPERATIONS}, got {operation!r}")
         paths = affected_paths(text, old_path, op)
-        matched = self._match_and_mark_dirty(paths, project, op, after_hash, mtime, source_client)
+        matched, matched_project = self._match_and_mark_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
         fallback_used = False
         if matched == 0 and project is not None:
-            known, matched = self._mark_dirty_for_unknown_project(
+            known, matched, matched_project = self._mark_dirty_for_unknown_project(
                 paths, project, op, after_hash, mtime, source_client
             )
             fallback_used = not known
@@ -184,6 +189,7 @@ class ToolEventRepository:
             "marked_dirty": matched > 0,
             "paths": paths,
             "project_fallback_used": fallback_used,
+            "matched_project": matched_project if matched > 0 else None,
         }
 
     def clear_file_dirty(self, *, path: str, old_path: str | None = None,

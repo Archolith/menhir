@@ -33,7 +33,7 @@ async def record_tool_event(request: Request, body: ToolEventRequest) -> ToolEve
     if adapter is None or not hasattr(adapter, "record_file_event"):
         raise HTTPException(status_code=503, detail="tool-event capture unavailable")
     # Derive only the structural scope from project_root. Artifact repository identity is separate.
-    project = body.project
+    project = (body.project or "").strip() or None
     if project is None and body.project_root:
         import os as _os
         project = _os.path.basename(body.project_root.rstrip("/\\")) or None
@@ -84,6 +84,8 @@ async def record_tool_event(request: Request, body: ToolEventRequest) -> ToolEve
     return ToolEventResponse(
         accepted=True, event_type=body.event_type, operation=body.operation,
         matched=int(result.get("matched", 0)), marked_dirty=bool(result.get("marked_dirty", False)),
+        project_fallback_used=bool(result.get("project_fallback_used", False)),
+        matched_project=result.get("matched_project"),
         artifact_reconciliation=reconciliation,
     )
 

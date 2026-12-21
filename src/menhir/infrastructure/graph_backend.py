@@ -355,6 +355,20 @@ class GraphBackend(ABC):
     ) -> int:
         raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
 
+    def mark_structure_files_dirty_detail(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[int, str | None]:
+        matched = self.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return matched, (project if matched > 0 else None)
+
     def mark_structure_files_dirty_unknown_project(
         self,
         paths: list[str],
@@ -367,6 +381,20 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(
             self.name, "structural.mark_structure_files_dirty_unknown_project"
         )
+
+    def mark_structure_files_dirty_unknown_project_detail(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int, str | None]:
+        known, matched = self.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return known, matched, None
 
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None

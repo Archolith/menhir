@@ -378,7 +378,7 @@
       "src/menhir/infrastructure/falkor_backend/memory_reads.py": 3,
       "src/menhir/infrastructure/falkor_backend/misc.py": 3,
       "src/menhir/infrastructure/falkor_backend/publication_and_counting.py": 3,
-      "src/menhir/infrastructure/falkor_backend/queries.py": 9,
+      "src/menhir/infrastructure/falkor_backend/queries.py": 7,
       "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": 8,
       "src/menhir/infrastructure/falkor_backend/schema_namespaces.py": 1,
       "src/menhir/infrastructure/falkor_backend/structure_writes.py": 2,
