@@ -101,11 +101,27 @@ class ProjectionMixin:
         mtime: str | None,
         source_client: str | None,
     ) -> int:
-        rows = self._store.execute(
+        if project is None:
+            query = """
+            MATCH (f:Entity {structure_role: 'file'})
+            WHERE f.structure_path IN $paths
+            WITH collect(f) AS files,
+                 count(DISTINCT coalesce(f.structure_project, '')) AS nproj
+            FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
+                SET f.structure_dirty = true,
+                    f.dirty_at = datetime(),
+                    f.last_event_op = $op,
+                    f.last_event_after_hash = $after_hash,
+                    f.last_event_mtime = $mtime,
+                    f.last_event_source_client = $source_client
+            )
+            RETURN CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched
             """
+        else:
+            query = """
             UNWIND $paths AS p
             MATCH (f:Entity {structure_role: 'file', structure_path: p})
-            WHERE $project IS NULL OR f.structure_project = $project
+            WHERE f.structure_project = $project
             SET f.structure_dirty = true,
                 f.dirty_at = datetime(),
                 f.last_event_op = $op,
@@ -113,7 +129,9 @@ class ProjectionMixin:
                 f.last_event_mtime = $mtime,
                 f.last_event_source_client = $source_client
             RETURN count(f) AS matched
-            """,
+            """
+        rows = self._store.execute(
+            query,
             params={
                 "paths": paths,
                 "project": project,

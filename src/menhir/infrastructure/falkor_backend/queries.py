@@ -154,6 +154,21 @@ def mark_structure_files_dirty_falkor(
     """Flag the structural file entities for ``paths`` as dirty after a filesystem event."""
     if not paths:
         return 0
+    if project is None:
+        check = repo.execute(
+            """
+            MATCH (f:Entity {structure_role: 'file'})
+            WHERE f.structure_path IN $paths
+            RETURN collect(DISTINCT coalesce(f.structure_project, '')) AS projects, count(f) AS cnt
+            """,
+            params={"paths": list(paths)},
+        )
+        if not check:
+            return 0
+        projects = list(check[0].get("projects") or [])
+        cnt = int(check[0].get("cnt") or 0)
+        if len(projects) != 1 or cnt == 0:
+            return 0
     rows = repo.execute(
         """
         UNWIND $paths AS p

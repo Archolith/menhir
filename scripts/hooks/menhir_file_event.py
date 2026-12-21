@@ -182,6 +182,36 @@ def normalize_event(hook_input: dict) -> dict | None:
     }
 
 
+def _hook_log_path() -> str:
+    path = (os.environ.get("MENHIR_TURN_HOOK_LOG") or "").strip()
+    if path:
+        return path
+    return os.path.join(os.path.expanduser("~"), ".claude", "menhir-turn-hook.log")
+
+
+def log_missed_mark(payload: dict, response: dict) -> None:
+    """Record an accepted-but-unmarked tool event to the local hook log (fail-open, no content)."""
+    path = _hook_log_path()
+    project = payload.get("project")
+    if not project and payload.get("project_root"):
+        project = os.path.basename(str(payload["project_root"]).rstrip("/\\")) or None
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "event": "tool_event_missed_mark",
+                "source_client": payload.get("source_client"),
+                "operation": payload.get("operation"),
+                "path": payload.get("path") or "",
+                "project": project,
+                "matched": int(response.get("matched") or 0),
+                "marked_dirty": bool(response.get("marked_dirty", False)),
+                "project_fallback_used": bool(response.get("project_fallback_used", False)),
+            }) + "\n")
+    except Exception:
+        pass  # a failing logger must never block the host agent
+
+
 def post_event(payload: dict, *, url: str | None = None, timeout: float = 3.0) -> bool:
     import urllib.request
     url = url or _resolve_url()
@@ -192,7 +222,19 @@ def post_event(payload: dict, *, url: str | None = None, timeout: float = 3.0) -
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        urllib.request.urlopen(req, timeout=timeout).read()
+        raw = urllib.request.urlopen(req, timeout=timeout).read()
+        try:
+            resp = json.loads(raw.decode("utf-8")) if raw else None
+        except Exception:
+            resp = None
+        if (
+            isinstance(resp, dict)
+            and resp.get("accepted") is True
+            and not resp.get("marked_dirty")
+            and int(resp.get("matched") or 0) == 0
+            and not resp.get("ignored_reason")
+        ):
+            log_missed_mark(payload, resp)
         return True
     except Exception as exc:  # menhir down / 4xx-5xx / timeout -- never block the coding tool
         log_failure({"source_client": payload.get("source_client"),

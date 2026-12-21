@@ -697,3 +697,171 @@ def test_online_rename_across_projects_marks_nothing(test_neo4j_repo):
         path="src/new.py", old_path="src/old.py", operation="rename", project="alias")
     assert out["matched"] == 0 and out["project_fallback_used"] is True
     assert _dirty_set(test_neo4j_repo) == set()
+
+
+# ----------------------------------------------------------------------------- #1490 / #1491
+
+
+@pytest.mark.unit
+def test_endpoint_exposes_project_fallback_used():
+    c = _client(record_file_event=lambda **k: {
+        "accepted": True,
+        "matched": 1,
+        "marked_dirty": True,
+        "paths": [k["path"]],
+        "project_fallback_used": True,
+    })
+    r = c.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/distinct.py",
+        "project": "unknown-alias",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["marked_dirty"] is True
+    assert body["project_fallback_used"] is True
+
+    c_direct = _client(record_file_event=lambda **k: {
+        "accepted": True,
+        "matched": 1,
+        "marked_dirty": True,
+        "paths": [k["path"]],
+        "project_fallback_used": False,
+    })
+    r_direct = c_direct.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/foo.py",
+        "project": "menhir",
+    })
+    assert r_direct.status_code == 200
+    assert r_direct.json()["project_fallback_used"] is False
+
+
+@pytest.mark.unit
+def test_endpoint_blank_project_derives_from_project_root():
+    seen = {}
+
+    def _rec(**k):
+        seen.update(k)
+        return {"accepted": True, "matched": 1, "marked_dirty": True, "paths": [k["path"]]}
+
+    c = _client(record_file_event=_rec)
+    r = c.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/foo.py",
+        "project": "   ",
+        "project_root": "/home/u/menhir",
+    })
+    assert r.status_code == 200
+    assert seen["project"] == "menhir"
+
+
+@pytest.mark.unit
+def test_unscoped_project_none_uses_single_project_guard_neo4j():
+    fake = _seq_fake([{"matched": 0}])
+    out = ToolEventRepository(fake).record_file_event(path="README.md", operation="edit")
+    assert out["matched"] == 0 and out["marked_dirty"] is False
+    assert len(fake.executed) == 1
+    query = fake.executed[0][0]
+    assert "count(DISTINCT coalesce(f.structure_project, '')) AS nproj" in query
+    assert "CASE WHEN nproj = 1 THEN files ELSE [] END" in query
+
+
+@pytest.mark.unit
+def test_unscoped_project_none_ambiguous_marks_nothing_falkor():
+    from menhir.infrastructure.falkor_backend.queries import mark_structure_files_dirty_falkor
+
+    fake = _seq_fake([{"projects": ["p1", "p2"], "cnt": 2}])
+    matched = mark_structure_files_dirty_falkor(
+        fake, ["README.md"], None, "edit", None, None, "claude_code"
+    )
+    assert matched == 0
+    assert len(fake.executed) == 1  # refused before any SET write
+
+    fake_unique = _seq_fake([{"projects": ["p1"], "cnt": 1}], [{"matched": 1}])
+    matched_unique = mark_structure_files_dirty_falkor(
+        fake_unique, ["src/only_p1.py"], None, "edit", None, None, "claude_code"
+    )
+    assert matched_unique == 1
+    assert len(fake_unique.executed) == 2
+
+
+@pytest.mark.online
+def test_online_no_project_does_not_mark_ambiguous_path_across_projects(test_neo4j_repo):
+    _file(test_neo4j_repo, "p1", "README.md")
+    _file(test_neo4j_repo, "p2", "README.md")
+    out = ToolEventRepository(test_neo4j_repo).record_file_event(
+        path="README.md", operation="edit"
+    )
+    assert out["matched"] == 0 and out["marked_dirty"] is False
+    assert _dirty_set(test_neo4j_repo) == set()
+
+
+@pytest.mark.unit
+def test_hook_post_event_logs_missed_mark_and_stays_quiet_when_marked(
+    tmp_path, monkeypatch, capsys
+):
+    import urllib.request
+
+    log_path = tmp_path / "hook.log"
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(log_path))
+    hook = _load_hook()
+
+    class _FakeResp:
+        def __init__(self, body: dict):
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+    # 1. Successfully marked event stays completely quiet (no log, no stdout/stderr).
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=3.0: _FakeResp({
+            "accepted": True,
+            "matched": 1,
+            "marked_dirty": True,
+            "project_fallback_used": False,
+        }),
+    )
+    assert hook.post_event({
+        "path": "src/indexed.py",
+        "operation": "edit",
+        "source_client": "claude_code",
+        "project_root": "/repo/menhir",
+    }) is True
+    assert not log_path.exists()
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+    # 2. Accepted-but-unmarked event logs an actionable missed-mark record while failing open.
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=3.0: _FakeResp({
+            "accepted": True,
+            "matched": 0,
+            "marked_dirty": False,
+            "project_fallback_used": True,
+        }),
+    )
+    assert hook.post_event({
+        "path": "src/unindexed.py",
+        "operation": "write",
+        "source_client": "claude_code",
+        "project_root": "/repo/menhir",
+    }) is True
+    entry = json.loads(log_path.read_text(encoding="utf-8").strip())
+    assert entry == {
+        "event": "tool_event_missed_mark",
+        "source_client": "claude_code",
+        "operation": "write",
+        "path": "src/unindexed.py",
+        "project": "menhir",
+        "matched": 0,
+        "marked_dirty": False,
+        "project_fallback_used": True,
+    }
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
