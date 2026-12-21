@@ -196,7 +196,9 @@ def log_missed_mark(payload: dict, response: dict) -> None:
     if not project and payload.get("project_root"):
         project = os.path.basename(str(payload["project_root"]).rstrip("/\\")) or None
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({
                 "event": "tool_event_missed_mark",

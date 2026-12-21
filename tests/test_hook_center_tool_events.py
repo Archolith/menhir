@@ -62,7 +62,7 @@ def test_record_file_event_marks_matching_file_dirty():
     out = ToolEventRepository(fake).record_file_event(
         path="src/foo.py", operation="edit", project="menhir", after_hash="abc", mtime="2026-07-08")
     assert out == {"accepted": True, "matched": 1, "marked_dirty": True, "paths": ["src/foo.py"],
-                   "project_fallback_used": False}
+                   "project_fallback_used": False, "matched_project": "menhir"}
     q, params = fake.executed[-1]
     assert params["paths"] == ["src/foo.py"] and params["project"] == "menhir"
     assert params["after_hash"] == "abc" and params["op"] == "edit"
@@ -615,12 +615,15 @@ def test_unknown_project_ambiguous_fallback_marks_nothing():
 
 @pytest.mark.unit
 def test_unknown_project_single_project_fallback_marks():
-    fake = _seq_fake([{"matched": 0}], [{"known": False, "matched": 1}])
+    fake = _seq_fake([{"matched": 0}], [{"known": False, "matched": 1, "matched_project": "p1"}])
     out = ToolEventRepository(fake).record_file_event(
         path="src/x.py", operation="edit", project="alias")
     assert out["matched"] == 1 and out["marked_dirty"] is True
     assert out["project_fallback_used"] is True
-    assert set(out) == {"accepted", "matched", "marked_dirty", "paths", "project_fallback_used"}
+    assert out["matched_project"] == "p1"
+    assert set(out) == {
+        "accepted", "matched", "marked_dirty", "paths", "project_fallback_used", "matched_project",
+    }
 
 
 @pytest.mark.unit
@@ -710,6 +713,7 @@ def test_endpoint_exposes_project_fallback_used():
         "marked_dirty": True,
         "paths": [k["path"]],
         "project_fallback_used": True,
+        "matched_project": "menhir",
     })
     r = c.post("/api/tool-events", json={
         "event_type": "file_changed",
@@ -720,6 +724,7 @@ def test_endpoint_exposes_project_fallback_used():
     body = r.json()
     assert body["marked_dirty"] is True
     assert body["project_fallback_used"] is True
+    assert body["matched_project"] == "menhir"
 
     c_direct = _client(record_file_event=lambda **k: {
         "accepted": True,
@@ -727,6 +732,7 @@ def test_endpoint_exposes_project_fallback_used():
         "marked_dirty": True,
         "paths": [k["path"]],
         "project_fallback_used": False,
+        "matched_project": "menhir",
     })
     r_direct = c_direct.post("/api/tool-events", json={
         "event_type": "file_changed",
@@ -735,6 +741,7 @@ def test_endpoint_exposes_project_fallback_used():
     })
     assert r_direct.status_code == 200
     assert r_direct.json()["project_fallback_used"] is False
+    assert r_direct.json()["matched_project"] == "menhir"
 
 
 @pytest.mark.unit
@@ -768,22 +775,28 @@ def test_unscoped_project_none_uses_single_project_guard_neo4j():
 
 
 @pytest.mark.unit
-def test_unscoped_project_none_ambiguous_marks_nothing_falkor():
-    from menhir.infrastructure.falkor_backend.queries import mark_structure_files_dirty_falkor
-
-    fake = _seq_fake([{"projects": ["p1", "p2"], "cnt": 2}])
-    matched = mark_structure_files_dirty_falkor(
-        fake, ["README.md"], None, "edit", None, None, "claude_code"
+def test_unscoped_project_none_atomic_single_project_guard_falkor():
+    from menhir.infrastructure.falkor_backend.queries import (
+        mark_structure_files_dirty_falkor_detail,
     )
-    assert matched == 0
-    assert len(fake.executed) == 1  # refused before any SET write
 
-    fake_unique = _seq_fake([{"projects": ["p1"], "cnt": 1}], [{"matched": 1}])
-    matched_unique = mark_structure_files_dirty_falkor(
+    fake_ambiguous = _seq_fake([])
+    matched, matched_project = mark_structure_files_dirty_falkor_detail(
+        fake_ambiguous, ["README.md"], None, "edit", None, None, "claude_code"
+    )
+    assert matched == 0 and matched_project is None
+    assert len(fake_ambiguous.executed) == 1
+    query = fake_ambiguous.executed[0][0]
+    assert "count(DISTINCT coalesce(f.structure_project, '')) AS nproj" in query
+    assert "WHERE nproj = 1" in query
+    assert "UNWIND files AS f" in query
+
+    fake_unique = _seq_fake([{"matched": 1, "matched_project": "p1"}])
+    matched_unique, proj_unique = mark_structure_files_dirty_falkor_detail(
         fake_unique, ["src/only_p1.py"], None, "edit", None, None, "claude_code"
     )
-    assert matched_unique == 1
-    assert len(fake_unique.executed) == 2
+    assert matched_unique == 1 and proj_unique == "p1"
+    assert len(fake_unique.executed) == 1
 
 
 @pytest.mark.online
@@ -865,3 +878,15 @@ def test_hook_post_event_logs_missed_mark_and_stays_quiet_when_marked(
     }
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == ""
+
+    # 3. Filename-only MENHIR_TURN_HOOK_LOG (no directory component) still writes cleanly.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", "missed-only.log")
+    assert hook.post_event({
+        "path": "src/no_dir_log.py",
+        "operation": "edit",
+        "source_client": "claude_code",
+    }) is True
+    bare_entry = json.loads((tmp_path / "missed-only.log").read_text(encoding="utf-8").strip())
+    assert bare_entry["event"] == "tool_event_missed_mark"
+    assert bare_entry["path"] == "src/no_dir_log.py"

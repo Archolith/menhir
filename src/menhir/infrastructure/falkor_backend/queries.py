@@ -142,7 +142,7 @@ def _timeline_episode_where(*, namespace: str | None, params: dict[str, Any]) ->
     return where
 
 
-def mark_structure_files_dirty_falkor(
+def mark_structure_files_dirty_falkor_detail(
     repo: Any,
     paths: list[str],
     project: str | None,
@@ -150,30 +150,52 @@ def mark_structure_files_dirty_falkor(
     after_hash: str | None,
     mtime: str | None,
     source_client: str | None,
-) -> int:
-    """Flag the structural file entities for ``paths`` as dirty after a filesystem event."""
+) -> tuple[int, str | None]:
+    """Flag structural file entities for ``paths`` as dirty and return ``(matched, matched_project)``.
+
+    When ``project`` is ``None``, the ambiguity check and dirty write run in a single atomic
+    Cypher statement so matching files are marked only when they all belong to one project.
+    """
     if not paths:
-        return 0
+        return 0, None
     if project is None:
-        check = repo.execute(
+        rows = repo.execute(
             """
             MATCH (f:Entity {structure_role: 'file'})
             WHERE f.structure_path IN $paths
-            RETURN collect(DISTINCT coalesce(f.structure_project, '')) AS projects, count(f) AS cnt
+            WITH collect(f) AS files,
+                 collect(DISTINCT f.structure_project) AS projects,
+                 count(DISTINCT coalesce(f.structure_project, '')) AS nproj
+            WHERE nproj = 1
+            UNWIND files AS f
+            SET f.structure_dirty = true,
+                f.dirty_at = $dirty_at,
+                f.last_event_op = $op,
+                f.last_event_after_hash = $after_hash,
+                f.last_event_mtime = $mtime,
+                f.last_event_source_client = $source_client
+            RETURN count(f) AS matched, head(projects) AS matched_project
             """,
-            params={"paths": list(paths)},
+            params={
+                "paths": list(paths),
+                "op": op,
+                "after_hash": after_hash,
+                "mtime": mtime,
+                "source_client": source_client,
+                "dirty_at": falkor_now(),
+            },
         )
-        if not check:
-            return 0
-        projects = list(check[0].get("projects") or [])
-        cnt = int(check[0].get("cnt") or 0)
-        if len(projects) != 1 or cnt == 0:
-            return 0
+        if not rows:
+            return 0, None
+        matched = int(rows[0].get("matched") or 0)
+        matched_project = rows[0].get("matched_project") if matched > 0 else None
+        return matched, (str(matched_project) if matched_project else None)
+
     rows = repo.execute(
         """
         UNWIND $paths AS p
         MATCH (f:Entity {structure_role: 'file', structure_path: p})
-        WHERE $project IS NULL OR f.structure_project = $project
+        WHERE f.structure_project = $project
         SET f.structure_dirty = true,
             f.dirty_at = $dirty_at,
             f.last_event_op = $op,
@@ -192,7 +214,56 @@ def mark_structure_files_dirty_falkor(
             "dirty_at": falkor_now(),
         },
     )
-    return int(rows[0]["matched"]) if rows else 0
+    matched = int(rows[0]["matched"]) if rows else 0
+    return matched, (project if matched > 0 else None)
+
+
+def mark_structure_files_dirty_falkor(
+    repo: Any,
+    paths: list[str],
+    project: str | None,
+    op: str,
+    after_hash: str | None,
+    mtime: str | None,
+    source_client: str | None,
+) -> int:
+    """Flag the structural file entities for ``paths`` as dirty after a filesystem event."""
+    return mark_structure_files_dirty_falkor_detail(
+        repo, paths, project, op, after_hash, mtime, source_client
+    )[0]
+
+
+def mark_structure_files_dirty_unknown_project_falkor_detail(
+    repo: Any,
+    paths: list[str],
+    project: str,
+    op: str,
+    after_hash: str | None,
+    mtime: str | None,
+    source_client: str | None,
+) -> tuple[bool, int, str | None]:
+    """Dirty files for ``project`` only when that project has no structural entities yet.
+
+    Returns ``(project_known, matched, matched_project)``: ``project_known`` is True when the
+    project already owns structural entities (nothing is written), otherwise the candidate files
+    are marked dirty atomically in one statement only when they all resolve to exactly one project.
+    """
+    known_rows = repo.execute(
+        """
+        MATCH (k:Entity {structure_project: $project})
+        WHERE k.structure_path IS NOT NULL
+        RETURN count(k) AS cnt
+        """,
+        params={"project": project},
+    )
+    if known_rows and int(known_rows[0].get("cnt") or 0) > 0:
+        return (True, 0, None)
+    if not paths:
+        return (False, 0, None)
+    matched, matched_project = mark_structure_files_dirty_falkor_detail(
+        repo, paths, None, op, after_hash, mtime, source_client
+    )
+    return (False, matched, matched_project)
 
 
 def mark_structure_files_dirty_unknown_project_falkor(
@@ -204,61 +275,11 @@ def mark_structure_files_dirty_unknown_project_falkor(
     mtime: str | None,
     source_client: str | None,
 ) -> tuple[bool, int]:
-    """Dirty files for ``project`` only when that project has no structural entities yet.
-
-    Returns ``(project_known, matched)``: ``project_known`` is True when the project already
-    owns structural entities (nothing is written), otherwise the candidate files are marked
-    dirty only when they all resolve to exactly one project.
-    """
-    known_rows = repo.execute(
-        """
-        MATCH (k:Entity {structure_project: $project})
-        WHERE k.structure_path IS NOT NULL
-        RETURN count(k) AS cnt
-        """,
-        params={"project": project},
+    """Dirty files for ``project`` only when that project has no structural entities yet."""
+    known, matched, _ = mark_structure_files_dirty_unknown_project_falkor_detail(
+        repo, paths, project, op, after_hash, mtime, source_client
     )
-    if known_rows and int(known_rows[0].get("cnt") or 0) > 0:
-        return (True, 0)
-    if not paths:
-        return (False, 0)
-    rows = repo.execute(
-        """
-        MATCH (f:Entity {structure_role: 'file'})
-        WHERE f.structure_path IN $paths
-        RETURN collect(DISTINCT coalesce(f.structure_project, '')) AS projects, count(f) AS cnt
-        """,
-        params={"paths": list(paths)},
-    )
-    if not rows:
-        return (False, 0)
-    projects = list(rows[0].get("projects") or [])
-    cnt = int(rows[0].get("cnt") or 0)
-    if len(projects) != 1 or cnt == 0:
-        return (False, 0)
-    marked = repo.execute(
-        """
-        UNWIND $paths AS p
-        MATCH (f:Entity {structure_role: 'file'})
-        WHERE f.structure_path = p
-        SET f.structure_dirty = true,
-            f.dirty_at = $dirty_at,
-            f.last_event_op = $op,
-            f.last_event_after_hash = $after_hash,
-            f.last_event_mtime = $mtime,
-            f.last_event_source_client = $source_client
-        RETURN count(f) AS matched
-        """,
-        params={
-            "paths": list(paths),
-            "op": op,
-            "after_hash": after_hash,
-            "mtime": mtime,
-            "source_client": source_client,
-            "dirty_at": falkor_now(),
-        },
-    )
-    return (False, int(marked[0]["matched"]) if marked else 0)
+    return (known, matched)
 
 
 def get_session_episode_neighbors_falkor(

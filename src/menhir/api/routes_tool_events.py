@@ -85,6 +85,7 @@ async def record_tool_event(request: Request, body: ToolEventRequest) -> ToolEve
         accepted=True, event_type=body.event_type, operation=body.operation,
         matched=int(result.get("matched", 0)), marked_dirty=bool(result.get("marked_dirty", False)),
         project_fallback_used=bool(result.get("project_fallback_used", False)),
+        matched_project=result.get("matched_project"),
         artifact_reconciliation=reconciliation,
     )
 
