@@ -11,6 +11,10 @@ These instructions apply to the entire repository.
    structural queries before filesystem search, and check `blast_radius` once per file before editing.
 4. Verify the repository root, current branch, and worktree status. Preserve unrelated changes and stage
    files explicitly.
+5. For planning, implementation, debugging, review, and delegation of Menhir changes, follow the
+   [section SME consultation workflow](.agent/workflows/sme-consult.md): route each changed file, run
+   `sme_impact` before review or commit, and record an `SME:` receipt, or say why it is unavailable or
+   not applicable.
 
 ## Implementation rules
 
