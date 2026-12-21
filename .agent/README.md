@@ -13,6 +13,9 @@ Core bot-facing docs for `menhir`.
 
 Do not preload the large reference docs.
 
+For any substantive Menhir change, start with the
+[section SME consultation workflow](workflows/sme-consult.md), then use the task router below.
+
 Start with one file:
 
 - install, post-install setup, Git/client hooks -> `../docs/post-install.md`
