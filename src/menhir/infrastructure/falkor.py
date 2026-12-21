@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock, RLock
+import time
 from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar
 from uuid import uuid4
@@ -229,12 +230,7 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
         publish_undo: PublishUndoJournal | None = None
 
         async def _journaled_query(self, cypher: str, params: dict[str, Any]) -> object:
-            journal = self.publish_undo
-            ids = await journal.before(params) if journal is not None else set()
-            result = await self.graph.query(cypher, params)
-            if journal is not None:
-                await journal.after(ids)
-            return result
+            return await _journaled_statement(self.graph, self.publish_undo, cypher, params)
 
         async def query_rows(self, cypher: str, params: dict[str, Any]) -> list[dict[str, Any]]:
             return _rows_from_falkor_result(await self.graph.query(cypher, params))
@@ -265,10 +261,40 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
                     # No reserved twin: nothing to tell a committed publish from a failed one.
                     return await func(self, *args, **kwargs)
                 return await _run_journaled_publish(
-                    repo, self, str(claim.q_uuid), episode_uuid, lambda: func(self, *args, **kwargs)
+                    repo,
+                    self,
+                    str(claim.q_uuid),
+                    episode_uuid,
+                    namespace_key,
+                    lambda: func(self, *args, **kwargs),
                 )
 
     return _SharedFalkorSession
+
+
+class _AsyncGraph(Protocol):
+    async def query(self, cypher: str, params: dict[str, Any]) -> object: ...
+
+
+async def _journaled_statement(
+    graph: _AsyncGraph, journal: PublishUndoJournal | None, cypher: str, params: dict[str, Any]
+) -> object:
+    """Run one statement; inside a fenced publish, journal what it addresses before and after."""
+    stmt = await journal.before(params) if journal is not None else 0
+    try:
+        result = await graph.query(cypher, params)
+    except BaseException as exc:
+        if journal is not None and _is_server_refusal(exc):
+            journal.refused(stmt)
+        raise
+    if journal is not None:
+        await journal.after(stmt)
+    return result
+
+
+def _is_server_refusal(exc: BaseException) -> bool:
+    """The server answered with an error: a FalkorDB command is atomic, so it changed nothing."""
+    return any(cls.__name__ == "ResponseError" for cls in type(exc).__mro__)
 
 
 class _JournaledSession(Protocol):
@@ -277,62 +303,106 @@ class _JournaledSession(Protocol):
     async def query_rows(self, cypher: str, params: dict[str, Any]) -> list[dict[str, Any]]: ...
 
 
+_UNDO_ATTEMPTS = 3
+
+
+async def _to_completion(work: Callable[[], _T]) -> _T:
+    """Run blocking ``work`` in a thread and wait for it even through cancellation.
+
+    The caller holds the namespace fence lock; leaving before the undo finishes would let another
+    publish in while it is half done. A cancel is re-raised once the work has finished.
+    """
+    task = asyncio.ensure_future(asyncio.to_thread(work))
+    interrupted = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            interrupted = True
+    if interrupted:
+        raise asyncio.CancelledError
+    return task.result()
+
+
+def _finish_namespace_journals(repo: FalkorLiteRepository, namespace_key: str) -> bool:
+    """Undo journals a failed undo left in this namespace. True when none is left."""
+    from menhir.infrastructure.falkor_publish_undo import finish_journals, namespace_journals
+
+    paths = namespace_journals(repo.path, namespace_key)
+    if paths:
+        finish_journals(paths, repo.execute, _twin_cleanup(repo))
+    return not namespace_journals(repo.path, namespace_key)
+
+
+def _twin_cleanup(repo: FalkorLiteRepository) -> Callable[[str, str], object]:
+    return lambda q_uuid, twin_uuid: cleanup_unlinked_twin(repo, q_uuid=q_uuid, episode_uuid=twin_uuid)
+
+
 async def _run_journaled_publish(
     repo: FalkorLiteRepository,
     session: _JournaledSession,
     q_uuid: str,
     episode_uuid: str,
+    namespace_key: str,
     publish: Callable[[], Awaitable[_T]],
 ) -> _T:
-    """Run one fenced publish under an undo journal; undo it on any failure or veto (#1347)."""
-    from menhir.infrastructure.falkor_publish_undo import PublishUndoJournal, journal_path
+    """Run one fenced publish under an undo journal; undo it on any failure or veto (#1347).
 
+    Runs under the namespace fence lock. A publish never starts on top of an unfinished undo in
+    its namespace: that undo is finished first, or the publish is vetoed until it can be.
+    """
+    from menhir.infrastructure.falkor_publish_undo import PublishUndoJournal
+    from menhir.infrastructure.publish_fence import PublishFenced
+
+    if not await _to_completion(lambda: _finish_namespace_journals(repo, namespace_key)):
+        raise PublishFenced("rollback_pending")
     journal = PublishUndoJournal(
-        session.query_rows,
-        q_uuid=q_uuid,
-        twin_uuid=episode_uuid,
-        path=journal_path(repo.path, episode_uuid),
+        session.query_rows, q_uuid=q_uuid, twin_uuid=episode_uuid, namespace=namespace_key, db_path=repo.path
     )
     session.publish_undo = journal
     try:
         result = await publish()
     except BaseException:
         session.publish_undo = None
-        await _roll_back_publish(repo, journal, q_uuid, episode_uuid)
+        await _undo_failed_publish(repo, journal)
         raise
     session.publish_undo = None
-    await asyncio.to_thread(journal.discard)
+    journal.discard()  # logs, never raises: the publish has committed
     return result
 
 
-async def _roll_back_publish(
-    repo: FalkorLiteRepository, journal: PublishUndoJournal, q_uuid: str, episode_uuid: str
-) -> None:
-    """Undo a failed or vetoed publish, as a Neo4j transaction would (#1347).
+async def _undo_failed_publish(repo: FalkorLiteRepository, journal: PublishUndoJournal) -> None:
+    """Undo a failed or vetoed publish, as a Neo4j transaction would (#1347), retrying here.
 
-    The twin cleanup runs after the undo, and also when the undo fails. If either fails, the
-    journal file stays for the startup recovery to finish the job.
+    If every attempt fails the journal file stays: the next publish in this namespace finishes it
+    first (until then it is vetoed with ``rollback_pending``), and so does the next start.
     """
-    undone = True
-    try:
-        await journal.rollback()
-    except Exception:
-        undone = False
-        logger.exception(
-            "Falkor publish rollback failed for q_uuid=%s episode_uuid=%s; startup recovery retries",
-            q_uuid,
-            episode_uuid,
+    from menhir.infrastructure.falkor_publish_undo import undo_publish
+
+    def work() -> bool:
+        for attempt in range(1, _UNDO_ATTEMPTS + 1):
+            try:
+                undo_publish(journal.state, repo.execute, _twin_cleanup(repo))
+                return True
+            except Exception:
+                logger.exception(
+                    "Falkor publish undo attempt %d failed for q_uuid=%s episode_uuid=%s",
+                    attempt,
+                    journal.state.q_uuid,
+                    journal.state.twin_uuid,
+                )
+                if attempt < _UNDO_ATTEMPTS:
+                    time.sleep(0.2 * attempt)
+        return False
+
+    if await _to_completion(work):
+        journal.discard()
+    elif journal.path is None:
+        logger.error(
+            "Falkor publish undo failed for q_uuid=%s episode_uuid=%s and has no journal file",
+            journal.state.q_uuid,
+            journal.state.twin_uuid,
         )
-    # Last, the twin goes with anything attached to it that no statement addressed by uuid.
-    try:
-        await asyncio.to_thread(cleanup_unlinked_twin, repo, q_uuid=q_uuid, episode_uuid=episode_uuid)
-    except Exception:
-        undone = False
-        logger.exception(
-            "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s", q_uuid, episode_uuid
-        )
-    if undone:
-        await asyncio.to_thread(journal.discard)
 
 
 _CLEANUP_UNLINKED_TWIN_CYPHER = """

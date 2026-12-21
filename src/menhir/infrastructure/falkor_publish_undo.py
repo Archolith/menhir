@@ -2,29 +2,42 @@
 
 On Neo4j, Graphiti's entity and edge writes and both publish-fence hooks share one managed
 transaction, so a failure or a fence veto anywhere undoes all of it. FalkorDBLite runs each
-statement as its own atomic command and has no multi-statement rollback. A failed publish used to
-be repaired by ``cleanup_unlinked_twin``, which removes the twin and the edges only it used, but
-left new entities, summaries Graphiti merged into existing entities, and the expiry Graphiti set on
-older facts the episode contradicted. A veto skipped even that cleanup.
+statement as its own atomic command and has no multi-statement rollback, so the shared Falkor
+session journals a fenced publish and undoes it on any failure or veto.
 
-The journal records the state of every node and edge a statement addresses *before* the
-statement runs (its before-image) and again after it succeeds (its after-image). On failure it
-undoes the publish:
+What a publish owns
+    Around every statement the journal reads the records the statement addresses (by the ids in
+    its parameters) just before and just after it runs. Only the difference between those two
+    reads belongs to the publish: records that appeared, and properties and labels that changed.
+    A change another writer makes between two statements of the publish is never the publish's.
+    A statement the server refused changed nothing (FalkorDB commands are atomic). A statement
+    that never reported back (a cancel, a lost connection) is read again when the undo starts,
+    after a write barrier that waits for it to finish.
 
-* a node or edge that did not exist before the publish is deleted;
-* a property or label the publish changed is put back, but only where the current value is still
-  the one the publish wrote. A value another writer changed since is left alone. For a statement
-  that failed or never reported back, the current value counts as the publish's own.
+The undo
+    * A relationship the publish created is deleted, wherever another writer has moved it.
+    * A node the publish created is deleted, unless something outside the publish now links to
+      it: then it is kept and logged, because deleting it would take another writer's
+      relationships with it.
+    * A property or label the publish changed is put back, but only where the current value is
+      still the one the publish wrote. A relationship is followed by its uuid, so a fact another
+      writer moved to a new endpoint is restored there rather than deleted.
+    * The reserved twin, when the publish created it, goes last with ``cleanup_unlinked_twin`` and
+      everything attached to it that no statement addressed by uuid (``READ_CONTEXT`` edges).
+    A publish whose commit statement already linked the twin is committed and is never undone.
 
-Records are addressed by the ids in each statement's parameters: every value under a ``uuid`` key
-or a key ending in ``_uuid``, ``_uuids`` or ``uuids``. Every node or edge a publish writes is
-addressed that way, except ``READ_CONTEXT`` and ``MENTIONS`` edges, which hang off the new twin and
-go with it. The queue node is never journaled: only the final commit statement writes it, and that
-statement is atomic.
+Durability
+    Each publish appends to a JSON-lines file of its own beside the database. The undo runs under
+    the namespace fence lock and is retried there. If it still fails, the journal stays, and every
+    later publish in that namespace first tries to finish it; until it can, those publishes are
+    vetoed with the transient reason ``rollback_pending``, so no later publish commits on top of
+    an unfinished one. A crash leaves the journal for the next start, which undoes journals newest
+    first and sets aside any file it cannot read.
 
-Each step is also appended to a JSON-lines file next to the database, so a process that dies
-mid-publish is rolled back by ``recover_publish_undo_journals`` at the next start. A publish whose
-commit statement already linked the twin is committed and is never rolled back.
+Limits
+    Another writer that does not take the namespace lock and writes, during the publish, exactly
+    the value the publish wrote to the same property has that value undone too: the two cannot be
+    told apart. Readers can see a publish's writes before they are undone.
 """
 
 from __future__ import annotations
@@ -35,34 +48,44 @@ import json
 import logging
 import math
 import os
+import re
+import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from menhir.infrastructure.cypher_dialect import literal_identifier
 
 logger = logging.getLogger(__name__)
 
+JOURNAL_VERSION = 2
+
 #: Properties Falkor stores as native vectors. The Python driver reads a vector back as a list, so
 #: a restore must wrap it in ``vecf32`` or cosine search breaks (see #1477, #1478).
 VECTOR_PROPERTIES = frozenset({"name_embedding", "fact_embedding"})
 
-#: Node labels a publish writes, looked up by ``uuid`` (each has a uuid index).
-JOURNALED_NODE_LABELS = ("Entity", "Episodic", "EdgeInvalidationConflict")
-#: Relationship types a publish writes by ``uuid`` (each has a uuid index).
-JOURNALED_EDGE_TYPES = ("RELATES_TO", "MENTIONS")
+#: Node labels a publish writes by uuid (each has a uuid index).
+UUID_NODE_LABELS = ("Entity", "Episodic")
+#: Relationship types a publish writes by uuid (each has a uuid index).
+UUID_EDGE_TYPES = ("RELATES_TO", "MENTIONS")
+#: ``KEPT_CONFLICT_CYPHER`` merges this label on a natural key, not on its uuid.
+CONFLICT_LABEL = "EdgeInvalidationConflict"
 
-JOURNAL_VERSION = 1
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+#: Marks a property that is absent. Never a stored value: it is not a graph type.
+_MISSING: tuple[str] = ("__menhir_undo_missing__",)
 
-_MISSING: Any = object()
-
-Query = Callable[[str, dict[str, Any]], Awaitable[list[dict[str, Any]]]]
-SyncQuery = Callable[[str, dict[str, Any]], list[dict[str, Any]]]
 Record = dict[str, Any]
+Rows = list[dict[str, Any]]
+SyncQuery = Callable[[str, dict[str, Any]], Rows]
+AsyncQuery = Callable[[str, dict[str, Any]], Awaitable[Rows]]
 Statement = tuple[str, dict[str, Any]]
 
 
+# --------------------------------------------------------------------------- ids and snapshots
 def _is_id_key(key: object) -> bool:
     return isinstance(key, str) and (
         key == "uuid" or key == "uuids" or key.endswith("_uuid") or key.endswith("_uuids")
@@ -87,303 +110,540 @@ def collect_ids(params: object, *, exclude: Iterable[str] = ()) -> set[str]:
     return found - set(exclude)
 
 
-def _snapshot_cypher() -> str:
-    blocks = [
-        f"UNWIND $ids AS id MATCH (n:{literal_identifier(label)} {{uuid: id}}) "
-        "RETURN 'node' AS kind, n.uuid AS uuid, labels(n) AS labels, null AS start_uuid, null AS end_uuid, "
-        "properties(n) AS props"
-        for label in JOURNALED_NODE_LABELS
-    ]
-    # KEPT_CONFLICT_CYPHER merges on the natural key, so a record written under an older uuid
-    # derivation is found by its kept and cause edge uuids, not by the row's uuid.
-    blocks.append(
-        "MATCH (n:EdgeInvalidationConflict) "
-        "WHERE n.kept_edge_uuid IN $ids AND n.cause_edge_uuid IN $ids "
-        "RETURN 'node' AS kind, n.uuid AS uuid, labels(n) AS labels, null AS start_uuid, null AS end_uuid, "
-        "properties(n) AS props"
-    )
-    blocks.extend(
-        f"UNWIND $ids AS id MATCH (a)-[r:{literal_identifier(rel)} {{uuid: id}}]->(b) "
-        "RETURN 'edge' AS kind, r.uuid AS uuid, [type(r)] AS labels, a.uuid AS start_uuid, "
-        "b.uuid AS end_uuid, properties(r) AS props"
-        for rel in JOURNALED_EDGE_TYPES
-    )
-    return " UNION ALL ".join(blocks)
+def mentions_conflicts(params: object) -> bool:
+    """Whether a statement may write ``EdgeInvalidationConflict`` records (it carries their key)."""
+    if isinstance(params, Mapping):
+        return "kept_edge_uuid" in params or any(mentions_conflicts(v) for v in params.values())
+    if isinstance(params, (list, tuple)):
+        return any(mentions_conflicts(v) for v in params)
+    return False
 
 
-SNAPSHOT_CYPHER = _snapshot_cypher()
+_NODE_COLUMNS = "labels(n) AS labels, null AS start_uuid, null AS end_uuid, properties(n) AS props"
+
+NODE_SNAPSHOT_CYPHER = " UNION ALL ".join(
+    f"UNWIND $ids AS id MATCH (n:{literal_identifier(label)} {{uuid: id}}) "
+    f"RETURN 'node' AS kind, n.uuid AS uuid, {_NODE_COLUMNS}"
+    for label in UUID_NODE_LABELS
+)
+EDGE_SNAPSHOT_CYPHER = " UNION ALL ".join(
+    f"UNWIND $ids AS id MATCH (a)-[r:{literal_identifier(rel)} {{uuid: id}}]->(b) "
+    "RETURN 'edge' AS kind, r.uuid AS uuid, [type(r)] AS labels, a.uuid AS start_uuid, "
+    "b.uuid AS end_uuid, properties(r) AS props"
+    for rel in UUID_EDGE_TYPES
+)
+CONFLICT_SNAPSHOT_CYPHER = (
+    f"MATCH (n:{literal_identifier(CONFLICT_LABEL)}) "
+    "WHERE n.uuid IN $ids OR (n.kept_edge_uuid IN $ids AND n.cause_edge_uuid IN $ids) "
+    f"RETURN 'conflict' AS kind, n.uuid AS uuid, {_NODE_COLUMNS}"
+)
+
+
+def snapshot_queries(*, conflicts: bool) -> list[str]:
+    queries = [NODE_SNAPSHOT_CYPHER, EDGE_SNAPSHOT_CYPHER]
+    if conflicts:
+        queries.append(CONFLICT_SNAPSHOT_CYPHER)
+    return queries
+
 
 COMMITTED_CYPHER = (
     "MATCH (q:Episodic {uuid: $q_uuid}) WHERE q.resolved_episode_uuid = $twin_uuid "
     "RETURN count(q) AS committed"
 )
+TWIN_CYPHER = "MATCH (g:Episodic {uuid: $twin_uuid}) RETURN count(g) AS present"
+DELETE_TWIN_CYPHER = "MATCH (g:Episodic {uuid: $twin_uuid}) DETACH DELETE g"
+
+#: A write that matches nothing. FalkorDB runs write queries one at a time per graph, so this
+#: returns only after a write already sent (a cancelled statement still in flight) has finished.
+BARRIER_CYPHER = "MATCH (b:MenhirPublishUndoBarrier {key: $key}) SET b.seen = true"
 
 
 def record_key(record: Mapping[str, Any]) -> str:
-    """Identity of a snapshot row. Edges include their endpoints: a uuid can repeat across them."""
-    if record["kind"] == "edge":
+    """Identity of one stored record. An edge instance includes its endpoints."""
+    kind = record["kind"]
+    if kind == "edge":
         return f"edge:{record['labels'][0]}:{record['uuid']}:{record['start']}:{record['end']}"
+    if kind == "conflict":
+        props = record["props"]
+        natural = [props.get("group_id"), props.get("kept_edge_uuid"), props.get("cause_edge_uuid")]
+        return "conflict:" + json.dumps(natural)
     return f"node:{record['uuid']}"
 
 
-def parse_snapshot(rows: Iterable[Mapping[str, Any]]) -> dict[str, Record]:
-    """Snapshot rows keyed by ``record_key``; rows without a uuid are not addressable."""
+def owner_key(record: Mapping[str, Any]) -> str:
+    """Identity whose properties the publish owns. A relationship is followed by its uuid."""
+    if record["kind"] == "edge":
+        return f"edge:{record['labels'][0]}:{record['uuid']}"
+    return record_key(record)
+
+
+def parse_rows(rows: Iterable[Mapping[str, Any]]) -> dict[str, Record]:
     out: dict[str, Record] = {}
     for row in rows:
-        if not row.get("uuid"):
-            continue
         record = {
             "kind": row["kind"],
-            "uuid": str(row["uuid"]),
+            "uuid": None if row.get("uuid") is None else str(row["uuid"]),
             "labels": sorted(str(label) for label in (row.get("labels") or [])),
             "start": row.get("start_uuid"),
             "end": row.get("end_uuid"),
             "props": dict(row.get("props") or {}),
         }
+        if record["kind"] != "conflict" and not record["uuid"]:
+            continue
         out[record_key(record)] = record
     return out
 
 
-def _primary_label(labels: list[str]) -> str:
-    for label in JOURNALED_NODE_LABELS:
-        if label in labels:
-            return label
-    return labels[0]
+def snapshot(query: SyncQuery, ids: Iterable[str], *, conflicts: bool) -> dict[str, Record]:
+    """Read the records ``ids`` address with blocking queries."""
+    wanted = sorted(set(ids))
+    out: dict[str, Record] = {}
+    if wanted:
+        for cypher in snapshot_queries(conflicts=conflicts):
+            out.update(parse_rows(query(cypher, {"ids": wanted})))
+    return out
 
 
-def _value_expr(key: str, value: object, name: str) -> str:
-    if (
-        key in VECTOR_PROPERTIES
-        and isinstance(value, list)
-        and value
-        and all(type(item) in (int, float) and math.isfinite(item) for item in value)
-    ):
-        return f"vecf32(${name})"
-    return f"${name}"
+def _same(left: object, right: object) -> bool:
+    """Value equality where NaN equals NaN, so an untouched NaN never looks changed."""
+    if left is _MISSING or right is _MISSING:
+        return left is right
+    if isinstance(left, float) and isinstance(right, float) and math.isnan(left) and math.isnan(right):
+        return True
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        return len(left) == len(right) and all(_same(a, b) for a, b in zip(left, right, strict=True))
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same(left[k], right[k]) for k in left)
+    return bool(left == right)
 
 
-def _match_clause(record: Record) -> tuple[str, dict[str, Any]]:
+# --------------------------------------------------------------------------- journal state
+@dataclass
+class JournalState:
+    """Everything the undo needs, folded from journal events (in memory and from a file)."""
+
+    q_uuid: str
+    twin_uuid: str
+    namespace: str
+    seq: int = 0
+    #: Whether the reserved twin existed before the first statement (None: no statement ran).
+    twin_existed: bool | None = None
+    #: Owner keys seen in any before-read: those records are not the publish's to delete.
+    preexisting: set[str] = field(default_factory=set)
+    #: record_key -> the record as the publish last wrote it, for records it created.
+    created: dict[str, Record] = field(default_factory=dict)
+    #: owner_key -> {"record": ..., "props": {name: [original, written]}, "labels": {label: added}}.
+    owned: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: statement number -> {"ids", "conflicts", "before"} for statements with no after-read yet.
+    pending: dict[int, dict[str, Any]] = field(default_factory=dict)
+
+    def apply(self, event: Mapping[str, Any]) -> None:
+        if "twin_existed" in event:
+            self.twin_existed = bool(event["twin_existed"])
+        if "before" in event:
+            self.pending[int(event["stmt"])] = {
+                "ids": list(event["ids"]),
+                "conflicts": bool(event.get("conflicts")),
+                "before": event["before"],
+            }
+        if "after" in event:
+            pending = self.pending.pop(int(event["stmt"]), None)
+            if pending is not None:
+                self.record(pending["before"], event["after"])
+
+    def record(self, before: Mapping[str, Record], after: Mapping[str, Record]) -> None:
+        """Fold one statement's own changes (``after`` minus ``before``) into what it owns."""
+        for record in before.values():
+            if record_key(record) not in self.created:
+                self.preexisting.add(owner_key(record))
+        for key, new in after.items():
+            old = before.get(key)
+            if old is None:
+                self.created[key] = new  # it appeared while this statement ran
+                continue
+            if key in self.created:
+                self.created[key] = new
+                continue
+            self._own(old, new)
+
+    def _own(self, old: Record, new: Record) -> None:
+        props = {
+            name: (old["props"].get(name, _MISSING), new["props"].get(name, _MISSING))
+            for name in set(old["props"]) | set(new["props"])
+            if not _same(old["props"].get(name, _MISSING), new["props"].get(name, _MISSING))
+        }
+        added = set(new["labels"]) - set(old["labels"]) if new["kind"] != "edge" else set()
+        removed = set(old["labels"]) - set(new["labels"]) if new["kind"] != "edge" else set()
+        if not props and not added and not removed:
+            return
+        entry = self.owned.setdefault(owner_key(new), {"record": new, "props": {}, "labels": {}})
+        entry["record"] = new
+        for name, (before_value, after_value) in props.items():
+            mine = entry["props"].get(name)
+            if mine is not None and _same(mine[1], before_value):
+                mine[1] = after_value  # the publish changed its own value again
+            else:
+                entry["props"][name] = [before_value, after_value]  # first change, or after another writer
+        for label in added:
+            entry["labels"][label] = True
+        for label in removed:
+            entry["labels"][label] = False
+
+
+# --------------------------------------------------------------------------- undo plan
+def _match(record: Record) -> tuple[str, dict[str, Any]]:
     if record["kind"] == "edge":
         rel = literal_identifier(record["labels"][0])
         return (
             f"MATCH (a)-[x:{rel} {{uuid: $uuid}}]->(b) WHERE a.uuid = $start AND b.uuid = $end",
             {"uuid": record["uuid"], "start": record["start"], "end": record["end"]},
         )
-    label = literal_identifier(_primary_label(record["labels"]))
-    return f"MATCH (x:{label} {{uuid: $uuid}})", {"uuid": record["uuid"]}
+    if record["kind"] == "conflict":
+        props = record["props"]
+        return (
+            f"MATCH (x:{literal_identifier(CONFLICT_LABEL)}) WHERE x.kept_edge_uuid = $kept "
+            "AND x.cause_edge_uuid = $cause "
+            "AND (x.group_id = $group OR ($group IS NULL AND x.group_id IS NULL))",
+            {
+                "kept": props.get("kept_edge_uuid"),
+                "cause": props.get("cause_edge_uuid"),
+                "group": props.get("group_id"),
+            },
+        )
+    label = next((name for name in UUID_NODE_LABELS if name in record["labels"]), record["labels"][0])
+    return f"MATCH (x:{literal_identifier(label)} {{uuid: $uuid}})", {"uuid": record["uuid"]}
 
 
-def _restore_statement(pre: Record, post: Record, cur: Record) -> Statement | None:
-    """Put back what the publish changed, where the current value is still the publish's."""
-    match, params = _match_clause(cur)
+def _is_vector(name: str, value: object) -> bool:
+    return (
+        name in VECTOR_PROPERTIES
+        and isinstance(value, list)
+        and bool(value)
+        and all(type(item) in (int, float) and math.isfinite(item) for item in value)
+    )
+
+
+def _property_changes(
+    entry: Mapping[str, Any], cur: Record, params: dict[str, Any]
+) -> tuple[list[str], list[str]]:
     sets: list[str] = []
     removes: list[str] = []
-    pre_props, post_props, cur_props = pre["props"], post["props"], cur["props"]
-    for key in sorted(set(pre_props) | set(post_props)):
-        before = pre_props.get(key, _MISSING)
-        written = post_props.get(key, _MISSING)
-        if before == written or cur_props.get(key, _MISSING) != written:
-            continue
-        prop = f"x.{literal_identifier(key)}"
-        if before is _MISSING:
-            removes.append(prop)
+    odd: dict[str, Any] = {}
+    for name, (original, written) in sorted(entry["props"].items()):
+        if not _same(cur["props"].get(name, _MISSING), written):
+            continue  # another writer changed it since: theirs now
+        if not _IDENTIFIER.fullmatch(name):
+            # No literal is safe for this key: a map sets it, and a null in the map removes it.
+            odd[name] = None if original is _MISSING else original
+        elif original is _MISSING:
+            removes.append(f"x.`{name}`")
         else:
-            name = f"p{len(params)}"
-            params[name] = before
-            sets.append(f"{prop} = {_value_expr(key, before, name)}")
-    if cur["kind"] == "node":
-        pre_labels, post_labels, cur_labels = set(pre["labels"]), set(post["labels"]), set(cur["labels"])
-        removes.extend(
-            f"x:{literal_identifier(label)}" for label in sorted((post_labels - pre_labels) & cur_labels)
-        )
-        sets.extend(
-            f"x:{literal_identifier(label)}" for label in sorted((pre_labels - post_labels) - cur_labels)
-        )
+            param = f"p{len(params)}"
+            params[param] = original
+            value = f"vecf32(${param})" if _is_vector(name, original) else f"${param}"
+            sets.append(f"x.`{name}` = {value}")
+    if odd:
+        params["odd"] = odd
+        sets.append("x += $odd")
+    return sets, removes
+
+
+def _label_changes(entry: Mapping[str, Any], cur: Record) -> tuple[list[str], list[str]]:
+    sets: list[str] = []
+    removes: list[str] = []
+    for label, added in sorted(entry["labels"].items()):
+        if not _IDENTIFIER.fullmatch(label):
+            logger.warning("Falkor publish undo cannot restore the label %r safely", label)
+        elif added and label in cur["labels"]:
+            removes.append(f"x:`{label}`")
+        elif not added and label not in cur["labels"]:
+            sets.append(f"x:`{label}`")
+    return sets, removes
+
+
+def _restore(entry: Mapping[str, Any], cur: Record) -> Statement | None:
+    """Put back what the publish wrote and still owns on ``cur``."""
+    match, params = _match(cur)
+    sets, removes = _property_changes(entry, cur, params)
+    if cur["kind"] != "edge":
+        label_sets, label_removes = _label_changes(entry, cur)
+        sets += label_sets
+        removes += label_removes
     if not sets and not removes:
         return None
-    text = match
-    if sets:
-        text += " SET " + ", ".join(sets)
-    if removes:
-        text += " REMOVE " + ", ".join(removes)
+    text = match + (" SET " + ", ".join(sets) if sets else "")
+    text += " REMOVE " + ", ".join(removes) if removes else ""
     return text, params
 
 
-def _delete_statement(cur: Record) -> Statement:
-    match, params = _match_clause(cur)
-    verb = "DELETE x" if cur["kind"] == "edge" else "DETACH DELETE x"
-    return f"{match} {verb}", params
+#: Deletes a node the publish created unless something outside the publish links to it.
+_GUARDED_NODE_DELETE = (
+    " OPTIONAL MATCH (x)-[r]-(o) WHERE NOT coalesce(o.uuid, '') IN $created"
+    " WITH x, count(r) AS outside WHERE outside = 0 DETACH DELETE x RETURN count(*) AS deleted"
+)
 
 
-@dataclass
-class JournalState:
-    """What a journal knows: ids looked up, before-images, after-images, unconfirmed ids."""
+def plan_undo(state: JournalState, current: Mapping[str, Record]) -> dict[str, list[Statement]]:
+    """The undo in three phases: created edges, restores, then created nodes.
 
-    q_uuid: str
-    twin_uuid: str
-    queried: set[str] = field(default_factory=set)
-    pre: dict[str, Record] = field(default_factory=dict)
-    post: dict[str, Record] = field(default_factory=dict)
-    in_flight: set[str] = field(default_factory=set)
-
-    def apply(self, event: Mapping[str, Any]) -> None:
-        """Fold one journal event (the in-memory steps and the file lines are the same events)."""
-        if "queried" in event:
-            self.queried.update(event["queried"])
-            for key, record in event.get("pre", {}).items():
-                self.pre.setdefault(key, record)
-        if "in_flight" in event:
-            self.in_flight = set(event["in_flight"])
-        if "post" in event:
-            self.post.update(event["post"])
-            self.in_flight = set()
-
-
-def plan_rollback(
-    state: JournalState, current: Mapping[str, Record], *, keep: frozenset[str] = frozenset()
-) -> list[Statement]:
-    """The statements that undo the publish, edges first, created nodes last.
-
-    ``current`` is a snapshot of ``state.queried`` taken now. A created node whose uuid is in
-    ``keep`` is left for the caller (the twin, which ``cleanup_unlinked_twin`` removes together
-    with anything attached to it that no statement addressed by uuid). Pure: safe to re-run after
-    a partial rollback, because a restored value no longer matches the publish's after-image.
+    ``current`` is a fresh read of every record the journal knows. Pure, and safe to re-run after
+    a partial undo: a restored value no longer equals what the publish wrote.
     """
-    edge_deletes: list[Statement] = []
-    edge_restores: list[Statement] = []
-    node_restores: list[Statement] = []
-    node_deletes: list[Statement] = []
-    for key in sorted(current):
-        cur = current[key]
-        if cur["uuid"] not in state.queried:
+    twin = f"node:{state.twin_uuid}"
+    created_edge_owners = {
+        owner_key(r) for r in state.created.values() if r["kind"] == "edge"
+    } - state.preexisting
+    created_nodes = sorted(
+        {r["uuid"] for r in state.created.values() if r["kind"] != "edge" and r["uuid"]}
+        | ({state.twin_uuid} if state.twin_existed is False else set())
+    )
+    edges: list[Statement] = []
+    nodes: list[Statement] = []
+    restores: list[Statement] = []
+    for key, cur in sorted(current.items()):
+        if key == twin:
             continue
-        pre = state.pre.get(key)
-        if pre is None:
-            if cur["kind"] == "edge":
-                edge_deletes.append(_delete_statement(cur))
-            elif cur["uuid"] not in keep:
-                node_deletes.append(_delete_statement(cur))
+        if cur["kind"] == "edge" and (key in state.created or owner_key(cur) in created_edge_owners):
+            match, params = _match(cur)
+            edges.append((f"{match} DELETE x", params))  # created by the publish, wherever it is now
             continue
-        post = state.post.get(key)
-        if post is None or cur["uuid"] in state.in_flight:
-            post = cur
-        statement = _restore_statement(pre, post, cur)
-        if statement is not None:
-            (edge_restores if cur["kind"] == "edge" else node_restores).append(statement)
-    for key in sorted(set(state.pre) - set(current)):
-        logger.warning("Falkor publish rollback: %s was removed by another writer; left removed", key)
-    return [*edge_deletes, *edge_restores, *node_restores, *node_deletes]
+        if key in state.created and cur["kind"] != "edge":
+            match, params = _match(cur)
+            nodes.append((match + _GUARDED_NODE_DELETE, {**params, "created": created_nodes}))
+            continue
+        if key in state.created:
+            continue
+        entry = state.owned.get(owner_key(cur))
+        if entry is not None:
+            statement = _restore(entry, cur)
+            if statement is not None:
+                restores.append(statement)
+    return {"edges": edges, "restores": restores, "nodes": nodes}
+
+
+def _known_ids(state: JournalState) -> tuple[set[str], bool]:
+    ids: set[str] = set()
+    conflicts = False
+    records = [*state.created.values(), *(entry["record"] for entry in state.owned.values())]
+    for record in records:
+        if record["uuid"]:
+            ids.add(record["uuid"])
+        for name in ("kept_edge_uuid", "cause_edge_uuid"):
+            if record["props"].get(name):
+                ids.add(str(record["props"][name]))
+        conflicts = conflicts or record["kind"] == "conflict"
+    for pending in state.pending.values():
+        ids.update(pending["ids"])
+        conflicts = conflicts or pending["conflicts"]
+    return ids - {state.q_uuid}, conflicts
+
+
+def undo_publish(
+    state: JournalState, query: SyncQuery, cleanup_twin: Callable[[str, str], object]
+) -> bool:
+    """Undo one journaled publish with blocking queries. False when it had already committed.
+
+    Raises on any failure; every step is safe to run again.
+    """
+    rows = query(COMMITTED_CYPHER, {"q_uuid": state.q_uuid, "twin_uuid": state.twin_uuid})
+    if rows and int(rows[0].get("committed") or 0):
+        return False
+    query(BARRIER_CYPHER, {"key": uuid4().hex})
+    # A statement that never reported back: whatever it did is visible now, and is its own.
+    for stmt in sorted(state.pending):
+        pending = state.pending[stmt]
+        state.record(pending["before"], snapshot(query, pending["ids"], conflicts=pending["conflicts"]))
+    state.pending.clear()
+    ids, conflicts = _known_ids(state)
+    plan = plan_undo(state, snapshot(query, ids, conflicts=conflicts))
+    for cypher, params in (*plan["edges"], *plan["restores"]):
+        query(cypher, params)
+    for cypher, params in plan["nodes"]:
+        result = query(cypher, params)
+        if not (result and int(result[0].get("deleted") or 0)):
+            logger.warning(
+                "Falkor publish undo kept node %s: something outside the publish links to it",
+                params.get("uuid"),
+            )
+    if state.twin_existed is False:
+        present = query(TWIN_CYPHER, {"twin_uuid": state.twin_uuid})
+        if present and int(present[0].get("present") or 0):
+            # The twin goes with what only it used, then itself even if the queue node is gone.
+            cleanup_twin(state.q_uuid, state.twin_uuid)
+            query(DELETE_TWIN_CYPHER, {"twin_uuid": state.twin_uuid})
+    return True
+
+
+# --------------------------------------------------------------------------- journal files
+def _encode(value: object) -> object:
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"$float": repr(value)}
+    if isinstance(value, dict):
+        return {str(key): _encode(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_encode(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(f"a graph value of type {type(value).__name__} cannot be journaled")
+
+
+def _decode(value: object) -> object:
+    if isinstance(value, dict):
+        if set(value) == {"$float"}:
+            return float(value["$float"])
+        return {key: _decode(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_decode(item) for item in value]
+    return value
 
 
 def journal_dir(db_path: Path) -> Path:
     return db_path.with_name(db_path.name + ".publish-undo")
 
 
-def journal_path(db_path: Path, twin_uuid: str) -> Path:
-    digest = hashlib.sha256(twin_uuid.encode("utf-8")).hexdigest()[:32]
-    return journal_dir(db_path) / f"{digest}.jsonl"
+def _namespace_tag(namespace: str) -> str:
+    return hashlib.sha256(namespace.encode("utf-8")).hexdigest()[:16]
+
+
+def _newest_first(paths: Iterable[Path]) -> list[Path]:
+    # Names are <namespace tag>-<start time, ns, 20 digits>-<random>.jsonl.
+    return sorted(paths, key=lambda path: path.name.split("-", 1)[-1], reverse=True)
+
+
+def namespace_journals(db_path: Path, namespace: str) -> list[Path]:
+    """This namespace's unfinished journals, newest first."""
+    directory = journal_dir(db_path)
+    if not directory.is_dir():
+        return []
+    return _newest_first(directory.glob(f"{_namespace_tag(namespace)}-*.jsonl"))
 
 
 class PublishUndoJournal:
-    """Journal of one fenced publish. Call ``before``/``after`` around each statement."""
+    """Journal of one fenced publish. ``before``/``after``/``refused`` wrap each statement."""
 
-    def __init__(self, query: Query, *, q_uuid: str, twin_uuid: str, path: Path | None) -> None:
-        self._query = query
-        self.state = JournalState(q_uuid=q_uuid, twin_uuid=twin_uuid)
-        self._path = path
+    def __init__(
+        self, query: AsyncQuery, *, q_uuid: str, twin_uuid: str, namespace: str, db_path: Path | None
+    ) -> None:
+        self._query = query  # the publish's own async connection
+        seq = time.time_ns()
+        self.state = JournalState(q_uuid=q_uuid, twin_uuid=twin_uuid, namespace=namespace, seq=seq)
+        self.path = (
+            None
+            if db_path is None
+            else journal_dir(db_path) / f"{_namespace_tag(namespace)}-{seq:020d}-{uuid4().hex[:8]}.jsonl"
+        )
+        self._stmt = 0
         self._started = False
 
     def _write(self, event: Mapping[str, Any]) -> None:
-        if self._path is None:
+        if self.path is None:
             return
-        # Fail closed: a value that cannot be written could not be restored after a crash.
-        line = json.dumps(event, allow_nan=False, separators=(",", ":"))
+        try:
+            line = json.dumps(_encode(dict(event)), separators=(",", ":"))
+        except (TypeError, ValueError):
+            # Only crash safety is lost for this publish; the in-process undo still has it all.
+            logger.warning("Falkor publish journal for %s kept in memory only", self.state.twin_uuid, exc_info=True)
+            self.discard()
+            self.path = None
+            return
         if not self._started:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            header = json.dumps(
-                {"version": JOURNAL_VERSION, "q_uuid": self.state.q_uuid, "twin_uuid": self.state.twin_uuid}
-            )
-            with self._path.open("w", encoding="utf-8") as handle:
-                handle.write(header + "\n")
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            header = {
+                "version": JOURNAL_VERSION,
+                "q_uuid": self.state.q_uuid,
+                "twin_uuid": self.state.twin_uuid,
+                "namespace": self.state.namespace,
+                "seq": self.state.seq,
+                "started_at": datetime.now(UTC).isoformat(),
+            }
+            with self.path.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(header) + "\n")
             self._started = True
-        with self._path.open("a", encoding="utf-8") as handle:
+        with self.path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
             handle.flush()
 
-    async def _snapshot(self, ids: set[str]) -> dict[str, Record]:
-        if not ids:
-            return {}
-        return parse_snapshot(await self._query(SNAPSHOT_CYPHER, {"ids": sorted(ids)}))
+    async def _snapshot(self, ids: Iterable[str], conflicts: bool) -> dict[str, Record]:
+        wanted = sorted(set(ids))
+        out: dict[str, Record] = {}
+        if wanted:
+            for cypher in snapshot_queries(conflicts=conflicts):
+                out.update(parse_rows(await self._query(cypher, {"ids": wanted})))
+        return out
 
-    async def before(self, params: Mapping[str, Any]) -> set[str]:
-        """Record the before-image of records this statement addresses for the first time.
-
-        A record found here whose own uuid no earlier statement addressed existed before the
-        publish: every record a publish creates carries a uuid from the creating statement's
-        parameters, so the publish cannot have made it.
-        """
-        # The twin is always journaled, even by a statement that names it under another key.
-        ids = collect_ids(params, exclude=(self.state.q_uuid,)) | {self.state.twin_uuid}
-        found = await self._snapshot(ids)
-        known = self.state.queried
-        pre = {
-            key: record
-            for key, record in found.items()
-            if record["uuid"] not in known and key not in self.state.pre
-        }
-        addressed = ids | {record["uuid"] for record in found.values()}
-        event: dict[str, Any] = {
-            "queried": sorted(addressed - known),
-            "pre": pre,
-            "in_flight": sorted(addressed),
-        }
+    async def before(self, params: Mapping[str, Any]) -> int:
+        """Read and journal what this statement addresses. A raise stops the statement."""
+        event: dict[str, Any] = {}
+        if self.state.twin_existed is None:
+            rows = await self._query(TWIN_CYPHER, {"twin_uuid": self.state.twin_uuid})
+            event["twin_existed"] = bool(rows and int(rows[0].get("present") or 0))
+        twin_existed = event.get("twin_existed", self.state.twin_existed)
+        exclude = (self.state.q_uuid,) if twin_existed else (self.state.q_uuid, self.state.twin_uuid)
+        # A created twin goes whole, so its own changes need no undo and its text stays out.
+        ids = collect_ids(params, exclude=exclude)
+        conflicts = mentions_conflicts(params)
+        self._stmt += 1
+        event.update(
+            {"stmt": self._stmt, "ids": sorted(ids), "conflicts": conflicts, "before": await self._snapshot(ids, conflicts)}
+        )
         await asyncio.to_thread(self._write, event)
         self.state.apply(event)
-        return addressed
+        return self._stmt
 
-    async def after(self, ids: set[str]) -> None:
-        """Record the after-image of a statement that reported success."""
-        event = {"post": await self._snapshot(ids)}
-        await asyncio.to_thread(self._write, event)
+    async def after(self, stmt: int) -> None:
+        """Journal what the statement did. Never raises: an unread statement is re-read later."""
+        pending = self.state.pending.get(stmt)
+        if pending is None:
+            return
+        try:
+            event = {"stmt": stmt, "after": await self._snapshot(pending["ids"], pending["conflicts"])}
+        except Exception:
+            logger.warning("Falkor publish journal could not read statement %d back", stmt, exc_info=True)
+            return
         self.state.apply(event)
+        try:
+            await asyncio.to_thread(self._write, event)
+        except Exception:
+            logger.warning("Falkor publish journal write failed", exc_info=True)
 
-    async def rollback(self) -> int:
-        """Undo the publish unless its commit statement already linked the twin.
-
-        A created twin is left in place for ``cleanup_unlinked_twin``, which the caller runs next.
-        Returns the number of statements run.
-        """
-        rows = await self._query(
-            COMMITTED_CYPHER, {"q_uuid": self.state.q_uuid, "twin_uuid": self.state.twin_uuid}
-        )
-        if rows and int(rows[0].get("committed") or 0):
-            return 0
-        plan = plan_rollback(
-            self.state,
-            await self._snapshot(set(self.state.queried)),
-            keep=frozenset({self.state.twin_uuid}),
-        )
-        for cypher, params in plan:
-            await self._query(cypher, params)
-        return len(plan)
+    def refused(self, stmt: int) -> None:
+        """The server refused the statement: it changed nothing (Falkor commands are atomic)."""
+        pending = self.state.pending.get(stmt)
+        if pending is None:
+            return
+        event = {"stmt": stmt, "after": pending["before"]}
+        self.state.apply(event)
+        try:
+            self._write(event)
+        except Exception:
+            logger.warning("Falkor publish journal write failed", exc_info=True)
 
     def discard(self) -> None:
-        if self._path is not None and self._started:
-            self._path.unlink(missing_ok=True)
+        if self.path is None:
+            return
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Falkor publish journal %s could not be removed", self.path, exc_info=True)
 
 
-def load_journal(path: Path) -> JournalState | None:
+def load_journal(path: Path) -> JournalState:
     """Fold a journal file. A torn last line (a crash mid-write) is ignored."""
     lines = path.read_text(encoding="utf-8").splitlines()
     if not lines:
-        return None
+        raise ValueError("empty publish undo journal")
     header = json.loads(lines[0])
     if header.get("version") != JOURNAL_VERSION:
-        raise ValueError(f"unknown publish undo journal version in {path.name}")
-    state = JournalState(q_uuid=str(header["q_uuid"]), twin_uuid=str(header["twin_uuid"]))
+        raise ValueError(f"unknown publish undo journal version {header.get('version')!r}")
+    state = JournalState(
+        q_uuid=str(header["q_uuid"]),
+        twin_uuid=str(header["twin_uuid"]),
+        namespace=str(header["namespace"]),
+        seq=int(header["seq"]),
+    )
     for index, line in enumerate(lines[1:], start=2):
         try:
-            event = json.loads(line)
+            event = _decode(json.loads(line))
         except json.JSONDecodeError:
             if index == len(lines):
                 break
@@ -392,41 +652,49 @@ def load_journal(path: Path) -> JournalState | None:
     return state
 
 
+def finish_journals(
+    paths: Iterable[Path], query: SyncQuery, cleanup_twin: Callable[[str, str], object]
+) -> dict[str, int]:
+    """Undo each journal in the order given and delete it.
+
+    A file that cannot be read is renamed ``*.unreadable`` and logged. A journal whose undo
+    fails stays in place for the next try; the count says how many did.
+    """
+    counts = {"undone": 0, "committed": 0, "unreadable": 0, "failed": 0}
+    for path in paths:
+        try:
+            state = load_journal(path)
+        except Exception:
+            counts["unreadable"] += 1
+            logger.exception("Falkor publish undo journal %s cannot be read; set aside", path.name)
+            try:
+                os.replace(path, path.with_name(path.name + ".unreadable"))
+            except OSError:
+                logger.exception("Falkor publish undo journal %s could not be set aside", path.name)
+            continue
+        try:
+            undone = undo_publish(state, query, cleanup_twin)
+        except Exception:
+            counts["failed"] += 1
+            logger.exception("Falkor publish undo for %s failed; it stays for the next try", path.name)
+            continue
+        counts["undone" if undone else "committed"] += 1
+        if undone:
+            logger.warning(
+                "Undid an unfinished Falkor publish for q_uuid=%s twin_uuid=%s", state.q_uuid, state.twin_uuid
+            )
+        path.unlink(missing_ok=True)
+    return counts
+
+
 def recover_publish_undo_journals(
     db_path: Path, query: SyncQuery, cleanup_twin: Callable[[str, str], object]
 ) -> dict[str, int]:
-    """Startup: roll back every publish a crash left journaled, then delete its journal.
-
-    ``cleanup_twin(q_uuid, twin_uuid)`` removes the twin last, as the in-process undo does. A
-    journal whose twin is linked belongs to a committed publish and is only deleted.
-    """
+    """Startup: undo every journal a crash or a failed undo left, newest first. Never raises."""
     directory = journal_dir(db_path)
-    counts = {"rolled_back": 0, "committed": 0, "statements": 0}
     if not directory.is_dir():
-        return counts
-    for path in sorted(directory.glob("*.jsonl")):
-        state = load_journal(path)
-        if state is None:
-            path.unlink(missing_ok=True)
-            continue
-        rows = query(COMMITTED_CYPHER, {"q_uuid": state.q_uuid, "twin_uuid": state.twin_uuid})
-        if rows and int(rows[0].get("committed") or 0):
-            counts["committed"] += 1
-        else:
-            current = parse_snapshot(query(SNAPSHOT_CYPHER, {"ids": sorted(state.queried)})) if state.queried else {}
-            plan = plan_rollback(state, current, keep=frozenset({state.twin_uuid}))
-            for cypher, params in plan:
-                query(cypher, params)
-            cleanup_twin(state.q_uuid, state.twin_uuid)
-            counts["rolled_back"] += 1
-            counts["statements"] += len(plan)
-            logger.warning(
-                "Rolled back an interrupted Falkor publish for q_uuid=%s twin_uuid=%s (%d statements)",
-                state.q_uuid,
-                state.twin_uuid,
-                len(plan),
-            )
-        path.unlink(missing_ok=True)
+        return {"undone": 0, "committed": 0, "unreadable": 0, "failed": 0}
+    counts = finish_journals(_newest_first(directory.glob("*.jsonl")), query, cleanup_twin)
     try:
         os.rmdir(directory)
     except OSError:

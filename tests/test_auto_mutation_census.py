@@ -185,8 +185,12 @@ CLASSIFIED = {
     "snapshot/view_root.py::purge_root": ("derived", "view root rebuild"),
     _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
         ("derived", "removes a rejected Graphiti twin during fenced publish compensation"),
-    _I + "falkor_publish_undo.py::_delete_statement":
-        ("derived", "removes what a failed or vetoed fenced publish created, undoing it (#1347)"),
+    _I + "falkor_publish_undo.py::plan_undo":
+        ("derived", "removes edges a failed or vetoed fenced publish created, undoing it (#1347)"),
+    _I + "falkor_publish_undo.py::_GUARDED_NODE_DELETE":
+        ("derived", "removes a node a failed fenced publish created when nothing else links to it (#1347)"),
+    _I + "falkor_publish_undo.py::DELETE_TWIN_CYPHER":
+        ("derived", "removes the twin a failed fenced publish created, last in its undo (#1347)"),
     _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
         ("replay-only", "clears an unpublished queue node before replay into the target"),
     _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
