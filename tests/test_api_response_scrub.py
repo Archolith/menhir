@@ -53,6 +53,14 @@ def _toy_client() -> TestClient:
     async def key_collision():
         return {GH: "first", "[REDACTED:GitHub Token]": "second"}
 
+    @r.get("/boom-secret-header-name")
+    async def boom_secret_header_name():
+        raise HTTPException(status_code=400, detail="bad", headers={GH: "val"})
+
+    @r.get("/boom-crlf-header")
+    async def boom_crlf_header():
+        raise HTTPException(status_code=400, detail="bad", headers={"X-Notice": "line1\r\nEvil: 1"})
+
     app = FastAPI()
     app.include_router(r)
     return TestClient(app)
@@ -140,6 +148,98 @@ def test_redacted_key_collision_withholds_response():
     assert resp.status_code == 500
     assert resp.json() == {"detail": "Output withheld: the credential scan failed."}
     assert GH not in resp.text
+
+
+def test_http_exception_invalid_or_secret_headers_fail_closed():
+    client = _toy_client()
+    r_name = client.get("/boom-secret-header-name")
+    assert r_name.status_code == 500
+    assert r_name.json() == {"detail": "Output withheld: the credential scan failed."}
+    assert GH not in r_name.text
+
+    r_crlf = client.get("/boom-crlf-header")
+    assert r_crlf.status_code == 500
+    assert r_crlf.json() == {"detail": "Output withheld: the credential scan failed."}
+
+
+def test_production_exception_handler_envelope_request_id_and_sanitized_logs(
+    caplog, monkeypatch
+):
+    import logging
+
+    from menhir.api.server_support import register_exception_handlers
+
+    r = APIRouter(route_class=ScrubbingAPIRoute)
+
+    @r.get("/prod-boom")
+    async def prod_boom():
+        raise HTTPException(
+            status_code=418,
+            detail=f"leaked {AWS}",
+            headers={"X-Notice": f"tok {GH}", "X-Keep": "ok"},
+        )
+
+    @r.get("/prod-collision")
+    async def prod_collision():
+        return {GH: "first", "[REDACTED:GitHub Token]": "second"}
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def _attach_request_id(request, call_next):
+        request.state.request_id = "req-test-1504"
+        return await call_next(request)
+
+    register_exception_handlers(app)
+    app.include_router(r)
+    client = TestClient(app)
+
+    # 1. Production handler formats scrubbed detail + headers and logs only sanitized text.
+    with caplog.at_level(logging.WARNING, logger="menhir.api.server_support"):
+        resp = client.get("/prod-boom")
+    assert resp.status_code == 418
+    body = resp.json()
+    assert body["error"] == "HTTPException"
+    assert body["code"] == "http_418"
+    assert body["request_id"] == "req-test-1504"
+    assert AWS not in resp.text and GH not in resp.text
+    assert "[REDACTED:" in body["detail"]
+    assert "[REDACTED:" in body["headers"]["X-Notice"]
+    assert body["headers"]["X-Keep"] == "ok"
+    assert any("req-test-1504" in rec.getMessage() for rec in caplog.records)
+    assert all(AWS not in rec.getMessage() and GH not in rec.getMessage() for rec in caplog.records)
+
+    # 2. Key-collision withholding uses Menhir's standard error envelope + request_id.
+    caplog.clear()
+    resp_coll = client.get("/prod-collision")
+    assert resp_coll.status_code == 500
+    coll_body = resp_coll.json()
+    assert coll_body == {
+        "error": "HTTPException",
+        "detail": "Output withheld: the credential scan failed.",
+        "code": "http_500",
+        "request_id": "req-test-1504",
+    }
+    assert GH not in resp_coll.text
+
+    # 3. Detector failure on HTTPException uses Menhir's standard envelope + request_id
+    #    and never logs the unsanitized credential.
+    def _raise(*_a, **_k):
+        raise RuntimeError("detector down")
+
+    monkeypatch.setattr("menhir.domain.payload_scrub.redact", _raise)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="menhir.api.server_support"):
+        resp_fail = client.get("/prod-boom")
+    assert resp_fail.status_code == 500
+    assert resp_fail.json() == {
+        "error": "HTTPException",
+        "detail": "Output withheld: the credential scan failed.",
+        "code": "http_500",
+        "request_id": "req-test-1504",
+    }
+    assert AWS not in resp_fail.text and GH not in resp_fail.text
+    assert all(AWS not in rec.getMessage() and GH not in rec.getMessage() for rec in caplog.records)
 
 
 def test_main_router_uses_scrubbing_route():
