@@ -531,6 +531,33 @@ def test_dirty_diagnostic_endpoint():
     assert body["counts"]["dirty_files"] == 1 and body["counts"]["stale_anchors"] == 1
 
 
+@pytest.mark.unit
+def test_dirty_diagnostic_returns_503_when_adapter_lacks_stale_method():
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes import router
+
+    called = False
+
+    def _list_dirty(**_k):
+        nonlocal called
+        called = True
+        return []
+
+    partial_adapter = SimpleNamespace(list_dirty_files=_list_dirty)
+    app = FastAPI()
+    app.include_router(router)
+    app.state.runtime_ctx = SimpleNamespace(built=SimpleNamespace(graph_adapter=partial_adapter))
+
+    r = TestClient(app).get("/api/tool-events/dirty")
+    assert r.status_code == 503
+    assert r.json()["detail"] == "tool-event diagnostics unavailable"
+    assert called is False
+
+
 # ----------------------------------------------------------------------------- end-to-end smoke
 
 
