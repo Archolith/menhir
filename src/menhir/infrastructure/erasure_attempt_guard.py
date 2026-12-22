@@ -8,6 +8,9 @@ whose attempt was replaced by a retry changes nothing.
 
 The primitives (``_listing_keys``, ``_scan_held``, ``_lock_fences``, ``_Retry``, ``MAX_ATTEMPTS`` and
 the two error types) are reused from ``erasure_fence_attempts``; the guard never copies them.
+
+Exempt: ``repair_pending_deletions`` runs after the delete without the attempt. It rebuilds views
+only from episodes that are still live, so a replaced attempt cannot restore erased text with it.
 """
 
 from __future__ import annotations
@@ -171,7 +174,7 @@ def run_checked(
     ``extra_keys`` are additional fences to lock/hold alongside the ones that list the op (for
     example the namespace a statement also writes). ``require_listed`` states whether the caller
     needs the op to be listed at all: it raises ``ErasureUnsealedTargetError`` when ``sealed`` is
-    False and no fence lists the op.
+    False and no fence lists the op. It checks the op, not that the target's own namespace is closed.
 
     On Neo4j the whole check runs inside ONE ``store.execute_write`` transaction, so a refusal rolls
     the transaction back and the graph is unchanged. On Falkor the check runs under the

@@ -47,13 +47,28 @@ class _Fence:
         self.lock_nonce: object = None
 
 
+class _Tx:
+    """The transaction ``execute_write`` hands out: distinct from the store, as on real Neo4j."""
+
+    def __init__(self, store: _GuardStore) -> None:
+        self._store = store
+
+    def execute(self, query: str, params: dict[str, Any] | None = None, **kwargs: Any) -> list[dict]:
+        self._store.via_tx = True
+        try:
+            return self._store.execute(query, params, **kwargs)
+        finally:
+            self._store.via_tx = False
+
+
 class _GuardStore:
     """In-memory fences + a mutation counter. Interprets the guard's statements.
 
     ``execute`` recognises the three guard reads/locks; every other statement is treated as the
     guarded write's own ``work`` and merely counted (``graph_writes``), so a test can prove a
     refusal never let ``work`` run. ``execute_write`` snapshots and restores on exception, as a
-    Neo4j transaction rolls back. ``fence_locks.hold`` really holds for the Falkor-shaped paths.
+    Neo4j transaction rolls back, and hands ``work`` a separate ``_Tx``: a statement sent to the
+    store while the transaction is open escaped it, and fails. ``fence_locks.hold`` really holds for the Falkor-shaped paths.
     """
 
     cypher_engine = "proof"  # not "falkor": _is_falkor reads this marker
@@ -69,6 +84,8 @@ class _GuardStore:
         #: statements the work body ran, in order
         self.work_statements: list[str] = []
         self._in_tx = False
+        #: True while a statement arrives through the open ``_Tx``
+        self.via_tx = False
         #: True once the store restored a snapshot after a rollback
         self.rolled_back = False
 
@@ -113,6 +130,10 @@ class _GuardStore:
             f.lock_nonce = nonce
 
     def execute(self, query: str, params: dict[str, Any] | None = None, **kwargs: Any) -> list[dict]:
+        if self._in_tx and not self.via_tx:
+            raise AssertionError(f"statement escaped the open transaction: {query}")
+        if self.cypher_engine == "falkor" and _SCAN in query and not self.held:
+            raise AssertionError("the fence re-scan ran outside the hold")
         params = dict(params or {})
         self.calls.append((query, params))
         return self._dispatch(query, params)
@@ -121,7 +142,7 @@ class _GuardStore:
         snap = self._snapshot()
         self._in_tx = True
         try:
-            return work(self)
+            return work(_Tx(self))
         except Exception:
             self._restore(snap)
             self.rolled_back = True
@@ -281,6 +302,7 @@ def test_failure_inside_work_rolls_back_on_neo4j() -> None:
 
     def boom(_store: _GuardStore) -> None:
         _store.execute("SET n.x = 1")
+        store.fence("ns").epoch = 6
         raise RuntimeError("work failed")
 
     with pytest.raises(RuntimeError):
