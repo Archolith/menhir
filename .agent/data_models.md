@@ -850,11 +850,14 @@ the source of truth for "done". `op_id` and `request_json` are immutable once PR
 | `owner_token` | The claim that may move a `PREPARED` row: `label:host:pid:nonce-<32hex>`, minted per claim (`operation_owner.new_claim_token`). The `-<32hex>` suffix makes two claims by one process distinct, so a stale writer cannot match a row this process re-claimed (#404 F-3). Every mark requires it. |
 | `resolved_by_token` | The claim (or `operator:<name>`) that made the last transition (#406 FR-3). |
 | `commit_graph_work` | `1` when the committer itself mutated the graph, `0` when it only observed the after-state, `NULL` for rows committed by an older binary. Decides whether a refused writer commit is one application or a possible double apply (#404). |
+| `erasure_attempt_ended_token` | `EXPLICIT_ERASURE` only. The owner token that reported its attempt ended (`record_erasure_attempt_ended`); `NULL` = no attempt has reported that. Only a mark equal to the current `owner_token` lets `claim_ended_erasure` take the row. Cleared by a retry claim, a takeover and a reopen. |
+| `erasure_retry_count` | Ended attempts of this erase, one per owner's mark. Kept by a retry claim and a takeover; cleared by an operator reopen. |
+| `erasure_next_retry_at` | ISO time before which no retry claim is taken: mark time plus 60 s doubling per failure, capped at 3600 s. `NULL` or unreadable reads as due. |
 
 ### Table: `graph_operation_claims`
 
 Every token that has held a claim on an op: `(op_id, claim_token, claim_kind, claimed_at)`, primary
-key `(op_id, claim_token)`, `claim_kind` `prepare` or `takeover`. A writer whose commit was refused
+key `(op_id, claim_token)`, `claim_kind` `prepare`, `takeover`, `retry` or `operator:<name>`. A writer whose commit was refused
 may escalate its row back to `NEEDS_REVIEW` only if its token is listed here for that op.
 
 ### Lossless snapshot envelope (`domain/merge_snapshot.py`)
