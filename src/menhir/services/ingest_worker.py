@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -117,6 +118,10 @@ def _find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | Non
         return None
 
     return visit(exc)
+
+
+#: Required because one episode's concurrent calls report their start from worker threads.
+_JOB_LLM_CALL_LOCK = threading.Lock()
 
 
 class IngestWorkerMixin:
@@ -567,8 +572,9 @@ class IngestWorkerMixin:
             #
             # Raising lands in `_process_episode`'s `except Exception` and goes through
             # `handle_enrichment_failure`, the same path any mid-episode LLM error already takes.
-            count = self._job_llm_call_counts.get(episode_uuid, 0) + 1
-            self._job_llm_call_counts[episode_uuid] = count
+            with _JOB_LLM_CALL_LOCK:
+                count = self._job_llm_call_counts.get(episode_uuid, 0) + 1
+                self._job_llm_call_counts[episode_uuid] = count
             if count > self._budget_settings_max_per_job and event.report_only:
                 # CF-234 measurement mode. The call is counted -- so the overrun is visible and
                 # the counter stays truthful for every later call in this job -- but it is not

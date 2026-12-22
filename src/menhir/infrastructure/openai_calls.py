@@ -22,6 +22,7 @@ from menhir.infrastructure.graphiti_request_log import note_sent_request, note_s
 from menhir.infrastructure.graphiti_replay_serving import (
     begin_chat,
     charge_embedding_request,
+    received_answer,
     release_paid_chat,
     settle_paid_chat,
     trip_network,
@@ -57,7 +58,7 @@ async def acreate_chat_completion(
     label: str,
     shape: bool = True,
     sleep: Callable[[float], Awaitable[Any]] | None = None,
-    on_send: Callable[[], None] | None = None,
+    on_send: Callable[[], Awaitable[None]] | None = None,
 ) -> Any:
     """Shape ``request`` for its model and endpoint, then ``create(**request)`` with 429 backoff.
 
@@ -73,12 +74,16 @@ async def acreate_chat_completion(
         return served
     try:
         if on_send is not None:
-            on_send()
+            await on_send()
         response = await acall_with_rate_limit_backoff(
             lambda: create(**kwargs), label=label, sleep=sleep
         )
     except BaseException as exc:
-        release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
+        answer = received_answer(exc)
+        if answer is not None:  # cancelled after the answer arrived: keep what was paid for
+            settle_paid_chat(paid, answer)
+        else:
+            release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
         raise
     settle_paid_chat(paid, response)  # migrate only: settle the cost, persist the answer
     note_sent_response(response)  # the raw completion, kept only by a retaining log

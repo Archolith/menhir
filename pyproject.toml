@@ -17,6 +17,8 @@ dependencies = [
     "archolith-graphiti-core==0.32.1.post5",
     # credential detection on memory writes (domain/secret_scrub.py)
     "detect-secrets==1.5.0",
+    # finish_in_thread.py shields a write from a cancelled scope; already locked via starlette
+    "anyio>=4.0,<5",
     "fastapi>=0.115,<1",
     "httpx>=0.27",
     # openai 3.x builds httpx2 clients, which reject the httpx CachingDNSTransport in
