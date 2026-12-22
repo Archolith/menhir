@@ -126,6 +126,15 @@ dry run prints how many such memories there are (`unrecorded_members`) and `grap
 The command also refuses when namespace membership cannot be read, and `--include-newer` does not
 override that refusal.
 
+If the stored graph-step record is damaged, nobody can tell whether the graph delete finished, so
+live replay quarantines the row and deletes nothing. The dry run then prints a warning and
+`graph_step_finished` false. Finishing the erase repeats the graph delete and stores a new record, and
+for a namespace erase it needs `--include-newer`. If the purge had already finished, `--apply` deletes
+nothing more and needs no flag. Either way the result is reported as incomplete.
+
+If an erase was interrupted after its purge, the next replay or `--apply` runs the final checks again
+(WAL checkpoint and the search for text no erase can reach) before it closes the row.
+
 If the replay closes the row but the coordinator reports an incomplete erase, the command prints
 `ok` false with `row_closed` true, `complete` false and the reasons, and exits 1: the row is closed
 but some text may remain.

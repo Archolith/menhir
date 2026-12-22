@@ -571,7 +571,7 @@ class _GraphOperationsTransitionsMixin:
         self, conn: sqlite3.Connection, op_id: str
     ) -> None:
         """Inside the caller's transaction: refuse COMMITTED unless a valid graph-step record exists."""
-        from menhir.infrastructure.graph_operations_graph_step import parse_graph_step_record
+        from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
 
         row = conn.execute(
             "SELECT erasure_graph_step FROM graph_operations WHERE op_id = ?", (op_id,)
@@ -579,7 +579,8 @@ class _GraphOperationsTransitionsMixin:
         if row is None:
             conn.rollback()
             raise GraphOperationError(f"no operation {op_id!r}")
-        if parse_graph_step_record(row["erasure_graph_step"]) is None:
+        raw = row["erasure_graph_step"]
+        if raw is None or graph_step_record_is_invalid(raw):
             conn.rollback()
             raise GraphOperationError(
                 "clear_needs_review refuses COMMITTED for an erasure with no valid graph-step "

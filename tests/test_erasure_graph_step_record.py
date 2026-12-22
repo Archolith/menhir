@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -21,22 +21,28 @@ from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_graph_step import (
     GRAPH_STEP_REASONS,
+    RECORD_INVALID_REASON,
+    InvalidGraphStepRecordError,
     bounds_from_record,
     parse_graph_step_record,
 )
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
+from menhir.services import saga_operator as ops
 from menhir.services.erasure_coordinator import (
     ERASED_INCOMPLETE,
     MembershipCaptureFailedError,
     _subjects_for_uuids,
 )
+from menhir.services.saga_reconcile_outcomes import DRIFTED, SKIPPED, STALE, WOULD_NEEDS_REVIEW
+from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
 from tests.test_saga_complete_erasure import (
     FakeAdapter,
     _memory_erasure_prepared,
     _namespace_erasure_prepared,
     _real_coordinator,
     _row,
+    _set_graph_step,
 )
 
 pytestmark = [pytest.mark.unit]
@@ -454,7 +460,7 @@ def test_closed_reason_set_is_enforced(tmp_path):
     assert GRAPH_STEP_REASONS  # the closed set is non-empty and fixed
 
 
-def test_unparseable_record_reads_as_not_recorded(tmp_path):
+def test_unparseable_record_is_damaged_not_absent(tmp_path):
     db = tmp_path / "t.db"
     journal = GraphOperationsJournal(db_path=db)
     op_id = uuid.uuid4().hex
@@ -471,7 +477,8 @@ def test_unparseable_record_reads_as_not_recorded(tmp_path):
         )
         conn.commit()
 
-    assert parse_graph_step_record(_row(journal, op_id)["erasure_graph_step"]) is None
+    with pytest.raises(InvalidGraphStepRecordError):
+        parse_graph_step_record(_row(journal, op_id)["erasure_graph_step"])
 
 
 def test_record_merge_keeps_first_finished_at_and_unions_reasons(tmp_path):
@@ -552,7 +559,7 @@ def _prepared_journal(tmp_path, op_id: str) -> GraphOperationsJournal:
     return journal
 
 
-def test_record_without_bounds_reads_as_not_recorded(tmp_path):
+def test_record_without_bounds_is_damaged_not_absent(tmp_path):
     db = tmp_path / "t.db"
     journal = GraphOperationsJournal(db_path=db)
     op_id = uuid.uuid4().hex
@@ -562,7 +569,7 @@ def test_record_without_bounds_reads_as_not_recorded(tmp_path):
         target_key="erase|nb",
         op_id=op_id,
     )
-    # A record written before this unit (or by a legacy writer) has no "bounds" key at all.
+    # No released writer stores a record without a "bounds" key.
     legacy = json.dumps(
         {"finished_at": "t", "graph_deleted": 1, "incomplete_reasons": []},
         sort_keys=True,
@@ -575,7 +582,8 @@ def test_record_without_bounds_reads_as_not_recorded(tmp_path):
         )
         conn.commit()
 
-    assert parse_graph_step_record(_row(journal, op_id)["erasure_graph_step"]) is None
+    with pytest.raises(InvalidGraphStepRecordError):
+        parse_graph_step_record(_row(journal, op_id)["erasure_graph_step"])
 
 
 def test_bad_bounds_rejected_on_write(tmp_path):
@@ -872,3 +880,250 @@ def test_drain_timeout_leaves_no_record_and_the_fence_unreleased(tmp_path, monke
 
     assert _graph_step(coord.journal, op_id) is None
     fence.release.assert_not_called()
+
+
+# --------------------------------------------------------------- damaged record
+
+
+#: Stored values that are present but cannot be read as a record.
+DAMAGED = {
+    "bad_json": "{not json",
+    "empty": "",
+    "no_bounds": json.dumps({"finished_at": "t", "graph_deleted": 1, "incomplete_reasons": []}),
+    "too_deep": "[" * 100_000,
+    "bound_too_large": json.dumps(
+        {
+            "finished_at": "t",
+            "graph_deleted": 1,
+            "incomplete_reasons": [],
+            "bounds": {"ids": {}, "sealed_epoch": 2**63},
+        }
+    ),
+}
+damaged_records = pytest.mark.parametrize("raw", list(DAMAGED.values()), ids=list(DAMAGED))
+
+
+def _damaged_namespace_erase(tmp_path, raw):
+    """A PREPARED namespace erase whose stored record is damaged, with a memory stored since."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter(members=["m-1", "new"])
+    fence = _fence(adapter)
+    coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
+    op_id = _namespace_erasure_prepared(db)
+    _set_graph_step(coord.journal, op_id, raw)
+    return coord, adapter, fence, op_id
+
+
+def _complete(coord, op_id, **kwargs):
+    return ops.complete_erasure(
+        coord.journal, {"EXPLICIT_ERASURE": coord}, op_id, by="alice", **kwargs
+    )
+
+
+@damaged_records
+def test_damaged_record_quarantines_a_live_replay_without_touching_the_graph(tmp_path, raw):
+    """A damaged record means "unknown": deleting again could remove memories stored since."""
+    coord, adapter, fence, op_id = _damaged_namespace_erase(tmp_path, raw)
+
+    assert coord.classify_prepared_row(coord.journal.get(op_id))[0] == WOULD_NEEDS_REVIEW
+    outcome, diag = coord.replay_prepared_row(
+        coord.journal.get(op_id), owner_token=oo.process_owner_token()
+    )
+
+    assert outcome == DRIFTED
+    assert "damaged" in diag["observed_error"]
+    assert adapter.deleted_namespaces == [] and adapter.deleted_nodes == []
+    fence.seal_namespace.assert_not_called()
+    fence.release.assert_not_called()
+    row = _row(coord.journal, op_id)
+    assert row["state"] == "NEEDS_REVIEW"
+    assert row["erasure_graph_step"] == raw
+    assert coord.subjects.count_unpurged(op_id) == 2
+
+
+@damaged_records
+def test_damaged_record_is_not_overwritten_unless_asked(tmp_path, raw):
+    journal = _prepared_journal(tmp_path, "damaged")
+    _set_graph_step(journal, "damaged", raw)
+
+    with pytest.raises(InvalidGraphStepRecordError):
+        _record(journal, "damaged")
+    assert _row(journal, "damaged")["erasure_graph_step"] == raw
+
+    assert journal.record_graph_step_finished(
+        "damaged",
+        owner_token=oo.process_owner_token(),
+        graph_deleted=2,
+        bounds=BOUNDS,
+        incomplete_reasons=[RECORD_INVALID_REASON],
+        replace_invalid=True,
+    )
+    assert _graph_step(journal, "damaged")["incomplete_reasons"] == [RECORD_INVALID_REASON]
+
+
+def test_operator_finishes_a_damaged_namespace_erase_only_with_include_newer(tmp_path):
+    coord, adapter, fence, op_id = _damaged_namespace_erase(tmp_path, DAMAGED["bad_json"])
+    coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
+
+    dry = _complete(coord, op_id)
+    assert dry["outcome"] == WOULD_NEEDS_REVIEW and dry["graph_step_finished"] is False
+    assert dry["unrecorded_members"] == 1
+    assert "record is damaged" in dry["warning"] and "--include-newer" in dry["warning"]
+
+    assert _complete(coord, op_id, apply=True)["refused"]
+    assert adapter.deleted_namespaces == []
+    assert _row(coord.journal, op_id)["state"] == "NEEDS_REVIEW"
+
+    res = _complete(coord, op_id, apply=True, include_newer=True)
+    assert adapter.deleted_namespaces == ["ns-1"]
+    fence.release.assert_called_once_with(op_id)
+    assert res["row_closed"] is True
+    assert res["ok"] is False and res["complete"] is False
+    assert _row(coord.journal, op_id)["state"] == "COMMITTED"
+    assert RECORD_INVALID_REASON in _graph_step(coord.journal, op_id)["incomplete_reasons"]
+
+
+def test_operator_finishes_a_damaged_memory_erase_without_the_flag(tmp_path):
+    """A memory erase repeats its delete by id, so nothing newer is at risk."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter()
+    _fence(adapter).seal_memory.return_value = SealResult(closure_uuids=["m-1"])
+    coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
+    op_id = _memory_erasure_prepared(db, coord.subjects)
+    _set_graph_step(coord.journal, op_id, DAMAGED["bad_json"])
+    coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
+    assert _row(coord.journal, op_id)["state"] == "NEEDS_REVIEW"
+    assert adapter.deleted_nodes == []
+
+    res = _complete(coord, op_id, apply=True)
+
+    assert adapter.deleted_nodes == ["m-1"]
+    assert res["row_closed"] is True and res["complete"] is False
+    assert RECORD_INVALID_REASON in _graph_step(coord.journal, op_id)["incomplete_reasons"]
+
+
+# --------------------------------------------------------------- checks after the purge
+
+
+_CENSUS = "menhir.services.erasure_coordinator.count_unaddressable_content"
+
+
+def _killed_after_purge(tmp_path, *, by_operator=False):
+    """An erase whose process dies after its subjects are marked purged, before the checks ran."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter(members=["m-1"])
+    _fence(adapter)
+    coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
+    op_id = _namespace_erasure_prepared(db)
+    _record(coord.journal, op_id)
+    if by_operator:
+        coord.journal.mark_needs_review(
+            op_id, observed_error="x", owner_token=oo.process_owner_token()
+        )
+    with patch(_CENSUS, side_effect=KeyboardInterrupt), pytest.raises(KeyboardInterrupt):
+        if by_operator:
+            _complete(coord, op_id, apply=True)
+        else:
+            coord.replay_prepared_row(
+                coord.journal.get(op_id), owner_token=oo.process_owner_token()
+            )
+    assert coord.subjects.count_unpurged(op_id) == 0
+    assert _row(coord.journal, op_id)["state"] == ("NEEDS_REVIEW" if by_operator else "PREPARED")
+    return coord, op_id
+
+
+def _census_result(found):
+    return {"return_value": found} if isinstance(found, dict) else {"side_effect": found}
+
+
+@pytest.mark.parametrize(
+    ("found", "wal_ok", "reasons"),
+    [
+        ({}, True, []),
+        ({"mcp_events.input_json": 1}, True, ["unaddressable_content"]),
+        (RuntimeError("locked"), True, ["unaddressable_census_failed"]),
+        ({}, False, ["wal_checkpoint_incomplete"]),
+    ],
+    ids=["clean", "stranded", "census_failed", "wal_busy"],
+)
+def test_replay_after_a_finished_purge_repeats_the_final_checks(tmp_path, found, wal_ok, reasons):
+    """Subjects marked purged do not prove that the checks after the purge ran."""
+    coord, op_id = _killed_after_purge(tmp_path)
+
+    with (
+        patch(_CENSUS, **_census_result(found)) as census,
+        patch.object(coord, "_checkpoint_wal", return_value=wal_ok) as checkpoint,
+        patch("menhir.infrastructure.graphiti_observation_store.drop_purged") as drop,
+    ):
+        outcome, diag = coord.replay_prepared_row(
+            coord.journal.get(op_id), owner_token=oo.process_owner_token()
+        )
+
+    census.assert_called_once()
+    checkpoint.assert_called_once_with(op_id)
+    drop.assert_called_once()
+    assert outcome == SKIPPED
+    assert diag.get("incomplete_reasons", []) == reasons
+    assert _row(coord.journal, op_id)["state"] == "COMMITTED"
+
+
+@pytest.mark.parametrize("stranded", [{}, {"mcp_events.input_json": 1}], ids=["clean", "stranded"])
+def test_operator_retry_after_a_finished_purge_reports_what_the_checks_find(tmp_path, stranded):
+    coord, op_id = _killed_after_purge(tmp_path, by_operator=True)
+
+    with (
+        patch(_CENSUS, return_value=stranded),
+        patch.object(coord, "_checkpoint_wal", return_value=True),
+    ):
+        res = _complete(coord, op_id, apply=True)
+
+    assert res["outcome"] == SKIPPED
+    assert res["ok"] is res["complete"] is (not stranded)
+    assert _row(coord.journal, op_id)["state"] == "COMMITTED"
+
+
+def test_interrupt_during_the_repeated_checks_leaves_the_row_open(tmp_path):
+    """The repeated checks run before the commit, so a second crash cannot skip them either."""
+    coord, op_id = _killed_after_purge(tmp_path)
+
+    with patch(_CENSUS, side_effect=KeyboardInterrupt), pytest.raises(KeyboardInterrupt):
+        coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
+
+    assert _row(coord.journal, op_id)["state"] == "PREPARED"
+
+
+def test_retry_does_not_count_the_failed_attempts_own_error_text(tmp_path):
+    """Real census: the error stored when the commit failed is not leftover content."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter(members=["m-1"])
+    _fence(adapter)
+    coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
+    op_id = _namespace_erasure_prepared(db)
+    _record(coord.journal, op_id)
+    coord.journal.mark_needs_review(op_id, observed_error="x", owner_token=oo.process_owner_token())
+    with patch.object(
+        coord.journal, "mark_committed", side_effect=sqlite3.OperationalError("database is locked")
+    ):
+        assert _complete(coord, op_id, apply=True)["ok"] is False
+    assert coord.subjects.count_unpurged(op_id) == 0
+    assert "OperationalError" in _row(coord.journal, op_id)["last_error"]
+
+    res = _complete(coord, op_id, apply=True)
+
+    assert res["outcome"] == SKIPPED
+    assert res["ok"] is True and res["complete"] is True
+    assert _row(coord.journal, op_id)["last_error"] is None
+
+
+def test_replay_of_a_purged_row_another_owner_holds_or_finished(tmp_path):
+    """A lost claim never commits; it is reported as stale only once the row is committed."""
+    coord, op_id = _killed_after_purge(tmp_path)
+    row = coord.journal.get(op_id)
+
+    with patch(_CENSUS) as census, pytest.raises(SagaOwnershipLost):
+        coord.replay_prepared_row(row, owner_token="someone-else")
+    census.assert_not_called()
+    assert _row(coord.journal, op_id)["state"] == "PREPARED"
+
+    coord.journal.mark_committed(op_id, owner_token=oo.process_owner_token())
+    assert coord.replay_prepared_row(row, owner_token="someone-else")[0] == STALE

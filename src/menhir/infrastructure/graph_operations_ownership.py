@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from menhir.infrastructure import operation_owner as oo
 
 from menhir.infrastructure.graph_operations_graph_step import (
+    InvalidGraphStepRecordError,
     encode_graph_step_record,
     merge_graph_step_record,
     parse_bounds,
@@ -42,6 +43,7 @@ class _GraphOperationsOwnershipMixin:
         graph_deleted: int,
         bounds: Mapping[str, object],
         incomplete_reasons: "list[str] | tuple[str, ...]" = (),
+        replace_invalid: bool = False,
     ) -> bool:
         """Durably record that this op's graph delete returned (PR #1591 review).
 
@@ -59,6 +61,9 @@ class _GraphOperationsOwnershipMixin:
         or bounds that are not ``{"ids": {...}, "sealed_epoch": int}``, are rejected with
         :class:`GraphOperationError` before any write, so the column can never hold free-form text
         (invariant F). Raises :class:`GraphOperationError` when the op does not exist.
+
+        A damaged existing record is refused with :class:`InvalidGraphStepRecordError` and left as it
+        is, unless ``replace_invalid`` says an operator accepted repeating the graph step.
         """
         try:
             reasons = validate_graph_step_reasons(incomplete_reasons)
@@ -81,8 +86,15 @@ class _GraphOperationsOwnershipMixin:
             if row[0] != "EXPLICIT_ERASURE":
                 conn.rollback()
                 return False
+            try:
+                existing = parse_graph_step_record(row[1])
+            except InvalidGraphStepRecordError:
+                if not replace_invalid:
+                    conn.rollback()
+                    raise
+                existing = None
             merged = merge_graph_step_record(
-                parse_graph_step_record(row[1]),
+                existing,
                 finished_at=now,
                 graph_deleted=int(graph_deleted),
                 reasons=reasons,

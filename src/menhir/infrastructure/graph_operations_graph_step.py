@@ -15,7 +15,11 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 
+from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.telemetry.erasure_purge import NAMESPACE_BOUND_RULES, NamespaceBounds
+
+#: An operator finished the erase over a damaged record, so the reasons it held are unknown.
+RECORD_INVALID_REASON = "graph_step_record_invalid"
 
 #: The only reason codes a record may carry (invariant F). A caller that passes anything else is
 #: a bug, so the write path rejects it rather than persisting free-form text.
@@ -25,8 +29,16 @@ GRAPH_STEP_REASONS = frozenset(
         "unknown_provenance",
         "merge_audits_unscrubbed",
         "twin_missing",
+        RECORD_INVALID_REASON,
     }
 )
+
+
+class InvalidGraphStepRecordError(GraphOperationError):
+    """A stored record exists but cannot be read, so whether the graph delete ran is unknown."""
+
+    def __init__(self) -> None:
+        super().__init__("the stored graph-step record is damaged")
 
 
 def validate_graph_step_reasons(reasons: Iterable[str]) -> list[str]:
@@ -41,20 +53,22 @@ def validate_graph_step_reasons(reasons: Iterable[str]) -> list[str]:
 
 
 def parse_graph_step_record(raw: object) -> dict[str, object] | None:
-    """Parse a stored record, or ``None`` when it is NULL, unparseable or malformed.
+    """Parse a stored record. ``None`` means NULL only: the step was never recorded.
 
-    ``None`` reads as "not recorded", so a namespace replay deletes the partition again; only a
-    successful read may produce it.
+    A namespace replay deletes the whole partition again on ``None``, so a value that is present
+    but unreadable raises :class:`InvalidGraphStepRecordError` instead.
     """
+    if raw is None:
+        return None
     obj = _record_object(raw)
     if obj is None:
-        return None
+        raise InvalidGraphStepRecordError
     finished_at = _parse_finished_at(obj)
     deleted = _parse_graph_deleted(obj)
     reasons = _parse_reasons(obj)
     bounds = parse_bounds(obj.get("bounds"))
     if finished_at is None or deleted is None or reasons is None or bounds is None:
-        return None
+        raise InvalidGraphStepRecordError
     return {
         "finished_at": finished_at,
         "graph_deleted": deleted,
@@ -63,11 +77,20 @@ def parse_graph_step_record(raw: object) -> dict[str, object] | None:
     }
 
 
+def graph_step_record_is_invalid(raw: object) -> bool:
+    """True when a record is stored but cannot be read."""
+    try:
+        parse_graph_step_record(raw)
+    except InvalidGraphStepRecordError:
+        return True
+    return False
+
+
 def _record_object(raw: object) -> dict[str, object] | None:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return None
     return raw if isinstance(raw, dict) else None
 
@@ -87,9 +110,9 @@ def _parse_graph_deleted(obj: dict[str, object]) -> int | None:
 def parse_bounds(raw: object) -> dict[str, object] | None:
     """Parse a stored ``bounds`` block, or ``None`` when it is absent or malformed.
 
-    The shape is ``{"ids": {"<table>": <int>=0, ...}, "sealed_epoch": <int>=0}``. ``None`` reads
-    as "not recorded", so a namespace replay deletes the partition again; only a successful read
-    may produce it. A table name outside ``NAMESPACE_BOUND_RULES`` is malformed. ``bool`` is not accepted as an int.
+    The shape is ``{"ids": {"<table>": <int>=0, ...}, "sealed_epoch": <int>=0}``. A record
+    without valid bounds is damaged as a whole. A table name outside ``NAMESPACE_BOUND_RULES`` is
+    malformed. ``bool`` is not accepted as an int.
     """
     if not isinstance(raw, dict):
         return None
@@ -108,8 +131,12 @@ def parse_bounds(raw: object) -> dict[str, object] | None:
     return {"ids": parsed_ids, "sealed_epoch": int(sealed_epoch)}
 
 
+#: A larger bound cannot be passed to SQLite.
+_SQLITE_MAX_INT = 2**63 - 1
+
+
 def _as_nonneg_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _SQLITE_MAX_INT:
         return None
     return int(value)
 

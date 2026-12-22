@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
@@ -267,14 +268,22 @@ _UNREADABLE_MEMBERSHIP_REFUSAL = (
     "namespace membership could not be read, so the erase cannot be finished safely now"
 )
 _UNRECORDED_ERASE_REFUSAL = (
-    "this erase was made by an older version or stopped before its delete was recorded, so "
+    "this erase was made by an older version or stopped before its delete was recorded, or "
+    "the record is damaged, so "
     "finishing it deletes everything now in the namespace, including {n} memories stored since; "
     "re-run with --include-newer to delete them as well"
 )
 _UNRECORDED_ERASE_REFUSAL_UNKNOWN_N = (
-    "this erase was made by an older version or stopped before its delete was recorded, so "
+    "this erase was made by an older version or stopped before its delete was recorded, or "
+    "the record is damaged, so "
     "finishing it deletes everything now in the namespace, including memories stored since; "
     "re-run with --include-newer to delete them as well"
+)
+
+
+_DAMAGED_RECORD_WARNING = (
+    "this erase's graph-step record is damaged: --apply repeats the graph delete, unless the purge had "
+    "already finished, and always reports the erase as incomplete"
 )
 
 
@@ -390,7 +399,13 @@ def complete_erasure(
         )
         if unsafe is not None:
             return _refuse(unsafe, **context)
-        return _apply_complete_erasure(journal, handler, op_id, by=by)
+        return _apply_complete_erasure(
+            journal,
+            handler,
+            op_id,
+            by=by,
+            replace_invalid_record=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+        )
     try:
         outcome, diag = handler.classify_prepared_row(row)
     except Exception as exc:  # noqa: BLE001
@@ -403,6 +418,7 @@ def complete_erasure(
         graph_step_finished=graph_step_finished,
         unrecorded_members=unrecorded_members,
         namespace_without_record=namespace_without_record,
+        record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
     )
 
 
@@ -415,8 +431,9 @@ def _dry_run_result(
     graph_step_finished: bool | None,
     unrecorded_members: int | None,
     namespace_without_record: bool,
+    record_damaged: bool,
 ) -> dict[str, Any]:
-    """The dry-run result dict, with the membership warning when there is one."""
+    """The dry-run result dict, with the damaged-record and membership warnings that apply."""
     result: dict[str, Any] = {
         "ok": True,
         **context,
@@ -432,8 +449,9 @@ def _dry_run_result(
     )
     if graph_step_finished is not None and unrecorded_members is None:
         warning = f"{_UNREADABLE_MEMBERSHIP_REFUSAL}; --apply will refuse"
-    if warning is not None:
-        result["warning"] = warning
+    warnings = [w for w in (_DAMAGED_RECORD_WARNING if record_damaged else None, warning) if w]
+    if warnings:
+        result["warning"] = "; ".join(warnings)
     return result
 
 
@@ -446,7 +464,12 @@ def _is_namespace_erase_without_record(handler: ErasureCoordinator, op_id: str) 
 
 
 def _apply_complete_erasure(
-    journal: GraphOperationsJournal, handler: ErasureCoordinator, op_id: str, *, by: str
+    journal: GraphOperationsJournal,
+    handler: ErasureCoordinator,
+    op_id: str,
+    *,
+    by: str,
+    replace_invalid_record: bool = False,
 ) -> dict[str, Any]:
     """Claim the quarantined row, replay it, and quarantine it again if the replay raises."""
     token = oo.new_claim_token()
@@ -455,8 +478,11 @@ def _apply_complete_erasure(
     if refusal is not None:
         return refusal
     context["claim_token"] = token
+    options = {"replace_invalid_record": True} if replace_invalid_record else {}
     try:
-        outcome, diag = handler.replay_prepared_row(journal.get(op_id) or {}, owner_token=token)
+        outcome, diag = handler.replay_prepared_row(
+            journal.get(op_id) or {}, owner_token=token, **options
+        )
     except BaseException as exc:  # noqa: BLE001 -- Ctrl-C and the claim must not strand the row
         return _restore_needs_review(journal, op_id, token, exc, context)
     report = {**context, "outcome": outcome, "diag": diag, "applied": True}
