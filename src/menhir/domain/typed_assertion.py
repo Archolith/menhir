@@ -452,3 +452,17 @@ class TypedAssertion:
     @property
     def evidence_rank(self) -> int:
         return evidence_rank(self.evidence_tier)
+
+
+class AssertionRebindFenced(RuntimeError):
+    """A merge rebind was refused because a namespace it would touch is being erased.
+
+    No :AssertionRebind row was created and no assertion moved (all-or-nothing across every
+    namespace the call would touch). A retried namespace erase must never find a rebind node its
+    first attempt did not list, or it would refuse for good; so a rebind that would run under a
+    non-empty ``EvidenceNamespaceFence.erasing_ops`` refuses instead of moving anything. Run the
+    same call again once the erase has finished. The message names no ids and no content.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("a namespace being rebound is under an erasure fence; nothing was rebound")

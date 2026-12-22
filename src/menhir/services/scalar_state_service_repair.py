@@ -84,13 +84,24 @@ class ScalarRepairMixin:
         namespace: str | None = None,
     ) -> dict[str, Any]:
         """After an ENTITY_MERGE commits, reconcile scalar state onto the survivor. Order matters:
-        (1) RETIRE every scalar View still keyed on the absorbed (now-deleted) entity; (2) REBIND
-        the absorbed entity's assertions onto the survivor, journaled per merge_op_id (event-log
-        rebinding, not key rewrite, so a shared slot can't collide on a View key); (3) REBUILD the
+        (1) REBIND the absorbed entity's assertions onto the survivor, journaled per merge_op_id
+        (event-log rebinding, not key rewrite, so a shared slot can't collide on a View key); (2)
+        RETIRE every scalar View still keyed on the absorbed (now-deleted) entity; (3) REBUILD the
         survivor's Views (the fold resolves overlapping slots by latest anchor). Only after ALL
         THREE succeed is a :ScalarReconcile receipt written — so a crash between rebind and rebuild
         (which leaves no dead subject_uuid for the orphan scan) is still found by the repair pass as
-        a committed merge WITHOUT a receipt. Idempotent."""
+        a committed merge WITHOUT a receipt. Idempotent.
+
+        REBIND FIRST (fence-closed rule P): `rebind_assertions` refuses — with NO write at all — while
+        any namespace it would touch is under an erasure fence (`AssertionRebindFenced`). It runs
+        BEFORE the retire loops so a refusal retires no View either: the retire calls
+        (`list_scalar_state_views`/`list_scalar_history_views`/`retire_*`) key on the VIEW's own
+        `view_subject_uuid`, never on an assertion's subject_uuid, so ordering them after rebind is
+        harmless and makes a refusal a clean no-op. On refusal the exception propagates out of
+        `handle_merge` and NO :ScalarReconcile receipt is written."""
+        rebound = self._assertions.rebind_assertions(
+            absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,
+            namespace=namespace)
         retired_absorbed: list[str] = []
         for view in self._views.list_scalar_state_views(subject_uuid=absorbed_uuid, namespace=namespace):
             if self._views.retire_scalar_state(view_key=str(view.get("view_key"))):
@@ -102,9 +113,6 @@ class ScalarRepairMixin:
                     subject_uuid=absorbed_uuid, namespace=namespace):
                 if self._views.retire_scalar_history(view_key=str(view.get("view_key"))):
                     retired_history.append(str(view.get("view_key")))
-        rebound = self._assertions.rebind_assertions(
-            absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,
-            namespace=namespace)
         rebuild = self.rebuild_scalar_projections(
             survivor_uuid, namespace=namespace,
             history_enabled=self._scalar_history_enabled)
