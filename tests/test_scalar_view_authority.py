@@ -169,11 +169,13 @@ def test_decide_view_authority_never_raises_on_none_or_invalid_intent(bad_intent
 
 
 @pytest.mark.unit
-def test_fetch_scalar_view_items_preserves_event_at_and_source_sentence() -> None:
+def test_fetch_scalar_view_items_derives_event_at_and_source_sentence_from_repository_rows() -> None:
     from types import SimpleNamespace
 
     from menhir.services.scalar_view_items import fetch_scalar_view_items
 
+    # Realistic ScalarViewRepository.fetch_scalar_authority_contributors output:
+    # carries turn_text + time_basis, NOT pre-populated event_at / source_sentence.
     adapter = SimpleNamespace(
         fetch_scalar_authority_contributors=lambda **_k: {
             "total": 2,
@@ -184,12 +186,15 @@ def test_fetch_scalar_view_items_preserves_event_at_and_source_sentence() -> Non
                     "relation": "CONTRIBUTED_TO",
                     "operation": "occurrence",
                     "value": 1,
-                    "stated_span": "visited Louvre",
-                    "valid_at": "2026-01-10T00:00:00Z",
+                    "stated_span": "viewed a 1-bedroom condo",
+                    "valid_at": "2023-03-08T10:00:00+00:00",
                     "evidence_tier": "user",
                     "episode_uuid": "ep1",
-                    "event_at": "2026-01-05T00:00:00Z",
-                    "source_sentence": "I visited the Louvre on Jan 5.",
+                    "time_basis": "episode_reference",
+                    "turn_text": (
+                        "I am looking for a new place. I viewed a 1-bedroom condo on February 10th "
+                        "and liked the neighborhood."
+                    ),
                 },
                 {
                     "assertion_id": "a2",
@@ -200,6 +205,8 @@ def test_fetch_scalar_view_items_preserves_event_at_and_source_sentence() -> Non
                     "valid_at": "2026-01-11T00:00:00Z",
                     "evidence_tier": "user",
                     "episode_uuid": "ep2",
+                    "time_basis": "episode_reference",
+                    "turn_text": "I own 5 books.",
                 },
             ],
         },
@@ -207,7 +214,61 @@ def test_fetch_scalar_view_items_preserves_event_at_and_source_sentence() -> Non
     )
     out = fetch_scalar_view_items(adapter, view_uuid="v1", namespace="work")
     assert out["total"] == 2
-    assert out["items"][0]["event_at"] == "2026-01-05T00:00:00Z"
-    assert out["items"][0]["source_sentence"] == "I visited the Louvre on Jan 5."
+    assert out["items"][0]["event_at"].startswith("2023-02-10")
+    assert "on February 10th" in out["items"][0]["source_sentence"]
+    assert "turn_text" not in out["items"][0]
     assert "event_at" not in out["items"][1]
     assert "source_sentence" not in out["items"][1]
+    assert "turn_text" not in out["items"][1]
+
+
+@pytest.mark.unit
+def test_scalar_authority_contributors_route_enriches_occurrence_timing_and_strips_turn_text() -> None:
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes import router
+
+    adapter = SimpleNamespace(
+        fetch_scalar_authority_contributors=lambda **_k: {
+            "total": 1,
+            "offset": 0,
+            "limit": 8,
+            "next_offset": None,
+            "contributors": [
+                {
+                    "assertion_id": "a1",
+                    "relation": "CONTRIBUTED_TO",
+                    "operation": "occurrence",
+                    "value": 1,
+                    "stated_span": "viewed a 1-bedroom condo",
+                    "valid_at": "2023-03-08T10:00:00+00:00",
+                    "evidence_tier": "user",
+                    "episode_uuid": "ep1",
+                    "time_basis": "episode_reference",
+                    "turn_text": (
+                        "I viewed a 1-bedroom condo on February 10th and liked the neighborhood."
+                    ),
+                },
+            ],
+        },
+    )
+    app = FastAPI()
+    app.state.runtime_ctx = SimpleNamespace(
+        built=SimpleNamespace(graph_adapter=adapter),
+        capabilities=None,
+    )
+    app.include_router(router)
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/scalar-authority/v1/contributors", params={"namespace": "work"},
+        )
+    assert response.status_code == 200, response.text
+    contributor = response.json()["contributors"][0]
+    assert contributor["event_at"].startswith("2023-02-10")
+    assert contributor["event_basis"] == "explicit"
+    assert contributor["mentioned_at"] == "2023-03-08T10:00:00+00:00"
+    assert "on February 10th" in contributor["source_sentence"]
+    assert "turn_text" not in contributor
