@@ -31,6 +31,7 @@ Menhir architecture decisions and proposals, in sequence:
 | [0025](0025-view-authority-six-gates.md) | Accepted retrospectively; tier question open | A typed View hides an older fact only through six provenance-linked gates, and leads only on a user or trusted foundation. |
 | [0026](0026-graphiti-soft-fork-with-native-hooks.md) | Accepted retrospectively; Graphiti 1.x move open | Graphiti changes go natively into the Archolith fork, released and adopted by a pin bump; Menhir never patches `graphiti_core`. |
 | [0027](0027-falkordblite-opt-in-embedded-graph-backend.md) | Accepted; parity with Neo4j open | Neo4j stays the default; FalkorDBLite is opt-in on Linux and WSL2, runs through the same seams, and is not forked. |
+| [0028](0028-one-write-admission-for-erased-sources.md) | Proposed; extends 0018 | Every writer of text from an erasable source passes one admission, and an erase records retry keys so a late retry cannot restore the text. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in
