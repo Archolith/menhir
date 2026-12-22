@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from menhir.domain.truth.assertion_spans import claim_is_grounded, normalize_claim_text
+from menhir.domain.truth.assertion_spans import claim_is_grounded
 from menhir.domain.turn_role import is_agent_quoted
 
 
@@ -32,11 +32,6 @@ class AdmissionVerdict:
 
     turn_evidence_uuid: str | None
     """The UUID of the cited turn evidence, if any."""
-
-
-#: One normalization authority, shared with span extraction so the two can never compare
-#: differently-shaped strings.
-_normalize_text = normalize_claim_text
 
 
 def _text_grounded(claimed: str, source_span: str) -> bool:
@@ -81,12 +76,14 @@ def evaluate_user_tier_claim(
     - Any other source passes through unchanged (granted=True, effective_source=unchanged).
     - Deny (downgrade to agent_inference) when:
       * turn_evidence is None
-      * turn_evidence["role"] != "user"
-      * turn_evidence["declarant"] != "user"
+      * turn_evidence["turn_id"] is missing or blank
+      * turn_evidence["role"] (stripped, lowercased) != "user"
+      * turn_evidence["declarant"] (stripped, lowercased) != "user"
+      * turn_evidence["source_kind"] is agent_quoted (missing/None is allowed for legacy rows)
       * session/namespace mismatch (when both are non-empty)
       * claimed_text is not grounded in turn_evidence["text"]
     - On deny: effective_source="agent_inference" (0.5 tier, same as regular agent_inference).
-    - On grant: effective_source=requested_source (1.0 tier for user/manual).
+    - On grant: effective_source=source_lower ("user" or "manual", 1.0 tier).
     """
     source_lower = requested_source.strip().lower()
 
@@ -108,9 +105,17 @@ def evaluate_user_tier_claim(
             turn_evidence_uuid=None,
         )
 
-    turn_id = str(turn_evidence.get("turn_id") or "")
-    role = str(turn_evidence.get("role") or "")
-    declarant = str(turn_evidence.get("declarant") or "")
+    turn_id = str(turn_evidence.get("turn_id") or "").strip()
+    if not turn_id:
+        return AdmissionVerdict(
+            granted=False,
+            effective_source="agent_inference",
+            reason="turn evidence is missing turn_id",
+            turn_evidence_uuid=None,
+        )
+
+    role = str(turn_evidence.get("role") or "").strip().lower()
+    declarant = str(turn_evidence.get("declarant") or "").strip().lower()
     text = str(turn_evidence.get("text") or "")
 
     # Role mismatch -> deny.
@@ -119,7 +124,7 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason=f"turn role is {role!r}, not 'user'",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
     if declarant != "user":
@@ -127,7 +132,7 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason=f"turn declarant is {declarant!r}, not 'user'",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
     # Agent-quoted evidence -> deny. The text on such a turn was supplied BY AN AGENT (e.g. via
@@ -138,7 +143,7 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason="turn evidence is agent_quoted, not captured from the user",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
     # Session/namespace mismatch (tolerant of None on both sides, strict on explicit values).
@@ -153,7 +158,7 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason=f"session mismatch: turn={evidence_session!r}, ingestion={session_check!r}",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
     if evidence_namespace is not None and namespace_check and evidence_namespace != namespace_check:
@@ -161,7 +166,7 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason=f"namespace mismatch: turn={evidence_namespace!r}, ingestion={namespace_check!r}",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
     # Grounding check: claimed text must be present in the turn's text.
@@ -170,13 +175,13 @@ def evaluate_user_tier_claim(
             granted=False,
             effective_source="agent_inference",
             reason="claimed text not grounded in turn evidence",
-            turn_evidence_uuid=turn_id or None,
+            turn_evidence_uuid=turn_id,
         )
 
-    # All checks passed -> grant at user tier.
+    # All checks passed -> grant at user tier with canonical source spelling.
     return AdmissionVerdict(
         granted=True,
-        effective_source=requested_source,
+        effective_source=source_lower,
         reason="grounded",
-        turn_evidence_uuid=turn_id or None,
+        turn_evidence_uuid=turn_id,
     )
