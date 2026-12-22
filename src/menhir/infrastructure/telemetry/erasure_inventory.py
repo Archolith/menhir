@@ -637,6 +637,11 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # graph_operations.erasure_graph_step -- fixed reason codes, a count and a timestamp;
         # never ids, names or text (invariant F, PR #1591 review).
         ("graph_operations", "erasure_graph_step"),
+        # graph_operations.erasure_attempt_ended_token / erasure_retry_count /
+        # erasure_next_retry_at -- a claim token, a count and a timestamp; never text.
+        ("graph_operations", "erasure_attempt_ended_token"),
+        ("graph_operations", "erasure_retry_count"),
+        ("graph_operations", "erasure_next_retry_at"),
         # graph_operation_claims -- claim tokens only (#404)
         ("graph_operation_claims", "op_id"),
         ("graph_operation_claims", "claim_token"),

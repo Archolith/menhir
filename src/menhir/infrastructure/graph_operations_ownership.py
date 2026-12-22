@@ -8,8 +8,10 @@ composes this mixin; every method runs against the facade's ``self.db_path``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import timedelta
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.operation_owner import _parse_iso
 
 from menhir.infrastructure.graph_operations_graph_step import (
     InvalidGraphStepRecordError,
@@ -30,6 +32,16 @@ from menhir.infrastructure.graph_operations_transitions import (
 )
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.clock import utc_now_iso as _utc_now_iso
+
+ERASURE_RETRY_BASE_SECONDS = 60
+ERASURE_RETRY_MAX_SECONDS = 3600
+
+
+def erasure_retry_delay_seconds(failures: int) -> int:
+    """Backoff before the next retry of an erase that has ended ``failures`` times (>= 1)."""
+    # 60 * 2**6 already exceeds the cap, so bounding the exponent changes no result.
+    exponent = min(max(int(failures) - 1, 0), 16)
+    return min(ERASURE_RETRY_BASE_SECONDS * 2**exponent, ERASURE_RETRY_MAX_SECONDS)
 
 
 class _GraphOperationsOwnershipMixin:
@@ -236,7 +248,8 @@ class _GraphOperationsOwnershipMixin:
                 # third process to replay underneath it -- the exact false-death path Option 3
                 # exists to remove.
                 "    owner_death_attested_by = NULL, owner_death_attested_at = NULL, "
-                "    owner_death_attested_for_token = NULL "
+                "    owner_death_attested_for_token = NULL, "
+                "    erasure_attempt_ended_token = NULL, erasure_next_retry_at = NULL "
                 "WHERE op_id = ? "
                 "  AND state = 'PREPARED' "
                 "  AND owner_token IS NOT NULL "
@@ -249,6 +262,135 @@ class _GraphOperationsOwnershipMixin:
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_claims "
                     "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, 'takeover', ?)",
+                    (op_id, token, now),
+                )
+            conn.commit()
+            return cursor.rowcount == 1
+
+    def record_erasure_attempt_ended(self, op_id: str, *, owner_token: str) -> bool:
+        """Record that the owner's attempt at this erase is over (ADR 0028 decision 6).
+
+        Call it only after the attempt's last graph call; the caller must not write to the graph
+        under this token afterwards. Under one ``BEGIN IMMEDIATE`` it marks a PREPARED
+        ``EXPLICIT_ERASURE`` row still carrying ``owner_token``: the ended token is set to that
+        owner, the retry count rises by one and the next retry time is set from the backoff
+        schedule. A second mark by the same owner changes nothing and returns True, so one ended
+        attempt counts once. A missing row, another state or kind, or another owner changes
+        nothing and returns False. ``last_error``, ``attempt_count``, the lease and the death
+        attestation are not touched. A blank token raises (no process-token fallback).
+        """
+        token = _require_token(owner_token, method="record_erasure_attempt_ended")
+        self._ensure_ready()
+        now = _utc_now_iso()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT state, operation_kind, owner_token, erasure_attempt_ended_token, "
+                "erasure_retry_count FROM graph_operations WHERE op_id = ?",
+                (op_id,),
+            ).fetchone()
+            if (
+                row is None
+                or row[0] != "PREPARED"
+                or row[1] != "EXPLICIT_ERASURE"
+                or row[2] != token
+            ):
+                conn.rollback()
+                return False
+            if row[3] == token:
+                conn.rollback()
+                return True
+            new_count = int(row[4] or 0) + 1
+            now_dt = _parse_iso(now)
+            next_retry = (
+                now_dt + timedelta(seconds=erasure_retry_delay_seconds(new_count))
+            ).isoformat()
+            cursor = conn.execute(
+                "UPDATE graph_operations "
+                "SET erasure_attempt_ended_token = ?, "
+                "    erasure_retry_count = COALESCE(erasure_retry_count, 0) + 1, "
+                "    erasure_next_retry_at = ?, updated_at = ? "
+                "WHERE op_id = ? AND state = 'PREPARED' "
+                "  AND operation_kind = 'EXPLICIT_ERASURE' AND owner_token = ?",
+                (token, next_retry, now, op_id, token),
+            )
+            conn.commit()
+            return cursor.rowcount == 1
+
+    def claim_ended_erasure(self, op_id: str, *, owner_token: str) -> bool:
+        """Take a PREPARED erase whose owner reported that its attempt ended (ADR 0028 decision 6).
+
+        The mark is the owner's own statement that the attempt is over, so no liveness inference
+        is needed: this works the same when this process owns the row, and a fresh lease does not
+        block it. Elapsed time, an expired lease or a due retry time never let a claim in without
+        the mark.
+
+        Under one ``BEGIN IMMEDIATE`` it refuses (False, nothing changed) unless the row is a
+        PREPARED ``EXPLICIT_ERASURE`` with an owner, whose ended token equals that current owner
+        and whose retry time is due (NULL or unreadable counts as due). It raises
+        :class:`GraphOperationError` when ``owner_token`` is the current owner or already holds a
+        ``graph_operation_claims`` row for this op: a mark about one owner is never evidence about
+        another. The single UPDATE is conditioned on both tokens read, installs the new owner and
+        a fresh lease, clears the mark, the retry time and the death attestation, keeps the retry
+        count, and records a ``retry`` claim.
+        """
+        token = _require_token(owner_token, method="claim_ended_erasure")
+        self._ensure_ready()
+        now = _utc_now_iso()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT state, operation_kind, owner_token, erasure_attempt_ended_token, "
+                "erasure_next_retry_at FROM graph_operations WHERE op_id = ?",
+                (op_id,),
+            ).fetchone()
+            if (
+                row is None
+                or row[0] != "PREPARED"
+                or row[1] != "EXPLICIT_ERASURE"
+                or row[2] is None
+                or row[3] is None
+                or row[3] != row[2]
+            ):
+                conn.rollback()
+                return False
+            due_at = _parse_iso(row[4])
+            if due_at is not None and due_at > _parse_iso(now):
+                conn.rollback()
+                return False
+            held = conn.execute(
+                "SELECT 1 FROM graph_operation_claims WHERE op_id = ? AND claim_token = ?",
+                (op_id, token),
+            ).fetchone()
+            if token == row[2] or held is not None:
+                conn.rollback()
+                raise GraphOperationError(
+                    f"claim token for {op_id!r} already held this operation; "
+                    "a retry claim needs a token that never did"
+                )
+            cursor = conn.execute(
+                "UPDATE graph_operations "
+                "SET owner_token = ?, owner_heartbeat_at = ?, owner_lease_expires_at = ?, "
+                "    updated_at = ?, erasure_attempt_ended_token = NULL, "
+                "    erasure_next_retry_at = NULL, "
+                "    owner_death_attested_by = NULL, owner_death_attested_at = NULL, "
+                "    owner_death_attested_for_token = NULL "
+                "WHERE op_id = ? AND state = 'PREPARED' "
+                "  AND owner_token = ? AND erasure_attempt_ended_token = ?",
+                (
+                    token,
+                    now,
+                    oo.lease_expiry_iso(seconds=oo.lease_seconds_for_kind("EXPLICIT_ERASURE")),
+                    now,
+                    op_id,
+                    row[2],
+                    row[3],
+                ),
+            )
+            if cursor.rowcount == 1:
+                conn.execute(
+                    "INSERT INTO graph_operation_claims "
+                    "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, 'retry', ?)",
                     (op_id, token, now),
                 )
             conn.commit()
@@ -285,6 +427,8 @@ class _GraphOperationsOwnershipMixin:
           own ``operation_kind`` (``oo.lease_seconds_for_kind``), ``updated_at``, ``resolved_by_token``
           cleared, and the three death-attestation columns cleared -- the attestation named the writer
           that quarantined it, and carrying it across would be evidence about the new claimant;
+        * the retry mark, next retry time and retry count are cleared: an operator reopening
+          starts the count again;
         * the claim is recorded in ``graph_operation_claims`` with ``claim_kind = 'operator:<name>'``
           so a later transition that retires the live claim still names the person.
 
@@ -340,7 +484,9 @@ class _GraphOperationsOwnershipMixin:
                 "SET state = 'PREPARED', owner_token = ?, owner_heartbeat_at = ?, "
                 "    owner_lease_expires_at = ?, updated_at = ?, resolved_by_token = NULL, "
                 "    owner_death_attested_by = NULL, owner_death_attested_at = NULL, "
-                "    owner_death_attested_for_token = NULL "
+                "    owner_death_attested_for_token = NULL, "
+                "    erasure_attempt_ended_token = NULL, erasure_next_retry_at = NULL, "
+                "    erasure_retry_count = NULL "
                 "WHERE op_id = ? AND state = 'NEEDS_REVIEW'",
                 (
                     token,
