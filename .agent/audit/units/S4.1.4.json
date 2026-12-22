@@ -39,11 +39,11 @@
     },
     {
       "id": "I2",
-      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:144-165). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
+      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:149-170). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
     },
     {
       "id": "I3",
-      "text": "Grounding is equality, never containment or token overlap (domain/truth/assertion_spans.py:226-262). claim_is_grounded returns False when either text normalises to empty (:248-254); True when the normalised claim equals the whole normalised evidence text (:256); otherwise True when the claim with trailing '.' and '!' removed equals one extracted span (:261-262). The whole-text branch does not strip terminal punctuation, so a claim that differs from the evidence only by a final period grounds only if the sentence is also a plain-assertion span. Paraphrase is a deliberate denial (:244-246). _text_grounded in the gate only delegates (admission_gate.py:42-55)."
+      "text": "Grounding is equality, never containment or token overlap (domain/truth/assertion_spans.py:226-262). claim_is_grounded returns False when either text normalises to empty (:248-254); True when the normalised claim equals the whole normalised evidence text (:256); otherwise True when the claim with trailing '.' and '!' removed equals one extracted span (:261-262). The whole-text branch does not strip terminal punctuation, so a claim that differs from the evidence only by a final period grounds only if the sentence is also a plain-assertion span. Paraphrase is a deliberate denial (:244-246). _text_grounded in the gate only delegates (admission_gate.py:37-50)."
     },
     {
       "id": "I4",
