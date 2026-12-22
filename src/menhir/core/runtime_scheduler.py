@@ -179,34 +179,43 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         scalar_evaluation_receipts_enabled=bool(getattr(
             settings, "personal_memory_scalar_evaluation_receipts_enabled", False)),
     )
+    startup_tasks: list[asyncio.Task[object]] = []
     try:
         await scheduler.start()
+        snapshot = scheduler.status_snapshot()
+        if not snapshot.get("maintenance_running", snapshot.get("running")):
+            lease = snapshot.get("lease") or {}
+            logger.warning(
+                "Maintenance scheduler not started in this process; blocked_reason=%s "
+                "active_owner_pid=%s standby=%s",
+                lease.get("blocked_reason"),
+                (lease.get("active_owner") or {}).get("owner_pid"),
+                lease.get("standby"),
+            )
+        elif getattr(settings, "structure_watcher_enabled", True):
+            startup_tasks.append(
+                asyncio.create_task(
+                    _run_initial_structure_scan(scheduler),
+                    name="menhir-initial-structure-scan",
+                )
+            )
+        if getattr(settings, "artifact_reconcile_mode", "audit") != "off":
+            startup_tasks.append(
+                asyncio.create_task(
+                    _run_startup_artifact_reconcile(built, settings),
+                    name="menhir-startup-artifact-reconcile",
+                )
+            )
+        _state.scheduler = scheduler
+        setattr(built, "scheduler", scheduler)
     except BaseException:
+        for task in startup_tasks:
+            task.cancel()
+        if _state.scheduler is scheduler:
+            _state.scheduler = None
         with suppress(Exception):
             await scheduler.stop()
         raise
-    snapshot = scheduler.status_snapshot()
-    if not snapshot.get("maintenance_running", snapshot.get("running")):
-        lease = snapshot.get("lease") or {}
-        logger.warning(
-            "Maintenance scheduler not started in this process; blocked_reason=%s "
-            "active_owner_pid=%s standby=%s",
-            lease.get("blocked_reason"),
-            (lease.get("active_owner") or {}).get("owner_pid"),
-            lease.get("standby"),
-        )
-    elif getattr(settings, "structure_watcher_enabled", True):
-        asyncio.create_task(
-            _run_initial_structure_scan(scheduler),
-            name="menhir-initial-structure-scan",
-        )
-    if getattr(settings, "artifact_reconcile_mode", "audit") != "off":
-        asyncio.create_task(
-            _run_startup_artifact_reconcile(built, settings),
-            name="menhir-startup-artifact-reconcile",
-        )
-    _state.scheduler = scheduler
-    setattr(built, "scheduler", scheduler)
     return scheduler
 
 

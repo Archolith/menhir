@@ -576,6 +576,52 @@ class TestInitializeServicesDegradedMode:
         finally:
             runtime_mod._state.clear_all()
 
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_start_scheduler_stops_scheduler_when_post_start_snapshot_fails(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = MemorySettings(artifact_reconcile_mode="off")
+        built = SimpleNamespace(
+            settings=settings,
+            ingest_service=SimpleNamespace(),
+            graph_adapter=SimpleNamespace(backend=None),
+            lifecycle_service=None,
+            graphiti_client=None,
+            projection_registrations=(),
+        )
+        events: list[str] = []
+
+        class _FailingSnapshotScheduler:
+            def __init__(self, **_kwargs):
+                pass
+
+            async def start(self) -> None:
+                events.append("start")
+
+            def status_snapshot(self) -> dict[str, object]:
+                events.append("snapshot")
+                raise RuntimeError("sqlite lease read failed")
+
+            async def stop(self) -> None:
+                events.append("stop")
+
+        try:
+            runtime_mod._state.clear_all()
+            monkeypatch.setattr(
+                "menhir.core.runtime_scheduler.MaintenanceScheduler",
+                _FailingSnapshotScheduler,
+            )
+            with pytest.raises(RuntimeError, match="sqlite lease read failed"):
+                await runtime_mod._start_scheduler(built)
+
+            assert events == ["start", "snapshot", "stop"]
+            assert runtime_mod._state.scheduler is None
+            assert not hasattr(built, "scheduler")
+        finally:
+            runtime_mod._state.clear_all()
+
 
 # ---------------------------------------------------------------------------
 # Online degraded-startup integration placeholders
