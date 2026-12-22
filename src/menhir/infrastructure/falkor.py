@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
+#: FalkorDB applies a write's own timeout only when a server maximum is set, but that maximum also
+#: stops statements that pass no timeout (a large erase). So it is about 24 days: no real limit.
+SERVER_TIMEOUT_MAX_MS = 2**31 - 1
+
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
 except ImportError:  # pragma: no cover - Windows
@@ -477,9 +481,17 @@ class FalkorLiteRepository:
                 self._acquire_file_lock()
                 try:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
-                    self._db = FalkorDB(
+                    db = FalkorDB(
                         str(self.path), retry=Retry(NoBackoff(), 0), socket_timeout=None
                     )
+                    try:
+                        db.client.execute_command(
+                            "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
+                        )
+                    except Exception:
+                        db.close()
+                        raise
+                    self._db = db
                 except Exception:
                     self._release_file_lock()
                     raise

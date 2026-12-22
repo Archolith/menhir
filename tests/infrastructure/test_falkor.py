@@ -1,5 +1,6 @@
 """Contracts for the internal native Falkor repository and shared runtime seam."""
 
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from shutil import copyfile
@@ -150,6 +151,50 @@ def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, m
     monkeypatch.setattr(bootstrap.GraphitiClient, "from_settings_with_capabilities", fail)
     with pytest.raises(RuntimeError, match="matching Graphiti provider failed"):
         bootstrap.build_memory_services(MemorySettings(), graph_repository=repo)
+
+
+def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(tmp_path, monkeypatch):
+    calls = []
+
+    def refuse(*args):
+        calls.append(args)
+        raise RuntimeError("config refused")
+
+    fake = SimpleNamespace(
+        client=SimpleNamespace(execute_command=refuse), close=lambda: calls.append("close")
+    )
+    monkeypatch.setitem(
+        sys.modules, "redislite.falkordb_client", SimpleNamespace(FalkorDB=lambda *a, **k: fake)
+    )
+    monkeypatch.setitem(sys.modules, "redislite", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "redis.backoff", SimpleNamespace(NoBackoff=lambda: None))
+    monkeypatch.setitem(sys.modules, "redis.retry", SimpleNamespace(Retry=lambda *a: None))
+    monkeypatch.setitem(sys.modules, "redis", SimpleNamespace())
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    with pytest.raises(RuntimeError, match="config refused"):
+        repo.execute("RETURN 1")
+    assert calls == [("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", 2**31 - 1), "close"]
+    assert repo._db is None and repo._lock_fd is None
+
+
+@pytest.mark.online
+def test_a_write_past_its_time_limit_is_stopped_and_undone(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    write = "UNWIND range(1, 1000000) AS i CREATE (:Slow {i: i})"
+    count = "MATCH (n:Slow) RETURN count(n) AS n"
+    path = tmp_path / "memory.rdb"
+    for opened in ("first", "again"):  # the setting is not stored, so every open must set it
+        repo = FalkorLiteRepository(path, database="menhir_test")
+        try:
+            with pytest.raises(Exception, match="(?i)timed out"):
+                repo.execute(write, timeout_s=0.02)
+            assert repo.execute(count) == [{"n": 0}], opened
+            config = repo._get_db().client.execute_command
+            # Either setting would also stop a statement that passes no limit, such as an erase.
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_DEFAULT")[1] == 0
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_MAX")[1] == 2**31 - 1
+        finally:
+            repo.close()
 
 
 @pytest.mark.online
