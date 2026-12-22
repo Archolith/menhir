@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 from menhir.domain.assertion_operations import (
     adjusts_value,
     approximates_value,
-    is_counting_occurrence,
     is_known,
     sets_value,
 )
@@ -150,22 +149,12 @@ def _authority_contributors(payload: dict[str, Any]) -> tuple[ScalarAuthorityCon
 
 
 def _hydrate_contributor(row: dict[str, Any]) -> ScalarAuthorityContributor:
+    from menhir.services.occurrence_event_time import contributor_occurrence_timing
+
     operation = str(row.get("operation") or "")
     valid_at = str(row["valid_at"]) if row.get("valid_at") is not None else None
     stated_span = str(row.get("stated_span") or "")
-    extra: dict[str, Any] = {}
-    if is_counting_occurrence(operation):
-        from menhir.services.occurrence_event_time import occurrence_event_time
-
-        # mentioned_at is the row's own session time; never recorded/ingest time.
-        mentioned_at = valid_at if row.get("time_basis") == "episode_reference" else None
-        timing = occurrence_event_time(stated_span, row.get("turn_text"), mentioned_at)
-        extra = {
-            "source_sentence": timing.sentence,
-            "event_at": timing.event_at,
-            "event_basis": timing.event_basis,
-            "mentioned_at": mentioned_at,
-        }
+    extra = contributor_occurrence_timing(row)
     return ScalarAuthorityContributor(
         assertion_id=str(row.get("assertion_id") or ""),
         relation=str(row.get("relation") or "CONTRIBUTOR"),
