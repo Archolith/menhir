@@ -154,16 +154,23 @@ def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, m
         bootstrap.build_memory_services(MemorySettings(), graph_repository=repo)
 
 
-def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(
+    tmp_path, monkeypatch, error, close_fails
+):
     calls = []
 
     def refuse(*args):
         calls.append(args)
-        raise RuntimeError("config refused")
+        raise error("config refused")
 
-    fake = SimpleNamespace(
-        client=SimpleNamespace(execute_command=refuse), close=lambda: calls.append("close")
-    )
+    def close():
+        calls.append("close")
+        if close_fails:
+            raise OSError("close failed")
+
+    fake = SimpleNamespace(client=SimpleNamespace(execute_command=refuse), close=close)
     monkeypatch.setitem(
         sys.modules, "redislite.falkordb_client", SimpleNamespace(FalkorDB=lambda *a, **k: fake)
     )
@@ -172,7 +179,7 @@ def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(tmp_
     monkeypatch.setitem(sys.modules, "redis.retry", SimpleNamespace(Retry=lambda *a: None))
     monkeypatch.setitem(sys.modules, "redis", SimpleNamespace())
     repo = FalkorLiteRepository(tmp_path / "graph.rdb")
-    with pytest.raises(RuntimeError, match="config refused"):
+    with pytest.raises(error, match="config refused"):
         repo.execute("RETURN 1")
     assert calls == [("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", 2**31 - 1), "close"]
     assert repo._db is None and repo._lock_fd is None

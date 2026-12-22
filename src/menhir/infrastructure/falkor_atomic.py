@@ -650,4 +650,4 @@ def is_statement_timeout(error: BaseException) -> bool:
     The server undoes the statement before it replies. A client-side socket timeout has another
     type and proves nothing, because the server may still be running the statement.
     """
-    return type(error).__name__ == "ResponseError" and STATEMENT_TIMEOUT_TEXT in str(error)
+    return type(error).__name__ == "ResponseError" and str(error) == STATEMENT_TIMEOUT_TEXT
