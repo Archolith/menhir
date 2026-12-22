@@ -20,7 +20,9 @@ Consumers:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from menhir.domain.belief import EvidenceSignal
 
@@ -81,7 +83,7 @@ class EvidenceKindDefinition:
         object.__setattr__(self, "source_labels", labels)
 
         if self.diversity_family is not None:
-            family = self.diversity_family.strip()
+            family = _normalise_token(self.diversity_family)
             if not family:
                 raise ValueError("diversity_family must not be blank")
             object.__setattr__(self, "diversity_family", family)
@@ -334,7 +336,9 @@ SELF_SOURCE_KINDS: frozenset[str] = DEFAULT_EVIDENCE_KIND_REGISTRY.self_source_k
 # Freeform episode ``source`` provenance labels that ARE external anchors.
 # Anything else — agent harness labels like "claude-code"/"codex", or unknown provenance
 # — collapses to "agent_inference" inside ``evidence_kind_for_source``.
-SOURCE_LABEL_TO_KIND: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.source_label_to_kind
+SOURCE_LABEL_TO_KIND: Mapping[str, str] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.source_label_to_kind
+)
 
 # evidence_kind -> EvidenceSignal for the belief-scoring model.
 # Unknown kinds are ignored by the scorer (returns None for unrecognised kinds).
@@ -345,11 +349,15 @@ SOURCE_LABEL_TO_KIND: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.source_lab
 # "semantic" for it). In practice "graphiti" does not surface as an evidence_kind in
 # production memory nodes — the entry is preserved from the original belief_evidence.py for
 # completeness and in case internal provenance nodes use it in future.
-KIND_TO_SIGNAL: dict[str, EvidenceSignal] = DEFAULT_EVIDENCE_KIND_REGISTRY.kind_to_signal
+KIND_TO_SIGNAL: Mapping[str, EvidenceSignal] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.kind_to_signal
+)
 
 # evidence_kind -> diversity family string for the oracle combiner's diversity gate.
 # Families group kinds whose results should not all surface together (source-aware spread).
-DIVERSITY_FAMILY: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.diversity_family
+DIVERSITY_FAMILY: Mapping[str, str] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.diversity_family
+)
 
 
 # ---------------------------------------------------------------------------
