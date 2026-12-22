@@ -365,7 +365,6 @@
       "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py": 1,
       "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py": 8,
       "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py": 2,
-      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py": 1,
       "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py": 2,
       "src/menhir/infrastructure/falkor_backend/backend_reads.py": 1,
       "src/menhir/infrastructure/falkor_backend/consolidation.py": 4,

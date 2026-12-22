@@ -164,7 +164,8 @@ def test_count_unpurged(tmp_path):
 def test_subject_types_cover_required_kinds():
     # DERIVED_UUID (#423): derived entities/facts an erasure removed; purge-only, never replayed.
     # FLAGGED_UUID / CONTEXT_HOLDER_UUID (rebuild plan v2 §3.5): content-column purge only.
+    # GRAPH_MEMBER (ADR 0028 decision 6): member list of a namespace erase; stored already purged.
     assert SUBJECT_TYPES == {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID",
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER",
     }

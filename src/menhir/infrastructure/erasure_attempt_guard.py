@@ -33,6 +33,14 @@ from menhir.infrastructure.erasure_fence_attempts import (
     _scan_held,
     attempt_entry,
 )
+from menhir.infrastructure.namespace_erase_members import (
+    ErasureMembersChangedError,
+    MembersGateClosed,
+    NamespaceMembers,
+)
+
+#: Rounds of select, check and gated delete before ``ErasureMembersChangedError``.
+MEMBERS_ROUNDS = 3
 
 _T = TypeVar("_T")
 
@@ -51,6 +59,10 @@ class ErasureAttempt:
     op_id: str
     attempt_id: str
     sealed: bool = True
+    # ``members`` (ADR 0028 decision 6): when set, the namespace delete and the turn purge delete only
+    # if every node they would remove is on this list; None keeps today's guarded path. The memory
+    # deletes and the scrub ignore it.
+    members: NamespaceMembers | None = None
 
 
 class ErasureUnsealedTargetError(RuntimeError):
@@ -185,3 +197,31 @@ def run_checked(
     if dialect_for(store).native:  # native is True for FalkorDB
         return _run_falkor(store, attempt, work, listing_extra, require_listed)
     return _run_neo4j(store, attempt, work, listing_extra, require_listed)
+
+
+def run_checked_members(
+    store: FenceStore,
+    attempt: ErasureAttempt,
+    work: Work[_T],
+    *,
+    extra_keys: Iterable[str | None] = (),
+    require_listed: bool = False,
+) -> _T:
+    """``run_checked`` for a delete that must stay within ``attempt.members`` (ADR 0028 decision 6).
+
+    ``work`` selects, checks (``check_rows``) and deletes under the statement's gate. When the gate
+    finds a different doomed set it writes nothing and ``work`` raises ``MembersGateClosed``: on Neo4j
+    the exception rolls the whole transaction back, then the whole ``run_checked`` starts again, so
+    the next round re-reads and the check refuses anything unlisted. After ``MEMBERS_ROUNDS`` rounds
+    the doomed set is still changing: ``ErasureMembersChangedError``, an ordinary failure.
+    """
+    for _ in range(MEMBERS_ROUNDS):
+        try:
+            return run_checked(
+                store, attempt, work, extra_keys=extra_keys, require_listed=require_listed
+            )
+        except MembersGateClosed:
+            continue
+    raise ErasureMembersChangedError(
+        f"the doomed set of {attempt.op_id} changed in {MEMBERS_ROUNDS} rounds in a row"
+    )

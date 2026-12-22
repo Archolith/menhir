@@ -34,12 +34,19 @@ from menhir.clock import utc_now_iso as _utc_now_iso
 # row is never deleted and the uuid is never denylisted.
 # CONTEXT_HOLDER_UUID: a live publish that read closure text; only prompt-bearing telemetry
 # columns are purged (erasure_inventory.CONTEXT_HOLDER_COLUMNS); never denylisted.
+# GRAPH_MEMBER: `<label>|<sha256>` of a graph node a namespace erase may delete (ADR 0028 decision
+# 6). It has no sidecar text to purge, so ``record_subjects`` stores it with ``purged_at`` already
+# set: every "unpurged" reader ignores it, also in an older version. It never enters
+# CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID",
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER",
     }
 )
+
+#: Subject types with no sidecar text to purge: stored already purged.
+_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER"})
 
 _EXPLICIT_ERASURE_KIND = "EXPLICIT_ERASURE"
 
@@ -201,14 +208,15 @@ class ErasureSubjectStore:
         """
         self._ensure_ready()
         now = _utc_now_iso()
-        rows: list[tuple[str, str, str, str]] = []
+        rows: list[tuple[str, str, str, str, str | None]] = []
         for subject_type, subject_value in subjects:
             if subject_type not in SUBJECT_TYPES:
                 raise ErasureSubjectError(f"unknown subject_type {subject_type!r}")
             subject_value = str(subject_value or "").strip()
             if not subject_value:
                 continue
-            rows.append((op_id, subject_type, subject_value, now))
+            purged = now if subject_type in _BORN_PURGED_SUBJECT_TYPES else None
+            rows.append((op_id, subject_type, subject_value, now, purged))
         if not rows:
             return 0
         owns = conn is None
@@ -216,7 +224,8 @@ class ErasureSubjectStore:
         try:
             cursor = connection.executemany(
                 "INSERT OR IGNORE INTO erasure_subjects "
-                "(op_id, subject_type, subject_value, recorded_at) VALUES (?, ?, ?, ?)",
+                "(op_id, subject_type, subject_value, recorded_at, purged_at) "
+                "VALUES (?, ?, ?, ?, ?)",
                 rows,
             )
             inserted = cursor.rowcount
