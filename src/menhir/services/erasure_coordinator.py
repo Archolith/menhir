@@ -460,10 +460,11 @@ class ErasureCoordinator:
 
             TELEMETRY_WRITER.drain_strict(_SQLITE_BUSY_TIMEOUT_S * 2)
             with contextlib.closing(self._connect()) as conn, conn:
-                sealed_epoch = (
-                    int(sealed.sealed_epoch)
-                    if sealed is not None
-                    else self._current_gate_epoch(conn)
+                # The seal's epoch comes from the graph; a graph reset or replaced under a kept
+                # sidecar restarts it below older rows, so also cover every row already stored.
+                sealed_epoch = max(
+                    int(sealed.sealed_epoch) if sealed is not None else 0,
+                    self._stored_gate_epoch(conn, op_id),
                 )
                 captured_bounds = capture_namespace_bounds(conn, sealed_epoch=sealed_epoch)
             # The graph delete has RETURNED. Durably record that before the fence is released, so a
@@ -489,10 +490,10 @@ class ErasureCoordinator:
             if seal is not None or release_fence:
                 # Release only once the graph step finished AND its record is durable (invariant D).
                 # This now holds for the FIRST attempt too: a record write that raised leaves the
-                # fence held for replay, exactly as a replay does. The one exception is a graph
-                # delete that itself raised on the first attempt (``not graph_delete_returned``):
-                # nothing was recorded. That first attempt still releases, as before; the follow-up
-                # PR changes that.
+                # fence held for replay, exactly as a replay does. The one exception is a
+                # seal, floor write or delete that raised on the first attempt (``not
+                # graph_delete_returned``): nothing was recorded. That first attempt still releases,
+                # as before; the follow-up PR changes that.
                 should_release = graph_step_recorded or (
                     not graph_delete_returned and not release_fence
                 )
@@ -655,7 +656,9 @@ class ErasureCoordinator:
             (derived_summary["twin_missing"], "twin_missing"),
             (not wal_checkpoint_complete, "wal_checkpoint_incomplete"),
         ):
-            if flag and reason in (ERASED, GRAPH_ALREADY_ABSENT):
+            # A replay finishes an erase that had begun, so finding nothing left to delete is not
+            # "nothing to erase": its flags still count.
+            if flag and (release_fence or reason in (ERASED, GRAPH_ALREADY_ABSENT)):
                 incomplete_reasons.append(why)
         if incomplete_reasons:
             reason = ERASED_INCOMPLETE
@@ -817,16 +820,18 @@ class ErasureCoordinator:
         return REPLAYED, diag
 
     # ------------------------------------------------------------------ graph-step record helpers
-    def _current_gate_epoch(self, conn: sqlite3.Connection) -> int:
-        """Current ``MAX(gate_epoch)`` of ``graphiti_observations``, or 0 when absent/empty.
+    def _stored_gate_epoch(self, conn: sqlite3.Connection, op_id: str) -> int:
+        """``MAX(gate_epoch)`` of the observations this op's namespaces hold, or 0 when none.
 
-        Used as the purge boundary when a run has no seal result to read the epoch from: freeze at
-        the newest observation the sidecar currently holds. A missing table is 0 -- there is nothing
-        to bound, and a namespace purge must never run unbounded.
+        Read while the fence is held, so every such row predates the boundary. A missing table is
+        0: there is nothing to bound.
         """
         try:
             row = conn.execute(
-                "SELECT MAX(gate_epoch) FROM graphiti_observations"
+                "SELECT MAX(gate_epoch) FROM graphiti_observations WHERE namespace IN "
+                "(SELECT subject_value FROM erasure_subjects "
+                "WHERE op_id = ? AND subject_type = 'NAMESPACE')",
+                (op_id,),
             ).fetchone()
         except sqlite3.OperationalError as exc:
             if "no such table" not in str(exc):
@@ -1085,12 +1090,12 @@ class ErasureCoordinator:
             ]
         except AttributeError:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # Type only: the message and the namespace name can both identify erased content.
             logger.warning(
-                "erasure: could not capture namespace membership for %s; abstaining before "
+                "erasure: could not capture namespace membership (%s); abstaining before "
                 "any graph deletion",
-                group_id,
-                exc_info=True,
+                type(exc).__name__,
             )
             return None
 

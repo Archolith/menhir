@@ -278,6 +278,24 @@ _UNRECORDED_ERASE_REFUSAL_UNKNOWN_N = (
 )
 
 
+def _count_recorded_subjects(handler: ErasureCoordinator, op_id: str) -> tuple[int, str | None]:
+    """``(count, refusal)`` over every recorded subject, purged or not.
+
+    Replay commits a row with no unpurged subjects, which is right when they were all purged and
+    wrong when none was ever recorded.
+    """
+    try:
+        recorded = handler.subjects.fetch_subjects(op_id)
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"subject inventory unreadable: {type(exc).__name__}"
+    if not recorded:
+        return 0, (
+            "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
+            "complete from"
+        )
+    return len(recorded), None
+
+
 def _graph_step_status(
     handler: ErasureCoordinator, op_id: str
 ) -> tuple[bool | None, int | None]:
@@ -356,20 +374,14 @@ def complete_erasure(
     if not hasattr(handler, "replay_prepared_row"):
         return _refuse(f"no handler with replay_prepared_row for kind {ERASURE_KIND!r}", **context)
 
-    # Every recorded subject, purged or not: replay commits a row with no unpurged subjects, which is
-    # right when they were all purged and wrong when none was ever recorded.
+    subjects_total, unusable = _count_recorded_subjects(handler, op_id)
+    if unusable is not None:
+        return _refuse(unusable, **context)
     try:
-        recorded = handler.subjects.fetch_subjects(op_id)
+        graph_step_finished, unrecorded_members = _graph_step_status(handler, op_id)
+        namespace_without_record = _is_namespace_erase_without_record(handler, op_id)
     except Exception as exc:  # noqa: BLE001
-        return _refuse(f"subject inventory unreadable: {type(exc).__name__}", **context)
-    if not recorded:
-        return _refuse(
-            "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
-            "complete from",
-            **context,
-        )
-    graph_step_finished, unrecorded_members = _graph_step_status(handler, op_id)
-    namespace_without_record = _is_namespace_erase_without_record(handler, op_id)
+        return _refuse(f"graph-step status unreadable: {type(exc).__name__}", **context)
     if apply:
         unsafe = _refuse_unsafe_finish(
             unrecorded_members,
@@ -387,7 +399,7 @@ def complete_erasure(
         context,
         outcome=outcome,
         diag=diag,
-        subjects_total=len(recorded),
+        subjects_total=subjects_total,
         graph_step_finished=graph_step_finished,
         unrecorded_members=unrecorded_members,
         namespace_without_record=namespace_without_record,
@@ -418,6 +430,8 @@ def _dry_run_result(
     warning = _member_warning(
         unrecorded_members, namespace_without_record=namespace_without_record
     )
+    if graph_step_finished is not None and unrecorded_members is None:
+        warning = f"{_UNREADABLE_MEMBERSHIP_REFUSAL}; --apply will refuse"
     if warning is not None:
         result["warning"] = warning
     return result

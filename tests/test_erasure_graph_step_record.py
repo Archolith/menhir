@@ -85,6 +85,11 @@ def _record(journal, op_id, *, graph_deleted=1, reasons=(), owner_token=None) ->
     )
 
 
+def _unscrubbed_audit(adapter) -> None:
+    """The merge-audit scrub meets one entry it cannot parse."""
+    adapter.scrub_merge_audit_for_episodes = lambda *_a, **_k: {"merge_audits_unscrubbed": 1}
+
+
 def _graph_step(journal, op_id):
     parsed = parse_graph_step_record(_row(journal, op_id)["erasure_graph_step"])
     return parsed
@@ -366,22 +371,41 @@ def test_memory_replay_reports_a_reason_seeded_and_derived_again_only_once(tmp_p
     subjects = ErasureSubjectStore(db_path=db)
     coord = _real_coordinator(db, adapter, subjects)
     op_id = _memory_erasure_prepared(db, subjects)
-    _record(coord.journal, op_id, graph_deleted=1, reasons=["twin_missing"])
+    _record(coord.journal, op_id, graph_deleted=1, reasons=["merge_audits_unscrubbed"])
     _seed_revision(db, "m-1", "TEXT")
-
-    # The replay's own delete reports the twin missing again, on top of the recorded reason.
-    adapter.delete_memory_detailed = lambda target, **kwargs: {
-        "touched": True,
-        "twin_missing": True,
-    }
+    # The replay's own scrub meets the same unparseable audit entry again.
+    _unscrubbed_audit(adapter)
 
     outcome, diag = coord.replay_prepared_row(
         coord.journal.get(op_id), owner_token=oo.process_owner_token()
     )
 
     assert outcome == "REPLAYED"
-    assert diag["incomplete_reasons"].count("twin_missing") == 1
+    assert diag["incomplete_reasons"].count("merge_audits_unscrubbed") == 1
     assert diag["incomplete_reasons"] == list(dict.fromkeys(diag["incomplete_reasons"]))
+
+
+def test_replay_with_nothing_left_to_delete_still_reports_its_incomplete_reasons(
+    tmp_path,
+):
+    """Nothing touched on the replay is not "complete" while the record says text may remain."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter()
+    _fence(adapter)
+    subjects = ErasureSubjectStore(db_path=db)
+    coord = _real_coordinator(db, adapter, subjects)
+    op_id = _memory_erasure_prepared(db, subjects)
+    adapter.delete_memory = lambda node_uuid: False
+    _unscrubbed_audit(adapter)
+
+    _outcome, diag = coord.replay_prepared_row(
+        coord.journal.get(op_id), owner_token=oo.process_owner_token()
+    )
+
+    assert _graph_step(coord.journal, op_id)["incomplete_reasons"] == ["merge_audits_unscrubbed"]
+    assert diag["reason"] == ERASED_INCOMPLETE
+    assert "merge_audits_unscrubbed" in diag["incomplete_reasons"]
+
 
 # --------------------------------------------------------------- migration and parsing
 
@@ -745,6 +769,32 @@ def test_row_written_before_the_boundary_is_blanked(tmp_path):
     blanked = _recall_lab_query(db, early_id)
     assert blanked is None or is_erased_marker(blanked)  # blanked, never the secret text
     assert blanked != "EARLY SECRET"
+
+
+def test_observation_stored_above_the_seal_epoch_before_the_seal_is_blanked(tmp_path):
+    """A reset graph restarts its epoch below rows the sidecar kept; they are still purged."""
+    db = tmp_path / "t.db"
+    adapter = FakeAdapter(members=["m-1"])
+    _fence(adapter)  # seals at epoch 5
+    coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
+    op_id = _namespace_erasure_prepared(db)
+    with sqlite3.connect(db) as conn:
+        for digest, namespace, epoch in (("a" * 64, "ns-1", 9), ("b" * 64, "ns-2", 40)):
+            conn.execute(
+                "INSERT INTO graphiti_observations (observation_sha256, namespace, schema_id, "
+                "gate_epoch, payload, created_at) VALUES (?, ?, 's', ?, ?, 't')",
+                (digest, namespace, epoch, b"OLD SECRET"),
+            )
+
+    coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
+
+    # Another namespace's higher epoch does not widen this erase's boundary.
+    assert _graph_step(coord.journal, op_id)["bounds"]["sealed_epoch"] == 9
+    with sqlite3.connect(db) as conn:
+        left = conn.execute(
+            "SELECT observation_sha256 FROM graphiti_observations WHERE payload IS NOT NULL"
+        ).fetchall()
+    assert left == [("b" * 64,)]
 
 
 def test_stored_bounds_are_identical_before_and_after_the_purge(tmp_path):

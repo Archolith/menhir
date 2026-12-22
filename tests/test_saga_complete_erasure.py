@@ -717,6 +717,32 @@ def test_handler_without_status_reports_none_and_no_warning(journal, subjects):
     assert "warning" not in res
 
 
+def test_dry_run_warns_when_membership_is_unreadable(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, None), without_record=True)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me")
+    assert "--apply will refuse" in res["warning"]
+
+
+def test_status_raising_is_a_clean_refusal_without_exception_text(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, 0), without_record=True)
+
+    def boom(_op):
+        raise ValueError("SECRET TEXT")
+
+    handler.namespace_graph_step_status = boom
+    for apply in (False, True):
+        res = ops.complete_erasure(
+            journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=apply
+        )
+        assert res["refused"] and "ValueError" in res["reason"]
+        assert "SECRET" not in str(res)
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
 def test_member_warning_agrees_in_number():
     one = ops._member_warning(1, namespace_without_record=False)
     two = ops._member_warning(2, namespace_without_record=False)

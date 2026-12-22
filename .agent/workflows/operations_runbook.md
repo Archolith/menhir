@@ -115,8 +115,9 @@ Fix the cause named by `show` first. If the fence is still held, writes that der
 memories in that namespace are blocked until the erase finishes. If the command reports residue in
 a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first.
 
-What the command deletes depends on what the original erase recorded. When that erase recorded
-that its graph delete finished, `complete-erasure` does not delete from the graph again: it removes
+For a namespace erase, what the command deletes depends on what the original erase recorded (a
+memory erase always deletes its recorded memories by id again). When that erase recorded that its
+graph delete finished, `complete-erasure` does not delete from the graph again: it removes
 sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the
 erase's recorded boundary are left alone. When the graph delete was not recorded (an erase made by
 an older version, or one that stopped before its delete was recorded), finishing it deletes
@@ -129,15 +130,21 @@ If the replay closes the row but the coordinator reports an incomplete erase, th
 `ok` false with `row_closed` true, `complete` false and the reasons, and exits 1: the row is closed
 but some text may remain.
 
-A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`, and writes in the namespace
-stay blocked until the erase is finished; the fence is kept when the graph step did not finish. If
-the process was killed hard, run `menhir saga show OP_ID`: if the row is `PREPARED`, attest the
-claim token once the process has exited, then restart the server with
-`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
+A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`. If the graph step did not
+finish, writes in the namespace stay blocked until the erase is finished. If only the sidecar purge
+failed, writes are open again. If the process was killed hard, run `menhir saga show OP_ID`: if the
+row is `PREPARED`, wait for its lease to expire, attest the claim token once the process has exited,
+then restart the server with `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
+
+An erase that fails between its graph delete and the record of it stays `PREPARED` with writes
+blocked, and `complete-erasure` refuses it. Recover it with a `live` restart as above. That replay
+has no record, so it deletes everything now in the namespace.
 
 `clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
 `COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to
-`complete-erasure`. The command refuses when the op has no recorded subjects (inventory missing)
+`complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence,
+and a later erase may not reach the leftover text, so use it only when the operator accepts that
+text. `complete-erasure` refuses when the op has no recorded subjects (inventory missing)
 and refuses `PREPARED` rows, which live replay finishes. The operator name is recorded in the
 claim. Errors are reported by exception type name only.
 
