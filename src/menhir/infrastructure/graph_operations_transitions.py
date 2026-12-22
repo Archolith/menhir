@@ -571,11 +571,17 @@ class _GraphOperationsTransitionsMixin:
         self, conn: sqlite3.Connection, op_id: str
     ) -> None:
         """Inside the caller's transaction: refuse COMMITTED unless a valid graph-step record exists."""
-        from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
+        from menhir.infrastructure.graph_operations_graph_step import (
+            graph_step_record_is_invalid,
+            lenient_text,
+        )
 
-        row = conn.execute(
-            "SELECT erasure_graph_step FROM graph_operations WHERE op_id = ?", (op_id,)
-        ).fetchone()
+        # A record that is not valid UTF-8 must read as damaged here (so the commit is refused
+        # with the usual message), not as a driver error carrying the bytes.
+        with lenient_text(conn):
+            row = conn.execute(
+                "SELECT erasure_graph_step FROM graph_operations WHERE op_id = ?", (op_id,)
+            ).fetchone()
         if row is None:
             conn.rollback()
             raise GraphOperationError(f"no operation {op_id!r}")

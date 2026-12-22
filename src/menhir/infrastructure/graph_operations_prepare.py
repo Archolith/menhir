@@ -157,8 +157,10 @@ class _GraphOperationsPrepareMixin:
                     # replay never deletes the same namespace partition twice. Nullable; a row
                     # written before this column existed reads as "not recorded" (JSON NULL).
                     "erasure_graph_step",
-                    # ADR 0028 decision 6: NULL means no attempt of this erase has reported that
-                    # it ended; the token is the owner that said so.
+                    # ADR 0028 decision 6: the token is the owner that reported its attempt
+                    # ended. NULL means the CURRENT owner has not said so; it is also NULL after
+                    # a retry claim, a takeover or a reopen, when earlier attempts may already
+                    # be counted in erasure_retry_count.
                     "erasure_attempt_ended_token",
                     "erasure_next_retry_at",
                 ):

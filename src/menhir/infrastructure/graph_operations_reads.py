@@ -13,6 +13,10 @@ import sqlite3
 from collections.abc import Iterator
 from typing import Any
 
+from menhir.infrastructure.graph_operations_graph_step import (
+    lenient_text_factory,
+    operation_row_to_dict,
+)
 from menhir.infrastructure.graph_operations_model import (
     OPERATION_STATES,
     GraphOperationError,
@@ -28,10 +32,11 @@ class _GraphOperationsReadsMixin:
         self._ensure_ready()
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
             row = conn.execute(
                 "SELECT * FROM graph_operations WHERE op_id = ?", (op_id,)
             ).fetchone()
-            return dict(row) if row else None
+            return operation_row_to_dict(row) if row else None
 
     def iter_by_state(
         self, state: str, *, batch_size: int = 500
@@ -63,6 +68,7 @@ class _GraphOperationsReadsMixin:
         while True:
             with connect_telemetry_db(self.db_path) as conn:
                 conn.row_factory = sqlite3.Row
+                conn.text_factory = lenient_text_factory
                 if cursor_created_at is None:
                     rows = conn.execute(
                         "SELECT * FROM graph_operations WHERE state = ? "
@@ -79,7 +85,7 @@ class _GraphOperationsReadsMixin:
             if not rows:
                 return
             for row in rows:
-                yield dict(row)
+                yield operation_row_to_dict(row)
             cursor_created_at = rows[-1]["created_at"]
             cursor_op_id = rows[-1]["op_id"]
             if len(rows) < page_size:
@@ -91,21 +97,23 @@ class _GraphOperationsReadsMixin:
         self._ensure_ready()
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
             rows = conn.execute(
                 "SELECT * FROM graph_operations WHERE state = ? ORDER BY created_at ASC LIMIT ?",
                 (state, limit),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return [operation_row_to_dict(r) for r in rows]
 
     def list_by_batch(self, batch_id: str) -> list[dict[str, Any]]:
         self._ensure_ready()
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
             rows = conn.execute(
                 "SELECT * FROM graph_operations WHERE batch_id = ? ORDER BY created_at ASC",
                 (batch_id,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return [operation_row_to_dict(r) for r in rows]
 
     def pair_unmerge_op_ids(self, target_key: str) -> list[str]:
         """Op ids proving an operator split this entity pair (#939), oldest first.

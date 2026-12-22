@@ -13,7 +13,9 @@ true whoever holds the row.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+import sqlite3
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.telemetry.erasure_purge import NAMESPACE_BOUND_RULES, NamespaceBounds
@@ -32,6 +34,59 @@ GRAPH_STEP_REASONS = frozenset(
         RECORD_INVALID_REASON,
     }
 )
+
+
+class _UndecodableText(bytes):
+    """TEXT bytes that are not valid UTF-8. Only ever seen between the driver and the row builder."""
+
+
+#: What a damaged record reads as once it leaves the row builder. It is not JSON, so
+#: ``parse_graph_step_record`` rejects it like any other damage, and it carries none of the bytes.
+UNDECODABLE_RECORD_TEXT = "undecodable-utf8"
+
+
+def lenient_text_factory(raw: bytes) -> "str | _UndecodableText":
+    """``sqlite3`` text factory: strict UTF-8, but a failure is a value instead of an exception.
+
+    Decoding stays strict, so bad bytes are never turned into characters that could parse as a
+    valid record. The default factory raises while the row is read, which stops the caller's whole
+    pass over other rows (and puts the text into the exception message).
+    """
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return _UndecodableText(raw)
+
+
+@contextmanager
+def lenient_text(conn: sqlite3.Connection) -> Iterator[None]:
+    """Read TEXT through :func:`lenient_text_factory` on ``conn`` for the block, then restore."""
+    previous = conn.text_factory
+    conn.text_factory = lenient_text_factory
+    try:
+        yield
+    finally:
+        conn.text_factory = previous
+
+
+def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
+    """Turn a row read under :func:`lenient_text_factory` into a plain dict.
+
+    An undecodable ``erasure_graph_step`` becomes :data:`UNDECODABLE_RECORD_TEXT`, which every
+    reader treats as a damaged record. Any other column still fails, as the driver did, but with a
+    message that names the column and carries none of the value.
+    """
+    out: dict[str, object] = {}
+    for key in row.keys():  # noqa: SIM118 - sqlite3.Row has no items()
+        value = row[key]
+        if isinstance(value, _UndecodableText):
+            if key != "erasure_graph_step":
+                raise GraphOperationError(
+                    f"column {key!r} of graph_operations is not valid UTF-8"
+                )
+            value = UNDECODABLE_RECORD_TEXT
+        out[key] = value
+    return out
 
 
 class InvalidGraphStepRecordError(GraphOperationError):

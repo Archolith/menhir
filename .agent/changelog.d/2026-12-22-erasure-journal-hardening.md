@@ -1,0 +1,9 @@
+## 2026-12-22 - Harden the erase retry journal and the stored graph-step record
+
+- `claim_abandoned_operation` and `reopen_quarantined_erasure` raise `GraphOperationError` for an `EXPLICIT_ERASURE` row when the new token is the current owner or already has a `graph_operation_claims` row (shared helper with `claim_ended_erasure`), after the existing return-False checks and with nothing written.
+- `renew_owner_heartbeat` returns False for a token that marked its attempt ended, so a running heartbeat latches `lost` and `owned_mutation` refuses the token at entry (it renews once first).
+- A retry claim or an erase takeover records the outgoing owner as a `recorded_owner` claim (`INSERT OR IGNORE`), so an owner from before `graph_operation_claims` counts as held.
+- An unreadable `erasure_retry_count` counts as 0 and the mark stores the Python value; a retry time more than 3600 s ahead of now counts as due; a takeover of an unmarked erase raises the count by one (a crashed attempt), a marked one is not counted twice. The mark's UPDATE also refuses a second write by the same owner.
+- A graph-step record that is not valid UTF-8 reads as damaged (`UNDECODABLE_RECORD_TEXT`, no bytes) instead of raising in `get`, `iter_by_state`, `list_by_state` and `list_by_batch`, the record write and the commit check. Another column with bad bytes still raises, naming the column only.
+- `capture_namespace_bounds` writes 0 for a missing rule-"id" table; `namespace_bounds_missing_tables` and the reason `bounds_incomplete` (reported, not stored) make an erase incomplete when a record omits an existing table.
+- Docs: `.agent/data_models.md` (column text, `recorded_owner`). Tests: `tests/test_claim_ended_erasure.py`, `tests/test_graph_step_record_utf8.py`, `tests/test_erasure_bounds_incomplete.py`. No caller uses the new journal methods yet.

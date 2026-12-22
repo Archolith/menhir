@@ -329,3 +329,240 @@ def test_old_database_without_the_columns_is_migrated(tmp_path):
     assert journal.record_erasure_attempt_ended("old-op", owner_token=_REMOTE) is True
     _make_due(journal, "old-op")
     assert journal.claim_ended_erasure("old-op", owner_token=_NEW) is True
+
+
+# ---------------------------------------------------------------------------------------------
+# Hardening (review of the retry journal): token reuse, renewal after a mark, damaged values,
+# crash counting, and the races and promises the first tests did not pin.
+# ---------------------------------------------------------------------------------------------
+
+_DEAD_LOCAL2 = f"inst:{process_liveness.hostname()}:999998:deadnonce2"
+_RACE_ROUNDS = 40
+
+
+def _expire_lease(journal, op_id="op-1"):
+    _sql(journal, "UPDATE graph_operations SET owner_lease_expires_at = ? WHERE op_id = ?",
+         (_PAST, op_id))
+
+
+def _race(journals, calls):
+    """Run each call on its own thread, released together by a barrier; return the results."""
+    barrier = threading.Barrier(len(calls))
+    results: list = [None] * len(calls)
+
+    def run(i):
+        barrier.wait()
+        try:
+            results[i] = calls[i](journals[i])
+        except Exception as exc:  # noqa: BLE001 - surfaced by the caller's assertion
+            results[i] = exc
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(len(calls))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+@pytest.mark.unit
+def test_one_owner_marking_twice_at_once_counts_once(journal):
+    """T1: a real race of two marks by one owner, many rounds."""
+    journals = [GraphOperationsJournal(db_path=journal.db_path) for _ in range(2)]
+    for n in range(_RACE_ROUNDS):
+        op = _prep(journal, f"op-mark-{n}", owner=_REMOTE)
+        results = _race(
+            journals,
+            [lambda j, op=op: j.record_erasure_attempt_ended(op, owner_token=_REMOTE)] * 2,
+        )
+        assert results == [True, True], (n, results)
+        assert journal.get(op)["erasure_retry_count"] == 1
+
+
+@pytest.mark.unit
+def test_two_claimers_at_once_have_one_winner_over_many_rounds(journal):
+    """T2."""
+    journals = [GraphOperationsJournal(db_path=journal.db_path) for _ in range(2)]
+    for n in range(_RACE_ROUNDS):
+        op = _prep(journal, f"op-claim-{n}", owner=_REMOTE)
+        journal.record_erasure_attempt_ended(op, owner_token=_REMOTE)
+        _make_due(journal, op)
+        results = _race(
+            journals,
+            [
+                lambda j, op=op: j.claim_ended_erasure(op, owner_token=_NEW),
+                lambda j, op=op: j.claim_ended_erasure(op, owner_token=_NEW2),
+            ],
+        )
+        assert sorted(results, key=str) == [False, True], (n, results)
+
+
+@pytest.mark.unit
+def test_a_retry_claim_clears_the_death_attestation_and_uses_the_kinds_lease(journal):
+    """T3."""
+    _prep(journal, owner=_REMOTE)
+    journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE)
+    _make_due(journal)
+    _sql(
+        journal,
+        "UPDATE graph_operations SET owner_death_attested_by = 'op', "
+        "owner_death_attested_at = ?, owner_death_attested_for_token = ? WHERE op_id = 'op-1'",
+        (_PAST, _REMOTE),
+    )
+
+    assert journal.claim_ended_erasure("op-1", owner_token=_NEW) is True
+
+    row = journal.get("op-1")
+    assert row["owner_death_attested_by"] is None
+    assert row["owner_death_attested_at"] is None
+    assert row["owner_death_attested_for_token"] is None
+    lease = (
+        datetime.fromisoformat(row["owner_lease_expires_at"])
+        - datetime.fromisoformat(row["owner_heartbeat_at"])
+    ).total_seconds()
+    assert lease == pytest.approx(oo.lease_seconds_for_kind("EXPLICIT_ERASURE"), abs=2)
+    assert lease > 5
+
+
+@pytest.mark.unit
+def test_a_mark_leaves_last_error_attempt_count_and_the_lease_alone(journal):
+    _prep(journal, owner=_REMOTE)
+    _sql(journal, "UPDATE graph_operations SET last_error = 'boom', attempt_count = 3 "
+                  "WHERE op_id = 'op-1'")
+    before = journal.get("op-1")
+
+    assert journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE) is True
+
+    after = journal.get("op-1")
+    for column in ("last_error", "attempt_count", "owner_lease_expires_at",
+                   "owner_heartbeat_at", "owner_token", "state"):
+        assert after[column] == before[column], column
+    assert after["last_error"] == "boom" and after["attempt_count"] == 3
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("pid_namespace_verifiable")
+def test_takeover_refuses_a_token_that_already_held_the_erase(journal):
+    """F1: a returning token would make an old mark valid for its new attempt."""
+    _prep(journal, owner=_DEAD_LOCAL)
+    _expire_lease(journal)
+    assert journal.claim_abandoned_operation("op-1", owner_token=_NEW) is True
+    _sql(journal, "UPDATE graph_operations SET owner_token = ?, owner_lease_expires_at = ? "
+                  "WHERE op_id = 'op-1'", (_DEAD_LOCAL2, _PAST))
+    before = _raw(journal)
+
+    with pytest.raises(GraphOperationError):
+        journal.claim_abandoned_operation("op-1", owner_token=_NEW)  # claims row exists
+    with pytest.raises(GraphOperationError):
+        journal.claim_abandoned_operation("op-1", owner_token=_DEAD_LOCAL)  # recorded owner
+    assert _raw(journal) == before
+    assert journal.claim_abandoned_operation("op-1", owner_token=_NEW2) is True
+
+
+@pytest.mark.unit
+def test_reopen_refuses_a_token_that_already_held_the_erase(journal):
+    _prep(journal, owner=_REMOTE)
+    _sql(journal, "UPDATE graph_operations SET state = 'NEEDS_REVIEW' WHERE op_id = 'op-1'")
+    before = _raw(journal)
+
+    with pytest.raises(GraphOperationError):
+        journal.reopen_quarantined_erasure("op-1", owner_token=_REMOTE, operator="op")
+    assert _raw(journal) == before
+    assert journal.reopen_quarantined_erasure("op-1", owner_token=_NEW, operator="op") is True
+
+
+@pytest.mark.unit
+def test_a_marked_token_cannot_renew_and_a_running_one_latches_lost(journal):
+    from menhir.services.saga_writer_heartbeat import (
+        SagaOwnershipLost,
+        WriterHeartbeat,
+        owned_mutation,
+    )
+
+    _prep(journal, owner=_REMOTE)
+    beat = WriterHeartbeat(journal, "op-1", owner_token=_REMOTE)
+    assert beat._renew_once() is True  # NULL mark still renews
+    assert beat.should_continue() is True
+
+    journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE)
+    assert journal.renew_owner_heartbeat("op-1", owner_token=_REMOTE) is False
+    assert beat._renew_once() is False
+    assert beat.lost is True and beat.should_continue() is False
+
+    with pytest.raises(SagaOwnershipLost):
+        with owned_mutation(journal, "op-1", operation_kind="EXPLICIT_ERASURE",
+                            owner_token=_REMOTE):
+            raise AssertionError("a marked token must not enter")  # pragma: no cover
+
+
+@pytest.mark.unit
+def test_a_row_without_a_claims_row_still_refuses_the_old_owners_token(journal):
+    """F3: an owner from before the claims table has no row there."""
+    _prep(journal, owner=_REMOTE)
+    _sql(journal, "DELETE FROM graph_operation_claims WHERE op_id = 'op-1'")
+    journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE)
+    _make_due(journal)
+    assert journal.claim_ended_erasure("op-1", owner_token=_NEW) is True
+    _, claims = _raw(journal)
+    assert {c[1]: c[2] for c in claims} == {_REMOTE: "recorded_owner", _NEW: "retry"}
+    journal.record_erasure_attempt_ended("op-1", owner_token=_NEW)
+    _make_due(journal)
+
+    with pytest.raises(GraphOperationError):
+        journal.claim_ended_erasure("op-1", owner_token=_REMOTE)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "stored",
+    ["'abc'", "x'ff00'", "9e999", "-5", "-9e999"],
+    ids=["text", "blob", "infinity", "negative", "negative-infinity"],
+)
+def test_an_unreadable_retry_count_counts_as_zero_and_never_raises(journal, stored):
+    _prep(journal, owner=_REMOTE)
+    _sql(journal, f"UPDATE graph_operations SET erasure_retry_count = {stored} WHERE op_id = 'op-1'")
+
+    assert journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE) is True
+
+    row = journal.get("op-1")
+    assert row["erasure_retry_count"] == 1
+    assert row["erasure_attempt_ended_token"] == _REMOTE
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("stored", ["9223372036854775807", "1e300"], ids=["max-integer", "huge-real"])
+def test_a_huge_retry_count_does_not_overflow_the_mark(journal, stored):
+    _prep(journal, owner=_REMOTE)
+    _sql(journal, f"UPDATE graph_operations SET erasure_retry_count = {stored} WHERE op_id = 'op-1'")
+
+    assert journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE) is True
+
+    assert journal.get("op-1")["erasure_retry_count"] == 1_000_001
+
+
+@pytest.mark.unit
+def test_a_retry_time_far_in_the_future_is_a_clock_error_and_counts_as_due(journal):
+    _prep(journal, owner=_REMOTE)
+    journal.record_erasure_attempt_ended("op-1", owner_token=_REMOTE)
+    soon = (datetime.now(timezone.utc) + timedelta(seconds=1800)).isoformat()
+    far = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
+
+    _sql(journal, "UPDATE graph_operations SET erasure_next_retry_at = ?", (soon,))
+    assert journal.claim_ended_erasure("op-1", owner_token=_NEW) is False
+    _sql(journal, "UPDATE graph_operations SET erasure_next_retry_at = ?", (far,))
+    assert journal.claim_ended_erasure("op-1", owner_token=_NEW) is True
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("pid_namespace_verifiable")
+@pytest.mark.parametrize("marked", [False, True], ids=["crashed-unmarked", "marked"])
+def test_takeover_counts_a_crashed_attempt_once_and_a_marked_one_not_twice(journal, marked):
+    _prep(journal, owner=_DEAD_LOCAL)
+    if marked:
+        journal.record_erasure_attempt_ended("op-1", owner_token=_DEAD_LOCAL)
+    _expire_lease(journal)
+    assert journal.get("op-1")["erasure_retry_count"] == (1 if marked else None)
+
+    assert journal.claim_abandoned_operation("op-1", owner_token=_NEW) is True
+
+    assert journal.get("op-1")["erasure_retry_count"] == 1
