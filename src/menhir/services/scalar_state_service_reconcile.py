@@ -81,8 +81,8 @@ class ScalarReconcileMixin:
             except AssertionRebindFenced:
                 # A namespace this op would touch is closed or was not locked: NOTHING moved, so do
                 # not traverse its downstream. One line, no traceback: this is expected while an
-                # erase runs. A later pass retries the op: by its missing receipt, or, if it kept an
-                # old one, by the orphan scan, which skips superseded and binding-pending rows.
+                # erase runs. A later pass retries the op if it still has a live row to move, or a
+                # binding-pending one and no old receipt. Superseded rows alone are never retried.
                 errored.append(op_id)
                 logger.warning(
                     "reconciliation fenced on merge op_id=%s (ns=%s); a namespace is closed or not "
