@@ -16,6 +16,7 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     ScoredMemory,
     TemporalFact,
+    WardenExecutionStatus,
 )
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
 from menhir.services.context_builder import (
@@ -923,3 +924,45 @@ def test_ranked_source_pack_skips_large_entries_and_preserves_atomic_display_ord
     assert cut and cost == len(section) <= 130
     assert "large" not in section and "\n\n" not in section
     assert section.index("old\ntext") < section.index("new\ntext")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("show", [False, True])
+async def test_context_result_carries_warden_status_only_on_request_and_notice_always(show):
+    status = WardenExecutionStatus(state="failed", evaluated=3)
+    result = replace(_recall_result([]), warden_status=status, warden_notice="Warden checks failed.")
+
+    built = await _build_service(result).build_context("config", include_warden_status=show)
+
+    assert built.warden_status == (status if show else None)
+    assert built.warden_notice == "Warden checks failed."
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("show", [False, True])
+async def test_context_result_warden_fields_are_none_when_recall_has_none(show):
+    built = await _build_service(_recall_result([])).build_context("config", include_warden_status=show)
+
+    assert built.warden_status is None
+    assert built.warden_notice is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_context_text_ignores_warden_keys_in_backend_result(monkeypatch):
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lambda _sid: None)
+    monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
+    monkeypatch.setattr("menhir.mcp.feedback.recall_receipt_footer", lambda *a, **k: "")
+    base = {"context": "packed", "memory_count": 1, "token_estimate": 5, "estimation_mode": "tokenizer",
+            "memory_ids": ["m1"], "truncated": False, "preset": "knowledge"}
+    extra = {"warden_status": {"state": "SENTINEL-STATUS"}, "warden_notice": "SENTINEL-NOTICE"}
+    outputs = []
+    for payload in (base, {**base, **extra}):
+        tool = BuildContextTool()
+        tool.get_backend = MagicMock(return_value=SimpleNamespace(build_context=AsyncMock(return_value=payload)))
+        outputs.append(await tool.endpoint("config", session_id="test", include_warden_status=True))
+
+    assert outputs[0] == outputs[1]
+    assert "packed" in outputs[0]
