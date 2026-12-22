@@ -70,6 +70,8 @@ class _Rig:
         self.engine = engine
         self.tag = f"guard-{uuidlib.uuid4().hex[:8]}"
         self.ns = f"{self.tag}-ns"
+        #: The scrub only accepts canonical uuids, so this one cannot carry the tag.
+        self.gone = str(uuidlib.uuid4())
         self.adapter = MemoryGraphAdapter(neo4j=repo)
 
     def fence(self) -> dict[str, Any]:
@@ -242,7 +244,7 @@ def _seed_gone(rig: _Rig) -> None:
             "a": f"{rig.tag}-a",
             "b": f"{rig.tag}-b",
             "edge": f"{rig.tag}-edge",
-            "gone": f"{rig.tag}-gone",
+            "gone": rig.gone,
             "ns": rig.ns,
             "tag": rig.tag,
         },
@@ -250,14 +252,14 @@ def _seed_gone(rig: _Rig) -> None:
 
 
 def _call_gone_scoped(rig: _Rig, attempt: ErasureAttempt) -> dict[str, object]:
-    gone = f"{rig.tag}-gone"
+    gone = rig.gone
     return rig.adapter.delete_memory_detailed(
         gone, erased_uuids=[gone], scope_namespace=rig.ns, attempt=attempt
     )
 
 
 def _call_gone_unscoped(rig: _Rig, attempt: ErasureAttempt) -> dict[str, object]:
-    gone = f"{rig.tag}-gone"
+    gone = rig.gone
     return rig.adapter.delete_memory_detailed(
         gone, erased_uuids=[gone], scope_namespace=None, attempt=attempt
     )
@@ -317,8 +319,8 @@ def _seed_scrub(rig: _Rig) -> None:
     entry = json.dumps(
         {
             "survivor_uuid": f"{rig.tag}-s",
-            "absorbed_uuid": f"{rig.tag}-gone",
-            "snapshot": {"k": ["x", f"{rig.tag}-gone"]},
+            "absorbed_uuid": rig.gone,
+            "snapshot": {"k": ["x", rig.gone]},
         }
     )
     rig.repo.execute(
@@ -330,7 +332,7 @@ def _seed_scrub(rig: _Rig) -> None:
 
 def _call_scrub(rig: _Rig, attempt: ErasureAttempt) -> dict[str, object]:
     return rig.adapter.scrub_merge_audit_for_episodes(
-        [f"{rig.tag}-gone"], namespace=rig.ns, attempt=attempt
+        [rig.gone], namespace=rig.ns, attempt=attempt
     )
 
 
