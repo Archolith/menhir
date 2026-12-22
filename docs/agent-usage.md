@@ -46,7 +46,9 @@ On Neo4j, deployments can set `MENHIR_FRONTIER_SOURCE_MEMORY_SESSION_WINDOW` (de
 `0..5`) to add up to that many earlier and later turns from the top cosine hit's session. Expansion
 requires session spreading to fill every source-memory slot without same-session backfill. Eligible
 neighbors share the namespace and source filter, and duplicate UUIDs or normalized snippets are
-skipped. They are additive to `source_memory_limit`, including an explicit limit in compact mode.
+skipped. These entries carry `is_session_neighbor: true` and are additive to `source_memory_limit`,
+including an explicit limit in compact mode. A zero cosine alone does not identify a neighbor;
+entries without the marker count toward the compact hit limit (including replies from older servers).
 Each neighbor uses the lower of the regular content cap and
 `MENHIR_FRONTIER_SOURCE_MEMORY_NEIGHBOR_MAX_CHARS` (default `800`, range `100..4000`), before any
 compact-mode truncation.

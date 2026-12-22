@@ -304,6 +304,8 @@ class SourceMemory:
     source: str | None
     rank: int | None = None
     retired: bool = False
+    # True only for an episode appended by session-window expansion, not a search hit.
+    is_session_neighbor: bool = False
 
 
 MAX_SOURCE_MEMORY_SOURCES = 20
