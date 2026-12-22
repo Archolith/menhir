@@ -1,7 +1,7 @@
 # ADR 0028 — One Write Admission for Text From Erasable Sources
 
-- **Status:** PROPOSED (2026-12-21). Nothing here is implemented. The behavior changes below need
-  owner approval.
+- **Status:** ACCEPTED (2026-12-21); implementation open. The owner approved the design, the behavior
+  changes and the rollout below for 0.4.
 - **Date:** 2026-12-21
 - **Deciders:** ctharvey
 - **Related:** extends [ADR 0018](0018-erasure-fences-every-writer.md);
