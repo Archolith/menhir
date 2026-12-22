@@ -1,7 +1,7 @@
 # ADR 0029 — Score Recall by Correct Answers and the Tokens They Cost
 
-- **Status:** PROPOSED (2026-12-21). The token price and the accuracy margin below need the owner's
-  approval.
+- **Status:** ACCEPTED (2026-12-21); bench reporting open. The owner approved the token price and the
+  accuracy margin below.
 - **Date:** 2026-12-21
 - **Deciders:** ctharvey
 - **Related:** [ADR 0007](0007-evidence-gated-default-off-feature-activation.md) (this supplies the
@@ -59,7 +59,7 @@ Answers per token is not safe alone either:
 quality = percent correct - price x (memory tokens per question / 1000)
 ```
 
-The proposed price is **1 point of accuracy per 1,000 memory tokens**: a setting that adds 1,000
+The price is **1 point of accuracy per 1,000 memory tokens**: a setting that adds 1,000
 tokens to every question must answer at least 1 more question in 100. The price is a value
 judgement, not a measurement. Fix it before a run, and also report the result at half and double the
 price. If the winner changes, say so.
@@ -85,7 +85,7 @@ and graph snapshot. Token scores from different readers, tokenizers or datasets 
 
 ## What the rule says about existing runs
 
-Changes are against the baseline in each set, at the proposed price.
+Changes are against the baseline in each set, at the accepted price.
 
 | Candidate | Accuracy change | Extra tokens | Quality change (95%) | Verdict |
 |---|---:|---:|---:|---|
