@@ -319,6 +319,41 @@ async def _run_recall(
                     exc_info=withheld_exc_info(exc),
                 )
 
+    # Resolve scope before ranking. Inject linked candidates only after fusion.
+    resolved_file_context_project = file_context_project
+    file_linked_uuids: list[str] = []
+    if file_context:
+        file_started = perf_counter()
+        try:
+            # Keep legacy adapters and instance-level resolver overrides working.
+            resolve = service._resolve_file_context
+            resolve_with_project = getattr(service, "_resolve_file_context_with_project", None)
+            if (
+                resolve_with_project is not None
+                and getattr(resolve, "__func__", None)
+                is getattr(type(service), "_resolve_file_context", None)
+            ):
+                file_linked_uuids, inferred_project = await resolve_with_project(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
+                if resolved_file_context_project is None and inferred_project:
+                    resolved_file_context_project = inferred_project
+            else:
+                file_linked_uuids = await resolve(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
+        except Exception:
+            logger.exception(
+                "File context resolution failed path=%r project=%r; continuing without linked candidates",
+                file_context,
+                file_context_project,
+            )
+        file_elapsed = perf_counter() - file_started
+        _t_phases["file_context"] = int(file_elapsed * 1000)
+        _t += file_elapsed  # Exclude file resolution from vector search timing.
+
     # Experimental active FACET lane. FACET can only rank candidates already
     # retrieved into the bounded pool; it never expands graph scope. Fuse its
     # convergence order with the existing best-first order so downstream scoring
@@ -332,7 +367,7 @@ async def _run_recall(
                 query,
                 namespace,
                 facet_pool,
-                query_project=file_context_project,
+                query_project=resolved_file_context_project,
                 query_files=await get_query_files(),
                 active=True,
             )
@@ -449,50 +484,21 @@ async def _run_recall(
         score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- File context: inject file-linked semantic candidates ---
-    resolved_file_context_project = file_context_project
-    if file_context:
-        _t = perf_counter()
-        try:
-            _use_with_project = (
-                hasattr(service, "_resolve_file_context_with_project")
-                and getattr(service._resolve_file_context, "__func__", None)
-                is getattr(type(service), "_resolve_file_context", None)
-            )
-            if _use_with_project:
-                file_linked_uuids, inferred_project = await service._resolve_file_context_with_project(
-                    file_context, file_context_project,
-                    **({"namespace": namespace} if namespace is not None else {}),
-                )
-                if resolved_file_context_project is None and inferred_project:
-                    resolved_file_context_project = inferred_project
-            else:
-                file_linked_uuids = await service._resolve_file_context(
-                    file_context, file_context_project,
-                    **({"namespace": namespace} if namespace is not None else {}),
-                )
-        except Exception:
-            logger.exception(
-                "File context resolution failed path=%r project=%r; continuing without linked candidates",
-                file_context,
-                file_context_project,
-            )
-            file_linked_uuids = []
-        _t_phases["file_context"] = int((perf_counter() - _t) * 1000)
-        if file_linked_uuids:
-            logger.debug(
-                "File context resolved %d semantic UUIDs from path=%r project=%s",
-                len(file_linked_uuids), file_context, file_context_project,
-            )
-            candidate_uuids = list(dict.fromkeys(candidate_uuids + file_linked_uuids))
-            for uuid in file_linked_uuids:
-                if uuid not in similarity_map:
-                    similarity_map[uuid] = FILE_LINKED_BASELINE_SIMILARITY
-                    # Only attribute FILE_LINKED when this uuid is a pure
-                    # file-context injection (not already a search/pending
-                    # hit), matching the similarity-prior condition above.
-                    source_map[uuid] = CandidateSource.FILE_LINKED
-                    contributing_source_map[uuid] = frozenset({CandidateSource.FILE_LINKED})
-                    score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
+    if file_linked_uuids:
+        logger.debug(
+            "File context resolved %d semantic UUIDs from path=%r project=%s",
+            len(file_linked_uuids), file_context, resolved_file_context_project,
+        )
+        candidate_uuids = list(dict.fromkeys(candidate_uuids + file_linked_uuids))
+        for uuid in file_linked_uuids:
+            if uuid not in similarity_map:
+                similarity_map[uuid] = FILE_LINKED_BASELINE_SIMILARITY
+                # Only attribute FILE_LINKED when this uuid is a pure
+                # file-context injection (not already a search/pending
+                # hit), matching the similarity-prior condition above.
+                source_map[uuid] = CandidateSource.FILE_LINKED
+                contributing_source_map[uuid] = frozenset({CandidateSource.FILE_LINKED})
+                score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- Metadata fetch + filter (before adjacency, so hidden nodes don't affect ranking) ---
     _t = perf_counter()
