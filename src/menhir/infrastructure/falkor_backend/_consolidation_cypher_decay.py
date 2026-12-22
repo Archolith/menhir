@@ -43,17 +43,16 @@ def increment_edge_weight_falkor(repo: Any, edge_uuid: str) -> bool:
 def increment_edge_weights_falkor(
     repo: Any, edge_uuids: list[str], *, namespace: str | None = None
 ) -> int:
-    match = f"MATCH ()-[r:{adjacency_edge_pattern()}]->()"
-    scope = ""
+    start = end = scope = ""
     params: dict[str, Any] = {"edge_uuids": list(dict.fromkeys(edge_uuids)), "now": falkor_now()}
     if namespace is not None:
-        match = f"MATCH (a)-[r:{adjacency_edge_pattern()}]->(b)"
+        start, end = "a", "b"
         scope = f"AND {adjacency_write_scope_cypher(dialect=FALKOR)}"
         params.update(tenant_scope_params(namespace))
         params.update(same_memory_scope_params())
     rows = repo.execute(
         f"""
-        {match}
+        MATCH ({start})-[r:{adjacency_edge_pattern()}]->({end})
         WHERE r.uuid IN $edge_uuids {scope}
         SET r.weight = CASE
                 WHEN coalesce(toFloat(r.weight), 1.0) + 0.1 < 5.0

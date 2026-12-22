@@ -91,17 +91,16 @@ class MaintenanceMixin:
         """
         if not edge_uuids:
             return 0
-        match = f"MATCH ()-[r:{adjacency_edge_pattern()}]->()"
-        scope = ""
+        start = end = scope = ""
         params: dict[str, object] = {"edge_uuids": list(dict.fromkeys(edge_uuids))}
         if namespace is not None:
-            match = f"MATCH (a)-[r:{adjacency_edge_pattern()}]->(b)"
+            start, end = "a", "b"
             scope = f"AND {adjacency_write_scope_cypher(dialect=dialect_for(self.neo4j))}"
             params.update(tenant_scope_params(namespace))
             params.update(same_memory_scope_params())
         rows = self.neo4j.execute(
             f"""
-            {match}
+            MATCH ({start})-[r:{adjacency_edge_pattern()}]->({end})
             WHERE r.uuid IN $edge_uuids {scope}
             SET r.weight = CASE
                     WHEN coalesce(toFloat(r.weight), 1.0) + 0.1 < 5.0
