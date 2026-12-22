@@ -90,3 +90,69 @@ async def test_synthetic_verdict_shows_verified_rows_without_a_fake_continue_cur
     assert "HISTORY_ENTRY: 1 postcards" in text
     assert f"provenance truncated: {message}" in text
     assert "continue at offset" not in text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_non_history_none_value_and_scope_and_retired_source_rendering() -> None:
+    from menhir.domain.recall import SourceMemory
+
+    verdict = _verdict(
+        kind="expired", status="advisory", value=None, scope="production",
+        contributors=(), contributors_total=0,
+    )
+    retired_src = SourceMemory(
+        uuid="ep-ret", content="old note", reference_time="2026-01-01T00:00:00Z",
+        cosine=0.8, source="claude-code", rank=1, retired=True,
+    )
+    active_src = SourceMemory(
+        uuid="ep-act", content="live note", reference_time="2026-01-02T00:00:00Z",
+        cosine=0.9, source="claude-code", rank=2, retired=False,
+    )
+    result = RecallResult(
+        query="q", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0,
+        authority_layer=(verdict,), source_memories=(retired_src, active_src),
+    )
+    recall = AsyncMock()
+    recall.recall = AsyncMock(return_value=result)
+    built = await ContextBuilderService(recall_service=recall).build_context("q", max_tokens=2000)
+
+    assert "= None" not in built.context
+    assert (
+        "[Scalar authority: ADVISORY] postcard_count = unknown "
+        "(expired, scope production, valid 2023-11-30T00:00:00+00:00)"
+    ) in built.context
+    assert "2026-01-01T00:00:00Z [retired] | old note" in built.context
+    assert "2026-01-02T00:00:00Z | live note" in built.context
+
+
+@pytest.mark.unit
+def test_context_rest_endpoint_returns_estimation_mode_and_memory_ids() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api import routes as api_routes
+
+    backend = SimpleNamespace(
+        build_context=AsyncMock(return_value={
+            "query": "q",
+            "context": "packed",
+            "token_estimate": 42,
+            "estimation_mode": "tokenizer",
+            "memory_count": 2,
+            "memory_ids": ["m1", "m2"],
+            "truncated": False,
+            "preset": "knowledge",
+        })
+    )
+    app = FastAPI()
+    app.include_router(api_routes.router)
+    with patch("menhir.api.routes_bootstrap._get_backend", return_value=backend):
+        resp = TestClient(app).post("/api/context", json={"query": "q"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["estimation_mode"] == "tokenizer"
+    assert body["memory_ids"] == ["m1", "m2"]
