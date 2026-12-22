@@ -455,13 +455,10 @@ class ContextBuilderService:
         # the transition without re-adjudicating which value is current. Disabled/no-verdict path
         # adds no lines and preserves the historical context byte-for-byte.
         for verdict in recall_result.authority_layer or ():
-            if verdict.lower_bound:
-                shown_value: Any = f"at least {verdict.value} you mentioned"
-            elif verdict.value is None:
-                shown_value = "unknown"
-            else:
-                shown_value = verdict.value
-            if verdict.lower_bound:
+            if verdict.value is None:
+                shown_value: Any = "unknown"
+            elif verdict.lower_bound:
+                shown_value = f"at least {verdict.value} you mentioned"
                 _uncertain = verdict.count_uncertain
                 if (
                     isinstance(_uncertain, (int, float))
@@ -472,8 +469,13 @@ class ContextBuilderService:
                         f"at least {verdict.value} you mentioned, plus "
                         f"{_fmt_count(_uncertain)} more that may be repeats"
                     )
+            else:
+                shown_value = verdict.value
             scope_text = (verdict.scope or "").strip()
+            unit_text = (verdict.unit or "").strip()
             meta_parts = [verdict.kind]
+            if unit_text:
+                meta_parts.append(f"unit {unit_text}")
             if scope_text:
                 meta_parts.append(f"scope {scope_text}")
             if verdict.valid_at:

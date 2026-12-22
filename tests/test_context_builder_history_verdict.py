@@ -51,7 +51,7 @@ async def test_history_verdict_heading_uses_entry_count() -> None:
     text = await _context(_verdict())
     assert (
         "[Scalar authority: ADVISORY] postcard_count history, 2 entries "
-        "(history, valid 2023-11-30T00:00:00+00:00)"
+        "(history, unit postcards, valid 2023-11-30T00:00:00+00:00)"
     ) in text
     assert "= None" not in text
     assert "HISTORY_ENTRY: 1 postcards" in text
@@ -62,15 +62,15 @@ async def test_history_verdict_heading_uses_entry_count() -> None:
 async def test_history_verdict_count_falls_back_to_contributors() -> None:
     text = await _context(
         _verdict(contributors=(_contributor(1),), contributors_total=0, valid_at=None))
-    assert "[Scalar authority: ADVISORY] postcard_count history, 1 entries (history)" in text
+    assert "[Scalar authority: ADVISORY] postcard_count history, 1 entries (history, unit postcards)" in text
     assert "= None" not in text
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_current_verdict_heading_unchanged() -> None:
+async def test_current_verdict_heading_unchanged_without_unit_or_scope() -> None:
     text = await _context(_verdict(
-        kind="current", status="leads", value=37, has_foundation=True,
+        kind="current", status="leads", value=37, unit="", has_foundation=True,
         contributors=(), contributors_total=0,
     ))
     assert (
@@ -120,10 +120,34 @@ async def test_non_history_none_value_and_scope_and_retired_source_rendering() -
     assert "= None" not in built.context
     assert (
         "[Scalar authority: ADVISORY] postcard_count = unknown "
-        "(expired, scope production, valid 2023-11-30T00:00:00+00:00)"
+        "(expired, unit postcards, scope production, valid 2023-11-30T00:00:00+00:00)"
     ) in built.context
     assert "2026-01-01T00:00:00Z [retired] | old note" in built.context
     assert "2026-01-02T00:00:00Z | live note" in built.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unit", ["kg", "lb"])
+async def test_scalar_heading_distinguishes_units(unit: str) -> None:
+    text = await _context(_verdict(
+        kind="current", attribute="weight", value=5, unit=unit, valid_at=None,
+        contributors=(), contributors_total=0,
+    ))
+    assert f"weight = 5 (current, unit {unit})" in text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("uncertain", [None, 2])
+async def test_missing_lower_bound_stays_unknown(uncertain: int | None) -> None:
+    text = await _context(_verdict(
+        kind="current", value=None, lower_bound=True, count_uncertain=uncertain,
+        contributors=(), contributors_total=0,
+    ))
+    assert "postcard_count = unknown (current, unit postcards," in text
+    assert "at least" not in text
+    assert "None" not in text
 
 
 @pytest.mark.unit
