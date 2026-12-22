@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from menhir.infrastructure.graph_backend import GraphBackend
 
 import logging
@@ -23,6 +25,11 @@ from menhir.infrastructure.cypher_dialect import (
     CypherDialect,
     dialect_for,
 )
+from menhir.infrastructure.erasure_attempt_guard import (
+    ErasureAttempt,
+    run_checked,
+)
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor import repair_key_expression
 from menhir.infrastructure.neo4j import Neo4jRepository
 
@@ -199,17 +206,54 @@ class MemoryQueryBase:
     def _erasure_clock_expression(self) -> str:
         return self._dialect.now("erasure_now")
 
-    def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    def _execute_erasure(
+        self,
+        query: str,
+        *args: Any,
+        attempt: ErasureAttempt | None = None,
+        require_listed: bool = False,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
         dialect = self._dialect
         if not dialect.native:
-            return self.neo4j.execute(query, *args, **kwargs)
+            if attempt is None:
+                return self.neo4j.execute(query, *args, **kwargs)
+            params = dict((args[0] if args else kwargs.get("params")) or {})
+            return run_checked(
+                self.neo4j, attempt, self._erasure_work(query, params, args, kwargs),
+                require_listed=require_listed,
+            )
         params = dict((args[0] if args else kwargs.get("params")) or {})
         params.update(dialect.now_params("erasure_now"))
         ns_key = params.get("namespace_key") or params.get("namespace") or "default"
+        if attempt is not None:
+            # The guard holds the fence itself (extra_keys carries today's hold key), so the
+            # statement runs inside that hold and no nested hold is taken (locks are not
+            # re-entrant). The query text and parameters are unchanged.
+            return run_checked(
+                self.neo4j, attempt, self._erasure_work(query, params, args, kwargs),
+                extra_keys=[str(ns_key)], require_listed=require_listed,
+            )
         with self.neo4j.fence_locks.hold([str(ns_key)]):
             if args:
                 return self.neo4j.execute(query, params, *args[1:], **kwargs)
             return self.neo4j.execute(query, **{**kwargs, "params": params})
+
+    def _erasure_work(
+        self,
+        query: str,
+        params: dict[str, Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Callable[[FenceExecutor], list[dict[str, Any]]]:
+        """Build the guarded write body shared by the Neo4j and Falkor guarded paths."""
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            if args:
+                return tx.execute(query, params, *args[1:], **kwargs)
+            return tx.execute(query, **{**kwargs, "params": params})
+
+        return work
 
     @property
     def _fact_text_present(self) -> str:

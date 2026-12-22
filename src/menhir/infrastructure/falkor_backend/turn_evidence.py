@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
@@ -399,8 +402,10 @@ class FalkorTurnEvidenceRepository:
         )
         return int(rows[0]["c"]) if rows else 0
 
-    def purge_namespace(self, namespace: str) -> int:
-        return purge_namespace_falkor(self._repo, namespace)
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
+        if attempt is None:
+            return purge_namespace_falkor(self._repo, namespace)
+        return purge_namespace_falkor(self._repo, namespace, attempt=attempt)
 
     def evidence_exists(self) -> bool:
         rows = self._repo.execute(
