@@ -51,7 +51,16 @@ class TypedAssertionReconciliationMixin:
         ``fence_lock_cypher`` (``$rebind_nonce`` only forces the write lock, nothing reads it); (3)
         MATCH the assertions AGAIN, after the locks; (4) only if nothing is closed or unlocked, MERGE
         the journal rows and move. A check before the lock proves nothing. No assertion to move =>
-        nothing is locked (no fence node is created), no row, ``{"rebound": 0, "source_keys": []}``."""
+        nothing is locked (no fence node is created), no row, ``{"rebound": 0, "source_keys": []}``.
+
+        OLD RECEIPT: a move also sets this op+namespace's completed :ScalarReconcile receipt back to
+        'pending', in the same statement. A downstream op replayed after its receipt was written is
+        unfinished again until the caller retires and rebuilds; otherwise a failure there would be
+        skipped by the repair pass for good. The new :AssertionRebind rows keep the op discoverable.
+
+        LIMITS: only each assertion's OWN namespace is locked, although a turn purge of X also
+        selects assertions of other namespaces founded on X's turns. With ``namespace=None`` one
+        closed silo refuses the whole call, so a legacy null-namespace assertion waits for it."""
         if not absorbed_uuid.strip() or not survivor_uuid.strip():
             raise ValueError("rebind_assertions requires non-blank absorbed and survivor uuids")
         if not merge_op_id.strip():
@@ -106,6 +115,11 @@ class TypedAssertionReconciliationMixin:
             OPTIONAL MATCH (s:Entity {{uuid: $survivor}})
             FOREACH (m IN CASE WHEN s IS NULL THEN [] ELSE moved END |
                 MERGE (s)-[:HAS_ASSERTION]->(m))
+            // a move makes this op's completed receipt untrue until the survivor is rebuilt
+            WITH refused_keys, moved, source_keys
+            OPTIONAL MATCH (rc:ScalarReconcile {{receipt_key: $receipt_key}})
+            FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
+                SET rc.status = 'pending', rc.reopened_at = {self._instant_expression(None)})
             // scope head moves to EXACTLY the moved assertions' source_keys (the head identity)
             WITH refused_keys, moved, source_keys
             UNWIND (CASE WHEN size(source_keys)=0 THEN [null] ELSE source_keys END) AS sk
@@ -115,7 +129,8 @@ class TypedAssertionReconciliationMixin:
             """,
             params={"absorbed": absorbed_uuid.strip(), "survivor": survivor_uuid.strip(),
                     "op": merge_op_id.strip(), "namespace": namespace,
-                    "rebind_nonce": rebind_nonce},
+                    "rebind_nonce": rebind_nonce,
+                    "receipt_key": self._receipt_key(merge_op_id, "ENTITY_MERGE", namespace)},
         )
         if not rows:
             return {"rebound": 0, "source_keys": []}

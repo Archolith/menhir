@@ -20,6 +20,7 @@ import pytest
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPERATIONS
 from menhir.domain.typed_assertion import AssertionRebindFenced
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+from menhir.services.scalar_state_service import ScalarStateService
 from tests.test_erasure_attempt_guard_online import _Rig, engine  # noqa: F401  (fixture)
 from tests.test_erasure_attempt_guard_online import rig as guard_rig  # noqa: F401  (fixture)
 
@@ -189,6 +190,102 @@ def test_no_assertion_to_move_locks_no_fence(rig: _Rig) -> None:
     assert _rebinds(rig, f"{rig.tag}-op") == 0
 
 
+def test_a_scoped_rebind_leaves_another_silo_on_the_same_uuid_alone(rig: _Rig) -> None:
+    absorbed = f"{rig.tag}-absorbed"
+    _seed_assertion(rig, rig.ns, "mine", absorbed)
+    _seed_assertion(rig, rig.open_ns, "other", absorbed)
+
+    out = _rebind(rig, namespace=rig.ns, op=f"{rig.tag}-op")
+
+    assert out["rebound"] == 1
+    assert _subject(rig, f"{rig.tag}-mine") == f"{rig.tag}-survivor"
+    assert _subject(rig, f"{rig.tag}-other") == absorbed
+    assert _rebinds(rig, f"{rig.tag}-op") == 1
+
+
+# ------------------------------------------------------------------ a receipt written before the move
+
+
+def test_a_move_reopens_the_old_receipt_and_an_empty_or_refused_call_does_not(rig: _Rig) -> None:
+    repo = TypedAssertionRepository(rig.repo)
+    op = f"{rig.tag}-op"
+
+    def complete(namespace: str) -> bool:
+        return repo.reconcile_complete(op, operation_kind="ENTITY_MERGE", namespace=namespace)
+
+    for namespace in (rig.ns, rig.open_ns):
+        repo.record_reconcile_receipt(
+            operation_id=op, operation_kind="ENTITY_MERGE", namespace=namespace)
+
+    _rebind(rig, namespace=rig.ns, op=op)                  # nothing to move
+    assert complete(rig.ns)
+    _seed_assertion(rig, rig.ns, "a1", f"{rig.tag}-absorbed")
+    _set_erasing(rig, rig.ns, ["op-erase"])
+    with pytest.raises(AssertionRebindFenced):
+        _rebind(rig, namespace=rig.ns, op=op)              # refused
+    assert complete(rig.ns)
+    _set_erasing(rig, rig.ns, [])
+    _rebind(rig, namespace=rig.ns, op=op)                  # moved
+    assert not complete(rig.ns)
+    assert complete(rig.open_ns)                           # the other silo's receipt still counts
+    repo.record_reconcile_receipt(
+        operation_id=op, operation_kind="ENTITY_MERGE", namespace=rig.ns)
+    assert complete(rig.ns)
+
+
+class _NoViews:
+    def __init__(self) -> None:
+        self.fail_for: str | None = None
+
+    def list_scalar_state_views(self, *, subject_uuid: str, namespace: str | None = None) -> list:
+        if subject_uuid == self.fail_for:
+            raise RuntimeError("retire failed")
+        return []
+
+
+@pytest.mark.parametrize("failing", ["retire", "rebuild"])
+def test_a_receipted_downstream_merge_that_fails_after_its_move_is_repaired_later(
+    rig: _Rig, failing: str
+) -> None:
+    ent_a, ent_b, ent_c = (f"{rig.tag}-{name}" for name in ("entA", "entB", "entC"))
+    op1, op2 = f"{rig.tag}-op1", f"{rig.tag}-op2"
+    merges = [
+        {"op_id": op1, "absorbed_uuid": ent_a, "survivor_uuid": ent_b},
+        {"op_id": op2, "absorbed_uuid": ent_b, "survivor_uuid": ent_c},
+    ]
+    _seed_assertion(rig, rig.ns, "a1", ent_a)
+    repo = TypedAssertionRepository(rig.repo)
+    repo.record_reconcile_receipt(
+        operation_id=op2, operation_kind="ENTITY_MERGE", namespace=rig.ns)
+    views = _NoViews()
+    service = ScalarStateService(repo, views)
+    rebuilt: list[str] = []
+    broken = True
+
+    def rebuild(subject_uuid: str, **_: Any) -> dict[str, Any]:
+        if broken and failing == "rebuild" and subject_uuid == ent_c:
+            raise RuntimeError("rebuild failed")
+        rebuilt.append(subject_uuid)
+        return {"complete": True}
+
+    service.rebuild_scalar_projections = rebuild  # type: ignore[method-assign]
+    if failing == "retire":
+        views.fail_for = ent_b
+
+    first = service.repair_incomplete_reconciliations(committed_merges=merges)
+    assert first["errored_merge_op_ids"] == [op2]
+    assert _subject(rig, f"{rig.tag}-a1") == ent_c         # moved, but C was not rebuilt
+    assert ent_c not in rebuilt
+
+    broken = False
+    views.fail_for = None
+    second = service.repair_incomplete_reconciliations(committed_merges=merges)
+    assert second["merge_op_ids"] == [op2]
+    assert rebuilt[-1] == ent_c
+    third = service.repair_incomplete_reconciliations(committed_merges=merges)
+    assert third["repaired"] == 0
+
+
 # ------------------------------------------------------------------ a real race (Neo4j)
 
 
@@ -211,8 +308,9 @@ def _blocked_query_seen(driver: Any, database: str, marker: str) -> bool:
     return False
 
 
-def test_a_rebind_that_waited_on_the_fence_creates_nothing_once_an_erase_commits(
-    test_neo4j_repo: Any, request: Any
+@pytest.mark.parametrize("meanwhile", ["an-erase-seals", "a-late-arrival-elsewhere"])
+def test_a_rebind_that_waited_on_the_fence_creates_nothing(
+    test_neo4j_repo: Any, request: Any, meanwhile: str
 ) -> None:
     neo4j = pytest.importorskip("neo4j")
     rig = _Rig(test_neo4j_repo, "neo4j")
@@ -242,7 +340,7 @@ def test_a_rebind_that_waited_on_the_fence_creates_nothing_once_an_erase_commits
         try:
             outcome["rows"] = TypedAssertionRepository(rig.repo).rebind_assertions(
                 absorbed_uuid=absorbed, survivor_uuid=f"{rig.tag}-survivor",
-                merge_op_id=f"{rig.tag}-op", namespace=rig.ns)
+                merge_op_id=f"{rig.tag}-op", namespace=None)
         except Exception as exc:  # noqa: BLE001 - surfaced by the assertions below
             outcome["error"] = exc
 
@@ -250,16 +348,19 @@ def test_a_rebind_that_waited_on_the_fence_creates_nothing_once_an_erase_commits
     session = driver.session(database=database)
     tx = session.begin_transaction()
     try:
-        # Transaction A locks the fence and appends an op, uncommitted.
+        # Transaction A locks the fence, uncommitted, and appends an op if it is an erase.
         tx.run(
             "MATCH (f:EvidenceNamespaceFence {namespace_key: $k}) "
-            "SET f.lock_nonce = 'race-a', f.erasing_ops = ['op-race']",
-            k=rig.ns,
+            "SET f.lock_nonce = 'race-a', f.erasing_ops = $ops",
+            k=rig.ns, ops=["op-race"] if meanwhile == "an-erase-seals" else [],
         ).consume()
         thread.start()
         assert _blocked_query_seen(driver, database, "MERGE (r:AssertionRebind"), (
             "the rebind never blocked on the fence lock"
         )
+        if meanwhile == "a-late-arrival-elsewhere":
+            # the rebind has already chosen its locks, and this namespace is not one of them
+            _seed_assertion(rig, rig.open_ns, "late", absorbed)
         tx.commit()
     finally:
         thread.join(timeout=_RACE_WAIT_S)

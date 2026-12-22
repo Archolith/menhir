@@ -21,6 +21,7 @@ class _AssertionSource(Protocol):
         self, subject_uuid: str, *, namespace: str | None = None
     ) -> list[dict[str, Any]]: ...
 
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
         namespace: str | None = None,
