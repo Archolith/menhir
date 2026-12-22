@@ -258,18 +258,27 @@ def test_listing_and_deletes_share_the_selection_text() -> None:
     assert purge_selection_cypher("", "$namespace_key") in purge_members_select_cypher()
 
 
-_LIST_KEY = re.compile(
-    r"(?:repairs|direct|subs|doomed|doomed_uuids|dependent_views|current_views|dependent_namespaces|owners)\b|\["
-)
+#: Lists that reach a statement without an ``AS`` the check could follow (used by the text cases below).
+_LIST_NAMES = ("repairs", "direct", "subs", "doomed", "dependent_views", "dependent_namespaces", "owners")
+_AGGREGATE = re.compile(r"\b(?:collect|count|sum|min|max|avg|stdev|percentileCont|percentileDisc)\(")
 _CLAUSE = re.compile(
     r"\b(?:WITH|RETURN|CALL|MATCH|OPTIONAL|UNWIND|WHERE|FOREACH|ORDER|SET|MERGE|DETACH)\b"
 )
 
 
 def _stages_grouped_by_a_list(query: str) -> list[str]:
-    """Every ``WITH``/``RETURN`` that aggregates, or is ``DISTINCT``, with a node list as a key."""
+    """Every ``WITH``/``RETURN`` that aggregates, or is ``DISTINCT``, with a node list as a key.
+
+    List names are followed through the statement: whatever a stage names from a ``collect``, a
+    list literal, a list function or another list is a list in later stages.
+    """
     text = " ".join(query.split())
     found = []
+    names = set(_LIST_NAMES)
+
+    def is_list(item: str) -> bool:
+        return re.match(rf"(?:(?:{'|'.join(sorted(names))})\b|\[|(?:tail|reverse)\()", item) is not None
+
     for start in re.finditer(r"(?<!STARTS )(?<!ENDS )\b(?:WITH|RETURN)\b", text):
         items, depth, begin, pos = [], 0, start.end(), start.end()
         while pos < len(text):
@@ -282,11 +291,14 @@ def _stages_grouped_by_a_list(query: str) -> list[str]:
                 begin = pos + 1
             pos += 1
         items.append(text[begin:pos].strip())
-        groups = items[0].startswith("DISTINCT ") or any(
-            re.match(r"(?:collect|count|sum|min|max)\(", item) for item in items
-        )
-        if groups and any(_LIST_KEY.match(item.removeprefix("DISTINCT ")) for item in items):
+        groups = items[0].startswith("DISTINCT ") or any(_AGGREGATE.search(item) for item in items)
+        items[0] = items[0].removeprefix("DISTINCT ")
+        if groups and any(is_list(item) for item in items):
             found.append(text[start.start():pos])
+        for item in items:
+            alias = re.search(r" AS (\w+)$", item)
+            if alias and (is_list(item) or item.startswith("collect(")):
+                names.add(alias[1])
     return found
 
 
@@ -316,6 +328,11 @@ def test_falkor_namespace_erase_never_groups_by_a_node_list() -> None:
     "WITH doomed, count(v) AS vc, collect(v) AS vs",
     "WITH DISTINCT doomed, v",
     "WITH dependent_namespaces, collect(v) AS vs",
+    "WITH v, collect(v) AS mine WITH mine, v, count(v) AS c",
+    "WITH doomed AS other WITH other, collect(v) AS vs",
+    "WITH doomed, size(collect(v)) AS c",
+    "WITH doomed, avg(v.n) AS a",
+    "WITH tail(doomed) AS rest, collect(v) AS vs",
 ])
 def test_the_grouping_check_sees_each_form(stage: str) -> None:
     assert len(_stages_grouped_by_a_list(f"MATCH (v) {stage} RETURN 1 AS one")) == 1
