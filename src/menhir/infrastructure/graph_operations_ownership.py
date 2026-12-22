@@ -597,13 +597,24 @@ class _GraphOperationsOwnershipMixin:
             conn.execute("BEGIN IMMEDIATE")
             now = _utc_now_iso()
             row = conn.execute(
-                "SELECT state, operation_kind, request_json, owner_token, resolved_by_token "
+                "SELECT state, operation_kind, request_json, owner_token "
                 "FROM graph_operations WHERE op_id = ?",
                 (op_id,),
             ).fetchone()
             if row is None or row[0] != "NEEDS_REVIEW" or row[1] != "EXPLICIT_ERASURE":
                 conn.commit()
                 return False
+            # Read on its own: request_json above must still refuse undecodable bytes, or they
+            # would be taken for a claim token.
+            with lenient_text(conn):
+                resolved_by = conn.execute(
+                    "SELECT resolved_by_token FROM graph_operations WHERE op_id = ?", (op_id,)
+                ).fetchone()[0]
+            if isinstance(resolved_by, bytes):
+                conn.rollback()
+                raise GraphOperationError(
+                    "column 'resolved_by_token' of graph_operations is not valid UTF-8"
+                )
             kind = str(row[1])
             request_json = row[2]
             # Re-take every participant lock this row owns, identical in effect to
@@ -623,7 +634,7 @@ class _GraphOperationsOwnershipMixin:
                         "(entity_uuid, op_id, operation_kind, created_at) VALUES (?, ?, ?, ?)",
                         (entity_uuid, op_id, kind, now),
                     )
-            _refuse_reused_erasure_token(conn, op_id, token, row[3], row[4])
+            _refuse_reused_erasure_token(conn, op_id, token, row[3], resolved_by)
             claim_seconds = oo.lease_seconds_for_kind(kind)
             cursor = conn.execute(
                 "UPDATE graph_operations "
@@ -643,12 +654,12 @@ class _GraphOperationsOwnershipMixin:
                 ),
             )
             if cursor.rowcount == 1:
-                if row[4]:
+                if resolved_by:
                     conn.execute(
                         "INSERT OR IGNORE INTO graph_operation_claims "
                         "(op_id, claim_token, claim_kind, claimed_at) "
                         "VALUES (?, ?, 'recorded_owner', ?)",
-                        (op_id, row[4], now),
+                        (op_id, resolved_by, now),
                     )
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_claims "

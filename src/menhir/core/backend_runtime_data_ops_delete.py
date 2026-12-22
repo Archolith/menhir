@@ -164,6 +164,8 @@ class NamespaceDeleteMixin:
             ),
             "unaddressable": sorted(unaddressable),
             "not_covered": sorted(not_covered),
+            # Why the erase is incomplete, as fixed codes; empty when it is not.
+            "incomplete_reasons": list(outcome.get("incomplete_reasons") or []),
         }
 
     async def enqueue_pending_episode(
