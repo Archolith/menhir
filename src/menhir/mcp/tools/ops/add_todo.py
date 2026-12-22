@@ -87,7 +87,10 @@ class AddTodoTool(BaseTextTool):
         uuid = todo.get("uuid", "?")
         ref = f"  {todo['code_ref']}" if todo.get("code_ref") else ""
         tag = (todo.get("priority") or "normal").upper()
-        snippet = (text[:80] + "...") if len(text) > 80 else text
+        from menhir.domain.secret_scrub import ensure_scrubbed
+
+        display_text = str(todo.get("content") or ensure_scrubbed(text) or "")
+        snippet = (display_text[:80] + "...") if len(display_text) > 80 else display_text
 
         parts = [f"Created TODO uuid={uuid} [{tag}]{ref} — {snippet}"]
 
