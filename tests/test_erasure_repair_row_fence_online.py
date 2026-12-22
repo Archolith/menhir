@@ -17,9 +17,14 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_purge import (
+    _delete_selected,
+    _probe_identities,
+)
 from menhir.infrastructure.falkor_backend.repairs_and_bindings import (
     FalkorViewProjectionRepairRepository,
 )
+from menhir.infrastructure.namespace_erase_members import ErasureMembersChangedError
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.infrastructure.view_projection_repair import (
     ScalarReceiptsFenced,
@@ -182,8 +187,8 @@ def test_a_batch_with_one_closed_namespace_creates_nothing_on_neo4j(rig: _Rig) -
 # ------------------------------------------------------------------ T6: a real race (Neo4j)
 
 
-def _blocked_claim_seen(driver: Any, database: str) -> bool:
-    """True once a transaction running the activation claim reports ``Blocked by``."""
+def _blocked_query_seen(driver: Any, database: str, marker: str) -> bool:
+    """True once a transaction whose query contains ``marker`` reports ``Blocked by``."""
     deadline = time.monotonic() + _RACE_WAIT_S
     with driver.session(database=database) as monitor:
         while time.monotonic() < deadline:
@@ -193,7 +198,7 @@ def _blocked_claim_seen(driver: Any, database: str) -> bool:
             ).data()
             if any(
                 str(row["status"]).startswith("Blocked by")
-                and "TIME_ACTIVATION" in str(row["currentQuery"])
+                and marker in str(row["currentQuery"])
                 for row in rows
             ):
                 return True
@@ -246,7 +251,9 @@ def test_a_claim_that_waited_on_the_fence_creates_nothing_once_an_erase_commits(
             k=rig.ns,
         ).consume()
         thread.start()
-        assert _blocked_claim_seen(driver, database), "the claim never blocked on the fence lock"
+        assert _blocked_query_seen(driver, database, "TIME_ACTIVATION"), (
+            "the claim never blocked on the fence lock"
+        )
         tx.commit()
     finally:
         thread.join(timeout=_RACE_WAIT_S)
@@ -257,3 +264,66 @@ def test_a_claim_that_waited_on_the_fence_creates_nothing_once_an_erase_commits(
     assert outcome["rows"] == []
     assert _scalar_repairs(rig, rig.ns) == 0
     assert _pending(rig, assertion_id)
+
+
+def test_a_producer_that_waited_on_the_fence_creates_nothing_once_an_erase_commits(rig: _Rig) -> None:
+    if rig.engine != "neo4j":
+        pytest.skip("a waiting transaction is Neo4j only; FalkorDB runs one write at a time")
+    neo4j = pytest.importorskip("neo4j")
+    database = os.getenv("MENHIR_TEST_NEO4J_DATABASE", "neo4j")
+    driver = neo4j.GraphDatabase.driver(
+        os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688"),
+        auth=(
+            os.getenv("MENHIR_TEST_NEO4J_USER", "neo4j"),
+            os.getenv("MENHIR_TEST_NEO4J_PASSWORD", "testpassword"),
+        ),
+    )
+    _set_erasing(rig, rig.ns, [])  # idle when the producer first reads it
+    outcome: dict[str, Any] = {}
+
+    def produce() -> None:
+        try:
+            outcome["created"] = _producer(rig).produce_scalar_rebuild_receipts(
+                operation_id=f"{rig.tag}-op",
+                targets=[_target(rig.open_ns, "s1"), _target(rig.ns, "s2")],
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced by the assertions below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=produce)
+    session = driver.session(database=database)
+    tx = session.begin_transaction()
+    try:
+        tx.run(
+            "MATCH (f:EvidenceNamespaceFence {namespace_key: $k}) "
+            "SET f.lock_nonce = 'race-a', f.erasing_ops = ['op-race']",
+            k=rig.ns,
+        ).consume()
+        thread.start()
+        assert _blocked_query_seen(driver, database, "MERGE (rr:ViewProjectionRepair"), (
+            "the producer never blocked on the fence lock"
+        )
+        tx.commit()
+    finally:
+        thread.join(timeout=_RACE_WAIT_S)
+        session.close()
+        driver.close()
+    assert not thread.is_alive(), "the producer did not finish"
+    assert isinstance(outcome.get("error"), ScalarReceiptsFenced), outcome
+    assert _view_repairs(rig, rig.ns) == 0 and _view_repairs(rig, rig.open_ns) == 0
+
+
+def test_a_duplicate_row_does_not_hide_a_missing_node_on_falkordb(rig: _Rig) -> None:
+    if rig.engine != "falkor":
+        pytest.skip("the member-listed turn delete is FalkorDB only")
+    rig.repo.execute(
+        "UNWIND ['t1', 't2'] AS t CREATE (:TurnEvidence {turn_id: t, namespace: $ns, test_tag: $tag})",
+        params={"ns": rig.ns, "tag": rig.tag},
+    )
+    found = rig.repo.execute(
+        "MATCH (t:TurnEvidence {test_tag: $tag}) RETURN id(t) AS id", params={"tag": rig.tag}
+    )
+    rows = _probe_identities(rig.repo, "TurnEvidence", [row["id"] for row in found])
+    rig.repo.execute("MATCH (t:TurnEvidence) WHERE id(t) = $i DELETE t", params={"i": rows[1]["id"]})
+    with pytest.raises(ErasureMembersChangedError):
+        _delete_selected(rig.repo, "TurnEvidence", [rows[0], rows[0], rows[1]])
