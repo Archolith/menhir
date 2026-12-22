@@ -22,8 +22,8 @@ Menhir architecture decisions and proposals, in sequence:
 | [0016](0016-scan-where-the-checkout-lives.md) | Accepted; receive mode default off | Clients scan their checkout and send structure; the server validates and publishes for hosted repositories. |
 | [0017](0017-namespaces-organize-not-isolate.md) | Accepted; corrects 0005's framing | A namespace organizes memory and scopes recall; it is not tenancy or an access boundary. |
 | [0018](0018-erasure-fences-every-writer.md) | Accepted retrospectively | An erase seals a per-namespace fence that every writer of memory text checks in its own transaction; a lint keeps writers registered. |
-| [0019](0019-shared-facts-re-derived-after-erase.md) | Accepted retrospectively | Facts other memories support survive an erase, hidden until re-derived from the remaining sources; unknown provenance is reported. |
-| [0020](0020-erasure-keeps-no-copy.md) | Accepted retrospectively | The erase record holds ids only; sidecar content is blanked, compacted out of the file and blocked from being written back. |
+| [0019](0019-shared-facts-re-derived-after-erase.md) | Accepted retrospectively; amended 2026-12-21 | Facts other memories support survive an erase, hidden until re-derived from the remaining sources; unknown provenance is reported. Amendment: dependent Views also lose their text (ADR 0028, open). |
+| [0020](0020-erasure-keeps-no-copy.md) | Accepted retrospectively; amended 2026-12-21 | The erase record holds ids only; sidecar content is blanked, compacted out of the file and blocked from being written back. Amendment: digests of erased retry keys are kept (ADR 0028, open). |
 | [0021](0021-one-logical-default-silo.md) | Accepted; staged, not cut over | The default silo keeps the logical name `default` and moves to one stored spelling, an explicit empty string; public input is unchanged. |
 | [0022](0022-neo4j-for-meaning-sqlite-for-operations.md) | Accepted retrospectively | Neo4j holds meaning and the extraction queue; SQLite holds operational history, the scheduler lease and the saga journal. |
 | [0023](0023-built-in-oauth-exact-rights-per-client.md) | Accepted retrospectively | One auth mode per request; an opt-in embedded OAuth server; each client gets exact scopes, tier cap and tools from a digest-bound policy. |
@@ -31,7 +31,7 @@ Menhir architecture decisions and proposals, in sequence:
 | [0025](0025-view-authority-six-gates.md) | Accepted retrospectively; tier question open | A typed View hides an older fact only through six provenance-linked gates, and leads only on a user or trusted foundation. |
 | [0026](0026-graphiti-soft-fork-with-native-hooks.md) | Accepted retrospectively; Graphiti 1.x move open | Graphiti changes go natively into the Archolith fork, released and adopted by a pin bump; Menhir never patches `graphiti_core`. |
 | [0027](0027-falkordblite-opt-in-embedded-graph-backend.md) | Accepted; parity with Neo4j open | Neo4j stays the default; FalkorDBLite is opt-in on Linux and WSL2, runs through the same seams, and is not forked. |
-| [0028](0028-one-write-admission-for-erased-sources.md) | Accepted; extends 0018; implementation open | Every writer of text from an erasable source passes one admission, and an erase records retry keys so a late retry cannot restore the text. |
+| [0028](0028-one-write-admission-for-erased-sources.md) | Accepted; extends 0018, amends 0019 and 0020; implementation open | Every writer of text from an erasable source passes one admission, and an erase records retry keys so a late retry cannot restore the text. |
 
 ADRs record durable decisions and their tradeoffs. Live operational shape remains in
 [`../architecture.md`](../architecture.md), exact graph/storage contracts in

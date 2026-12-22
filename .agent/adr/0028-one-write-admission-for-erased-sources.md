@@ -4,12 +4,19 @@
   changes and the rollout below for 0.4.
 - **Date:** 2026-12-21
 - **Deciders:** ctharvey
-- **Related:** extends [ADR 0018](0018-erasure-fences-every-writer.md);
+- **Related:** extends [ADR 0018](0018-erasure-fences-every-writer.md); amends
+  [ADR 0019](0019-shared-facts-re-derived-after-erase.md) (decision 6) and
+  [ADR 0020](0020-erasure-keeps-no-copy.md) (what an erase leaves behind);
   [ADR 0006](0006-recoverable-sagas-for-cross-store-mutations.md),
-  [ADR 0019](0019-shared-facts-re-derived-after-erase.md),
-  [ADR 0020](0020-erasure-keeps-no-copy.md),
-  [ADR 0027](0027-falkordblite-opt-in-embedded-graph-backend.md); issues #1345, #927, #893, #896,
-  #901, #884, #895
+  [ADR 0011](0011-deterministic-versioned-replayable-ingestion.md),
+  [ADR 0027](0027-falkordblite-opt-in-embedded-graph-backend.md); issues
+  [#1345](https://github.com/Archolith/menhir/issues/1345),
+  [#927](https://github.com/Archolith/menhir/issues/927),
+  [#893](https://github.com/Archolith/menhir/issues/893),
+  [#896](https://github.com/Archolith/menhir/issues/896),
+  [#901](https://github.com/Archolith/menhir/issues/901),
+  [#884](https://github.com/Archolith/menhir/issues/884),
+  [#895](https://github.com/Archolith/menhir/issues/895)
 
 ## Context
 
@@ -24,8 +31,8 @@ Three gaps remain. They were found by reading the code at `06218335`; the races 
   an erase, no node or marker carries that key, so a late client retry stores the text again
   (#1345). `add_memory` has the same shape: the erase removes `ingest_key` from the tombstone, so
   an idempotent retry finds no earlier episode.
-- **The fence can open too early.** `release_orphaned_erasing_ops` spares only `PREPARED` rows, so
-  it releases an erase waiting in `NEEDS_REVIEW` (#893).
+- **The orphan sweep opens the fence of an unfinished erase.** `release_orphaned_erasing_ops` spares
+  only `PREPARED` rows, so it releases an erase waiting in `NEEDS_REVIEW` (#893).
 
 The shared primitive already exists. `execute_copy_fenced` locks the namespace fence, then checks the
 epoch, running erases and source markers before it runs the write. The remaining writers do not use
@@ -40,40 +47,85 @@ it, and it knows only node ids, not retry keys.
 
 ## Decision
 
-**Invariant:** no write may store text from an erased source, whether that write was already
-running, is retried, or comes from a repair job.
+**Invariant:** after an erase completes, no write may store text from an erased source if that write
+carries the epoch it read with its sources, an erased source id, or a retry key the erase recorded.
+Every graph writer of such text must carry the epoch, and the key when the client sent one.
+
+The invariant does not cover:
+
+- a client that sends the text again with no key or a new one, which is a new memory;
+- a first write that reaches the graph only after a namespace erase finished, because it has no
+  earlier epoch and no recorded key;
+- data removed by a reset (decision 5);
+- items erased before this ships, or erased by an older binary.
 
 1. **One admission.** Every graph writer of text from an erasable source states its namespace, the
    epoch it read with its sources, and its source ids and retry keys. It is admitted only if the
    epoch is unchanged, no erase is running there, and no source or key is recorded as erased.
    `execute_copy_fenced` becomes this admission. The publish fence keeps its own transaction hooks
-   but uses the same predicates. A derived writer must supply its epoch. A first write of new text
-   has no earlier epoch and is checked by retry key instead.
-2. **An erase records retry keys before it deletes.** The saga stores each erased turn's `turn_key`
-   and each erased episode's `ingest_key` as an erased-key record: key type, namespace, key hash and
-   operation id. Recording is replayable and finishes before the first delete. A namespace erase
-   does this in batches while its fence is held.
-3. **Erased-key records do not expire.** They hold hashes, never text.
-4. **A refused retry is a permanent error.** The API answers 410 with an `erased` reason. An erase
-   still running stays a retryable refusal.
-5. **Reset is not erase.** `reset_namespace` runs through the namespace erase today. It will pass an
-   explicit mode that records no retry keys, so the same data can be loaded again. It keeps the
-   fence and epoch checks.
-6. **Only a finished erase opens the fence.** The orphan sweep releases a row in a terminal state,
-   or one absent past the grace period, and never `NEEDS_REVIEW`. An
-   operator can already move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`), but that
-   does not complete the purge. This ships with documented steps to finish the erase first, and with
-   the fix for #896, so that one quarantine does not cause the next.
-7. **The lint closes the list.** `UNFENCED` is no longer allowed for a product writer. Operator
-   scripts may keep it only with an owner-accepted reason.
+   but uses the same predicates.
+   - For a derived writer the epoch is a required argument, so it can no longer be skipped with
+     `read_epoch=None`. Only a first write of new text may state that it has none.
+   - A shared item that an erase flagged `rederive_pending` has no marker. The admission also
+     refuses a flagged item as a source or target, except for the re-derive job.
+   - `create_pending_episode` (`EXEMPT` today) and `write_turn_evidence` move onto the admission. The
+     key check and the create happen in one admitted write. The lookup before it is only a shortcut.
+   - On Neo4j the admission locks, checks and writes in one transaction. On FalkorDB it holds the
+     process's fence lock, which is sufficient because one process owns the file (ADR 0027). A
+     FalkorDB write has no rollback, so each writer there must be one statement or one native
+     command, and never a sequence that can stop halfway.
+2. **An erase records retry keys before it deletes.** Each erased turn's `turn_key` and each erased
+   episode's `ingest_key` becomes one `ErasedRetryKey` graph node.
+   - **Properties:** `record_key` (key type, namespace and digest combined), `key_type` (`turn` or
+     `ingest`), `namespace_key`, `key_digest` and `op_id`. Both keys are already SHA-256 digests and
+     are stored as they are.
+   - **Storage:** the record lives in the graph because the check must share the write's
+     transaction. It has indexes on `record_key` and `op_id`, installed with the `ErasureMarker`
+     indexes on both engines. It needs no unique constraint: records are merged under the fence lock.
+     It has no `group_id`, and the namespace erase and reset must never match its label.
+   - **Order:** seal, record keys, delete, release. The keys are read from the graph while the fence
+     is held, using the same selection as the deletes, and never from a list captured before the
+     seal. If recording fails, nothing is deleted.
+   - **Replay:** recording runs again before the deletes, including when the seal is skipped because
+     its markers already exist. Keys of nodes that are already gone were recorded before the first
+     delete. A namespace erase records in batches, and a crash between batches is replayed the same
+     way.
+3. **Erased-key records do not expire.** They hold digests, never text.
+4. **A refused retry is a permanent error.** Today `POST /api/turn-evidence` answers 503 with
+   `Retry-After` both for a running erase and for an erased turn. It will answer 410 with an `erased`
+   reason for the erased turn or key and keep 503 for a running erase. `add_memory` reports the same
+   two outcomes over REST and MCP. Clients must not retry a 410.
+5. **Reset is not erase.** The reset paths (`reset_namespace` and the phase 3 reset route) run
+   through the namespace erase today. They will pass an internal mode that records no retry keys, so
+   the same data can be loaded again. The call site sets the mode; no caller can choose it, and
+   `delete_namespace` always records. A reset keeps the fence and epoch checks and does not remove
+   records left by an earlier erase. The user documentation will say that a reset is not a privacy
+   erase.
+6. **Nothing but the erase itself or an operator opens the fence of an unfinished erase.** The
+   orphan sweep releases a row in a terminal state, or one absent past the grace period, and never
+   `PREPARED` or `NEEDS_REVIEW`.
+   - The erase still releases its own fence after its graph step, before it purges the sidecar. This
+     does not change. The fence protects graph text; the sidecar has its own denylist (ADR 0020). So
+     an erase quarantined for sidecar residue does not hold the fence.
+   - If the graph step itself fails, the fence also opens and the row stays `PREPARED` for replay.
+     Markers, or the bumped epoch, still refuse older writers. The erase is not complete until the
+     replay has sealed again where needed and repeated the deletes.
+   - An operator can already move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`), but
+     that does not complete the purge. Step 1 adds a command that finishes the erase first, and the
+     fix for #896, where the error text stored for one quarantine counted as residue of the next.
+7. **The lint closes the list.** ADR 0018 says the `UNFENCED` list only shrinks. It now ends:
+   `UNFENCED` is not allowed for a product writer. Operator scripts may keep it only with an
+   owner-accepted reason. An `EXEMPT` entry must say why its text cannot come from an erased source
+   or a retry.
 
 Three related fixes complete the behavior but are not part of the admission:
 
 - An erase blanks the text of every dependent View version and keeps the node (#901). Current Views
-  are rebuilt from the remaining evidence where that is possible.
+  are rebuilt from the remaining evidence where that is possible. This amends ADR 0019 decision 6,
+  which retires those Views and leaves their text in place.
 - Remaining reads, including fetch by id, use the existing shared read predicates (#884).
 - An erase that knows it skipped copies it cannot address, such as lab payloads, reports
-  `erased_incomplete` (#895).
+  `erased_incomplete` (#895). Today it lists them in `not_covered`, which does not affect the result.
 
 ## Considered alternatives
 
@@ -85,6 +137,11 @@ Rejected. ADR 0018 already rejected this pattern, and the `UNFENCED` list is wha
 
 Rejected. The check must share the write's transaction or lock, so each writer would still have to
 change. Menhir is the only user.
+
+### Add the keys to `ErasureMarker`
+
+Not chosen. A marker is found by node id and exists only for a memory erase. A retry has a key and no
+node id, and a namespace erase writes no markers.
 
 ### Expire erased-key records
 
@@ -100,17 +157,38 @@ that must never be lost or rotated: either would silently stop old records from 
 Not chosen for running writers. The epoch covers every member with one value. Retry keys still need
 one record each, because a retry carries no epoch.
 
+### Hold the fence until the sidecar purge commits
+
+Not chosen. It would stop every fenced write in the namespace for as long as a sidecar quarantine
+waits for an operator, and it would protect no graph text that is not already deleted.
+
+### Store a minimum writer version in the graph
+
+Not chosen for 0.4. Releases that already exist would not read it, so it cannot stop the writers that
+are the risk here. It could help with a later change of this kind.
+
+### Leave retired View text in place, or delete the View nodes
+
+Leaving the text is rejected: it can be the erased text. Deleting the nodes is not chosen because it
+would break the version chain and its links to evidence that remains.
+
 ## Consequences
 
 - One database-visible rule covers running writers, retries and repairs.
 - Writers in one namespace take the fence lock more often. The cost must be measured on the turn
-  capture and typed-assertion paths before this is accepted as shipped.
-- Erased-key records grow with the number of erased items.
+  capture, `add_memory` and typed-assertion paths before this is accepted as shipped.
+- `add_memory` is refused, and can be retried, while an erase holds its namespace. Today it is
+  accepted.
+- While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
+  it is replayed or an operator finishes it. That happens after a crash between seal and release, or
+  when the release itself failed.
+- Erased-key records grow with the number of erased items. They stay in the graph permanently, beside
+  the ids in `erasure_subjects`. This amends ADR 0020, which called those ids the only trace.
 - When a client sends neither a prompt id nor a key, `turn_key` is derived from the text. Repeating
-  that exact text in the same session, source and directory is then refused after an erase.
+  that exact text in the same session, source and directory is then refused after an erase. A client
+  avoids this by sending a prompt id or its own key.
 - For those text-derived keys, someone with database access who also knows the session details could
   confirm a guess at erased text.
-- A quarantined erase blocks the affected namespace's fenced writes until it is resolved.
 - Blanking a View also removes text that came from other memories until the View is rebuilt.
 - Items erased before this ships stay unprotected against retries, because their keys are gone.
 
@@ -118,30 +196,60 @@ one record each, because a retry carries no epoch.
 
 Each step is its own pull request and leaves the system working:
 
-1. Fence release and quarantine (#893, #896), with the operator path.
+1. Fence release and quarantine (#893, #896), with the operator command.
 2. The admission, erased-key records and both retry paths (#1345).
 3. The other product writers, then the lint rule (#927).
 4. View text and the remaining reads (#901, #884).
 5. Honest erase results (#895).
 
-The release that carries steps 2 and 3 must not run beside an older writer on the same graph: an
-older process does not check erased-key records.
+**Older processes.** A release with any of steps 1 to 3 must not share a graph with an older Menhir
+process, including a CLI or script run from an older checkout. An older sweep releases quarantined
+erases, an older writer does not check erased keys, and an older erase records none. Nothing enforces
+or detects this. The release notes must tell operators to stop every older process first.
+
+**Rollback.** Going back to an older release is safe for the data: it ignores `ErasedRetryKey`
+nodes. The protection is off while the older release runs, and items it erases have no key records
+after the upgrade is repeated.
 
 ## Verification required
 
-Each case runs on Neo4j and FalkorDB:
+Each graph case runs on Neo4j and FalkorDB:
 
 - A writer reads its source, an erase completes, and the writer then commits: refused, for a memory
   erase and for a namespace erase.
-- A turn and an `add_memory` call are retried with the same key after an erase: refused. A new key:
-  accepted. The same key after a reset: accepted.
-- The erase crashes after recording keys but before deleting, then replays: it finishes with no
-  duplicate records.
-- An erase in `NEEDS_REVIEW` survives the orphan sweep with its fence held, and the operator path
-  releases it.
+- A turn and an `add_memory` call are retried with the same key after an erase: refused with 410. A
+  new key: accepted. During the erase: a retryable refusal.
+- The same key after each reset path: accepted. After an erase and then a reset: still refused.
+- A same-key create races the erase, both before and after its keys are recorded: no erased text
+  remains once the erase completes.
+- The erase crashes after the seal, between recording batches, and after recording but before
+  deleting. Each replay finishes with every key recorded once.
+- The graph delete fails after the keys are recorded, writes arrive while the fence is open, and the
+  replay then completes: no erased text remains.
+- Erased-key records survive a namespace erase and a reset of their namespace.
+- The orphan sweep keeps the fence for `PREPARED` and `NEEDS_REVIEW`, including after a failed
+  release, and releases it for `COMMITTED`, `REVERSED` and `FAILED`. The operator command finishes a
+  quarantined erase.
+- A FalkorDB write that fails leaves no partial text.
+- The lint fails for an `UNFENCED` product writer.
+- After an erase no dependent View version holds its text, no read path returns it, and an erase that
+  skipped known copies reports `erased_incomplete`.
 - No erased-key record contains memory text.
+
+## Evidence in the repository
+
+- `src/menhir/services/erasure_fence_registry.py` (`COPIERS`)
+- `src/menhir/infrastructure/publish_fence.py` (`execute_copy_fenced`)
+- `src/menhir/infrastructure/erasure_fence.py` (`release_orphaned_erasing_ops`)
+- `src/menhir/services/erasure_coordinator.py` (`_erase_and_verify`, `replay_prepared_row`)
+- `src/menhir/infrastructure/base/graph_writes.py` (`write_turn_evidence`)
+- `src/menhir/infrastructure/typed_assertion_models.py`
+- `src/menhir/infrastructure/memory_queries_core.py` (`NAMESPACE_ERASE_PREDICATE`)
+- `src/menhir/services/ingest_intake.py`, `src/menhir/api/routes_ingest.py`
+- `tests/test_erasure_text_writer_lint.py`, `tests/test_erasure_fence_seal_online.py`
 
 ## Non-goals
 
 This ADR does not cover backups, log files, model-written paraphrases (ADR 0019), full indexing of
-lab payloads by memory, or the remaining P2 erasure issues.
+lab payloads by memory, the benchmark-only `namespace_rebuild_erase.py`, or the remaining P2 erasure
+issues.
