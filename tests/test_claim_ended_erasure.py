@@ -77,7 +77,7 @@ def _insert_raw(journal, op_id, *, kind="EXPLICIT_ERASURE", state="PREPARED", ow
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("owner", [oo.process_owner_token(), _REMOTE])
+@pytest.mark.parametrize("owner", [oo.process_owner_token(), _REMOTE], ids=["this-process", "remote"])
 def test_mark_then_claim_after_due_takes_the_row(journal, owner):
     _prep(journal, owner=owner)
     assert journal.record_erasure_attempt_ended("op-1", owner_token=owner) is True
