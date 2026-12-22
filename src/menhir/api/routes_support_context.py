@@ -20,7 +20,7 @@ class BootstrapContextRequest(BaseModel):
     namespace: str | None = None
     query: str = ""
     limit: int = Field(default=5, ge=1, le=50)
-    recent_limit: int = Field(default=5, ge=1, le=50)
+    recent_limit: int = Field(default=5, ge=0, le=50)
 
 
 class ContextRequest(BaseModel):
@@ -45,6 +45,8 @@ class ContextResponse(BaseModel):
     memory_ids: list[str] = Field(default_factory=list)
     truncated: bool
     preset: str
+    warden_status: dict[str, object] | None = None
+    warden_notice: str | None = None
 
 
 class MemoryRequest(BaseModel):

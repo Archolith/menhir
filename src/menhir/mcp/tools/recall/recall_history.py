@@ -68,11 +68,12 @@ class RecallHistoryTool(BaseJsonTool):
         except (TypeError, ValueError, OverflowError) as exc:
             raise McpToolRefusal("limit must be an integer", code="invalid_argument") from exc
         applied = max(1, min(requested, RECALL_HISTORY_MAX))
+        ns = namespace.strip() or None
         backend = self.get_backend()
         try:
             result = await backend.recall_history(
                 query,
-                namespace=namespace or None,
+                namespace=ns,
                 limit=applied,
             )
         except McpToolRefusal:
@@ -99,12 +100,12 @@ class RecallHistoryTool(BaseJsonTool):
             payload["note"] = result.get("note")
         if not payload["memories"] and result.get("note") == RECALL_HISTORY_EMPTY_NOTE:
             # #671: only diagnose a namespace miss after a search actually completed.
-            ns_note = await namespace_note(backend, namespace)
+            ns_note = await namespace_note(backend, ns or "")
             if ns_note:
                 payload["namespace_note"] = ns_note
         return self.render_recall_json(
             payload, log_context={
-                "namespace": namespace or None,
+                "namespace": ns,
                 "limit": applied,
                 "result_rows": result.get("memories") or [],
             },
