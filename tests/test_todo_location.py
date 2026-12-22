@@ -190,7 +190,47 @@ def test_prose_is_not_forced_into_a_path() -> None:
 
 @pytest.mark.unit
 def test_directory_kind_for_trailing_slash() -> None:
-    assert parse_code_ref("projects/yawn/yawn.dashboard/")[0].kind == "directory"
+    loc = parse_code_ref("projects/yawn/yawn.dashboard/")[0]
+    assert loc.kind == "directory"
+    assert loc.project == "yawn.dashboard"
+    assert loc.path == "."
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("abs_path", ["/etc/passwd", r"\\server\share\file.py"])
+def test_posix_and_unc_absolute_paths_are_gated(abs_path: str) -> None:
+    """S4.3.6 F02: POSIX-absolute and UNC paths without matching workspace_marker stay unresolved."""
+    loc = parse_code_ref(abs_path)[0]
+    assert loc.resolution_status == "unresolved"
+    assert loc.unresolved_reason == "absolute_path_outside_workspace"
+
+
+@pytest.mark.unit
+def test_posix_absolute_path_under_workspace_marker_resolves() -> None:
+    loc = parse_code_ref(
+        "/home/dev/IdeaProjects/projects/archolith/menhir/src/a.py",
+        workspace_marker="/IdeaProjects/",
+    )[0]
+    assert loc.resolution_status == "resolved"
+    assert loc.project == "menhir"
+    assert loc.path == "src/a.py"
+
+
+@pytest.mark.unit
+def test_workspace_marker_does_not_match_mid_segment() -> None:
+    """S4.3.6 F05: workspace_marker must match on path-segment boundaries only."""
+    loc = parse_code_ref("C:/Users/dev/network/src/a.py", workspace_marker="work")[0]
+    assert loc.resolution_status == "unresolved"
+    assert loc.unresolved_reason == "absolute_path_outside_workspace"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_ref", ["src/a.py:0", "src/a.py:0-5", "src/a.py:10-5"])
+def test_zero_or_reversed_line_ranges_are_rejected(bad_ref: str) -> None:
+    """S4.3.6 F03: zero or reversed line numbers/ranges resolve as invalid_line_range."""
+    loc = parse_code_ref(bad_ref)[0]
+    assert loc.resolution_status == "unresolved"
+    assert loc.unresolved_reason == "invalid_line_range"
 
 
 @pytest.mark.unit

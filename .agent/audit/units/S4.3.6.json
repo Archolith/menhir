@@ -39,7 +39,7 @@
     },
     {
       "id": "I3",
-      "text": "Windows-absolute paths are marker-gated, not guessed: _WINDOWS_ABSOLUTE matches a drive-letter prefix (src/menhir/domain/todo_location.py:43) and DEFAULT_WORKSPACE_MARKER is None (:49). _parse_segment strips only up to workspace_marker when supplied and found (:195-199); if text still matches _WINDOWS_ABSOLUTE it returns unresolved_reason='absolute_path_outside_workspace' (:200-201). Separately, _escapes_root returns True when '..' walks depth below zero (:101-113) and is checked before collapse (:205-206); _collapse drops ''/'.' segments and pops on '..' (:116-126, applied :208), with an empty result reported as 'empty_after_normalization' (:209-210)."
+      "text": "Absolute paths (Windows drive-letter, UNC //server/..., and POSIX /...) are marker-gated, not guessed: _is_absolute_path detects all three forms and DEFAULT_WORKSPACE_MARKER is None. _strip_workspace_marker matches workspace_marker only on path-segment boundaries; if text remains absolute it returns unresolved_reason='absolute_path_outside_workspace'. Zero or reversed line numbers/ranges return unresolved_reason='invalid_line_range'. Separately, _escapes_root returns True when '..' walks depth below zero and is checked before collapse; _collapse drops ''/'.' segments and pops on '..', with an empty result reported as 'empty_after_normalization'."
     },
     {
       "id": "I4",

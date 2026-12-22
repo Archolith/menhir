@@ -36,11 +36,30 @@ DEFAULT_TODO_NAMESPACE = DEFAULT_NAMESPACE
 #: Author-declared segments are separated by comma, semicolon, or " + ".
 _SEGMENT_SPLIT = re.compile(r"\s*[;,]\s*|\s+\+\s+")
 
-#: Workspace layout is projects/<org>/<project>/<path>.
-_WORKSPACE_PREFIX = re.compile(r"^projects/[^/]+/([^/]+)/(.+)$")
+#: Workspace layout is projects/<org>/<project>[/<path>].
+_WORKSPACE_PREFIX = re.compile(r"^projects/[^/]+/([^/]+)(?:/(.+))?$")
 
 #: A drive-letter absolute Windows path.
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def _is_absolute_path(text: str) -> bool:
+    """True for Windows drive-letter, UNC (//server/...), or POSIX (/...) absolute paths."""
+    return bool(_WINDOWS_ABSOLUTE.match(text)) or text.startswith("/")
+
+
+def _strip_workspace_marker(text: str, workspace_marker: str | None) -> str:
+    """Strip up to a segment-aligned workspace_marker; never match mid-segment."""
+    if not workspace_marker:
+        return text
+    marker_body = _normalize_separators(workspace_marker).strip("/")
+    if not marker_body:
+        return text
+    needle = f"/{marker_body}/"
+    idx = text.find(needle)
+    if idx != -1:
+        return text[idx + len(needle):]
+    return text
 
 #: The pure domain layer does not know where any operator's workspace lives, so an
 #: absolute Windows path is only trimmed when the caller supplies ``workspace_marker``
@@ -155,7 +174,7 @@ def _strip_project(
     """
     m = _WORKSPACE_PREFIX.match(path)
     if m:
-        return m.group(1), m.group(2)
+        return m.group(1), m.group(2) or "."
     if known_projects:
         head, _, rest = path.partition("/")
         if rest and head in known_projects:
@@ -187,20 +206,21 @@ def _parse_segment(
 
     text = _normalize_separators(segment)
 
-    if _WINDOWS_ABSOLUTE.match(text):
+    if _is_absolute_path(text):
         # Keep only the part below the workspace root; anything else is
         # machine-specific and not portable into the graph. An empty/None marker
         # means "do not strip a workspace root", so an absolute path then keeps
         # the outside-workspace rejection below.
-        if workspace_marker:
-            marker = _normalize_separators(workspace_marker)
-            idx = text.find(marker)
-            if idx != -1:
-                text = text[idx + len(marker):]
-        if _WINDOWS_ABSOLUTE.match(text):
+        text = _strip_workspace_marker(text, workspace_marker)
+        if _is_absolute_path(text):
             return ParsedLocation(ordinal, raw_segment, unresolved_reason="absolute_path_outside_workspace")
 
     path_part, line_start, line_end, symbol = _split_trailing(text)
+
+    if (line_start is not None and line_start < 1) or (
+        line_end is not None and (line_end < 1 or (line_start is not None and line_end < line_start))
+    ):
+        return ParsedLocation(ordinal, raw_segment, unresolved_reason="invalid_line_range")
 
     if _escapes_root(path_part):
         return ParsedLocation(ordinal, raw_segment, unresolved_reason="path_escapes_root")
@@ -292,12 +312,10 @@ def parse_code_ref(
 def code_ref_file_predicate(file_alias: str, path_expr: str) -> str:
     """Return the anchored Cypher predicate matching a structural file to a code_ref path.
 
-    Single source of truth for the ``code_ref`` -> structural file resolver, so the
-    write path and every reader cannot drift apart. The anchor is what keeps a
-    basename match on a real path boundary: the bare ``ENDS WITH`` form this replaces
+    Shared by the Neo4j and Falkor todo write paths so bare-filename matching stays
+    anchored on a real path boundary: the bare ``ENDS WITH`` form this replaces
     matched any path suffix, so a ref of ``utils.py`` also matched ``my_utils.py`` and
-    ``test_utils.py``. Shared verbatim, like ``_INELIGIBLE_ROLE_PREDICATE`` in
-    ``correlation_queries.py``, precisely so the two sites cannot drift apart.
+    ``test_utils.py``.
     """
     return (
         "(\n"
