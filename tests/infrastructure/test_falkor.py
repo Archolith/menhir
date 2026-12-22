@@ -154,6 +154,28 @@ def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, m
 
 @pytest.mark.online
 @pytest.mark.asyncio
+async def test_neither_falkor_connection_gives_up_on_a_long_statement(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    try:
+        repo.execute("RETURN 1 AS one")
+        driver = repo.graphiti_driver()
+        if driver._init_task is not None:
+            await driver._init_task
+        pools = (
+            repo._get_db().client.connection_pool,
+            driver.client.connection.connection_pool,
+        )
+        # The key must be present: when it is missing, redis-py applies its own 5 second default.
+        assert [pool.connection_kwargs["socket_timeout"] for pool in pools] == [None, None]
+    finally:
+        if repo._driver is not None:
+            await repo._driver.close()
+        repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
 async def test_shared_bootstrap_temporal_graphiti_and_restart(tmp_path: Path, monkeypatch):
     pytest.importorskip("redislite.falkordb_client")
     from graphiti_core.nodes import EntityNode

@@ -476,7 +476,10 @@ class FalkorLiteRepository:
 
                 self._acquire_file_lock()
                 try:
-                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
+                    # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    self._db = FalkorDB(
+                        str(self.path), retry=Retry(NoBackoff(), 0), socket_timeout=None
+                    )
                 except Exception:
                     self._release_file_lock()
                     raise
