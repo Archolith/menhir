@@ -10,7 +10,9 @@ subject), keyed by the manifest SHA, claimed under a token lease and completed o
 namespace fence generation is unchanged. The run claims only its own receipts. It is APPLIED only
 when every approved receipt is complete.
 
-Not fenced: the scalar View writer does not check the erasure fence, so a rebuild racing an
+Receipt creation is fenced: a batch whose target namespace lists an erase creates nothing and the
+run is refused (re-run the same command after the erase). The rest is not fenced: the scalar View
+writer does not check the erasure fence, so a rebuild racing an
 erasure of the same subject could write a View from assertions being erased. Scope is re-read
 before every pass and the command requires ``--offline-snapshot``; that attestation (no runtime,
 so no erasure) is what closes the race, not this code.
@@ -24,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
+from menhir.infrastructure.view_projection_repair import ScalarReceiptsFenced
 from menhir.services.ingest_apply import (
     ApplyRefused,
     _digest,
@@ -243,6 +246,13 @@ def apply(
         except LeaseLost:
             report.stopped, report.state = "lease_lost", "LEASE_LOST"
             return report
+        except ScalarReceiptsFenced:
+            # Not marked receipts_produced; the outer handler releases the lease, so the same
+            # command resumes. Batches already written are found again and create nothing.
+            raise ApplyRefused(
+                "an erase is in progress in a namespace of this run, so no receipts were created "
+                "for that batch; run the same command again once the erase has finished"
+            ) from None
         excluded: set[str] = set()
         idle = 0
         try:

@@ -19,6 +19,12 @@ from menhir.domain.typed_assertion import (
     TypedAssertion,
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erasure_fence import fence_lock_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+)
 from menhir.infrastructure.scalar_read_guards import (
     SCALAR_ERASURE_CLEAR,
     SCALAR_SOURCE_VERIFIED_OR_ABSENT,
@@ -333,19 +339,45 @@ class TypedAssertionWriteMixin:
         """
         assertion_silo_key = silo_key_cypher("a")
         ns_pred = f" AND {assertion_silo_key} IN $namespaces" if namespaces is not None else ""
+        due_ns_pred = f" AND {silo_key_cypher('due')} IN $namespaces" if namespaces is not None else ""
         activation_key = (
             repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
             if isinstance(self._neo4j, FalkorLiteRepository)
             else "'TIME_ACTIVATION\u001f' + a.assertion_id"
         )
+        # Fence-closed rule (P): no repair row is created in a namespace whose fence lists an erase.
+        # 1. ``due`` picks candidates; the ``pre`` check only keeps closed namespaces from using up
+        #    the LIMIT, it proves nothing. 2. Every chosen namespace's fence is locked (sorted key
+        #    order) before the next step reads anything. 3. Only keys whose locked fence is idle
+        #    stay open. 4. The assertions are matched AGAIN, after the locks, with every due
+        #    condition re-checked and restricted to the open keys; only then SET and MERGE.
+        # ``$as_of`` is the lock nonce: it only forces the write lock and nothing reads it.
+        lock_keys = fence_key_cypher("due")
         rows = self._execute(
             f"""
-            MATCH (a:TypedAssertion)
+            MATCH (due:TypedAssertion)
+            WHERE NOT coalesce(due.superseded, false)
+              AND NOT coalesce(due.binding_pending, false)
+              AND due.valid_at <= {self._instant_expression('as_of')}
+              AND coalesce(due.activation_pending, due.valid_at > due.recorded_at){due_ns_pred}
+            {fence_idle_match_cypher("due", fence_var="pre")}
+            WITH due, pre WHERE {fence_idle_cypher("pre")}
+            WITH due ORDER BY due.valid_at ASC, due.assertion_id ASC LIMIT $limit
+            WITH collect(due.assertion_id) AS chosen_ids, collect(DISTINCT {lock_keys}) AS chosen_keys
+            UNWIND chosen_keys AS lock_key
+            WITH chosen_ids, lock_key ORDER BY lock_key
+            {fence_lock_cypher("lock_key", nonce_param="as_of", now_expression=self._instant_expression(None))}
+            WITH chosen_ids, collect(f) AS locked_fences
+            WITH chosen_ids,
+                 [g IN locked_fences WHERE {fence_idle_cypher("g")} | g.namespace_key] AS open_keys
+            UNWIND chosen_ids AS chosen_id
+            MATCH (a:TypedAssertion {{assertion_id: chosen_id}})
             WHERE NOT coalesce(a.superseded, false)
               AND NOT coalesce(a.binding_pending, false)
               AND a.valid_at <= {self._instant_expression('as_of')}
               AND coalesce(a.activation_pending, a.valid_at > a.recorded_at){ns_pred}
-            WITH a ORDER BY a.valid_at ASC, a.assertion_id ASC LIMIT $limit
+              AND {fence_key_cypher("a")} IN open_keys
+            WITH a ORDER BY a.valid_at ASC, a.assertion_id ASC
             SET a.activation_pending = false, a.activation_claimed_at = {self._instant_expression(None)}
             MERGE (rr:ScalarProjectionRepair {{
                 repair_key: {activation_key}
