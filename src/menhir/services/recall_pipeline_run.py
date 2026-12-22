@@ -1527,7 +1527,7 @@ async def _run_recall(
         _t = perf_counter()
         try:
             # No namespace suppresses against the default silo, where its verdicts came from (#1183).
-            suppressed = service._plan_view_authority_suppression(
+            suppressed = await service._plan_view_authority_suppression(
                 query, scalar_scope, candidate_inputs)
             if suppressed:
                 candidate_inputs = [

@@ -77,7 +77,7 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
             verifier_context = None
         else:
             try:
-                seed_default_verifiers(verifier_repo)
+                await asyncio.to_thread(seed_default_verifiers, verifier_repo)
             except Exception:
                 logger.exception("Verifier seeding failed; sync job will run against existing verifiers")
 
