@@ -8,14 +8,17 @@ without a graph: a fake store interprets the exact statements the primitives iss
 
 from __future__ import annotations
 
+import threading
 import uuid as uuidlib
 from contextlib import contextmanager
+from time import monotonic
 from typing import Any
 
 import pytest
 
 from menhir.infrastructure import erasure_fence as ef
 from menhir.infrastructure import erasure_fence_attempts as attempts
+from menhir.infrastructure import cypher_dialect
 from menhir.infrastructure.erasure_fence import (
     ErasureAttemptContendedError,
     ErasureAttemptLostError,
@@ -29,10 +32,22 @@ from menhir.infrastructure.erasure_fence import (
     take_attempt_for_memory_replay,
     take_attempt_for_namespace_replay,
 )
+from menhir.infrastructure.falkor import NamespaceFenceLocks
 
 pytestmark = pytest.mark.unit
 
 OP = "op-0001"
+
+#: Bound on every fence-lock wait: an impossible schedule fails the test instead of hanging.
+_LOCK_WAIT_S = 5.0
+
+
+@pytest.fixture(autouse=True)
+def _falkor_by_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send the Falkor-shaped fake down the native seal path (production checks the class)."""
+    monkeypatch.setattr(
+        ef, "_is_falkor", lambda store: getattr(store, "cypher_engine", None) == "falkor"
+    )
 
 
 class _Fence:
@@ -52,7 +67,8 @@ class _SnapshotStore:
 
     Plain reads and writes run against the model directly. ``execute_write`` snapshots and restores
     on exception, so a ``_Retry`` out of a seal transaction rolls the whole seal back as Neo4j
-    would. ``fence_locks.hold`` is a no-op context manager for the Falkor-shaped paths.
+    would. ``fence_locks.hold`` takes the production ``NamespaceFenceLocks`` with a deadline, so a
+    schedule the real locks forbid times out here too.
     """
 
     cypher_engine = "proof"  # not "falkor": _is_falkor reads this marker
@@ -69,21 +85,37 @@ class _SnapshotStore:
         self.writes_since: list[str] = []
         #: True while ``execute_write`` is running ``work`` (the in-transaction re-read is inside)
         self._in_tx = False
-        #: True while a ``fence_locks.hold`` context is active
-        self.held = False
+        #: the keys of the active ``fence_locks.hold`` context, empty outside one
+        self.held_keys: frozenset[str] = frozenset()
+        #: Optional hook run once, right before the next ``fence_locks.hold`` takes its locks
+        self.before_hold: Any = None
         #: Optional hook run right after an unlocked listing read (a fence appearing mid-release)
         self.after_listing: Any = None
+        #: Optional hook run right after every target-key pre-read (the seal reads it twice)
+        self.after_target_read: Any = None
+
     class _Locks:
         def __init__(self, store: _SnapshotStore) -> None:
             self._store = store
+            self._real = NamespaceFenceLocks()
 
         @contextmanager
         def hold(self, keys: Any, **kwargs: Any):  # noqa: ANN201
-            self._store.held = True
-            try:
-                yield tuple(sorted({str(k) for k in keys}))
-            finally:
-                self._store.held = False
+            keys = list(keys)
+            hook, self._store.before_hold = self._store.before_hold, None
+            if hook is not None:
+                hook()
+            with self._real.hold(keys, deadline=monotonic() + _LOCK_WAIT_S) as ordered:
+                self._store.held_keys = frozenset(ordered)
+                try:
+                    yield ordered
+                finally:
+                    self._store.held_keys = frozenset()
+
+    @property
+    def held(self) -> bool:
+        """True while a ``fence_locks.hold`` context is active."""
+        return bool(self.held_keys)
 
     def fence(self, key: str) -> _Fence:
         return self.fences.setdefault(key, _Fence())
@@ -112,11 +144,13 @@ class _SnapshotStore:
 
     def execute_write(self, work: Any, **kwargs: Any) -> Any:
         snap = self._snapshot()
+        markers = {op: set(uuids) for op, uuids in self.markers.items()}
         self._in_tx = True
         try:
             return work(self)
         except Exception:
             self._restore(snap)
+            self.markers = markers
             raise
         finally:
             self._in_tx = False
@@ -126,6 +160,12 @@ class _SnapshotStore:
         if "WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch" in query:
             self.log.append(("write", self.held))
             return self._take_write(key, params)
+        if "SET f.lock_nonce = $fence_nonce" in query:
+            # The legacy seal bump of ``_lock_and_bump``: bump the epoch, append the op, no entry.
+            # Checked BEFORE the release-memory pattern: ``_BUMP_AND_APPEND`` (A6) now also drops
+            # this op's attempt entries, so its statement carries ``WHERE NOT e STARTS WITH`` too.
+            self.log.append(("write", self.held))
+            return self._legacy_bump_write(key, params)
         if "WHERE NOT e STARTS WITH $entry_prefix" in query:
             self.log.append(("write", self.held))
             return self._release_memory_write(key, params)
@@ -136,10 +176,15 @@ class _SnapshotStore:
             # The lock-only statement: it takes the node write lock and returns the key row.
             self.log.append(("write", self.held))
             return [{"key": key}] if key in self.fences else []
-        if "SET f.lock_nonce = $fence_nonce" in query:
-            # The legacy seal bump of ``_lock_and_bump``: bump the epoch, append the op, no entry.
+        if "MERGE (m:ErasureMarker" in query:
+            # Checked BEFORE the bare ``SET m.*`` pattern: the Falkor native seal merges the markers
+            # and stamps the primary fields in ONE statement (``MERGE ... WITH m WHERE ... SET m``).
             self.log.append(("write", self.held))
-            return self._legacy_bump_write(key, params)
+            for it in params.get("items", []):
+                self.markers.setdefault(params["op_id"], set()).add(it["uuid"])
+            if "SET m.sealed_epoch" in query:
+                self._stamp_markers(params)
+            return []
         if "SET m.released_epoch" in query or "SET m.sealed_epoch" in query:
             self.log.append(("write", self.held))
             self._stamp_markers(params)
@@ -147,8 +192,7 @@ class _SnapshotStore:
         if "RETURN DISTINCT m.namespace_key AS key" in query:
             self.log.append(("read", self.held))
             op = params["op_id"]
-            keys = {k for k, f in self.fences.items() if op in f.erasing_ops}
-            keys |= {self.target_keys[u] for u in self.markers.get(op, set()) if u in self.target_keys}
+            keys = {self.target_keys[u] for u in self.markers.get(op, set()) if u in self.target_keys}
             return [{"key": k} for k in sorted(keys)]
         if "RETURN f.namespace_key AS key, coalesce(f.erasing_attempts, []) AS attempts" in query:
             self.log.append(("read", self.held))
@@ -171,16 +215,15 @@ class _SnapshotStore:
             return rows
         if "AS uuid" in query and "MATCH (n:" in query:
             self.log.append(("read", self.held))
-            return [
+            rows = [
                 {"key": self.target_keys[u], "uuid": u}
                 for u in params.get("targets", [])
                 if u in self.target_keys
             ]
-        if "MERGE (m:ErasureMarker" in query:
-            self.log.append(("write", self.held))
-            for it in params.get("items", []):
-                self.markers.setdefault(params["op_id"], set()).add(it["uuid"])
-            return []
+            # Runs after every target-key pre-read (the seal reads it before and inside its lock).
+            if self.after_target_read is not None:
+                self.after_target_read()
+            return rows
         return []
 
     def _take_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
@@ -191,6 +234,13 @@ class _SnapshotStore:
                 return []
             f = self.fence(key)
         elif f.epoch != params["epoch"]:
+            return []
+        # The ``$require_listed`` guard: a take that may not close or re-claim a fence applies only
+        # where the fence already lists the op. A refused write returns no row and changes nothing
+        # --- not even the MERGE-created fence, which is dropped again.
+        if params.get("require_listed") and params["op_id"] not in f.erasing_ops:
+            if key is not None and not f.erasing_ops and not f.erasing_attempts and f.epoch == 0:
+                del self.fences[key]
             return []
         f.epoch += 1
         if params["op_id"] not in f.erasing_ops:
@@ -205,13 +255,20 @@ class _SnapshotStore:
         return [{"key": key, "epoch": f.epoch}]
 
     def _legacy_bump_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
-        """The legacy seal bump: MERGE the fence, bump the epoch, append the op, no attempt entry."""
+        """The legacy seal bump: MERGE the fence, bump the epoch, append the op, no attempt entry.
+
+        ``_BUMP_AND_APPEND`` (A6) also drops this op's stale attempt entries: the sweep reuses it,
+        so a legacy bump must clear ``"<op>:*"`` entries the same way the release does.
+        """
         f = self.fences.get(key) if key is not None else None
         if f is None:
             f = self.fence(key)
         f.epoch += 1
         if params["op_id"] not in f.erasing_ops:
             f.erasing_ops.append(params["op_id"])
+        f.erasing_attempts = [
+            e for e in f.erasing_attempts if not e.startswith(params["entry_prefix"])
+        ]
         self.writes_since.append("legacy_bump")
         return [{"key": key, "epoch": f.epoch}]
 
@@ -335,9 +392,10 @@ def test_contended_take_reads_exactly_max_attempts_times() -> None:
         # Neo4j-shaped (``held`` is never True), so the pre-reads are counted by the store itself.
         assert owns_calls["n"] == limit
         assert len(store.pre_reads) == limit
-        # Every round's in-transaction re-read is a read too: two reads per round, no writes.
-        assert store.log.count(("read", False)) == 2 * limit
+        # Per round: the listing read, the epoch pre-read and the in-transaction re-read.
+        assert store.log.count(("read", False)) == 3 * limit
         assert store.log.count(("write", False)) == 0
+
 
 def test_two_key_take_writes_nothing_when_one_key_moved_then_retry_succeeds() -> None:
     store = _SnapshotStore()
@@ -672,10 +730,17 @@ class _Neo4jStyleStore(_SnapshotStore):
         """The guarded take write: apply only where the fence's CURRENT epoch equals ``$epoch``.
 
         A mismatch updates no row and changes nothing, as the conditional ``SET`` does in Neo4j.
+        The ``$require_listed`` guard is honoured the same way: a take that may not close or
+        re-claim a fence applies only where the fence already lists the op, so a fence released
+        between the resolve and the write refuses the write (no row, nothing changed).
         """
         key = str(params.get("key"))
         f = self.fences.get(key)
         if (f.epoch if f is not None else 0) != params["epoch"]:
+            return []
+        if params.get("require_listed") and (
+            f is None or params["op_id"] not in f.erasing_ops
+        ):
             return []
         if f is None:
             f = self.fence(key)
@@ -713,6 +778,7 @@ def test_two_key_take_rolls_back_when_the_guarded_write_returns_no_row() -> None
     # returned no row), and round 2 passed the epochs it re-read (0 for a, 1 for b).
     assert [epoch for _, epoch in store.guard_epochs] == [0, 0, 0, 1]
 
+
 def test_guarded_write_epoch_param_is_the_pre_read_epoch() -> None:
     store = _Neo4jStyleStore()
     a, b = store.fence("a"), store.fence("b")
@@ -731,8 +797,8 @@ def test_guarded_write_epoch_param_is_the_pre_read_epoch() -> None:
 
 
 def test_take_write_cypher_stamps_last_seal_at_only_on_the_native_path() -> None:
-    native = attempts._take_write_cypher(native=True)
-    portable = attempts._take_write_cypher(native=False)
+    native = attempts._take_write_cypher(cypher_dialect.FALKOR)
+    portable = attempts._take_write_cypher(cypher_dialect.NEO4J)
 
     assert "last_seal_at" in native
     assert "last_seal_at" not in portable
@@ -747,15 +813,24 @@ class _FalkorStyleStore(_SnapshotStore):
 
     ``_is_falkor`` reads the ``cypher_engine`` marker, so the take, the replay variants, the
     attempt seal and the release all run the native path, where the epoch read, the ``owns``
-    check and every write must happen inside ``fence_locks.hold``.
+    check and every write must happen inside ``fence_locks.hold``. Every statement that names one
+    fence key, and every marker written, must have exactly that key held.
     """
 
     cypher_engine = "falkor"
 
+    def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+        touched = {str(params["key"])} if "key" in params else set()
+        touched |= {str(item["key"]) for item in params.get("items", [])}
+        assert touched <= self.held_keys, f"{sorted(touched - self.held_keys)} touched unheld"
+        return super()._dispatch(query, params)
 
-def _assert_every_statement_held(store: _FalkorStyleStore) -> None:
-    assert store.log, "the store ran no statement"
-    assert [held for _, held in store.log] == [True] * len(store.log)
+
+def _assert_held_after_the_first_resolve(store: _FalkorStyleStore) -> None:
+    """Only the first listing read, which learns the keys to hold, runs outside the hold."""
+    assert store.log[0] == ("read", False)
+    assert len(store.log) > 1
+    assert [held for _, held in store.log[1:]] == [True] * (len(store.log) - 1)
     assert store.held is False
 
 
@@ -773,9 +848,9 @@ def test_falkor_take_reads_checks_owns_and_writes_under_the_hold() -> None:
 
     assert epoch == 3
     assert seen == [True]
-    _assert_every_statement_held(store)
-    # The epoch read, the owns check and the guarded write, in that order, all under the hold.
-    assert store.log == [("read", True), ("write", True)]
+    _assert_held_after_the_first_resolve(store)
+    # The second listing read, the epoch read and the guarded write, in that order, all held.
+    assert store.log[1:] == [("read", True), ("read", True), ("write", True)]
     assert f.erasing_ops == [OP]
     assert f.erasing_attempts == [attempt_entry(OP, "A")]
 
@@ -795,12 +870,15 @@ def test_falkor_namespace_replay_takes_under_the_hold() -> None:
 
     assert epoch == 2
     assert seen == [True]
-    # The unlocked listing read only learns the keys; the take (epoch read, owns, write) is held.
+    # The first unlocked listing read only learns the keys to hold. Under the hold the take
+    # resolves again (the hold is not re-entrant), then reads the epochs, checks owns and writes:
+    # both held reads and the write happen under the lock.
     assert store.log[0] == ("read", False)
-    assert store.log[1:] == [("read", True), ("write", True)]
-    assert [held for _, held in store.log[1:]] == [True, True]
+    assert store.log[1:] == [("read", True), ("read", True), ("write", True)]
+    assert [held for _, held in store.log[1:]] == [True, True, True]
     assert store.held is False
     assert listing.erasing_attempts == [attempt_entry(OP, "A")]
+
 
 def test_falkor_seal_namespace_with_attempt_takes_under_the_hold() -> None:
     store = _FalkorStyleStore()
@@ -815,7 +893,7 @@ def test_falkor_seal_namespace_with_attempt_takes_under_the_hold() -> None:
 
     assert out.namespace_keys == ["ns"] and out.sealed_epoch == 1
     assert seen == [True]
-    _assert_every_statement_held(store)
+    _assert_held_after_the_first_resolve(store)
     assert f.erasing_ops == [OP]
     assert f.erasing_attempts == [attempt_entry(OP, "A")]
 
@@ -904,6 +982,7 @@ def test_falkor_release_reports_attempt_lost_when_a_fence_lacks_our_entry() -> N
     assert other.erasing_ops == [OP] and other.erasing_attempts == [attempt_entry(OP, "A")]
     assert other.epoch == 1
 
+
 def test_falkor_refused_take_leaves_the_timestamps_untouched() -> None:
     store = _FalkorStyleStore()
     f = store.fence("ns")
@@ -930,7 +1009,8 @@ def test_falkor_refused_take_leaves_the_timestamps_untouched() -> None:
     assert f.erasing_attempts == [attempt_entry(OP, "B")]
     assert store.writes_since == []
     # Every round's epoch read and refused write happened under the hold; the owns check too.
-    assert store.log == [("read", True), ("write", True)] * 2
+    held_round = [("read", True), ("read", True), ("write", True)]
+    assert store.log == [("read", False), *held_round] * 2
     assert store.held is False
 
 
@@ -1192,3 +1272,713 @@ def test_release_attempt_is_lost_when_b_takes_over_a_second_listing_fence() -> N
     assert second.erasing_attempts == [attempt_entry(OP, "B")]
     assert second.epoch == 6
     assert store.writes_since == []
+
+
+# ---------------------------------------------------------------------------------------------
+# B3: the guarded statements carry the new guards, and the release locks before it re-scans
+# ---------------------------------------------------------------------------------------------
+_LISTED_GUARD = "AND (NOT $require_listed OR $op_id IN coalesce(f.erasing_ops, []))"
+_RELEASE_OP_GUARD = "WITH f WHERE $op_id IN coalesce(f.erasing_ops, [])"
+_RELEASE_ENTRY_GUARD = "AND $entry IN coalesce(f.erasing_attempts, [])"
+_RELEASE_EPOCH_BUMP = "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1"
+
+
+def test_take_statement_has_the_epoch_and_listed_guards() -> None:
+    """The guarded take: the epoch guard (CAS) AND the ``require_listed`` guard, both before SET."""
+    for dialect in (cypher_dialect.NEO4J, cypher_dialect.FALKOR):
+        cypher = attempts._take_write_cypher(dialect)
+        assert _GUARD in cypher
+        assert _LISTED_GUARD in cypher
+        # Both guards sit between the lock-nonce SET and the conditional SET that writes the state.
+        assert cypher.index(_GUARD) < cypher.index(_LISTED_GUARD) < cypher.index(
+            "SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1"
+        )
+        # The lock-nonce SET comes first: it takes the node write lock before the guard is evaluated.
+        assert cypher.index("SET f.lock_nonce = $fence_nonce") < cypher.index(_GUARD)
+
+
+@pytest.mark.parametrize("dialect", [cypher_dialect.NEO4J, cypher_dialect.FALKOR], ids=["neo4j", "falkor"])
+def test_take_statement_initialises_a_new_fence_like_the_legacy_lock(dialect: Any) -> None:
+    now = dialect.now("fence_now")
+    created = f"ON CREATE SET f.generation = 0, f.created_at = {now}, f.erasure_epoch = 0 "
+    assert created in ef.fence_lock_cypher("$key", now_expression=now)
+    assert created in attempts._take_write_cypher(dialect)
+
+
+def test_release_statement_has_the_op_and_entry_guards_and_the_epoch_bump() -> None:
+    """The guarded release: op AND entry guards, then the state write that bumps the epoch."""
+    for dialect in (cypher_dialect.NEO4J, cypher_dialect.FALKOR):
+        cypher = attempts._release_attempt_cypher(dialect)
+        assert _RELEASE_OP_GUARD in cypher
+        assert _RELEASE_ENTRY_GUARD in cypher
+        assert _RELEASE_EPOCH_BUMP in cypher
+        # The first (lock-nonce) SET takes the node lock; both guards precede the second SET.
+        first_set = cypher.index("SET f.lock_nonce = $nonce")
+        assert first_set < cypher.index(_RELEASE_OP_GUARD) < cypher.index(_RELEASE_ENTRY_GUARD)
+        assert cypher.index(_RELEASE_ENTRY_GUARD) < cypher.index(_RELEASE_EPOCH_BUMP)
+        assert cypher.index(_RELEASE_OP_GUARD) < cypher.index(_RELEASE_EPOCH_BUMP)
+
+
+def test_release_locks_the_fences_before_it_re_scans() -> None:
+    """The Neo4j release locks every listing fence, then re-scans the entries under those locks."""
+    store = _SnapshotStore()
+    f = store.fence("ns")
+    f.epoch = 3
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+
+    release_attempt(store, OP, "A")
+
+    queries = [q for q, _ in store.calls]
+    listing = next(
+        i for i, q in enumerate(queries) if "coalesce(f.erasing_ops, [])" in q and "RETURN f.namespace_key AS key" in q
+    )
+    lock = next(i for i, q in enumerate(queries) if "SET f.lock_nonce = $nonce RETURN f.namespace_key AS key" in q)
+    scan = next(i for i, q in enumerate(queries) if "coalesce(f.erasing_attempts, []) AS attempts" in q)
+    write = next(i for i, q in enumerate(queries) if "WHERE e <> $entry]" in q)
+    # Order: learn the keys, lock them, re-scan the entries (under the locks), then write guarded.
+    assert listing < lock < scan < write
+
+
+# ---------------------------------------------------------------------------------------------
+# B4: offline counterexamples on BOTH the Neo4j-style and Falkor-style stores
+# ---------------------------------------------------------------------------------------------
+_STORE_CLASSES = [_Neo4jStyleStore, _FalkorStyleStore]
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_namespace_replay_empty_resolve_returns_zero_and_a_replaced_attempts_release_is_lost(
+    store_cls: type,
+) -> None:
+    """B4a (old): an EMPTY resolve returns 0, and a replaced attempt's release is lost.
+
+    ``take_attempt_for_namespace_replay`` for B resolves an EMPTY key set (nothing lists the op
+    yet) and returns 0 without writing. Inside B's ``owns`` callback the fence starts listing the
+    op under B's entry, and A --- a replaced attempt --- releases it twice. Both of A's releases
+    are no-ops: A does not hold the entry, so the fence stays closed and its epoch is unchanged.
+    """
+    store = store_cls()
+    f = store.fence("ns")
+    f.epoch = 5
+    released: list[ReleaseResult] = []
+
+    def owns() -> bool:
+        # B lists the keys (B's entry, one bump) --- the op is now on the fence under B.
+        f.erasing_ops = [OP]
+        f.erasing_attempts = [attempt_entry(OP, "B")]
+        f.epoch = 6
+        # A releases "after B listed the keys", and again inside B's owns: both are no-ops.
+        released.append(release_attempt(store, OP, "A"))
+        released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_namespace_replay(store, OP, "B", owns)
+
+    assert epoch == 0  # the resolve was empty: nothing written, no fence closed
+    assert released == [
+        ReleaseResult(released=[], attempt_lost=True),
+        ReleaseResult(released=[], attempt_lost=True),
+    ]
+    # The fence stays closed (B still lists the op) and A's releases did not move the epoch.
+    assert f.erasing_ops == [OP]
+    assert f.erasing_attempts == [attempt_entry(OP, "B")]
+    assert f.epoch == 6
+    assert store.writes_since == []
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_memory_replay_empty_resolve_returns_zero_and_a_replaced_attempts_release_is_lost(
+    store_cls: type,
+) -> None:
+    """B4b (old): the same for a listing fence WITHOUT a marker on a memory replay.
+
+    ``take_attempt_for_memory_replay`` for B resolves nothing (no markers, no listing fence) and
+    returns 0. Inside B's ``owns`` a fence starts listing the op under B (no marker is created),
+    and A releases twice: both no-ops, so the fence --- a plain listing fence, ``require_listed``
+    True --- stays closed and its epoch is unchanged.
+    """
+    store = store_cls()
+    f = store.fence("ns")
+    f.epoch = 2
+    released: list[ReleaseResult] = []
+
+    def owns() -> bool:
+        f.erasing_ops = [OP]
+        f.erasing_attempts = [attempt_entry(OP, "B")]
+        f.epoch = 3
+        released.append(release_attempt(store, OP, "A"))
+        released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_memory_replay(store, OP, "B", owns)
+
+    assert epoch == 0
+    assert released == [
+        ReleaseResult(released=[], attempt_lost=True),
+        ReleaseResult(released=[], attempt_lost=True),
+    ]
+    assert f.erasing_ops == [OP]  # the listing fence stays closed, no marker was written
+    assert f.erasing_attempts == [attempt_entry(OP, "B")]
+    assert f.epoch == 3
+    assert store.markers == {}
+
+
+# ---------------------------------------------------------------------------------------------
+# B4a/B4b counterexamples: A releases the fence BETWEEN B's resolve and B's epoch read, and
+# again inside B's ``owns`` callback. The ``$require_listed`` guard is what refuses B's write.
+# ---------------------------------------------------------------------------------------------
+_EPOCH_READ = "RETURN coalesce(f.erasure_epoch, 0) AS epoch"
+
+
+class _ReleaseRaceOnEpochReadStore(_Neo4jStyleStore):
+    """Runs ``hook`` once, right before the first epoch read.
+
+    The replay takes and the memory seal resolve the key set (a listing read), then read the epochs
+    of those keys. A release that lands in that window is the counterexample: the resolve saw the
+    fence listing the op, the epoch read sees the fence already open, so only ``$require_listed``
+    can refuse the write.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hook: Any = None
+
+    def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+        if self.hook is not None and _EPOCH_READ in query:
+            hook, self.hook = self.hook, None
+            hook()
+        return super()._dispatch(query, params)
+
+
+def _race_after_the_resolve(store_cls: type, race: Any) -> Any:
+    """A store where ``race(store)`` runs once, after the first resolve.
+
+    FalkorDB reads the epochs under the fence locks, which a release needs too, so there the race
+    lands right before the hold.
+    """
+    if store_cls is _FalkorStyleStore:
+        falkor = _FalkorStyleStore()
+        falkor.before_hold = lambda: race(falkor)
+        return falkor
+    neo4j = _ReleaseRaceOnEpochReadStore()
+    neo4j.hook = lambda: race(neo4j)
+    return neo4j
+
+
+def _release_a(store: _SnapshotStore, released: list[ReleaseResult]) -> None:
+    """A's real release: it holds the fence, so it succeeds and opens the fence."""
+    released.append(release_attempt(store, OP, "A"))
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_namespace_replay_release_between_resolve_and_epoch_read_refuses_b(store_cls: type) -> None:
+    """B4a: A releases between B's resolve and B's epoch read; B's write is refused, fence open.
+
+    A holds the fence (``erasing_ops=[OP]``, ``erasing_attempts=[entry A]``, epoch e). B's
+    ``take_attempt_for_namespace_replay`` resolves the key (non-empty). A then releases --- the
+    real ``release_attempt(store, OP, "A")`` succeeds, bumps the epoch to e+1 and opens the fence
+    (``erasing_ops`` empty) --- at the moment BETWEEN B's resolve and B's epoch read. A's release
+    is called a second time inside B's ``owns`` callback; that second one is a no-op
+    (``released=[]``, ``attempt_lost=False``) since nothing lists the op.
+
+    Expected: B returns 0, the fence stays open, ``erasing_attempts`` has no B entry, the epoch
+    equals e+1 after A's release and does not change afterwards, and B writes nothing.
+    """
+    released: list[ReleaseResult] = []
+    store = _race_after_the_resolve(store_cls, lambda s: _release_a(s, released))
+    f = store.fence("ns")
+    f.epoch = 4
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+    owns_calls = {"n": 0}
+
+    def owns() -> bool:
+        # A's release is called a second time inside B's owns: nothing lists the op, so it is a
+        # no-op (released=[], attempt_lost=False). Only once, on the first owns check.
+        owns_calls["n"] += 1
+        if owns_calls["n"] == 1:
+            released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_namespace_replay(store, OP, "B", owns)
+
+    assert epoch == 0
+    assert released == [
+        ReleaseResult(released=["ns"], attempt_lost=False),
+        ReleaseResult(released=[], attempt_lost=False),
+    ]
+    # The fence stays open: A's release emptied erasing_ops and no B entry was written.
+    assert f.erasing_ops == []
+    assert f.erasing_attempts == []
+    assert f.epoch == 5  # e + 1 from A's release, unchanged afterwards
+    # B wrote nothing: the only write was A's release.
+    assert "take" not in store.writes_since
+    assert "release" in store.writes_since
+
+
+def test_namespace_replay_release_inside_owns_refuses_b_and_next_round_resolves_empty() -> None:
+    """B4a variant: A releases inside B's ``owns`` (after B read the epochs); the epoch CAS
+    guard refuses B's write and the next round resolves empty.
+
+    A holds the fence. B's ``take_attempt_for_namespace_replay`` resolves the key and reads the
+    epochs (e). Inside B's ``owns`` callback A releases: the real ``release_attempt`` succeeds,
+    bumps the epoch to e+1 and opens the fence. B's guarded write then compares against the
+    epoch it read (e), which no longer matches, so it returns no row and the round rolls back.
+    The next round resolves empty (nothing lists the op) and returns 0.
+    """
+    store = _Neo4jStyleStore()
+    f = store.fence("ns")
+    f.epoch = 4
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+    released: list[ReleaseResult] = []
+
+    owns_calls = {"n": 0}
+
+    def owns() -> bool:
+        # A releases inside B's owns, after B read the epochs: the epoch CAS guard refuses B.
+        owns_calls["n"] += 1
+        if owns_calls["n"] == 1:
+            released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_namespace_replay(store, OP, "B", owns)
+
+    assert epoch == 0
+    assert released == [ReleaseResult(released=["ns"], attempt_lost=False)]
+    assert f.erasing_ops == []
+    assert f.erasing_attempts == []
+    assert f.epoch == 5  # e + 1 from A's release, unchanged afterwards
+    assert "take" not in store.writes_since
+    assert "release" in store.writes_since
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_memory_replay_release_between_resolve_and_epoch_read_refuses_b(store_cls: type) -> None:
+    """B4b: the same for a listing fence WITHOUT a marker on a memory replay.
+
+    A holds the fence (``erasing_ops=[OP]``, ``erasing_attempts=[entry A]``, epoch 2). B's
+    ``take_attempt_for_memory_replay`` resolves the listing fence (no marker, so ``require_listed``
+    True). A releases between B's resolve and B's epoch read: the real ``release_attempt``
+    succeeds, bumps the epoch to 3 and opens the fence. A's release is called a second time
+    inside B's ``owns`` callback: a no-op (``released=[]``, ``attempt_lost=False``).
+
+    Expected: B returns 0, the fence stays open, no marker is created, the epoch equals 3 after
+    A's release and does not change afterwards, and B writes nothing.
+    """
+    released: list[ReleaseResult] = []
+    store = _race_after_the_resolve(store_cls, lambda s: _release_a(s, released))
+    f = store.fence("ns")
+    f.epoch = 2
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+    owns_calls = {"n": 0}
+
+    def owns() -> bool:
+        # A's release is called a second time inside B's owns: nothing lists the op, so it is a
+        # no-op (released=[], attempt_lost=False). Only once, on the first owns check.
+        owns_calls["n"] += 1
+        if owns_calls["n"] == 1:
+            released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_memory_replay(store, OP, "B", owns)
+
+    assert epoch == 0
+    assert released == [
+        ReleaseResult(released=["ns"], attempt_lost=False),
+        ReleaseResult(released=[], attempt_lost=False),
+    ]
+    # The fence stays open: A's release emptied erasing_ops and no B entry was written.
+    assert f.erasing_ops == []
+    assert f.erasing_attempts == []
+    assert f.epoch == 3  # e + 1 from A's release, unchanged afterwards
+    assert store.markers == {}  # no marker was created
+    # B wrote nothing: the only write was A's release.
+    assert "take" not in store.writes_since
+    assert "release" in store.writes_since
+
+
+def test_memory_replay_release_inside_owns_refuses_b_and_next_round_resolves_empty() -> None:
+    """B4b variant: A releases inside B's ``owns`` (after B read the epochs); the epoch CAS
+    guard refuses B's write and the next round resolves empty.
+
+    A holds the fence (epoch 2). B's ``take_attempt_for_memory_replay`` resolves the listing fence
+    and reads the epochs (2). Inside B's ``owns`` callback A releases: the real ``release_attempt``
+    succeeds, bumps the epoch to 3 and opens the fence. B's guarded write then compares against
+    the epoch it read (2), which no longer matches, so it returns no row and the round rolls back.
+    The next round resolves empty (no marker, nothing lists the op) and returns 0.
+    """
+    store = _Neo4jStyleStore()
+    f = store.fence("ns")
+    f.epoch = 2
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+    released: list[ReleaseResult] = []
+
+    owns_calls = {"n": 0}
+
+    def owns() -> bool:
+        # A releases inside B's owns, after B read the epochs: the epoch CAS guard refuses B.
+        owns_calls["n"] += 1
+        if owns_calls["n"] == 1:
+            released.append(release_attempt(store, OP, "A"))
+        return True
+
+    epoch = take_attempt_for_memory_replay(store, OP, "B", owns)
+
+    assert epoch == 0
+    assert released == [ReleaseResult(released=["ns"], attempt_lost=False)]
+    assert f.erasing_ops == []
+    assert f.erasing_attempts == []
+    assert f.epoch == 3  # e + 1 from A's release, unchanged afterwards
+    assert store.markers == {}  # no marker was created
+    assert "take" not in store.writes_since
+    assert "release" in store.writes_since
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+@pytest.mark.parametrize("target_key", ["a-target", "z-target"])
+def test_memory_seal_never_recloses_a_listing_fence_released_before_the_epoch_read(
+    store_cls: type, target_key: str
+) -> None:
+    """B's memory seal resolves A's listing fence; A releases it before B reads the epochs.
+
+    The epochs B compares are read after the release, so they match: only ``require_listed`` keeps
+    the seal from closing the fence again. The target fence is sealed, the released one stays open.
+    """
+    released: list[ReleaseResult] = []
+    store = _race_after_the_resolve(store_cls, lambda s: _release_a(s, released))
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, target_key)
+    listing = store.fence("listing")
+    listing.epoch = 4
+    listing.erasing_ops = [OP]
+    listing.erasing_attempts = [attempt_entry(OP, "A")]
+
+    out = seal_memory(store, OP, [target], attempt_id="B", owns=_owns_true)
+
+    assert released == [ReleaseResult(released=["listing"], attempt_lost=False)]
+    assert out.namespace_keys == [target_key]
+    assert listing.erasing_ops == [] and listing.erasing_attempts == []
+    assert listing.epoch == 5  # A's release only
+    assert store.fence(target_key).erasing_attempts == [attempt_entry(OP, "B")]
+    # One bump: the round that still expected the released fence wrote nothing on either engine.
+    assert store.fence(target_key).epoch == 1
+
+
+def _namespace_replay(store: Any, target: str, attempt: str, owns: Any) -> object:
+    return take_attempt_for_namespace_replay(store, OP, attempt, owns)
+
+
+def _memory_replay(store: Any, target: str, attempt: str, owns: Any) -> object:
+    return take_attempt_for_memory_replay(store, OP, attempt, owns)
+
+
+def _memory_seal(store: Any, target: str, attempt: str, owns: Any) -> object:
+    return seal_memory(store, OP, [target], attempt_id=attempt, owns=owns)
+
+
+@pytest.mark.parametrize("take", [_namespace_replay, _memory_replay, _memory_seal])
+def test_falkor_release_waits_for_a_take_in_progress_and_is_then_lost(take: Any) -> None:
+    """A releases while B holds the locks: A waits, re-reads the entries and finds B's."""
+    store = _FalkorStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+    f = store.fence("ns")
+    f.epoch, f.erasing_ops, f.erasing_attempts = 4, [OP], [attempt_entry(OP, "A")]
+    released: list[ReleaseResult] = []
+    a_scanned = threading.Event()
+    a_release = threading.Thread(target=_release_a, args=(store, released))
+
+    def owns() -> bool:
+        # A learns the keys to lock, then blocks on them until B is done.
+        store.before_hold = a_scanned.set
+        a_release.start()
+        assert a_scanned.wait(_LOCK_WAIT_S)
+        assert released == []
+        return True
+
+    take(store, target, "B", owns)
+    a_release.join(_LOCK_WAIT_S)
+
+    assert released == [ReleaseResult(released=[], attempt_lost=True)]
+    assert f.erasing_ops == [OP] and f.erasing_attempts == [attempt_entry(OP, "B")]
+    assert f.epoch == 5  # B's take only
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_seal_namespace_also_reclaims_another_fence_that_lists_the_op(store_cls: type) -> None:
+    """A fence the old attempt left listing the op must not make every later seal contend."""
+    store = store_cls()
+    other = store.fence("other")
+    other.epoch, other.erasing_ops, other.erasing_attempts = 3, [OP], [attempt_entry(OP, "A")]
+
+    out = seal_namespace(store, OP, "ns", attempt_id="B", owns=_owns_true)
+
+    assert out.namespace_keys == ["ns"]
+    assert store.fence("ns").erasing_attempts == [attempt_entry(OP, "B")]
+    assert other.erasing_attempts == [attempt_entry(OP, "B")]
+    assert release_attempt(store, OP, "B") == ReleaseResult(released=["ns", "other"])
+
+
+def test_neo4j_seal_marks_the_same_keys_it_fenced() -> None:
+    """The target moves to another namespace and back inside one round: nothing mixed commits."""
+    store = _Neo4jStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+    reads = {"n": 0}
+
+    def move_and_return() -> None:
+        reads["n"] += 1
+        store.target_keys[target] = "ns-2" if reads["n"] == 1 else "ns"
+
+    store.after_target_read = move_and_return
+
+    out = seal_memory(store, OP, [target], attempt_id="A", owns=_owns_true)
+
+    assert out.namespace_keys == ["ns"]
+    marked = [params["items"] for _, params in store.calls if "items" in params]
+    assert marked == [[{"key": "ns", "uuid": target}]]
+
+
+class _EntryLostAfterFirstReleaseStore(_FalkorStyleStore):
+    """After the first release write, the next fence loses A's entry to a writer without locks."""
+
+    def _release_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
+        rows = super()._release_write(key, params)
+        self.fence("b").erasing_attempts = [attempt_entry(OP, "B")]
+        return rows
+
+
+def test_falkor_release_reports_a_partial_release_as_lost() -> None:
+    store = _EntryLostAfterFirstReleaseStore()
+    for key in ("a", "b"):
+        f = store.fence(key)
+        f.epoch, f.erasing_ops, f.erasing_attempts = 1, [OP], [attempt_entry(OP, "A")]
+
+    assert release_attempt(store, OP, "A") == ReleaseResult(released=["a"], attempt_lost=True)
+    assert store.fence("a").erasing_ops == []
+    assert store.fence("b").erasing_ops == [OP]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda s: take_attempt(s, OP, ["ns"], "", _owns_true),
+        lambda s: take_attempt(s, OP, ["ns"], "A", None),
+        lambda s: take_attempt_for_namespace_replay(s, OP, "A", None),
+        lambda s: take_attempt_for_memory_replay(s, OP, "", _owns_true),
+        lambda s: seal_namespace(s, OP, "ns", attempt_id="A"),
+        lambda s: seal_namespace(s, OP, "ns", owns=_owns_true),
+        lambda s: seal_memory(s, OP, ["t"], attempt_id="", owns=_owns_true),
+        lambda s: seal_memory(s, OP, ["t"], attempt_id="A"),
+        lambda s: seal_memory(s, OP, ["t"], owns=_owns_true),
+        lambda s: release_attempt(s, OP, ""),
+    ],
+)
+def test_an_attempt_needs_both_an_id_and_an_ownership_check(call: Any) -> None:
+    store = _SnapshotStore()
+    with pytest.raises(ValueError):
+        call(store)
+    assert store.calls == []
+
+
+def test_late_seal_target_vanishes_after_the_owns_check_writes_no_fence_and_no_marker() -> None:
+    """B4d (Neo4j): the target vanishes after A's ``owns`` check; A writes no fence and no marker.
+
+    The seal re-reads the target ``(uuid, key)`` set right after the queue-node locks and raises
+    ``_Retry`` when it changed, so the whole transaction rolls back. With the target gone the next
+    round resolves nothing, so the seal returns empty: the fence stays at epoch 0 and lists nothing,
+    and no marker is written.
+    """
+    store = _Neo4jStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")  # fence node exists, epoch 0, lists nothing
+    reads = {"n": 0}
+
+    def vanish() -> None:
+        reads["n"] += 1
+        # read 1: the round's read; read 2: the re-read after ``owns`` and the node locks. Drop the
+        # target after read 1 so the re-read sees it gone and the round rolls back.
+        store.target_keys.pop(target, None)  # the target node is gone
+
+    store.after_target_read = vanish
+
+    out = seal_memory(store, OP, [target], attempt_id="A", owns=_owns_true)
+
+    assert reads["n"] == 3  # round 1 read twice, round 2 resolved empty
+    assert out.namespace_keys == []  # nothing sealed: the round rolled back and resolved empty
+    f = store.fence("ns")
+    assert f.epoch == 0
+    assert f.erasing_ops == []
+    assert f.erasing_attempts == []
+    assert store.markers.get(OP, set()) == set()
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_partial_seal_then_b_seals_a_second_target_holds_both_and_release_opens_both(
+    store_cls: type,
+) -> None:
+    """B4e: A seals k1, then B seals a target on k2: B takes k1 (listing) and k2 (target)."""
+    store = store_cls()
+    t1, t2 = uuidlib.uuid4().hex, uuidlib.uuid4().hex
+    _seed_seal(store, t1, "k1")
+    _seed_seal(store, t2, "k2")
+
+    seal_memory(store, OP, [t1], attempt_id="A", owns=_owns_true)  # A: partial, k1 only
+    k1 = store.fence("k1")
+    assert k1.erasing_ops == [OP] and k1.erasing_attempts == [attempt_entry(OP, "A")]
+
+    out = seal_memory(store, OP, [t2], attempt_id="B", owns=_owns_true)  # B: k2 target + k1 listing
+    assert set(out.namespace_keys) == {"k1", "k2"}
+    k1, k2 = store.fence("k1"), store.fence("k2")
+    assert k1.erasing_attempts == [attempt_entry(OP, "B")]  # B re-claimed k1
+    assert k2.erasing_attempts == [attempt_entry(OP, "B")]
+
+    released = release_attempt(store, OP, "B")
+    assert set(released.released) == {"k1", "k2"}
+    assert released.attempt_lost is False
+    assert k1.erasing_ops == [] and k1.erasing_attempts == []
+    assert k2.erasing_ops == [] and k2.erasing_attempts == []
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_seal_with_no_target_left_takes_and_releases_the_listing_fence(store_cls: type) -> None:
+    """B4e: with no target left, B takes the listing fence k1 (require_listed) and releases it."""
+    store = store_cls()
+    k1 = store.fence("k1")
+    k1.epoch = 1
+    k1.erasing_ops = [OP]
+    k1.erasing_attempts = [attempt_entry(OP, "A")]
+
+    # No target resolves to a key: the seal takes only the fence that lists the op.
+    out = seal_memory(store, OP, [], attempt_id="B", owns=_owns_true)
+    assert out.namespace_keys == ["k1"]
+    assert k1.erasing_attempts == [attempt_entry(OP, "B")]
+
+    released = release_attempt(store, OP, "B")
+    assert released == ReleaseResult(released=["k1"], attempt_lost=False)
+    assert k1.erasing_ops == [] and k1.erasing_attempts == []
+
+
+@pytest.mark.parametrize("store_cls", _STORE_CLASSES, ids=["neo4j", "falkor"])
+def test_op_less_reseal_then_late_release_is_lost_and_leaves_the_fence_closed(
+    store_cls: type,
+) -> None:
+    """B4f: an op-less re-seal (no attempt_id), then A's late release is lost and opens nothing."""
+    store = store_cls()
+    f = store.fence("ns")
+    f.epoch = 1
+    f.erasing_ops = [OP]
+    f.erasing_attempts = [attempt_entry(OP, "A")]
+
+    seal_namespace(store, OP, "ns")  # op-less re-seal: legacy bump, drops the entry, no new entry
+    assert f.erasing_ops == [OP]
+    assert f.erasing_attempts == []  # the attempt entry is gone
+
+    out = release_attempt(store, OP, "A")
+    assert out == ReleaseResult(released=[], attempt_lost=True)
+    assert f.erasing_ops == [OP]  # the fence still holds the op ("closed"): A opened nothing
+    assert f.erasing_attempts == []
+
+
+def test_falkor_attempt_memory_seal_succeeds_with_markers_under_the_hold(monkeypatch) -> None:
+    """B4g: the Falkor attempt memory seal writes the marker and the attempt under the hold."""
+    monkeypatch.setattr(ef, "_is_falkor", lambda _store: True)
+    store = _FalkorStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+    seen: list[bool] = []
+
+    def owns() -> bool:
+        seen.append(store.held)
+        return True
+
+    out = seal_memory(store, OP, [target], attempt_id="A", owns=owns)
+
+    assert out.namespace_keys == ["ns"]
+    assert seen == [True]  # owns is checked under the hold
+    f = store.fence("ns")
+    assert f.erasing_ops == [OP]
+    assert f.erasing_attempts == [attempt_entry(OP, "A")]
+    assert target in store.markers.get(OP, set())
+    # The target pre-reads run before the hold; every statement inside the hold --- the re-read,
+    # the epoch read, owns and both writes --- is held.
+    assert all(held for kind, held in store.log if kind == "write")
+    assert store.log[-1] == ("write", True)
+    assert store.held is False
+
+
+def test_falkor_attempt_memory_seal_raises_when_targets_change_every_round(monkeypatch) -> None:
+    """B4g: a target set that changes on every round exhausts MAX_ATTEMPTS -> ContendedError."""
+    monkeypatch.setattr(ef, "_is_falkor", lambda _store: True)
+    store = _FalkorStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+    rounds = {"n": 0}
+
+    def churn() -> None:
+        # Every in-hold re-read sees a different key for the target, so the round never matches.
+        rounds["n"] += 1
+        store.target_keys[target] = f"ns-{rounds['n']}"
+
+    store.after_target_read = churn
+
+    with pytest.raises(ErasureAttemptContendedError):
+        seal_memory(store, OP, [target], attempt_id="A", owns=_owns_true)
+
+    assert rounds["n"] >= attempts.MAX_ATTEMPTS
+    assert store.markers.get(OP, set()) == set()
+
+
+def test_falkor_attempt_memory_seal_succeeds_when_targets_change_once(monkeypatch) -> None:
+    """B4g: a single target change starts the next round, which then succeeds."""
+    monkeypatch.setattr(ef, "_is_falkor", lambda _store: True)
+    store = _FalkorStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+    reads = {"n": 0}
+
+    def change_once() -> None:
+        reads["n"] += 1
+        # The 2nd read is the in-hold re-read of round 1: move the target's key once.
+        if reads["n"] == 2:
+            store.target_keys[target] = "ns-2"
+
+    store.after_target_read = change_once
+
+    out = seal_memory(store, OP, [target], attempt_id="A", owns=_owns_true)
+
+    assert out.namespace_keys == ["ns-2"]  # round 2 sealed under the new key
+    f = store.fence("ns-2")
+    assert f.erasing_ops == [OP]
+    assert f.erasing_attempts == [attempt_entry(OP, "A")]
+    assert target in store.markers.get(OP, set())
+
+
+def test_neo4j_take_retries_when_a_fence_starts_listing_the_op_after_the_resolve() -> None:
+    """A late take by A lands on a second fence after B resolved: B's round must not commit."""
+    store = _Neo4jStyleStore()
+    first, late = store.fence("first"), store.fence("late")
+    first.erasing_ops, first.erasing_attempts = [OP], [attempt_entry(OP, "A")]
+    calls = {"n": 0}
+
+    def owns() -> bool:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            late.erasing_ops, late.erasing_attempts = [OP], [attempt_entry(OP, "A")]
+            late.epoch += 1
+        return True
+
+    take_attempt_for_namespace_replay(store, OP, "B", owns)
+
+    assert calls["n"] == 2
+    assert first.erasing_attempts == [attempt_entry(OP, "B")]
+    assert late.erasing_attempts == [attempt_entry(OP, "B")]
+    assert first.epoch == 1 and late.epoch == 2  # the first round rolled back
+
+
+def test_legacy_bump_statement_drops_this_ops_attempt_entries() -> None:
+    """An op-less seal must not leave an old attempt's entry that could still release it."""
+    assert "WHERE NOT e STARTS WITH $entry_prefix]" in ef._BUMP_AND_APPEND
