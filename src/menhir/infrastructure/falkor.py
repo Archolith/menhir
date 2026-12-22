@@ -279,7 +279,7 @@ async def _run_composed_publish(
 
     claim = getattr(fence, "claim")
     episode_uuid = _extract_fence_episode_uuid(fence, kwargs) or ""
-    namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
+    namespace_key = await asyncio.to_thread(claim_lock_key, repo, claim, error=PublishFenced)
 
     async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
         return (await session.run(query, **params)).data()  # type: ignore[attr-defined]

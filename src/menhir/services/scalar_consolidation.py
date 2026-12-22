@@ -134,7 +134,7 @@ async def select_scalar_targets(
 ) -> list[str]:
     """Snapshot scalar-dirty namespaces before the blocking consolidation worker starts."""
 
-    _warn_once_if_no_scalar_evidence(graph_adapter)
+    await asyncio.to_thread(_warn_once_if_no_scalar_evidence, graph_adapter)
     if namespaces is not None:
         return list(namespaces)
     return await asyncio.to_thread(
