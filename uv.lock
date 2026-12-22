@@ -88,6 +88,7 @@ name = "archolith-menhir"
 version = "0.3.22"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "archolith-graphiti-core" },
     { name = "archolith-mcp-framework" },
     { name = "archolith-oauth" },
@@ -133,6 +134,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.0,<5" },
     { name = "archolith-graphiti-core", specifier = "==0.32.1.post5" },
     { name = "archolith-mcp-framework", specifier = "==0.2.0" },
     { name = "archolith-oauth", specifier = "==0.3.1" },

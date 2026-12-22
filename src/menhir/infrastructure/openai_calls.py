@@ -57,7 +57,7 @@ async def acreate_chat_completion(
     label: str,
     shape: bool = True,
     sleep: Callable[[float], Awaitable[Any]] | None = None,
-    on_send: Callable[[], None] | None = None,
+    on_send: Callable[[], Awaitable[None]] | None = None,
 ) -> Any:
     """Shape ``request`` for its model and endpoint, then ``create(**request)`` with 429 backoff.
 
@@ -73,7 +73,7 @@ async def acreate_chat_completion(
         return served
     try:
         if on_send is not None:
-            on_send()
+            await on_send()
         response = await acall_with_rate_limit_backoff(
             lambda: create(**kwargs), label=label, sleep=sleep
         )

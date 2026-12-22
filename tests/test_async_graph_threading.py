@@ -2,10 +2,11 @@
 
 import asyncio
 from threading import Event, get_ident
-from time import perf_counter
+from time import perf_counter, sleep
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import anyio
 import pytest
 
 from menhir.domain.models import ProcessingState
@@ -103,6 +104,58 @@ async def test_finish_in_thread_keeps_the_cancel_when_the_write_fails() -> None:
     with pytest.raises(asyncio.CancelledError) as caught:
         await task
     assert isinstance(caught.value.__cause__, ValueError)
+
+
+async def test_finish_in_thread_waits_quietly_inside_a_cancelled_anyio_scope(monkeypatch) -> None:
+    """The scope repeats its cancel on every loop pass; without the shield the wait spins."""
+    waits, real_wait = [], asyncio.wait
+
+    async def counted(*args, **kwargs):
+        waits.append(1)
+        return await real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", counted)
+    outcome = []
+    with anyio.move_on_after(0.02) as scope:
+        outcome.append(await finish_in_thread(lambda: sleep(0.2) or "written"))
+        await asyncio.sleep(5)
+        outcome.append("not cancelled")
+    assert outcome == [("written", None)]
+    assert scope.cancelled_caught
+    assert len(waits) <= 2
+
+
+async def test_finish_in_thread_finishes_when_the_caller_times_out() -> None:
+    written = []
+
+    async def caller():
+        _, cancelled = await finish_in_thread(lambda: (sleep(0.1), written.append("write")))
+        written.append("report")
+        if cancelled is not None:
+            raise cancelled
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(caller(), 0.02)
+    assert written == ["write", "report"]
+
+
+async def test_finish_in_thread_reports_when_the_loop_is_closing() -> None:
+    """``asyncio.run`` cancels every task at once, so the write must not be one of them."""
+    written = []
+
+    async def caller():
+        _, cancelled = await finish_in_thread(lambda: (sleep(0.1), written.append("write")))
+        written.append("report")
+        if cancelled is not None:
+            raise cancelled
+
+    async def main():
+        task = asyncio.create_task(caller())
+        await asyncio.sleep(0.02)
+        assert not task.done()
+
+    await asyncio.to_thread(asyncio.run, main())
+    assert written == ["write", "report"]
 
 
 async def test_provenance_read_runs_off_loop() -> None:
