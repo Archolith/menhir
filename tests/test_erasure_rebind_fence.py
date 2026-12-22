@@ -107,7 +107,7 @@ def test_a_move_reopens_only_this_ops_receipt_for_this_namespace() -> None:
     (rebind, rebind_params), (_, receipt_params) = stub.calls
     assert rebind_params["receipt_key"] == receipt_params["receipt_key"]
     query = _flat(rebind)
-    assert "OPTIONAL MATCH (rc:ScalarReconcile {receipt_key: $receipt_key})" in query
+    assert "WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key" in query
     assert "WHEN rc IS NULL OR size(moved) = 0 THEN []" in query
 
 
