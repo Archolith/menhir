@@ -212,7 +212,7 @@ def test_closure_covers_link_reservations_backlinked_twin_turn_and_projection(
 
 
 @pytest.mark.online
-def test_cascade_failure_still_releases_and_is_not_a_success(
+def test_cascade_failure_keeps_the_fence_closed_and_is_not_a_success(
     test_neo4j_repo, tmp_path
 ) -> None:
     rig = _Rig(test_neo4j_repo, tmp_path)
@@ -226,7 +226,7 @@ def test_cascade_failure_still_releases_and_is_not_a_success(
         except RuntimeError:
             raised = True
         assert raised or reply.get("reason") not in SUCCESS_REASONS, reply
-        assert rig.fence()["ops"] == []
+        assert len(rig.fence()["ops"]) == 1, "only the retry or an operator opens the fence"
         assert rig.markers(q), "markers must stay after a failed cascade"
     finally:
         rig.cleanup()

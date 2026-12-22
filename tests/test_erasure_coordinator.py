@@ -401,7 +401,7 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
     assert _revision_values(db, "unrelated") == [("secret", "secret")]
 
 
-def test_partial_seal_is_released_without_deletion(tmp_path):
+def test_partial_seal_stays_closed_without_deletion(tmp_path):
     adapter = FakeAdapter()
     adapter.backend = Mock()
     fence = adapter.backend.erasure_fence.return_value
@@ -409,7 +409,7 @@ def test_partial_seal_is_released_without_deletion(tmp_path):
     coord = _coordinator(tmp_path, adapter)
     with pytest.raises(RuntimeError, match="seal interrupted"):
         coord.erase_memory("root")
-    fence.release.assert_called_once_with(fence.seal_memory.call_args.args[0])
+    fence.release.assert_not_called()  # only the retry or an operator opens it (ADR 0028)
     assert adapter.deleted_nodes == []
 
 

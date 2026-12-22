@@ -220,7 +220,8 @@ def test_fence_release_failure_logs_only_the_type(tmp_path, caplog):
     adapter = FakeAdapter()
     fence = _fence(adapter)
     fence.seal_memory.return_value = SealResult(closure_uuids=[])
-    fence.release.side_effect = _boom
+    fence.read_purge_receipt_nodes.return_value = []
+    fence.release_attempt.side_effect = _boom
     coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
 
     out = coord.erase_memory("m-1")
