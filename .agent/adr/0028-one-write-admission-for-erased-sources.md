@@ -90,7 +90,9 @@ The invariant does not cover:
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
-     way.
+     way. An automatic retry runs the membership check of decision 6 first, and again in the
+     transaction of each batch, and never records the key of a node that is not listed. Otherwise a
+     newer memory could survive while its own retry key is refused permanently.
 3. **Erased-key records do not expire.** They hold digests, never text.
 4. **A refused retry is a permanent error.** Today `POST /api/turn-evidence` answers 503 with
    `Retry-After` both for a running erase and for an erased turn. It will answer 410 with an `erased`
@@ -290,8 +292,8 @@ Each graph case runs on Neo4j and FalkorDB:
   command finishes the erase.
 - A namespace erase fails its graph step and a node is then added, by an `EXEMPT` writer while the
   fence is closed or by any writer after an older version opened it: neither the scheduled retry
-  nor startup replay deletes anything, and the operator command refuses without the flag. With no
-  new node, the retry finishes. Every node type that a namespace erase deletes is listed.
+  nor startup replay deletes anything or records the new node's retry key, and the operator command
+  refuses without the flag. With no new node, the retry finishes. Every node type that a namespace erase deletes is listed.
 - An operator tries to close a quarantined erase that has no graph-step record: refused, and the
   fence stays closed.
 - Writing the graph-step record fails: the fence stays closed. A crash between the record and the
