@@ -8,7 +8,7 @@ from menhir.domain.namespace import DEFAULT_NAMESPACE, optional_recall_namespace
 
 
 def _item(raw: dict[str, Any], *, relation: str | None = None) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "assertion_id": str(raw.get("assertion_id") or ""),
         "relation": relation if relation is not None else str(raw.get("relation") or ""),
         "operation": str(raw.get("operation") or ""),
@@ -18,6 +18,11 @@ def _item(raw: dict[str, Any], *, relation: str | None = None) -> dict[str, Any]
         "evidence_tier": str(raw.get("evidence_tier") or ""),
         "episode_uuid": str(raw.get("episode_uuid") or ""),
     }
+    if raw.get("event_at"):
+        out["event_at"] = str(raw["event_at"])
+    if raw.get("source_sentence"):
+        out["source_sentence"] = str(raw["source_sentence"])
+    return out
 
 
 def fetch_scalar_view_items(

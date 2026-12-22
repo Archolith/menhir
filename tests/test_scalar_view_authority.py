@@ -154,3 +154,60 @@ def test_neo4j_zoned_timestamp_form_is_parsed():
         _fact(valid_at="2026-07-21T14:31:26.850Z[UTC]"),
     )
     assert d.outcome is AuthorityOutcome.SUPPRESS and d.gate == "pass"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_intent", [None, "current_state"])
+def test_decide_view_authority_never_raises_on_none_or_invalid_intent(bad_intent) -> None:
+    d = decide_view_authority(
+        AuthorityQuery(intent=bad_intent, subject_uuid="s1"),  # type: ignore[arg-type]
+        _view(),
+        _fact(),
+    )
+    assert d.outcome is AuthorityOutcome.ADVISORY
+    assert d.gate == "query_intent"
+
+
+@pytest.mark.unit
+def test_fetch_scalar_view_items_preserves_event_at_and_source_sentence() -> None:
+    from types import SimpleNamespace
+
+    from menhir.services.scalar_view_items import fetch_scalar_view_items
+
+    adapter = SimpleNamespace(
+        fetch_scalar_authority_contributors=lambda **_k: {
+            "total": 2,
+            "next_offset": None,
+            "contributors": [
+                {
+                    "assertion_id": "a1",
+                    "relation": "CONTRIBUTED_TO",
+                    "operation": "occurrence",
+                    "value": 1,
+                    "stated_span": "visited Louvre",
+                    "valid_at": "2026-01-10T00:00:00Z",
+                    "evidence_tier": "user",
+                    "episode_uuid": "ep1",
+                    "event_at": "2026-01-05T00:00:00Z",
+                    "source_sentence": "I visited the Louvre on Jan 5.",
+                },
+                {
+                    "assertion_id": "a2",
+                    "relation": "CONTRIBUTED_TO",
+                    "operation": "set",
+                    "value": 5,
+                    "stated_span": "5 books",
+                    "valid_at": "2026-01-11T00:00:00Z",
+                    "evidence_tier": "user",
+                    "episode_uuid": "ep2",
+                },
+            ],
+        },
+        list_scalar_history_entries=lambda **_k: {"total": 0, "entries": []},
+    )
+    out = fetch_scalar_view_items(adapter, view_uuid="v1", namespace="work")
+    assert out["total"] == 2
+    assert out["items"][0]["event_at"] == "2026-01-05T00:00:00Z"
+    assert out["items"][0]["source_sentence"] == "I visited the Louvre on Jan 5."
+    assert "event_at" not in out["items"][1]
+    assert "source_sentence" not in out["items"][1]
