@@ -641,7 +641,7 @@ class TestRecallFileContext:
         assert resolved_project == "proj-inferred"
 
     @pytest.mark.asyncio
-    async def test_recall_pipeline_forwards_inferred_project_to_frontier_warden(
+    async def test_recall_pipeline_forwards_inferred_project_to_active_facet_and_frontier(
         self, stub_graphiti_client, stub_memory_graph_adapter
     ):
         from menhir.domain.retrieval_tuning import RetrievalTuningConfig
@@ -685,6 +685,15 @@ class TestRecallFileContext:
             captured.update(kwargs)
             return scored, None
 
+        facet_projects = []
+        run_facet = service._run_facet_pass
+
+        async def _capture_facet(*args, **kwargs):
+            if kwargs.get("active"):
+                facet_projects.append(kwargs.get("query_project"))
+            return await run_facet(*args, **kwargs)
+
+        service._run_facet_pass = _capture_facet
         service._apply_frontier = _capture_frontier
 
         await service.recall(
@@ -696,6 +705,8 @@ class TestRecallFileContext:
             tuning=RetrievalTuningConfig(
                 enable_cross_encoder_rerank=False,
                 enable_warden_gate=True,
+                enable_facet_candidates=True,
             ),
         )
+        assert facet_projects == ["proj-inferred"]
         assert captured.get("query_project") == "proj-inferred"
