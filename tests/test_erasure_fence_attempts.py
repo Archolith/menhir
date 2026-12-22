@@ -1712,14 +1712,41 @@ def test_seal_namespace_also_reclaims_another_fence_that_lists_the_op(store_cls:
     """A fence the old attempt left listing the op must not make every later seal contend."""
     store = store_cls()
     other = store.fence("other")
-    other.epoch, other.erasing_ops, other.erasing_attempts = 3, [OP], [attempt_entry(OP, "A")]
+    other.epoch, other.erasing_ops, other.erasing_attempts = 100, [OP], [attempt_entry(OP, "A")]
 
     out = seal_namespace(store, OP, "ns", attempt_id="B", owns=_owns_true)
 
     assert out.namespace_keys == ["ns"]
+    # The caller raises the floor of "ns" to this: the other fence's 101 would refuse new writes.
+    assert out.sealed_epoch == store.fence("ns").epoch == 1
+    assert other.epoch == 101
     assert store.fence("ns").erasing_attempts == [attempt_entry(OP, "B")]
     assert other.erasing_attempts == [attempt_entry(OP, "B")]
     assert release_attempt(store, OP, "B") == ReleaseResult(released=["ns", "other"])
+
+
+def _namespace_seal(store: Any, target: str, attempt: str, owns: Any) -> object:
+    return seal_namespace(store, OP, "ns", attempt_id=attempt, owns=owns)
+
+
+@pytest.mark.parametrize("take", [_namespace_seal, _memory_seal])
+def test_falkor_take_locks_a_fence_that_starts_listing_the_op_before_the_hold(take: Any) -> None:
+    """The late fence is not held yet, so the round must start again and hold it first."""
+    store = _FalkorStyleStore()
+    target = uuidlib.uuid4().hex
+    _seed_seal(store, target, "ns")
+
+    def a_lists_late() -> None:
+        late = store.fence("late")
+        late.epoch, late.erasing_ops, late.erasing_attempts = 4, [OP], [attempt_entry(OP, "A")]
+
+    store.before_hold = a_lists_late
+
+    take(store, target, "B", _owns_true)
+
+    for key, epoch in (("ns", 1), ("late", 5)):
+        assert store.fence(key).erasing_attempts == [attempt_entry(OP, "B")]
+        assert store.fence(key).epoch == epoch  # one bump: the first round wrote nothing
 
 
 def test_neo4j_seal_marks_the_same_keys_it_fenced() -> None:

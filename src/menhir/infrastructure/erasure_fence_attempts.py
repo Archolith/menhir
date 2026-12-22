@@ -161,7 +161,7 @@ def _take_locked(
     expected: dict[str, int],
     *,
     dialect: CypherDialect,
-) -> int:
+) -> dict[str, int]:
     """CAS round inside a transaction / hold: write every key where its epoch is still ``expected``.
 
     ``expected`` is the epoch dict the caller read BEFORE its ``owns`` check; it is passed straight
@@ -169,12 +169,12 @@ def _take_locked(
     key whose guarded write returns no row has moved: ``_Retry`` is raised, so a Neo4j transaction
     rolls back (all keys or none) and the caller starts the round again. ``keys`` maps each key to
     its ``require_listed`` flag (``A3``); a key that must stay listed but no longer is refuses the
-    same way, and the next resolve drops it.
+    same way, and the next resolve drops it. Returns each key's new epoch.
     """
     nonce = uuidlib.uuid4().hex
     entry = attempt_entry(op_id, attempt_id)
     params_extra: dict[str, object] = dialect.now_params("fence_now")
-    epoch = 0
+    epochs: dict[str, int] = {}
     cypher = _take_write_cypher(dialect)
     for key in _ordered_keys(keys):
         rows = tx.execute(
@@ -192,8 +192,8 @@ def _take_locked(
         )
         if not rows:
             raise _Retry()
-        epoch = max(epoch, _epoch_of(rows))
-    return epoch
+        epochs[key] = _epoch_of(rows)
+    return epochs
 
 
 def _require_attempt(attempt_id: str, owns: OwnsFn | None) -> OwnsFn:
@@ -230,12 +230,12 @@ def _take_neo4j(
     owns: OwnsFn,
     max_attempts: int,
     dialect: CypherDialect,
-) -> int:
+) -> dict[str, int]:
     """The Neo4j take: resolve, read epochs, check ``owns``, then one CAS write transaction.
 
     The resolver runs at the top of every round, never once before the loop, so a key released
     between rounds is no longer in the set. An empty resolve checks ``owns`` (so a lost token
-    still raises) and returns 0 without writing. Inside the one transaction the round compares the
+    still raises) and returns nothing without writing. Inside the one transaction the round compares the
     epochs, writes every key guarded, then re-scans the fences listing the op and raises ``_Retry``
     if one lies outside the taken keys: all keys or none.
     """
@@ -244,17 +244,17 @@ def _take_neo4j(
         ordered = _ordered_keys(taken)
         if not ordered:
             _check_owns(owns)
-            return 0
+            return {}
         expected = _read_epochs(neo4j, ordered)
         _check_owns(owns)
 
-        def work(tx: FenceExecutor) -> int:
+        def work(tx: FenceExecutor) -> dict[str, int]:
             if _read_epochs(tx, ordered) != expected:
                 raise _Retry()
-            epoch = _take_locked(tx, taken, op_id, attempt_id, expected, dialect=dialect)
+            epochs = _take_locked(tx, taken, op_id, attempt_id, expected, dialect=dialect)
             if _rescan_outside_keys(tx, op_id, taken):
                 raise _Retry()
-            return epoch
+            return epochs
 
         try:
             return neo4j.execute_write(work)
@@ -273,12 +273,12 @@ def _take_falkor(
     owns: OwnsFn,
     max_attempts: int,
     dialect: CypherDialect,
-) -> int:
+) -> dict[str, int]:
     """The Falkor take: resolve, hold the keys, resolve again under the hold, then CAS.
 
     The first resolve only learns the keys to hold. The hold is not re-entrant, so the keys are
     held once and read again inside it: a key the second resolve does not hold starts the next
-    round with the new key set. An empty second resolve checks ``owns`` and returns 0 without
+    round with the new key set. An empty second resolve checks ``owns`` and returns nothing without
     writing. ``FalkorDB`` has no rollback, so a failure between keys can leave some taken, and the
     next attempt takes those because they list the op.
     """
@@ -287,14 +287,14 @@ def _take_falkor(
         held = _ordered_keys(first)
         if not held:
             _check_owns(owns)
-            return 0
+            return {}
         with neo4j.fence_locks.hold(held):
             second = resolve()
             if set(_ordered_keys(second)) - set(held):
                 continue
             if not second:
                 _check_owns(owns)
-                return 0
+                return {}
             expected = _read_epochs(neo4j, _ordered_keys(second))
             _check_owns(owns)
             try:
@@ -314,8 +314,8 @@ def _run_take(
     owns: OwnsFn,
     *,
     max_attempts: int = MAX_ATTEMPTS,
-) -> int:
-    """Pick the engine once and run the matching take against a per-round ``resolve``."""
+) -> dict[str, int]:
+    """Pick the engine once and run the matching take; returns each taken key's new epoch."""
     _require_attempt(attempt_id, owns)
     dialect = dialect_for(neo4j)
     if dialect.native:
@@ -341,17 +341,20 @@ def take_attempt(
     ``ErasureAttemptLostError`` and writing nothing when it is gone), then write --- all keys or
     none on Neo4j --- where every key's epoch still equals what was read. A mismatch restarts the
     resolve; ``max_attempts`` rounds in total, then ``ErasureAttemptContendedError``. Returns the
-    maximum resulting epoch, or 0 when there is nothing to take.
+    maximum resulting epoch of ``keys``, or 0 when there are none. A re-claimed fence outside
+    ``keys`` never counts: its epoch is unrelated and may be far ahead.
     """
     warn_if_on_event_loop("take_attempt")
-    return _run_take(
+    requested = [str(k) for k in keys if k]
+    epochs = _run_take(
         neo4j,
         op_id,
-        lambda: _target_and_listing_keys(neo4j, op_id, [str(k) for k in keys if k]),
+        lambda: _target_and_listing_keys(neo4j, op_id, requested),
         attempt_id,
         owns,
         max_attempts=max_attempts,
     )
+    return max((epochs[key] for key in requested if key in epochs), default=0)
 
 
 @dataclass
@@ -627,7 +630,8 @@ def take_attempt_for_memory_replay(
     key is True, so a released one is never closed again. A lost ``owns`` still raises ``ErasureAttemptLostError``.
     """
     warn_if_on_event_loop("take_attempt_for_memory_replay")
-    return _run_take(neo4j, op_id, lambda: _memory_replay_keys(neo4j, op_id), attempt_id, owns)
+    epochs = _run_take(neo4j, op_id, lambda: _memory_replay_keys(neo4j, op_id), attempt_id, owns)
+    return max(epochs.values(), default=0)
 
 
 def take_attempt_for_namespace_replay(
@@ -641,4 +645,5 @@ def take_attempt_for_namespace_replay(
     recorded must use ``seal_namespace`` instead.
     """
     warn_if_on_event_loop("take_attempt_for_namespace_replay")
-    return _run_take(neo4j, op_id, lambda: _listing_replay_keys(neo4j, op_id), attempt_id, owns)
+    epochs = _run_take(neo4j, op_id, lambda: _listing_replay_keys(neo4j, op_id), attempt_id, owns)
+    return max(epochs.values(), default=0)
