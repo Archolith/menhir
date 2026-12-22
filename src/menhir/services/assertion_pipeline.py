@@ -147,7 +147,7 @@ class AssertionPipeline:
         default = [ScopeWarden(), OracleAdmissionWarden()]
         if contradiction_interrupt:
             default.append(ContradictionWarden())
-        self.chain = WardenChain(default if wardens is None else wardens)
+        self.chain = WardenChain(wardens or default)
         self.wardens = self.chain.wardens
         self.auto_intent = auto_intent
 

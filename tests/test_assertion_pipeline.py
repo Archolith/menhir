@@ -289,14 +289,14 @@ async def test_pipeline_score_ties_keep_caller_order() -> None:
 
 
 @pytest.mark.asyncio
-async def test_explicit_empty_wardens_list_is_respected() -> None:
-    """Passing wardens=[] disables default wardens rather than silently falling back to defaults."""
+async def test_empty_wardens_list_falls_back_to_safety_defaults() -> None:
+    """Passing wardens=[] must not disable safety defaults (ScopeWarden + OracleAdmissionWarden)."""
     pipe = AssertionPipeline(LogSpaceOracleCombiner(), wardens=[], auto_intent=False)
-    assert pipe.wardens == []
+    assert len(pipe.wardens) == 2
     cand = CandidateMemory(id="c1", content="wrong repo", metadata={"repo": "other", "similarity": 0.9})
     out = await pipe.run(QueryContext(text="fact", repo="menhir"), [cand])
-    assert [r.candidate_id for r in out.admitted] == ["c1"]
-    assert out.refused == []
+    assert out.admitted == []
+    assert [r.candidate_id for r in out.refused] == ["c1"]
 
 
 @pytest.mark.asyncio

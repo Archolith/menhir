@@ -449,13 +449,27 @@ async def _run_recall(
         score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- File context: inject file-linked semantic candidates ---
+    resolved_file_context_project = file_context_project
     if file_context:
         _t = perf_counter()
         try:
-            file_linked_uuids = await service._resolve_file_context(
-                file_context, file_context_project,
-                **({"namespace": namespace} if namespace is not None else {}),
+            _use_with_project = (
+                hasattr(service, "_resolve_file_context_with_project")
+                and getattr(service._resolve_file_context, "__func__", None)
+                is getattr(type(service), "_resolve_file_context", None)
             )
+            if _use_with_project:
+                file_linked_uuids, inferred_project = await service._resolve_file_context_with_project(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
+                if resolved_file_context_project is None and inferred_project:
+                    resolved_file_context_project = inferred_project
+            else:
+                file_linked_uuids = await service._resolve_file_context(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
         except Exception:
             logger.exception(
                 "File context resolution failed path=%r project=%r; continuing without linked candidates",
@@ -1747,7 +1761,7 @@ async def _run_recall(
             frontier_kwargs["explain"] = ranking_explain
         scored, frontier_note = await service._apply_frontier(
             query, namespace, scored, metadata_by_uuid, frontier_tuning,
-            query_project=file_context_project, query_files=query_files,
+            query_project=resolved_file_context_project, query_files=query_files,
             warden_status=guard_status, temporal=temporal, **frontier_kwargs,
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
@@ -2007,7 +2021,7 @@ async def _run_recall(
             try:
                 assertion_shadow = await service._run_assertion_shadow(
                     query, namespace, candidate_inputs, metadata_by_uuid,
-                    query_project=file_context_project,
+                    query_project=resolved_file_context_project,
                     query_files=query_files,
                     tuning=tuning,
                     temporal=temporal,
@@ -2050,7 +2064,7 @@ async def _run_recall(
                 extra_trace = (
                     await service._run_facet_pass(
                         query, namespace, extra_pool,
-                        query_project=file_context_project, query_files=query_files,
+                        query_project=resolved_file_context_project, query_files=query_files,
                     )
                     if facet_active_trace is None or (
                         extra_pool and not isinstance(facet_active_trace, FacetReaderUnavailableTrace)

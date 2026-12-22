@@ -610,3 +610,92 @@ class TestRecallFileContext:
 
         result = asyncio.run(service._resolve_file_context("nonexistent.py"))
         assert result == []
+
+    def test_resolve_file_context_with_project_returns_inferred_project(self):
+        class _FakeStruct:
+            def resolve_structural_neighbors_bulk(self, project_names, path):
+                return ("proj-inferred", ["struct-1"])
+
+        class _MockAdapter:
+            def __init__(self):
+                self._structure = _FakeStruct()
+
+            def list_structure_projects(self):
+                return [{"name": "proj-inferred", "root_path": "/repo/proj-inferred"}]
+
+            def find_cross_linked_semantic_entities(self, struct_uuids, **_kw):
+                return ["sem-1"]
+
+        from menhir.services.recall_service import RecallService
+
+        service = RecallService(
+            graphiti_client=None,
+            graph_adapter=_MockAdapter(),
+            scoring_service=None,
+        )
+
+        uuids, resolved_project = asyncio.run(
+            service._resolve_file_context_with_project("src/app.py")
+        )
+        assert uuids == ["sem-1"]
+        assert resolved_project == "proj-inferred"
+
+    @pytest.mark.asyncio
+    async def test_recall_pipeline_forwards_inferred_project_to_frontier_warden(
+        self, stub_graphiti_client, stub_memory_graph_adapter
+    ):
+        from menhir.domain.retrieval_tuning import RetrievalTuningConfig
+        from menhir.services.recall_service import RecallService
+        from menhir.services.scoring_service import ScoringService
+
+        class _FakeStruct:
+            def resolve_structural_neighbors_bulk(self, project_names, path):
+                return ("proj-inferred", ["struct-1"])
+
+        stub_memory_graph_adapter._structure = _FakeStruct()
+        stub_memory_graph_adapter.list_structure_projects = lambda: [
+            {"name": "proj-inferred", "root_path": "/repo/proj-inferred"}
+        ]
+        stub_memory_graph_adapter.find_cross_linked_semantic_entities = (
+            lambda struct_uuids, **_kw: ["sem-1"]
+        )
+        stub_memory_graph_adapter.candidate_metadata = [
+            {
+                "uuid": "sem-1",
+                "name": "App Config",
+                "content": "App Config",
+                "scope": "PERSISTENT",
+                "freshness": "ACTIVE",
+                "namespace": "work",
+                "project": "proj-inferred",
+            }
+        ]
+        stub_graphiti_client.search_scored_results = [("sem-1", "App Config", 0.9)]
+
+        service = RecallService(
+            graphiti_client=stub_graphiti_client,
+            graph_adapter=stub_memory_graph_adapter,
+            scoring_service=ScoringService(),
+        )
+        captured: dict[str, object] = {}
+
+        async def _capture_frontier(
+            query, namespace, scored, metadata_by_uuid, tuning, **kwargs
+        ):
+            captured.update(kwargs)
+            return scored, None
+
+        service._apply_frontier = _capture_frontier
+
+        await service.recall(
+            "app config",
+            namespace="work",
+            file_context="src/app.py",
+            file_context_project=None,
+            update_access=False,
+            tuning=RetrievalTuningConfig(
+                enable_cross_encoder_rerank=False,
+                enable_warden_gate=True,
+            ),
+        )
+        assert captured.get("query_project") == "proj-inferred"
