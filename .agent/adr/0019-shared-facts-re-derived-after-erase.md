@@ -1,7 +1,7 @@
 # ADR 0019 — Shared Facts Are Re-Derived After an Erase, and Hidden Until Then
 
 - **Status:** ACCEPTED retrospectively (2026-12-18). Shipped under #423 and the erasure rebuild;
-  always on.
+  always on. Amended 2026-12-21.
 - **Date:** 2026-12-18
 - **Deciders:** ctharvey
 - **Related:** [ADR 0006](0006-recoverable-sagas-for-cross-store-mutations.md),
@@ -76,6 +76,14 @@ the safer read.
 - `tests/test_derived_rederive_unit.py`, `tests/test_derived_rederive_state_machine.py`,
   `tests/test_erasure_rederive_online.py`, `tests/test_rederive_partial_evidence.py`,
   `tests/test_rederive_fence_online.py`
+
+## Amendment 2026-12-21: retired Views lose their text
+
+[ADR 0028](0028-one-write-admission-for-erased-sources.md) changes decision 6. An erase will also
+blank the text of every View version built from the erased memory. The node stays, and a current View
+is rebuilt from the remaining evidence where that is possible. Until that ships
+([#901](https://github.com/Archolith/menhir/issues/901)), decision 6 describes the code: such Views
+are retired and keep their text.
 
 ## Non-goals
 

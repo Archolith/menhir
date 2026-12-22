@@ -149,7 +149,12 @@ def decide_view_authority(
     """Return whether ``view`` may suppress ``fact`` for ``query``. Pure; never raises."""
     # Gate 1 - current-state query only.
     if query.intent is not QueryIntent.CURRENT_STATE:
-        return _advisory("query_intent", f"intent {query.intent.value} is not current-state")
+        intent_name = (
+            query.intent.value
+            if isinstance(query.intent, QueryIntent)
+            else repr(query.intent)
+        )
+        return _advisory("query_intent", f"intent {intent_name} is not current-state")
 
     # Gate 2 - subject resolved and identical across query, View, and fact.
     qs, vs, fs = _norm(query.subject_uuid), _norm(view.subject_uuid), _norm(fact.subject_uuid)

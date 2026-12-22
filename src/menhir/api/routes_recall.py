@@ -238,10 +238,20 @@ async def scalar_authority_contributors(
         view_uuid=view_uuid, limit=limit, offset=offset,
         namespace=stamped_namespace(resolved),
     )
+    from menhir.services.occurrence_event_time import contributor_occurrence_timing
+
+    def _public_contributor(raw: dict[str, object]) -> dict[str, object]:
+        timing = contributor_occurrence_timing(raw)
+        out = {k: v for k, v in raw.items() if k != "turn_text"}
+        for field in ("source_sentence", "event_at", "event_basis", "mentioned_at"):
+            if not out.get(field) and timing.get(field) is not None:
+                out[field] = timing[field]
+        return out
+
     payload = {
         **payload,
         "contributors": [
-            {k: v for k, v in dict(c).items() if k != "turn_text"}
+            _public_contributor(dict(c))
             for c in (payload.get("contributors") or [])
         ],
     }

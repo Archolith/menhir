@@ -186,6 +186,12 @@ async def _initialize_services(
                     state="error_skipped",
                 )
 
+        # Start the in-process maintenance scheduler BEFORE caching `_state.built` / `_state.session`
+        # (#1452): if `_start_scheduler` fails or is cancelled, the cleanup block runs and the next
+        # `_get_services()` retries init instead of returning a cached runtime with no scheduler.
+        if not candidate_readonly and not settings.benchmark_mode and capabilities.enrichment_ready:
+            await _start_scheduler(built)
+
         _state.built = built
         _state.session = session
     except BaseException:
@@ -209,11 +215,6 @@ async def _initialize_services(
             session.session_id,
         )
         return built, session
-    # Start the in-process maintenance scheduler whenever enrichment is ready. Periodic
-    # maintenance — stale-lease recovery, failed-enrichment retry, conflict resolution,
-    # structure refresh, counter sync — is required by every enrichment-ready deployment.
-    if capabilities.enrichment_ready:
-        await _start_scheduler(built)
     _state.orphan_recovery_task = asyncio.create_task(
         _run_orphan_recovery_in_background(built, session.session_id),
         name="menhir-orphan-recovery",

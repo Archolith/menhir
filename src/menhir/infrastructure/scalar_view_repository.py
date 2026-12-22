@@ -885,6 +885,9 @@ class ScalarViewRepositoryMixin:
                 assertion_id: a.assertion_id, ordinal: he.ordinal,
                 operation: he.operation, value: coalesce(a.value, a.value_json),
                 stated_span: a.stated_span, valid_at: he.valid_at,
+                time_basis: a.time_basis,
+                turn_text: CASE WHEN he.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}
+                                THEN te.text ELSE null END,
                 evidence_tier: a.evidence_tier,
                 episode_uuid: CASE WHEN te IS NULL THEN coalesce(legacy_ep.uuid, '')
                                    ELSE coalesce(admitted_episode_uuids[0], CASE WHEN coalesce(te.evidence_finalized, false) THEN te.turn_id END, '') END,
