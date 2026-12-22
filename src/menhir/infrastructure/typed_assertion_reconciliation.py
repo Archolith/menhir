@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import json
+import uuid as uuidlib
 from typing import Any, Callable
 
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
-from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
+from menhir.domain.typed_assertion import (
+    IDENTITY_VERSION, AssertionRebindFenced, TypedAssertion, normalize_scalar,
+)
+from menhir.infrastructure.erasure_fence import fence_lock_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    fence_idle_cypher,
+    fence_key_cypher,
+)
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.schema_ddl import (
     await_schema_online, execute_schema_statement, schema_rule_name,
@@ -30,49 +38,108 @@ class TypedAssertionReconciliationMixin:
         repair never drags a tenant-B assertion that happens to share the absorbed subject_uuid; None =
         all (unchanged). The rebind_key stays op+assertion_id (per assertion, so no namespace collision)
         and the record persists the moved assertion's namespace for a scoped restore. Head subject_uuid
-        moves ONLY for the moved assertions' source_keys. Returns {rebound, source_keys}."""
+        moves ONLY for the moved assertions' source_keys. Returns {rebound, source_keys}.
+
+        FENCE-CLOSED RULE (P): no :AssertionRebind row is created — and NO assertion moves — while ANY
+        namespace this call would touch has a non-empty ``EvidenceNamespaceFence.erasing_ops``. A
+        retried namespace erase must never find a rebind node its first attempt did not list, or it
+        refuses for good; so if any locked fence is closed the whole call refuses (``raise
+        AssertionRebindFenced``) and NOTHING changes in ANY namespace. All-or-nothing spans the
+        cross-namespace case (``namespace=None``): after the locks, an assertion whose namespace key
+        was not locked/open is treated as refused too, so the whole call refuses. It is ONE
+        statement: (1) collect the candidate fence keys; (2) lock them in SORTED order with
+        ``fence_lock_cypher`` (``$rebind_nonce`` only forces the write lock, nothing reads it); (3)
+        MATCH the assertions AGAIN, after the locks; (4) only if nothing is closed or unlocked, MERGE
+        the journal rows and move. A check before the lock proves nothing. No assertion to move =>
+        nothing is locked (no fence node is created), no row, ``{"rebound": 0, "source_keys": []}``.
+
+        OLD RECEIPT: a move also sets this op's completed :ScalarReconcile receipt for this
+        namespace (with ``namespace=None``: for every namespace) back to 'pending', in the same
+        statement. A downstream op replayed after its receipt was written is
+        unfinished again until the caller retires and rebuilds; otherwise a failure there would be
+        skipped by the repair pass for good. The new :AssertionRebind rows keep the op discoverable.
+
+        LIMITS: only each assertion's OWN namespace is locked, although a turn purge of X also
+        selects assertions of other namespaces founded on X's turns. With ``namespace=None`` one
+        closed silo refuses the whole call, so a legacy null-namespace assertion waits for it."""
         if not absorbed_uuid.strip() or not survivor_uuid.strip():
             raise ValueError("rebind_assertions requires non-blank absorbed and survivor uuids")
         if not merge_op_id.strip():
             raise ValueError("rebind_assertions requires a merge_op_id (lineage)")
         if absorbed_uuid.strip() == survivor_uuid.strip():
             return {"rebound": 0, "source_keys": []}
-        ns_pred = " AND a.namespace = $namespace" if namespace is not None else ""
+        ns_pred = " AND a0.namespace = $namespace" if namespace is not None else ""
+        ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
+        rebind_nonce = uuidlib.uuid4().hex
         rows = self._execute(
             f"""
-            MATCH (a:TypedAssertion {{subject_uuid: $absorbed}})
+            MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
             WHERE true{ns_pred}
+            // lock every candidate fence in SORTED key order; no candidate => nothing is locked
+            WITH collect(DISTINCT {fence_key_cypher("a0")}) AS chosen_keys
+            UNWIND chosen_keys AS lock_key
+            WITH lock_key ORDER BY lock_key
+            {fence_lock_cypher("lock_key", nonce_param="rebind_nonce", now_expression=self._instant_expression(None))}
+            WITH collect(f) AS locked_fences
+            WHERE size(locked_fences) > 0
+            // MATCH the assertions AGAIN, after the locks (no list is used as a grouping key)
+            OPTIONAL MATCH (a1:TypedAssertion {{subject_uuid: $absorbed}})
+            WHERE true{ns_pred_again}
+            WITH collect(a1) AS fresh, collect(locked_fences) AS lock_sets
+            WITH fresh, head(lock_sets) AS locked_fences
+            WITH fresh,
+                 [g IN locked_fences WHERE {fence_idle_cypher("g")} | g.namespace_key] AS open_keys,
+                 size([g IN locked_fences WHERE NOT ({fence_idle_cypher("g")}) | g.namespace_key]) AS closed
+            // an assertion whose key was not locked is refused too (all-or-nothing)
+            WITH fresh, closed + size([c IN fresh
+                 WHERE NOT ({fence_key_cypher("c")}) IN open_keys | c.assertion_id]) AS refused_keys
+            // refused => one null row: nothing is written and the refusal still reaches the caller
+            WITH refused_keys,
+                 CASE WHEN refused_keys = 0 AND size(fresh) > 0 THEN fresh ELSE [null] END AS movable
+            UNWIND movable AS a
             // journal the per-op lineage entry (DB-unique on rebind_key = op + assertion_id), persist
             // the assertion's namespace so an unmerge can restore this op's rebinds scoped by silo.
-            MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
-              ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
-                            r.from_uuid = $absorbed, r.to_uuid = $survivor,
-                            r.source_key = a.source_key, r.namespace = a.namespace,
-                            r.rebound_at = {self._instant_expression(None)}
-            SET a.subject_uuid = $survivor, a.rebound_at = {self._instant_expression(None)}
+            FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
+                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                  ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
+                                r.from_uuid = $absorbed, r.to_uuid = $survivor,
+                                r.source_key = a.source_key, r.namespace = a.namespace,
+                                r.rebound_at = {self._instant_expression(None)}
+                SET a.subject_uuid = $survivor, a.rebound_at = {self._instant_expression(None)})
             // CF-265: a moved decided occurrence is re-armed, a counted one is re-decided against the survivor's pool
             FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
                 SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true,
                     a.count_merge_op_id = $op)
             FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status = 'counted' THEN [1] ELSE [] END |
                 SET a.count_status = 'uncertain', a.count_reason = 'merged', a.count_target_id = null)
-            WITH collect(a) AS moved, collect(DISTINCT a.source_key) AS source_keys
+            WITH refused_keys, collect(a) AS moved, collect(DISTINCT a.source_key) AS source_keys
             OPTIONAL MATCH (s:Entity {{uuid: $survivor}})
-            FOREACH (a IN CASE WHEN s IS NULL THEN [] ELSE moved END |
-                MERGE (s)-[:HAS_ASSERTION]->(a))
+            FOREACH (m IN CASE WHEN s IS NULL THEN [] ELSE moved END |
+                MERGE (s)-[:HAS_ASSERTION]->(m))
+            // a move makes this op's completed receipt untrue until the survivor is rebuilt
+            WITH refused_keys, moved, source_keys
+            // (an unscoped move takes rows of every silo, so it reopens every silo's receipt)
+            OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: 'ENTITY_MERGE'}})
+            WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key
+            FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
+                SET rc.status = 'pending', rc.reopened_at = {self._instant_expression(None)})
             // scope head moves to EXACTLY the moved assertions' source_keys (the head identity)
-            WITH moved, source_keys
+            WITH refused_keys, moved, source_keys
             UNWIND (CASE WHEN size(source_keys)=0 THEN [null] ELSE source_keys END) AS sk
             OPTIONAL MATCH (h:TypedAssertionHead {{source_key: sk}})
             FOREACH (_ IN CASE WHEN h IS NULL THEN [] ELSE [1] END | SET h.subject_uuid = $survivor)
-            RETURN size(moved) AS rebound, source_keys
+            RETURN size(moved) AS rebound, source_keys, refused_keys
             """,
             params={"absorbed": absorbed_uuid.strip(), "survivor": survivor_uuid.strip(),
-                    "op": merge_op_id.strip(), "namespace": namespace},
+                    "op": merge_op_id.strip(), "namespace": namespace,
+                    "rebind_nonce": rebind_nonce,
+                    "receipt_key": self._receipt_key(merge_op_id, "ENTITY_MERGE", namespace)},
         )
         if not rows:
             return {"rebound": 0, "source_keys": []}
         row = rows[0]
+        if int(row.get("refused_keys", 0) or 0) > 0:
+            raise AssertionRebindFenced
         return {"rebound": int(row.get("rebound", 0) or 0),
                 "source_keys": [str(c) for c in (row.get("source_keys") or [])]}
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.domain.typed_assertion import AssertionRebindFenced
 from menhir.services.scalar_state_service_core import logger
 
 class ScalarReconcileMixin:
@@ -77,6 +78,16 @@ class ScalarReconcileMixin:
                     absorbed_uuid=str(cur.get("absorbed_uuid")),
                     survivor_uuid=str(cur.get("survivor_uuid")),
                     merge_op_id=op_id, namespace=namespace)
+            except AssertionRebindFenced:
+                # A namespace this op would touch is closed or was not locked: NOTHING moved, so do
+                # not traverse its downstream. One line, no traceback: this is expected while an
+                # erase runs. A later pass retries the op if it still has a live row to move, or a
+                # binding-pending one and no old receipt. Superseded rows alone are never retried.
+                errored.append(op_id)
+                logger.warning(
+                    "reconciliation fenced on merge op_id=%s (ns=%s); a namespace is closed or not "
+                    "locked, leaving for retry", op_id, namespace)
+                continue
             except Exception:  # noqa: BLE001 - isolate one op; do not traverse its (unmoved) downstream
                 errored.append(op_id)
                 logger.exception(
