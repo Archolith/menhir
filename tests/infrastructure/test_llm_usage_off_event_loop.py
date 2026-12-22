@@ -169,8 +169,10 @@ async def test_cancel_during_the_completed_write_keeps_a_paid_answer(bind) -> No
     )
     endpoint = obs._InstrumentedEndpoint(provider, event_type="chat", endpoint="chat.completions.create")
 
+    timeout = asyncio.timeout(None)
+
     async def call() -> None:
-        async with asyncio.timeout(0.2):
+        async with timeout:
             await acreate_chat_completion(
                 endpoint.create,
                 {"model": "gpt-6-luna", "messages": [], "max_tokens": 10},
@@ -181,7 +183,9 @@ async def test_cancel_during_the_completed_write_keeps_a_paid_answer(bind) -> No
     with bound_replay_context(context):
         task = asyncio.create_task(call())
         assert await asyncio.to_thread(callback.blocked.wait, 5)
-        await asyncio.sleep(0.4)  # the timeout expires during the write
+        timeout.reschedule(asyncio.get_running_loop().time())  # expire during the write
+        await asyncio.sleep(0.05)
+        assert timeout.expired()
         callback.release.set()
         with pytest.raises(TimeoutError):
             await task
@@ -194,11 +198,13 @@ async def test_telemetry_from_a_usage_callback_does_not_delay_the_call(bind, tmp
     """The callback runs on a worker thread, and its SQLite write must still be queued."""
     store = McpTelemetryStore(tmp_path / "telemetry.db")
     release = Event()
+    TELEMETRY_WRITER.drain(5)
     assert TELEMETRY_WRITER.submit("blocker", lambda: release.wait(5))
+    blocked = TELEMETRY_WRITER.pending()
     try:
         bind(lambda event: record_llm_usage_event(event=event, store=store))
         await asyncio.wait_for(_call("endpoint", _Provider()), 2)
-        assert TELEMETRY_WRITER.pending() == 2  # the blocker and the usage row
+        assert TELEMETRY_WRITER.pending() == blocked + 1  # the usage row waits its turn
     finally:
         release.set()
         TELEMETRY_WRITER.drain(5)

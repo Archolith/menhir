@@ -488,11 +488,12 @@ class FalkorLiteRepository:
                         db.client.execute_command(
                             "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
                         )
-                    except Exception:
-                        db.close()
+                    except BaseException:
+                        with contextlib.suppress(Exception):  # keep the first error
+                            db.close()
                         raise
                     self._db = db
-                except Exception:
+                except BaseException:
                     self._release_file_lock()
                     raise
             return self._db

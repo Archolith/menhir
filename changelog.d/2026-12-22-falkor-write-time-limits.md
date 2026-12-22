@@ -1,4 +1,6 @@
 ## 2026-12-22 - Time limits on FalkorDB writes now take effect
 
-- Menhir gives some graph writes a time limit, such as 30 seconds for a merge or a decay delete. FalkorDB ignored those limits on writes, so a slow one could hold up every other write. A write that passes its limit is now stopped and undone, and the operation reports an error. Undoing a very large write can itself take several seconds.
-- Writes that set no limit, including large erases, still run until they finish. The startup backfill of default values no longer sets a limit, so a large graph can always finish starting.
+- Menhir gives entity merges, unmerges and View updates a 30-second limit. FalkorDB ignored it, so a slow one could hold up every other write. A write that passes its limit is now stopped and undone, and the operation reports an error. Undoing a very large write can itself take several seconds.
+- The 30 seconds include time spent waiting for another write to finish. A merge, unmerge or View update that waits longer than that behind a very large erase can fail when the erase ends, instead of running then. It changes nothing and can be run again.
+- A merge, unmerge or metric update stopped this way is closed as failed and releases its locks, so it does not block later work.
+- Writes that set no limit, including erases, decay and session deletes, still run until they finish. The startup backfill of default values no longer sets a limit, so a large graph can always finish starting.

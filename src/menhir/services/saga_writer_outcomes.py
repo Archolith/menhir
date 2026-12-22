@@ -33,10 +33,11 @@ def server_rolled_back(exc: BaseException) -> bool:
 
     True only for errors the SERVER reported for the statement: ``ClientError`` (which includes
     ``ConstraintError``, e.g. a plain DELETE of a node that gained a relationship) and
-    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back). False for
-    every ``DriverError`` (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed),
-    ``DatabaseError`` (an internal server failure, not asserted to be a clean rollback), and every
-    non-Neo4j exception (which may have been raised after the statement committed).
+    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back), and
+    FalkorDB's own "Query timed out" reply. False for every ``DriverError``
+    (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed), ``DatabaseError`` (an
+    internal server failure, not asserted to be a clean rollback), and every other exception
+    (which may have been raised after the statement committed).
     """
     return is_server_rolled_back_error(exc)
 

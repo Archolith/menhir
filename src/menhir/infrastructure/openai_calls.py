@@ -82,6 +82,7 @@ async def acreate_chat_completion(
         answer = received_answer(exc)
         if answer is not None:  # cancelled after the answer arrived: keep what was paid for
             settle_paid_chat(paid, answer)
+            note_sent_response(answer)
         else:
             release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
         raise

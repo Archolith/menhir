@@ -1,5 +1,6 @@
 """Contracts for the internal native Falkor repository and shared runtime seam."""
 
+import sqlite3
 import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -195,6 +196,46 @@ def test_a_write_past_its_time_limit_is_stopped_and_undone(tmp_path: Path) -> No
             assert config("GRAPH.CONFIG", "GET", "TIMEOUT_MAX")[1] == 2**31 - 1
         finally:
             repo.close()
+
+
+@pytest.mark.online
+def test_a_merge_stopped_at_its_time_limit_frees_its_pair(tmp_path: Path, monkeypatch) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.services.merge_coordinator import MergeCoordinator
+
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    execute = repo.execute
+
+    def slow_mutation(query, params=None, *, timeout_s=None, **kwargs):
+        if timeout_s is not None:  # only the merge itself passes a limit
+            query = f"UNWIND range(1, 5000000) AS i WITH count(i) AS i {query}"
+            timeout_s = 0.02
+        return execute(query, params, timeout_s=timeout_s, **kwargs)
+
+    try:
+        for uuid in ("survivor", "absorbed"):
+            execute(
+                "CREATE (:Entity {uuid: $uuid, name: $uuid, namespace: 'n', group_id: 'n', "
+                "freshness: 'ACTIVE', scope: 'PERSISTENT', source: 'codex', "
+                "created_at: '2026-01-01T00:00:00Z'})",
+                {"uuid": uuid},
+            )
+        journal = GraphOperationsJournal(db_path=tmp_path / "saga.db")
+        merger = MergeCoordinator(graph_adapter=CorrelationRepository(repo), journal=journal)
+        pair = {"survivor_uuid": "survivor", "absorbed_uuid": "absorbed", "similarity": 0.97}
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "execute", slow_mutation)
+            with pytest.raises(Exception, match="(?i)timed out"):
+                merger.merge(**pair)
+        assert execute("MATCH (e:Entity) RETURN count(e) AS n") == [{"n": 2}]
+        with sqlite3.connect(journal.db_path) as conn:
+            assert conn.execute("SELECT state FROM graph_operations").fetchall() == [("FAILED",)]
+            assert conn.execute("SELECT count(*) FROM graph_operation_locks").fetchone() == (0,)
+        assert merger.merge(**pair)["merged"] == 1
+    finally:
+        repo.close()
 
 
 @pytest.mark.online

@@ -747,6 +747,10 @@ class GraphBackend(ABC):
 
 def is_server_rolled_back_error(exc: BaseException) -> bool:
     """Return True when ``exc`` proves the graph server rolled the statement back."""
+    from menhir.infrastructure.falkor_atomic import is_statement_timeout
+
+    if is_statement_timeout(exc):
+        return True
     try:
         from neo4j.exceptions import ClientError, TransientError
     except ImportError:
