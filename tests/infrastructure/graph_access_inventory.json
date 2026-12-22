@@ -500,8 +500,12 @@
     "query": 8
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 20,
-    "transaction": 3
+    "query": 24,
+    "transaction": 4
+  },
+  "src/menhir/infrastructure/erasure_fence_attempts.py": {
+    "query": 8,
+    "transaction": 2
   },
   "src/menhir/infrastructure/erasure_receipts.py": {
     "query": 2

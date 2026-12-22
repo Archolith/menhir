@@ -59,13 +59,21 @@ class _Rig:
         McpTelemetryStore(db_path=self.db)._ensure_ready()
         self.journal = GraphOperationsJournal(db_path=self.db)
         self.subjects = ErasureSubjectStore(db_path=self.db)
+        # Create ``erasure_subjects`` on its OWN connection now, before any test opens a write
+        # transaction on ``self.db``: ``prepare_row`` would otherwise run the DDL on a second
+        # connection while the test's transaction is open, which SQLite refuses as "database is
+        # locked" (the four CI failures).
+        self.subjects._ensure_ready()
 
     def fence(self) -> dict[str, Any]:
+        return self.fence_at(self.ns)
+
+    def fence_at(self, key: str) -> dict[str, Any]:
         rows = self.repo.execute(
             "MATCH (f:EvidenceNamespaceFence {namespace_key: $k}) "
             "RETURN coalesce(f.erasure_epoch, 0) AS epoch, "
             "coalesce(f.erasing_ops, []) AS ops, coalesce(f.erasing_attempts, []) AS attempts",
-            params={"k": self.ns},
+            params={"k": key},
         )
         if not rows:
             return {"epoch": 0, "ops": [], "attempts": []}
@@ -85,11 +93,23 @@ class _Rig:
             )
         ]
 
+    def primary_marker(self, uuid: str, op_id: str) -> dict[str, Any]:
+        """The primary marker row for ``uuid``: its ``released_epoch`` and ``cascade_done``."""
+        rows = self.repo.execute(
+            "MATCH (m:ErasureMarker {subject_uuid: $u, op_id: $op}) "
+            "RETURN m.released_epoch AS released_epoch, m.cascade_done AS cascade_done",
+            params={"u": uuid, "op": op_id},
+        )
+        return dict(rows[0]) if rows else {}
+
     def seed_episode(self, uuid: str) -> None:
+        self.seed_episode_at(uuid, self.ns)
+
+    def seed_episode_at(self, uuid: str, namespace: str) -> None:
         self.repo.execute(
             "CREATE (q:Episodic {uuid: $u, group_id: $ns, namespace: $ns, "
             "processing_state: 'READY', name: $u, content: $u})",
-            params={"u": uuid, "ns": self.ns},
+            params={"u": uuid, "ns": namespace},
         )
 
     def prepare_row(self, op_id: str) -> None:
@@ -106,8 +126,12 @@ class _Rig:
             conn.commit()
 
     def cleanup(self) -> None:
+        # ``$tag`` is unique per rig, so the prefix matches cover the primary namespace and every
+        # extra/twin namespace a test created (e.g. ``<tag>-ns2``).
         self.repo.execute(
             "MATCH (n) WHERE n.uuid STARTS WITH $tag OR n.turn_id STARTS WITH $tag "
+            "OR n.group_id STARTS WITH $tag OR n.namespace STARTS WITH $tag "
+            "OR n.namespace_key STARTS WITH $tag "
             "OR n.group_id = $ns OR n.namespace = $ns OR n.namespace_key = $ns DETACH DELETE n",
             params={"tag": self.tag, "ns": self.ns},
         )
@@ -123,15 +147,26 @@ def rig(engine, request, tmp_path):
     if engine == "neo4j":
         repo = request.getfixturevalue("test_neo4j_repo")
         r = _Rig(repo, tmp_path, engine)
-    else:
-        from menhir.infrastructure.falkor import FalkorLiteRepository
+        try:
+            yield r
+        finally:
+            r.cleanup()
+        return
 
-        repo = FalkorLiteRepository(tmp_path / "attempts.rdb", database="menhir_attempts_test")
-        r = _Rig(repo, tmp_path, engine)
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "attempts.rdb", database="menhir_attempts_test")
+    r = _Rig(repo, tmp_path, engine)
     try:
         yield r
     finally:
-        r.cleanup()
+        # Close the Lite server even when cleanup raises, so a failed test cannot leak the
+        # process-wide embedded server into the next one.
+        try:
+            r.cleanup()
+        finally:
+            repo.close(force=True)
 
 
 @pytest.mark.online
@@ -278,6 +313,103 @@ def test_namespace_replay_takes_a_listing_fence(rig) -> None:
     fence = rig.fence()
     assert fence["ops"] == [op]
     assert fence["attempts"] == [attempt_entry(op, "A")]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_release_attempt_after_a_namespace_listing_is_lost(rig) -> None:
+    """B5a/B4a: a replaced attempt's release after the op is listed changes nothing."""
+    op = uuidlib.uuid4().hex
+    seal_namespace(rig.repo, op, rig.ns)  # the op is listed (legacy seal, no attempt entry)
+    before = rig.fence()
+
+    out = release_attempt(rig.repo, op, "A")  # a replaced attempt: no entry to release
+
+    assert out == ReleaseResult(released=[], attempt_lost=True)
+    fence = rig.fence()
+    assert fence["ops"] == [op]  # the fence stays open
+    assert fence["attempts"] == []
+    assert fence["epoch"] == before["epoch"]  # the late release did not move the epoch
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_partial_seal_then_b_seals_a_second_target_holds_and_releases_both(rig) -> None:
+    """B5c/B4e: A seals k1, then B seals a target on k2: B holds k1 and k2 and releases both."""
+    op = uuidlib.uuid4().hex
+    t1, ns2 = f"{rig.tag}-q1", f"{rig.tag}-ns2"
+    t2 = f"{rig.tag}-q2"
+    rig.seed_episode(t1)
+    rig.seed_episode_at(t2, ns2)
+
+    seal_memory(rig.repo, op, [t1], attempt_id="A", owns=_owns_true)  # A: partial, k1 only
+    assert rig.fence()["attempts"] == [attempt_entry(op, "A")]
+
+    out = seal_memory(rig.repo, op, [t2], attempt_id="B", owns=_owns_true)  # B: k2 target + k1 listing
+    assert set(out.namespace_keys) == {rig.ns, ns2}
+    assert rig.fence()["attempts"] == [attempt_entry(op, "B")]  # B re-claimed k1
+    assert rig.fence_at(ns2)["attempts"] == [attempt_entry(op, "B")]
+
+    released = release_attempt(rig.repo, op, "B")
+    assert set(released.released) == {rig.ns, ns2}
+    assert released.attempt_lost is False
+    assert rig.fence()["ops"] == []
+    assert rig.fence_at(ns2)["ops"] == []
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_late_take_after_take_plus_release_writes_nothing_when_owns_lost(rig) -> None:
+    """B5c: a late take from a replaced attempt (lost ``owns``) writes nothing."""
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    release_attempt(rig.repo, op, "A")
+    snapshot = rig.fence()
+    assert snapshot == {"epoch": 2, "ops": [], "attempts": []}
+
+    with pytest.raises(ErasureAttemptLostError):
+        take_attempt(rig.repo, op, [rig.ns], "A", _owns_false)
+
+    assert rig.fence() == snapshot  # the lost-owns take wrote nothing
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_two_key_take_and_release(rig) -> None:
+    """B5c: a take over two keys records the attempt on both, and one release opens both."""
+    op = uuidlib.uuid4().hex
+    ns2 = f"{rig.tag}-ns2"
+
+    epoch = take_attempt(rig.repo, op, [rig.ns, ns2], "A", _owns_true)
+
+    assert epoch == 1
+    for key in (rig.ns, ns2):
+        fence = rig.fence_at(key)
+        assert fence["ops"] == [op]
+        assert fence["attempts"] == [attempt_entry(op, "A")]
+
+    out = release_attempt(rig.repo, op, "A")
+
+    assert set(out.released) == {rig.ns, ns2}
+    assert rig.fence()["ops"] == []
+    assert rig.fence_at(ns2)["ops"] == []
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_release_attempt_stamps_the_primary_marker(rig) -> None:
+    """B5c: ``release_attempt`` stamps ``released_epoch`` (post-bump) and ``cascade_done``."""
+    op, target = uuidlib.uuid4().hex, f"{rig.tag}-q"
+    rig.seed_episode(target)
+    seal_memory(rig.repo, op, [target], attempt_id="A", owns=_owns_true)
+
+    out = release_attempt(rig.repo, op, "A")
+    assert out == ReleaseResult(released=[rig.ns], attempt_lost=False)
+
+    marker = rig.primary_marker(target, op)
+    assert marker.get("cascade_done") is True
+    # The epoch is bumped before the marker is stamped, so ``released_epoch`` is the post-bump value.
+    assert marker.get("released_epoch") == rig.fence()["epoch"]
 
 
 #: Bound on every wait in the release race: a stuck schedule fails the test instead of hanging.
