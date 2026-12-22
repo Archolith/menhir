@@ -12,7 +12,7 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from typer.testing import CliRunner
@@ -38,10 +38,20 @@ _REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
 class FakeHandler:
     """Minimal erasure handler: a subject store plus classify/replay stand-ins."""
 
-    def __init__(self, subjects, *, classify=None, replay=None):
+    def __init__(
+        self,
+        subjects,
+        *,
+        classify=None,
+        replay=None,
+        graph_step_status=None,
+        namespace_without_record=None,
+    ):
         self.subjects = subjects
         self._classify = classify
         self._replay = replay
+        self._graph_step_status = graph_step_status
+        self._namespace_without_record = namespace_without_record
         self.classify_calls = 0
         self.replay_calls = 0
 
@@ -49,6 +59,32 @@ class FakeHandler:
         self.classify_calls += 1
         if self._classify is not None:
             return self._classify(row)
+        return ops.REPLAYED, {}
+
+    def replay_prepared_row(self, row, *, owner_token):
+        self.replay_calls += 1
+        return self._replay(row, owner_token) if self._replay is not None else (ops.REPLAYED, {})
+
+    def namespace_graph_step_status(self, op_id):
+        if self._graph_step_status is None:
+            return False, 0
+        return self._graph_step_status(op_id)
+
+    def is_namespace_erase_without_record(self, op_id):
+        if self._namespace_without_record is None:
+            return False
+        return self._namespace_without_record(op_id)
+
+
+class BareHandler:
+    """An erasure handler without the namespace status methods (an older handler)."""
+
+    def __init__(self, subjects, *, replay=None):
+        self.subjects = subjects
+        self._replay = replay
+        self.replay_calls = 0
+
+    def classify_prepared_row(self, row):
         return ops.REPLAYED, {}
 
     def replay_prepared_row(self, row, *, owner_token):
@@ -577,7 +613,10 @@ def test_real_coordinator_namespace_erasure_completes_and_frees_the_fence(tmp_pa
     fence.release.side_effect = lambda op: events.append(f"release:{op}")
 
     handlers = {"EXPLICIT_ERASURE": coord}
-    res = ops.complete_erasure(journal, handlers, op_id, by="alice", apply=True)
+    # The graph step was never recorded (crashed before it), so finishing needs --include-newer.
+    res = ops.complete_erasure(
+        journal, handlers, op_id, by="alice", apply=True, include_newer=True
+    )
 
     assert res["ok"] and res["outcome"] in (ops.REPLAYED, ops.SKIPPED)
     assert adapter.deleted_namespaces == ["ns-1"]
@@ -623,3 +662,388 @@ def test_real_coordinator_memory_erasure_completes(tmp_path):
     assert adapter.deleted_nodes == ["m-1"]
     assert _row(coord.journal, op_id)["state"] == "COMMITTED"
     assert coord.subjects.count_unpurged(op_id) == 0
+
+
+# ------------------------------------------------------------------ include-newer and the graph step
+
+
+def _status_handler(subjects, *, status, without_record, **kwargs):
+    """A fake handler whose graph-step status and namespace-without-record answers are fixed."""
+    return FakeHandler(
+        subjects,
+        graph_step_status=lambda _op: status,
+        namespace_without_record=lambda _op: without_record,
+        **kwargs,
+    )
+
+
+def test_dry_run_reports_graph_step_and_unrecorded_members_with_warning(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, 3), without_record=True)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me")
+    assert res["ok"] and res["applied"] is False
+    assert res["graph_step_finished"] is False
+    assert res["unrecorded_members"] == 3
+    assert "3" in res["warning"] and "--include-newer" in res["warning"]
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
+def test_dry_run_warns_on_namespace_without_record_even_when_zero_members(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, 0), without_record=True)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me")
+    assert res["unrecorded_members"] == 0
+    assert "graph step is not recorded" in res["warning"]
+
+
+def test_dry_run_has_no_warning_for_a_recorded_row(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+    handler = _status_handler(subjects, status=(True, 0), without_record=False)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me")
+    assert res["graph_step_finished"] is True
+    assert res["unrecorded_members"] == 0
+    assert "warning" not in res
+
+
+def test_handler_without_status_reports_none_and_no_warning(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+    handler = BareHandler(subjects)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me")
+    assert res["ok"] and res["graph_step_finished"] is None and res["unrecorded_members"] is None
+    assert "warning" not in res
+
+
+def test_member_warning_agrees_in_number():
+    one = ops._member_warning(1, namespace_without_record=False)
+    two = ops._member_warning(2, namespace_without_record=False)
+    assert "1 memory in the namespace is not in" in one
+    assert "2 memories in the namespace are not in" in two
+
+def test_apply_refuses_namespace_without_record_without_the_flag(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, 2), without_record=True)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=True)
+    assert res["refused"]
+    assert "older version or stopped before its delete was recorded" in res["reason"]
+    assert "--include-newer" in res["reason"] and "2" in res["reason"]
+    # Refused BEFORE the reopen: the row is untouched and no replay ran.
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+    assert handler.replay_calls == 0
+
+
+def test_apply_allows_namespace_without_record_with_the_flag(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, 2), without_record=True)
+    res = ops.complete_erasure(
+        journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=True, include_newer=True
+    )
+    assert res["ok"] and handler.replay_calls == 1
+
+
+def test_apply_refuses_unreadable_membership_even_with_the_flag(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NAMESPACE", "ns-1")])
+    handler = _status_handler(subjects, status=(False, None), without_record=True)
+    res = ops.complete_erasure(
+        journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=True, include_newer=True
+    )
+    assert res["refused"]
+    assert "membership could not be read" in res["reason"]
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+    assert handler.replay_calls == 0
+
+
+def test_apply_recorded_row_needs_no_flag(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+    handler = _status_handler(subjects, status=(True, 0), without_record=False)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=True)
+    assert res["ok"] and handler.replay_calls == 1
+
+
+def test_apply_allows_memory_row_with_zero_members(journal, subjects):
+    """A recorded memory row reports (False, 0) and is never refused for membership."""
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+    handler = _status_handler(subjects, status=(False, 0), without_record=False)
+    res = ops.complete_erasure(journal, {"EXPLICIT_ERASURE": handler}, op_id, by="me", apply=True)
+    assert res["ok"]
+
+
+def test_incomplete_replay_is_not_ok_and_row_is_closed(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+
+    def replay(row, token):
+        journal.mark_committed(op_id, owner_token=token, after_graph_work=False)
+        return ops.REPLAYED, {"incomplete_reasons": ["twin_missing"], "reason": "graph_deleted"}
+
+    res = ops.complete_erasure(
+        journal, _handlers(subjects, replay=replay), op_id, by="me", apply=True
+    )
+    assert res["ok"] is False
+    assert res["row_closed"] is True and res["complete"] is False
+    assert res["incomplete_reasons"] == ["twin_missing"]
+    assert res["statement"] == "the row is closed but some text may remain"
+    assert _row(journal, op_id)["state"] == "COMMITTED"
+
+
+def test_erased_incomplete_reason_is_not_ok_even_without_reasons_list(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+
+    def replay(row, token):
+        return ops.REPLAYED, {"reason": "erased_incomplete"}
+
+    res = ops.complete_erasure(
+        journal, _handlers(subjects, replay=replay), op_id, by="me", apply=True
+    )
+    assert res["ok"] is False and res["row_closed"] is True and res["complete"] is False
+
+
+def test_complete_replay_is_ok_and_complete(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+    res = ops.complete_erasure(journal, _handlers(subjects), op_id, by="me", apply=True)
+    assert res["ok"] is True and res["complete"] is True
+
+
+def test_keyboard_interrupt_moves_row_to_needs_review_and_reraises(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+
+    def replay(row, token):
+        raise KeyboardInterrupt("ctrl-c")
+
+    with pytest.raises(KeyboardInterrupt):
+        ops.complete_erasure(journal, _handlers(subjects, replay=replay), op_id, by="me", apply=True)
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
+def test_keyboard_interrupt_still_reraises_when_the_row_cannot_be_requarantined(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+
+    def replay(row, token):
+        raise KeyboardInterrupt("ctrl-c")
+
+    journal.mark_needs_review = _always_raises  # type: ignore[assignment]
+    with pytest.raises(KeyboardInterrupt):
+        ops.complete_erasure(journal, _handlers(subjects, replay=replay), op_id, by="me", apply=True)
+    assert _row(journal, op_id)["state"] == "PREPARED"
+
+def test_last_error_does_not_name_the_operator(journal, subjects):
+    op_id = _quarantined_erasure(journal)
+    subjects.record_subjects(op_id, [("NODE_UUID", "a")])
+
+    def replay(row, token):
+        raise RuntimeError("boom")
+
+    res = ops.complete_erasure(
+        journal, _handlers(subjects, replay=replay), op_id, by="secret-operator", apply=True
+    )
+    assert res["refused"]
+    assert "secret-operator" not in res["reason"]
+    assert "secret-operator" not in _row(journal, op_id)["last_error"]
+
+
+# ------------------------------------------------------------------ clear_needs_review tightening for erasures
+#
+# The operator escape refuses the terminal targets that would drop a quarantined erasure: FAILED
+# (already), REVERSED, and COMMITTED unless the row carries a VALID graph-step record. The record
+# is judged by parse_graph_step_record -- the same function the replay uses -- and read inside the
+# same transaction as the state write.
+
+
+def _set_graph_step(journal, op_id, raw: str) -> None:
+    """Write the raw ``erasure_graph_step`` column directly (a NEEDS_REVIEW row cannot journal it)."""
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute(
+            "UPDATE graph_operations SET erasure_graph_step = ? WHERE op_id = ?", (raw, op_id)
+        )
+        conn.commit()
+
+
+def _valid_record_json() -> str:
+    """A record that parse_graph_step_record accepts: all fields present and well-typed."""
+    return json.dumps(
+        {
+            "finished_at": "2026-01-01T00:00:00+00:00",
+            "graph_deleted": 3,
+            "incomplete_reasons": ["twin_missing"],
+            "bounds": {"ids": {"merge_audit": 4}, "sealed_epoch": 7},
+        }
+    )
+
+
+def test_clear_needs_review_refuses_committed_for_erasure_without_record(journal):
+    op_id = _quarantined_erasure(journal)
+    assert _row(journal, op_id)["erasure_graph_step"] is None
+    with pytest.raises(GraphOperationError) as exc:
+        journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")
+    assert "menhir saga complete-erasure" in str(exc.value)
+    # Refused means unchanged: still quarantined, and never a terminal state that releases the fence.
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
+def test_erasure_without_record_keeps_fence_through_orphan_sweep(journal, caplog):
+    """After the refusal, the orphan sweep still keeps the erasing op's fence hold."""
+    import logging
+
+    from menhir.infrastructure import erasure_fence as ef
+
+    op_id = _quarantined_erasure(journal)
+    with pytest.raises(GraphOperationError):
+        journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")
+
+    store = _FakeFenceStore(op_id)
+    with caplog.at_level(logging.WARNING, logger=ef.logger.name):
+        with patch.object(ef, "release_memory", return_value=["ns-1"]) as release:
+            released = ef.release_orphaned_erasing_ops(store, journal, absent_grace_s=0)
+    assert released == []
+    release.assert_not_called()
+    assert any("menhir saga complete-erasure" in r.getMessage() for r in caplog.records)
+
+
+class _FakeFenceStore:
+    """One FalkorDB fence holding a single erasing op id, per the sweep's query shape."""
+
+    def __init__(self, op_id):
+        self.op_id = op_id
+
+    def execute(self, query, params=None, **kwargs):
+        if "erasing_ops" in query and "RETURN DISTINCT op" in query:
+            return [{"op": self.op_id}]
+        return []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{not json",
+        json.dumps({"finished_at": "2026-01-01T00:00:00+00:00"}),  # no bounds
+        json.dumps(
+            {
+                "finished_at": "2026-01-01T00:00:00+00:00",
+                "graph_deleted": 1,
+                "incomplete_reasons": [],
+                "bounds": {"ids": {"merge_audit": -1}, "sealed_epoch": 0},  # bad bound
+            }
+        ),
+    ],
+    ids=["bad_json", "no_bounds", "bad_bound"],
+)
+def test_clear_needs_review_refuses_committed_for_invalid_record(journal, raw):
+    op_id = _quarantined_erasure(journal)
+    _set_graph_step(journal, op_id, raw)
+    with pytest.raises(GraphOperationError) as exc:
+        journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")
+    assert "menhir saga complete-erasure" in str(exc.value)
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
+def test_clear_needs_review_allows_committed_with_valid_record(journal):
+    op_id = _quarantined_erasure(journal)
+    _set_graph_step(journal, op_id, _valid_record_json())
+    journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")
+    assert _row(journal, op_id)["state"] == "COMMITTED"
+
+
+def test_clear_needs_review_refuses_reversed_for_erasure(journal):
+    op_id = _quarantined_erasure(journal)
+    with pytest.raises(GraphOperationError) as exc:
+        journal.clear_needs_review(op_id, to_state="REVERSED", operator="alice")
+    assert "menhir saga complete-erasure" in str(exc.value)
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
+
+
+def test_clear_needs_review_allows_committed_for_non_erasure(journal):
+    op_id = journal.prepare(
+        operation_kind="ENTITY_MERGE",
+        request_json=json.dumps({"survivor_uuid": "s", "absorbed_uuid": "a"}),
+        target_key="s|a",
+        owner_token=_REMOTE,
+    )
+    journal.mark_needs_review(op_id, owner_token=_REMOTE, observed_error="x")
+    journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")
+    assert _row(journal, op_id)["state"] == "COMMITTED"
+
+
+def test_reopen_erasure_refused_when_another_op_holds_second_lock(journal):
+    """Two participants, a foreign holder on the second: refuse AND leave no lock row for the first."""
+    op_id = _quarantined_erasure(journal, targets=("a", "b"))
+    before = _row(journal, op_id)
+    # Drop this row's own locks, then let another op hold "b": "a" is free, so the loop inserts
+    # a lock for "a" before it reaches "b" and must roll that back.
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute("DELETE FROM graph_operation_locks WHERE op_id = ?", (op_id,))
+        conn.execute(
+            "INSERT INTO graph_operation_locks (entity_uuid, op_id, operation_kind, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("b", "other-op", "EXPLICIT_ERASURE", oo.utc_now_iso()),
+        )
+        conn.commit()
+    assert (
+        journal.reopen_quarantined_erasure(op_id, owner_token=oo.new_claim_token(), operator="me")
+        is False
+    )
+    assert _row(journal, op_id) == before
+    with sqlite3.connect(journal.db_path) as conn:
+        held = {
+            r[0]
+            for r in conn.execute(
+                "SELECT entity_uuid FROM graph_operation_locks WHERE op_id = ?", (op_id,)
+            )
+        }
+    assert held == set(), "the rollback must not keep the lock inserted for the first participant"
+
+
+def test_reopen_clears_all_three_death_attestation_columns(journal):
+    op_id = _quarantined_erasure(journal)
+    # A real death attestation left on the row: the re-open must clear all three columns.
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute(
+            "UPDATE graph_operations SET owner_death_attested_by = ?, owner_death_attested_at = ?, "
+            "owner_death_attested_for_token = ? WHERE op_id = ?",
+            ("operator-x", oo.utc_now_iso(), _REMOTE, op_id),
+        )
+        conn.commit()
+    assert journal.reopen_quarantined_erasure(
+        op_id, owner_token=oo.new_claim_token(), operator="me"
+    ) is True
+    row = _row(journal, op_id)
+    assert row["owner_death_attested_by"] is None
+    assert row["owner_death_attested_at"] is None
+    assert row["owner_death_attested_for_token"] is None
+
+
+def test_two_threads_reopen_yields_exactly_one_true_and_one_claim(journal):
+    """Concurrent re-opens of the same NEEDS_REVIEW row: one True, one claim row, one lock set."""
+    import threading
+
+    op_id = _quarantined_erasure(journal, targets=("a",))
+    results: list[bool] = []
+    barrier = threading.Barrier(2)
+
+    def racer(name: str) -> None:
+        barrier.wait()
+        results.append(
+            journal.reopen_quarantined_erasure(op_id, owner_token=oo.new_claim_token(), operator=name)
+        )
+
+    threads = [threading.Thread(target=racer, args=(n,)) for n in ("alice", "bob")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(results) == [False, True]
+    assert _row(journal, op_id)["state"] == "PREPARED"
+    operator_claims = [c for c in _claims(journal, op_id) if c["claim_kind"].startswith("operator:")]
+    assert len(operator_claims) == 1

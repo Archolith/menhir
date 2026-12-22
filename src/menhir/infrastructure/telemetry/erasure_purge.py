@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from menhir.domain.erasure import ERASED_MARKER
@@ -75,6 +76,70 @@ class ErasureSubjects:
     #: ``erasure_subjects WHERE op_id = ?``, so the size of the subject set never meets SQLite's
     #: bound-variable limit (a 40k-member namespace erase).
     op_id: str | None = None
+
+
+# How each namespace-keyed table is bounded to a frozen seal. One declaration, one place:
+#   "id":                        the table has an INTEGER PRIMARY KEY; bound by ``pk <= max_id``.
+#   "gate_epoch":                bound by the table's own ``gate_epoch <= sealed_epoch`` column.
+#   "via_observation_gate_epoch": bound THROUGH the observation the row links to, by its
+#                                 ``gate_epoch`` (the row carries no epoch of its own).
+NAMESPACE_BOUND_RULES: dict[str, str] = {
+    "merge_audit": "id",
+    "mcp_events": "id",
+    "recall_lab_runs": "id",
+    "recall_query_log": "id",
+    "extraction_lab_runs": "id",
+    "graphiti_observations": "gate_epoch",
+    "graphiti_replay_vectors": "via_observation_gate_epoch",
+}
+
+#: The column on ``graphiti_observations`` carrying the seal epoch a namespace erase freezes on.
+_OBSERVATION_GATE_EPOCH_COLUMN = "gate_epoch"
+#: The shared key linking ``graphiti_replay_vectors`` to its observation.
+_OBSERVATION_KEY_COLUMN = "observation_sha256"
+
+
+@dataclass(frozen=True)
+class NamespaceBounds:
+    """A frozen boundary for namespace-keyed sidecar purges.
+
+    A namespace erase seals against the live graph at an epoch, then purges the sidecar.
+    Without a boundary the purge keeps matching rows written *after* the seal -- rows that
+    belong to traffic the erase never sealed and must not touch. ``NamespaceBounds`` freezes
+    the sidecar at the moment of the seal so only pre-existing rows are ever purged or
+    counted.
+
+    Attributes:
+        id_bounds: ``table name`` -> ``MAX(pk)`` at capture time (``0`` for an empty table),
+            for every namespace-keyed table with an INTEGER PRIMARY KEY.
+        sealed_epoch: the seal epoch. Namespace-keyed tables without an integer id are bounded
+            by ``gate_epoch <= sealed_epoch``, directly or through their observation.
+    """
+
+    id_bounds: Mapping[str, int]
+    sealed_epoch: int
+
+
+def capture_namespace_bounds(
+    conn: sqlite3.Connection, *, sealed_epoch: int
+) -> NamespaceBounds:
+    """Snapshot the frozen boundary for namespace-keyed tables at seal time.
+
+    For every ``NAMESPACE_BOUND_RULES`` table that has an INTEGER PRIMARY KEY, records
+    ``SELECT MAX(pk)`` (0 when the table is empty). The ``gate_epoch``-bounded tables record
+    nothing here: their boundary is ``sealed_epoch`` itself. A table the database has not
+    created is skipped -- there is nothing to bound.
+    """
+    id_bounds: dict[str, int] = {}
+    for table, rule in NAMESPACE_BOUND_RULES.items():
+        if rule != "id" or not _table_exists(conn, table):
+            continue
+        pk = _integer_pk(conn, table)
+        if pk is None:
+            continue
+        row = conn.execute(f"SELECT MAX({pk}) FROM {table}").fetchone()
+        id_bounds[table] = int(row[0]) if row and row[0] is not None else 0
+    return NamespaceBounds(id_bounds=id_bounds, sealed_epoch=int(sealed_epoch))
 
 
 # SUBJECT_TYPE values (``erasure_subjects.subject_type``) feeding each purge bucket.
@@ -184,19 +249,105 @@ def _present_types(conn: sqlite3.Connection, subjects: ErasureSubjects) -> "froz
     )
 
 
+def _namespace_bound_predicate(
+    conn: sqlite3.Connection, table: str, bounds: NamespaceBounds
+) -> tuple[str, list[int]] | None:
+    """The bound predicate for a namespace-keyed table, or None when rules don't cover it.
+
+    The predicate is emitted against the table's OWN columns (its integer pk, its
+    ``gate_epoch``, or its observation link), so it is valid in any clause over that table.
+    """
+    rule = NAMESPACE_BOUND_RULES.get(table)
+    if rule is None:
+        return None
+    if rule == "id":
+        pk = _integer_pk(conn, table)
+        if pk is None:
+            return None
+        max_id = int(bounds.id_bounds.get(table, 0))
+        return f"{pk} <= ?", [max_id]
+    if rule == "gate_epoch":
+        return f"{_OBSERVATION_GATE_EPOCH_COLUMN} <= ?", [int(bounds.sealed_epoch)]
+    # via_observation_gate_epoch: bound through the observation the row links to.
+    return (
+        f"{_OBSERVATION_KEY_COLUMN} IN (SELECT {_OBSERVATION_KEY_COLUMN} "
+        f"FROM graphiti_observations "
+        f"WHERE {_OBSERVATION_GATE_EPOCH_COLUMN} <= ?)",
+        [int(bounds.sealed_epoch)],
+    )
+
+
+def _resolved_predicates(
+    key_columns: tuple[str, ...],
+    subjects: ErasureSubjects,
+    present: "frozenset[str] | None",
+    holders: bool,
+    bound: tuple[str, list[int]] | None,
+) -> list[tuple[str, str, list, str | None]]:
+    """``(key_column, rhs_sql, params, bound_sql)`` for every key column that resolves a subject.
+
+    The namespace bucket's ``bound_sql`` is set so the caller ANDs it onto that sub-clause only.
+    """
+    resolved: list[tuple[str, str, list, str | None]] = []
+    for key_column in key_columns:
+        got = _in_values(key_column, subjects, present, holders)
+        if got is None:
+            continue
+        sql, vals = got
+        if _bucket_for(key_column) == "namespace" and bound is not None:
+            resolved.append((key_column, sql, [*vals, *bound[1]], bound[0]))
+        else:
+            resolved.append((key_column, sql, vals, None))
+    return resolved
+
+
+def _indexed_extra_clause(
+    entry: ContentColumn,
+    subjects: ErasureSubjects,
+    present: "frozenset[str] | None",
+    bound: tuple[str, list[int]] | None,
+) -> tuple[str, list] | None:
+    """The extra-key-column clause of an ``INDEXED_SUBJECT`` entry (a namespace erase path)."""
+    key_parts: list[str] = []
+    key_params: list = []
+    for key_column in entry.extra_key_columns:
+        got = _in_values(key_column, subjects, present, False)
+        if got is None:
+            continue
+        part = f"{key_column} IN ({got[0]})"
+        params = list(got[1])
+        if _bucket_for(key_column) == "namespace" and bound is not None:
+            part = f"({part} AND {bound[0]})"
+            params.extend(bound[1])
+        key_parts.append(part)
+        key_params.extend(params)
+    if not key_parts:
+        return None
+    return f"({' OR '.join(key_parts)})", key_params
+
+
 def _where_clause_for(
     shape: ErasureShape,
     key_columns: tuple[str, ...],
     subjects: ErasureSubjects,
     entry: ContentColumn | None = None,
     present: "frozenset[str] | None" = None,
-) -> tuple[str, list[str]] | None:
+    *,
+    conn: sqlite3.Connection | None = None,
+    bounds: NamespaceBounds | None = None,
+) -> tuple[str, list] | None:
     """Build a WHERE fragment + bound params for an entry, or None if unreachable.
 
     Returns None when no key column resolves to any subject, so the caller skips the
     entry instead of emitting a ``WHERE x IN ()``. The fragment uses ``?`` placeholders
     for all VALUES; column names are resolved here from the registry and are never
     caller input. ``entry`` is required for ``INDEXED_SUBJECT`` (it carries the side table).
+
+    When ``bounds`` is given, every namespace bucket sub-clause is ANDed with the table's
+    frozen bound predicate (the namespace sub-clause only, never the whole OR), so a
+    namespace-keyed match never reaches a row written after the seal. Uuid-, episode- and
+    session-keyed predicates stay unbounded -- they are ORed alongside. A namespace-keyed
+    table with no bound rule raises ``ValueError`` when ``bounds`` is given (fail closed).
     """
     holders = (
         entry is not None and (entry.table, entry.column) in CONTEXT_HOLDER_COLUMNS
@@ -206,54 +357,90 @@ def _where_clause_for(
             entry.via_table and entry.via_key and entry.via_subject and entry.row_key
         ):
             return None
-        # The via clause: rows whose index entries name a subject in any of the entry's buckets.
-        via_parts: list[str] = []
-        via_params: list[str] = []
-        for bucket_key in entry.via_bucket:
-            resolved_bucket = _in_values(bucket_key, subjects, present, False)
-            if resolved_bucket is None:
-                continue
-            via_parts.append(f"{entry.via_subject} IN ({resolved_bucket[0]})")
-            via_params.extend(resolved_bucket[1])
-        via: tuple[str, list[str]] | None = None
-        if via_parts:
-            via = (
-                f"{entry.row_key} IN (SELECT {entry.via_key} FROM {entry.via_table} "
-                f"WHERE {' OR '.join(via_parts)})",
-                via_params,
-            )
+        via = _indexed_via_clause(entry, subjects, present)
         if not entry.extra_key_columns:
             return via
         # Only entries that declare extra key columns also match by them (a namespace erase).
-        key_parts: list[str] = []
-        key_params: list[str] = []
-        for key_column in entry.extra_key_columns:
-            got = _in_values(key_column, subjects, present, False)
-            if got is not None:
-                key_parts.append(f"{key_column} IN ({got[0]})")
-                key_params.extend(got[1])
-        clauses = ([via[0]] if via else []) + key_parts
+        # The bound predicate is applied to the namespace sub-clause and ANDed in.
+        extra = _indexed_extra_clause(
+            entry, subjects, present, _bound_for_entry(conn, entry, bounds)
+        )
+        clauses = ([via[0]] if via else []) + ([extra[0]] if extra else [])
         if not clauses:
             return None
-        return f"({' OR '.join(clauses)})", [*(via[1] if via else []), *key_params]
-    resolved: list[tuple[str, str, list[str]]] = []
-    for key_column in key_columns:
-        got = _in_values(key_column, subjects, present, holders)
-        if got is not None:
-            resolved.append((key_column, got[0], got[1]))
+        return f"({' OR '.join(clauses)})", [*(via[1] if via else []), *(extra[1] if extra else [])]
+    bound = _bound_for_entry(conn, entry, bounds)
+    resolved = _resolved_predicates(key_columns, subjects, present, holders, bound)
     if not resolved:
         return None
     if shape in {ErasureShape.TWO_PARTY_UUID, ErasureShape.ANY_SUBJECT}:
         # Match on ANY resolved key column (OR, never AND). One-sided matching would leave
-        # recovery material or telemetry content for an erased subject.
+        # recovery material or telemetry content for an erased subject. Only the namespace
+        # sub-clause carries the bound predicate.
         clauses: list[str] = []
-        params = []
-        for key_column, sql, vals in resolved:
-            clauses.append(f"{key_column} IN ({sql})")
+        params: list = []
+        for key_column, sql, vals, bound_sql in resolved:
+            part = f"{key_column} IN ({sql})"
+            if bound_sql is not None:
+                part = f"({part} AND {bound_sql})"
+            clauses.append(part)
             params.extend(vals)
         return f"({' OR '.join(clauses)})", params
-    key_column, sql, vals = resolved[0]
-    return f"{key_column} IN ({sql})", vals
+    key_column, sql, vals, bound_sql = resolved[0]
+    part = f"{key_column} IN ({sql})"
+    if bound_sql is not None:
+        part = f"{part} AND {bound_sql}"
+    return part, vals
+
+
+def _indexed_via_clause(
+    entry: ContentColumn, subjects: ErasureSubjects, present: "frozenset[str] | None"
+) -> tuple[str, list] | None:
+    """The via clause of an ``INDEXED_SUBJECT`` entry: rows whose index names a subject."""
+    via_parts: list[str] = []
+    via_params: list = []
+    for bucket_key in entry.via_bucket:
+        resolved_bucket = _in_values(bucket_key, subjects, present, False)
+        if resolved_bucket is None:
+            continue
+        via_parts.append(f"{entry.via_subject} IN ({resolved_bucket[0]})")
+        via_params.extend(resolved_bucket[1])
+    if not via_parts:
+        return None
+    return (
+        f"{entry.row_key} IN (SELECT {entry.via_key} FROM {entry.via_table} "
+        f"WHERE {' OR '.join(via_parts)})",
+        via_params,
+    )
+
+
+def _bound_for_entry(
+    conn: sqlite3.Connection | None,
+    entry: ContentColumn | None,
+    bounds: NamespaceBounds | None,
+) -> tuple[str, list[int]] | None:
+    """The bound predicate for ``entry``'s table, or None when ``bounds`` is None.
+
+    Raises ``ValueError`` when ``bounds`` is given for a namespace-keyed table the rule
+    table does not cover -- a namespace purge must never run unbounded.
+    """
+    if bounds is None or entry is None:
+        return None
+    has_namespace_bucket = any(
+        _bucket_for(col) == "namespace"
+        for col in (*entry.key_columns, *entry.extra_key_columns)
+    )
+    if not has_namespace_bucket:
+        return None
+    if conn is None:
+        raise ValueError(f"namespace bounds for {entry.table} require a connection")
+    bound = _namespace_bound_predicate(conn, entry.table, bounds)
+    if bound is None:
+        raise ValueError(
+            f"namespace-keyed table {entry.table!r} has no entry in NAMESPACE_BOUND_RULES; "
+            "refusing an unbounded namespace purge"
+        )
+    return bound
 
 
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
@@ -287,7 +474,10 @@ def _has_content(conn: sqlite3.Connection, table: str, column: str) -> bool:
 
 
 def count_residual_content(
-    conn: sqlite3.Connection, subjects: ErasureSubjects
+    conn: sqlite3.Connection,
+    subjects: ErasureSubjects,
+    *,
+    bounds: NamespaceBounds | None = None,
 ) -> dict[str, int]:
     """Count rows still holding content for ``subjects``, per "table.column".
 
@@ -298,6 +488,10 @@ def count_residual_content(
 
     Redaction lands as NULL where the column allows it and as an empty string where the column
     is NOT NULL, so both count as erased.
+
+    When ``bounds`` is given, namespace-keyed matches are bounded exactly as in
+    ``purge_content``: rows written after the freeze are neither counted nor purged. ``None``
+    keeps today's behaviour.
     """
     residual: dict[str, int] = {}
     present = _present_types(conn, subjects)
@@ -308,7 +502,9 @@ def count_residual_content(
             continue
         if entry.via_table and not _table_exists(conn, entry.via_table):
             continue
-        clause = _where_clause_for(entry.shape, entry.key_columns, subjects, entry, present)
+        clause = _where_clause_for(
+            entry.shape, entry.key_columns, subjects, entry, present, conn=conn, bounds=bounds
+        )
         if clause is None:
             continue
         where, params = clause
@@ -505,6 +701,7 @@ def purge_content(
     subjects: ErasureSubjects,
     *,
     dry_run: bool = False,
+    bounds: NamespaceBounds | None = None,
 ) -> PurgeResult:
     """Purge the content addressed by ``subjects`` across the sidecar registry.
 
@@ -515,6 +712,12 @@ def purge_content(
 
     When ``dry_run`` is True, computes the same per-column row counts via
     ``SELECT COUNT(*)`` and performs no writes.
+
+    When ``bounds`` is given, every namespace bucket sub-clause is ANDed with the table's
+    frozen bound predicate, so a namespace-keyed purge never touches rows written after the
+    seal. Uuid-, episode- and session-keyed predicates stay unbounded (they are ORed
+    alongside). A namespace-keyed table with no bound rule raises ``ValueError``; ``None``
+    keeps today's behaviour.
 
     Table and column names come from ``CONTENT_COLUMNS`` (never caller input), so they
     are interpolated directly into the SQL; all VALUES are bound via placeholders.
@@ -532,7 +735,9 @@ def purge_content(
             continue
         if entry.via_table and not _table_exists(conn, entry.via_table):
             continue
-        clause = _where_clause_for(entry.shape, entry.key_columns, subjects, entry, present)
+        clause = _where_clause_for(
+            entry.shape, entry.key_columns, subjects, entry, present, conn=conn, bounds=bounds
+        )
         if clause is None:
             # Only worth reporting when the column actually holds something.
             if _has_content(conn, entry.table, entry.column):

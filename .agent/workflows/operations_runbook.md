@@ -86,7 +86,7 @@ menhir saga attest OP_ID --owner-token TOKEN --by NAME
 menhir saga resolve OP_ID --by NAME            # dry run: prints the planned close
 menhir saga resolve OP_ID --by NAME --apply    # COMMITTED / FAILED / NEEDS_REVIEW from the graph
 menhir saga clear-review OP_ID --to FAILED|COMMITTED|REVERSED --by NAME
-menhir saga complete-erasure OP_ID --by NAME [--apply]   # finish a quarantined erasure
+menhir saga complete-erasure OP_ID --by NAME [--apply] [--include-newer]   # finish a quarantined erasure
 ```
 
 `attest` states that the writer process named by `TOKEN` has stopped, so it is true only once that
@@ -107,16 +107,43 @@ fence if it had not released it yet:
 menhir saga list --state NEEDS_REVIEW
 menhir saga show OP_ID
 menhir saga complete-erasure OP_ID --by NAME            # dry run: prints the planned outcome
-menhir saga complete-erasure OP_ID --by NAME --apply    # purge the recorded subjects and close the row
+menhir saga complete-erasure OP_ID --by NAME --apply    # finish the erase and close the row
+menhir saga complete-erasure OP_ID --by NAME --apply --include-newer   # also delete memories stored since
 ```
 
 Fix the cause named by `show` first. If the fence is still held, writes that derive from stored
 memories in that namespace are blocked until the erase finishes. If the command reports residue in
-a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first. `clear-review --to
-COMMITTED` does **not** finish the purge and opens the fence, so use it only after a completed
-erase, or when the operator accepts the leftover text. The command refuses when the op has no
-recorded subjects (inventory missing) and refuses `PREPARED` rows, which live replay finishes. The
-operator name is recorded in the claim. Errors are reported by exception type name only.
+a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first.
+
+What the command deletes depends on what the original erase recorded. When that erase recorded
+that its graph delete finished, `complete-erasure` does not delete from the graph again: it removes
+sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the
+erase's recorded boundary are left alone. When the graph delete was not recorded (an erase made by
+an older version, or one that stopped before its delete was recorded), finishing it deletes
+everything now in the namespace, including memories stored since. That needs `--include-newer`; the
+dry run prints how many such memories there are (`unrecorded_members`) and `graph_step_finished`.
+The command also refuses when namespace membership cannot be read, and `--include-newer` does not
+override that refusal.
+
+If the replay closes the row but the coordinator reports an incomplete erase, the command prints
+`ok` false with `row_closed` true, `complete` false and the reasons, and exits 1: the row is closed
+but some text may remain.
+
+A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`, and writes in the namespace
+stay blocked until the erase is finished; the fence is kept when the graph step did not finish. If
+the process was killed hard, run `menhir saga show OP_ID`: if the row is `PREPARED`, attest the
+claim token once the process has exited, then restart the server with
+`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
+
+`clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
+`COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to
+`complete-erasure`. The command refuses when the op has no recorded subjects (inventory missing)
+and refuses `PREPARED` rows, which live replay finishes. The operator name is recorded in the
+claim. Errors are reported by exception type name only.
+
+Before going back to an older version, finish every `PREPARED` and `NEEDS_REVIEW` erase, because
+older versions ignore the graph-step record and can delete the namespace again. Stop servers
+running older versions first: they ignore the record and open fences that are still held.
 
 With embedded FalkorDB, stop the server first: embedded FalkorDBLite takes an exclusive file lock
 (`src/menhir/infrastructure/falkor.py:431-449`, `FalkorStoreBusy`) at its first graph call. `saga`

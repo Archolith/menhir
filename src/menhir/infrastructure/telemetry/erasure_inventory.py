@@ -634,6 +634,9 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operations", "owner_death_attested_for_token"),
         ("graph_operations", "resolved_by_token"),
         ("graph_operations", "commit_graph_work"),
+        # graph_operations.erasure_graph_step -- fixed reason codes, a count and a timestamp;
+        # never ids, names or text (invariant F, PR #1591 review).
+        ("graph_operations", "erasure_graph_step"),
         # graph_operation_claims -- claim tokens only (#404)
         ("graph_operation_claims", "op_id"),
         ("graph_operation_claims", "claim_token"),

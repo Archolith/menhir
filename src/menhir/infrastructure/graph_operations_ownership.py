@@ -7,18 +7,100 @@ composes this mixin; every method runs against the facade's ``self.db_path``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from menhir.infrastructure import operation_owner as oo
+
+from menhir.infrastructure.graph_operations_graph_step import (
+    encode_graph_step_record,
+    merge_graph_step_record,
+    parse_bounds,
+    parse_graph_step_record,
+    validate_graph_step_reasons,
+)
 from menhir.infrastructure.graph_operations_model import (
     GraphOperationError,
     _participants_from_request_json,
 )
-from menhir.infrastructure.graph_operations_transitions import OPERATOR_TOKEN_PREFIX
+from menhir.infrastructure.graph_operations_transitions import (
+    OPERATOR_TOKEN_PREFIX,
+    StaleTransitionError,
+    _require_token,
+)
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 
 class _GraphOperationsOwnershipMixin:
     """Ownership claims over PREPARED rows: renew, take over, attest death."""
+
+    def record_graph_step_finished(
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        graph_deleted: int,
+        bounds: Mapping[str, object],
+        incomplete_reasons: "list[str] | tuple[str, ...]" = (),
+    ) -> bool:
+        """Durably record that this op's graph delete returned (PR #1591 review).
+
+        One ``BEGIN IMMEDIATE`` transaction, bound to the owner (compare-and-set): only a row still
+        PREPARED, still an ``EXPLICIT_ERASURE`` and still carrying the caller's ``owner_token`` is
+        written. A writer that lost its claim (the row was quarantined, committed or taken over)
+        must not stamp its observation onto whatever its new owner is doing, so a zero rowcount
+        raises :class:`StaleTransitionError` -- the same idiom every other owner-bound journal write
+        uses. A non-``EXPLICIT_ERASURE`` row changes nothing and returns False.
+
+        The record is merged into any existing one: the first ``finished_at`` is kept,
+        ``graph_deleted`` takes the max, and the reasons are unioned (sorted). ``bounds`` (the frozen
+        purge boundary captured at seal time) are FROZEN too: an existing record's valid bounds are
+        kept unchanged and never advanced. Reasons outside the closed set (``GRAPH_STEP_REASONS``),
+        or bounds that are not ``{"ids": {...}, "sealed_epoch": int}``, are rejected with
+        :class:`GraphOperationError` before any write, so the column can never hold free-form text
+        (invariant F). Raises :class:`GraphOperationError` when the op does not exist.
+        """
+        try:
+            reasons = validate_graph_step_reasons(incomplete_reasons)
+        except ValueError as exc:
+            raise GraphOperationError(str(exc)) from exc
+        if parse_bounds(bounds) is None:
+            raise GraphOperationError(f"invalid graph-step bounds {bounds!r}")
+        token = _require_token(owner_token, method="record_graph_step_finished")
+        self._ensure_ready()
+        now = _utc_now_iso()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT operation_kind, erasure_graph_step FROM graph_operations WHERE op_id = ?",
+                (op_id,),
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                raise GraphOperationError(f"no operation {op_id!r}")
+            if row[0] != "EXPLICIT_ERASURE":
+                conn.rollback()
+                return False
+            merged = merge_graph_step_record(
+                parse_graph_step_record(row[1]),
+                finished_at=now,
+                graph_deleted=int(graph_deleted),
+                reasons=reasons,
+                bounds=bounds,
+            )
+            cursor = conn.execute(
+                "UPDATE graph_operations SET erasure_graph_step = ?, updated_at = ? "
+                "WHERE op_id = ? AND operation_kind = 'EXPLICIT_ERASURE' "
+                "  AND state = 'PREPARED' AND owner_token = ?",
+                (encode_graph_step_record(merged), now, op_id, token),
+            )
+            if cursor.rowcount == 0:
+                conn.rollback()
+                raise StaleTransitionError(
+                    f"graph step record for {op_id!r} did not match this owner's PREPARED claim"
+                )
+            conn.commit()
+            return True
 
     def renew_owner_heartbeat(
         self,
@@ -231,7 +313,8 @@ class _GraphOperationsOwnershipMixin:
                     (entity_uuid,),
                 ).fetchone()
                 if holder is not None and holder[0] != op_id:
-                    conn.commit()
+                    # Roll back so lock rows inserted for earlier participants are not kept.
+                    conn.rollback()
                     return False
                 if holder is None:
                     conn.execute(

@@ -123,7 +123,8 @@ class _GraphOperationsPrepareMixin:
                         owner_death_attested_by TEXT,
                         owner_death_attested_at TEXT,
                         owner_death_attested_for_token TEXT,
-                        resolved_by_token     TEXT
+                        resolved_by_token     TEXT,
+                        erasure_graph_step    TEXT
                     )
                     """
                 )
@@ -149,6 +150,10 @@ class _GraphOperationsPrepareMixin:
                     # tokenless move keeps it. owner_token is cleared on leaving PREPARED, so
                     # without this a stale commit reads as idempotent.
                     "resolved_by_token",
+                    # PR #1591 review: a durable "this op's graph delete finished" record so a
+                    # replay never deletes the same namespace partition twice. Nullable; a row
+                    # written before this column existed reads as "not recorded" (JSON NULL).
+                    "erasure_graph_step",
                 ):
                     # Column names are literals from the tuple above, never caller input.
                     add_column_if_missing(
