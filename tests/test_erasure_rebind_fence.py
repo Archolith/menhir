@@ -97,6 +97,20 @@ def test_rebind_keeps_the_counting_and_head_moves() -> None:
     assert "MERGE (s)-[:HAS_ASSERTION]->(m)" in query
 
 
+def test_a_move_reopens_only_this_ops_receipt_for_this_namespace() -> None:
+    stub = _Stub([[]])
+    repo = TypedAssertionRepository(stub)
+    repo.rebind_assertions(
+        absorbed_uuid="ent-a", survivor_uuid="ent-b", merge_op_id="op-1", namespace="tenant-a")
+    repo.record_reconcile_receipt(
+        operation_id="op-1", operation_kind="ENTITY_MERGE", namespace="tenant-a")
+    (rebind, rebind_params), (_, receipt_params) = stub.calls
+    assert rebind_params["receipt_key"] == receipt_params["receipt_key"]
+    query = _flat(rebind)
+    assert "OPTIONAL MATCH (rc:ScalarReconcile {receipt_key: $receipt_key})" in query
+    assert "WHEN rc IS NULL OR size(moved) = 0 THEN []" in query
+
+
 def test_rebind_namespace_scope_only_changes_the_candidate_filter() -> None:
     query, params = _query()
     assert params["namespace"] is None
@@ -143,7 +157,8 @@ def test_fenced_message_names_no_ids_or_content() -> None:
     text = str(raised.value)
     for leak in ("secret-absorbed", "secret-survivor", "secret-op", "secret-src"):
         assert leak not in text
-    assert text == "a namespace being rebound is under an erasure fence; nothing was rebound"
+    assert text == (
+        "a namespace being rebound is closed by an erase or was not locked; nothing was rebound")
 
 
 def test_self_merge_noops_before_any_fence_write() -> None:
@@ -176,14 +191,13 @@ class _FencedAssertions:
 
 
 class _RecordingViews:
-    """Records retire calls and their order relative to the rebind."""
+    """Records which Views were retired."""
 
     def __init__(self, assertions: _FencedAssertions) -> None:
         self._assertions = assertions
         self.retired: list[str] = []
 
     def _note(self, key: str) -> None:
-        # if a retire ran, the rebind must already have succeeded (or never been attempted)
         self.retired.append(key)
 
     def list_scalar_state_views(self, *, subject_uuid, namespace=None):

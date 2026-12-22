@@ -96,8 +96,9 @@ class ScalarRepairMixin:
         any namespace it would touch is under an erasure fence (`AssertionRebindFenced`). It runs
         BEFORE the retire loops so a refusal retires no View either: the retire calls
         (`list_scalar_state_views`/`list_scalar_history_views`/`retire_*`) key on the VIEW's own
-        `view_subject_uuid`, never on an assertion's subject_uuid, so ordering them after rebind is
-        harmless and makes a refusal a clean no-op. On refusal the exception propagates out of
+        `view_subject_uuid`, never on an assertion's subject_uuid, so they still find the absorbed
+        Views after the rebind. A failure AFTER the rebind leaves the op without a completed receipt
+        even if it had one: the rebind sets it back to pending in the same write. On refusal the exception propagates out of
         `handle_merge` and NO :ScalarReconcile receipt is written."""
         rebound = self._assertions.rebind_assertions(
             absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,

@@ -79,13 +79,14 @@ class ScalarReconcileMixin:
                     survivor_uuid=str(cur.get("survivor_uuid")),
                     merge_op_id=op_id, namespace=namespace)
             except AssertionRebindFenced:
-                # A namespace this op would touch is under an erasure fence: NOTHING moved, so do
-                # not traverse its downstream. One line, no traceback: a fence refusal is expected
-                # while an erase runs, and the op is retried on a later pass once the fence opens.
+                # A namespace this op would touch is closed or was not locked: NOTHING moved, so do
+                # not traverse its downstream. One line, no traceback: this is expected while an
+                # erase runs. A later pass retries the op: by its missing receipt, or, if it kept an
+                # old one, by the orphan scan, which skips superseded and binding-pending rows.
                 errored.append(op_id)
                 logger.warning(
-                    "reconciliation fenced on merge op_id=%s (ns=%s); erasure in progress, "
-                    "leaving for retry", op_id, namespace)
+                    "reconciliation fenced on merge op_id=%s (ns=%s); a namespace is closed or not "
+                    "locked, leaving for retry", op_id, namespace)
                 continue
             except Exception:  # noqa: BLE001 - isolate one op; do not traverse its (unmoved) downstream
                 errored.append(op_id)
