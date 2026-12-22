@@ -258,6 +258,23 @@ def test_listing_and_deletes_share_the_selection_text() -> None:
     assert purge_selection_cypher("", "$namespace_key") in purge_members_select_cypher()
 
 
+def test_falkor_namespace_delete_never_groups_by_a_node_list() -> None:
+    """FalkorDB hashes a list used as a grouping key once per row, so such a stage is quadratic."""
+    import re
+
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+    from menhir.infrastructure.memory_queries_namespace_erase import doomed_members_select_cypher
+    from tests.infrastructure.test_pattern_comprehension_lambda_guard import _RecordingFalkor
+
+    store = _RecordingFalkor()
+    MemoryQueryRepository(store).delete_namespace_with_scalar_cascade("g", "ns", operation_id="op")  # type: ignore[arg-type]
+    grouped = re.compile(
+        r"WITH (?:\w+, )*(?:repairs|direct|doomed|doomed_uuids|dependent_views|current_views), (?:\w+, )*collect\("
+    )
+    for query in (*store.queries, doomed_members_select_cypher(True)):
+        assert not grouped.search(" ".join(query.split()))
+
+
 # ---------------------------------------------------------------------------------------------
 # M5: both deletes, Neo4j-shaped (T2, T3, T4, T5)
 # ---------------------------------------------------------------------------------------------
