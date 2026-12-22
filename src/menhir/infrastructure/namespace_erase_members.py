@@ -5,7 +5,7 @@ turn purge. This module lets the erase list every node those two would remove
 (``list_namespace_members``) and lets a retry delete only when every such node is on that list
 (``check_rows`` plus the in-statement gate built by ``gate_cypher``).
 
-One table (``_IDENTITY_RULES``) says how a node is identified, and ONE builder
+One table (``_KEYED_LABELS``) says how a node is identified, and ONE builder
 (``identity_cypher``) renders it for both engines. Hashing happens in Python: the raw key is never
 stored, logged or put in an exception, because paths and keys can describe erased content.
 
@@ -80,7 +80,8 @@ def blank_text_cypher(expr: str) -> str:
     """Cypher test: ``expr`` as text is empty or only space, tab, LF or CR.
 
     FalkorDB's ``trim`` strips spaces only (checked online), so tab, LF and CR are turned into
-    spaces first; Neo4j's ``trim`` alone would also strip other Unicode whitespace.
+    spaces first. Neo4j's ``trim`` also strips other Unicode whitespace, so on Neo4j this test is
+    true for such text as well; the two engines agree only on space, tab, LF and CR.
     """
     return (
         f"trim(replace(replace(replace(toString({expr}), '\\t', ' '), '\\n', ' '), '\\r', ' ')) = ''"

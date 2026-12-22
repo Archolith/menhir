@@ -637,14 +637,22 @@ class _CountingFalkorPurgeStore(_FalkorPurgeStore):
         return super()._dispatch(query, params)
 
 
-@pytest.mark.parametrize(("scripted", "expected"), [(5, 5), (0, 0), (None, 0)])
-def test_falkor_checked_purge_returns_the_turns_it_deleted_not_the_ones_it_selected(
-    scripted: int | None, expected: int
-) -> None:
-    store = _CountingFalkorPurgeStore(scripted)  # selects ONE turn
+def test_falkor_checked_purge_returns_the_turns_it_deleted_not_the_ones_it_selected() -> None:
+    store = _CountingFalkorPurgeStore(5)  # selects ONE turn
     _list_op(store, "ns", attempt="A")
     members = build_members([_row("TurnEvidence|t1")], ["ns"], ["t1"])
-    assert _falkor_purge(store, _attempt(members)) == expected
+    assert _falkor_purge(store, _attempt(members)) == 5
+
+
+@pytest.mark.parametrize("scripted", [0, None])
+def test_falkor_checked_purge_fails_when_it_deleted_fewer_turns_than_it_selected(
+    scripted: int | None,
+) -> None:
+    store = _CountingFalkorPurgeStore(scripted)
+    _list_op(store, "ns", attempt="A")
+    members = build_members([_row("TurnEvidence|t1")], ["ns"], ["t1"])
+    with pytest.raises(ErasureMembersChangedError):
+        _falkor_purge(store, _attempt(members))
 
 
 def test_falkor_delete_by_identity_counts_ids_before_it_deletes() -> None:
