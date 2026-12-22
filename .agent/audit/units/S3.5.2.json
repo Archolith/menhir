@@ -51,7 +51,7 @@
     },
     {
       "id": "I4",
-      "text": "Check side: a missing receipt raises McpToolRefusal with code 'bootstrap_required' (recall_context_memories.py:97-110) before limit and recent_limit are validated (:111-116). The REST /bootstrap/context raises HTTPException 409 for the same case (api/routes_bootstrap.py:114-117). The REST receipt namespace is _resolve_namespace(request, None) (:106-113) while the content namespace is _resolve_namespace(request, body.namespace) (:92), so the two can differ when the body names a namespace."
+      "text": "Check side: a missing receipt raises McpToolRefusal with code 'bootstrap_required' (recall_context_memories.py:97-110) before limit and recent_limit are validated (:111-116). The REST /bootstrap/context raises HTTPException 409 for the same case (api/routes_bootstrap.py:111-117). The REST receipt and the content use the same namespace, _resolve_namespace(request, None) (:100); a body naming a different one gets 409 (:101-105)."
     },
     {
       "id": "I5",
@@ -59,11 +59,11 @@
     },
     {
       "id": "I6",
-      "text": "MCP recent lane: recent_limit == 0 skips the fetch (#836; recall_context_memories.py:155-158); otherwise it fetches recent_limit * 3 and skips flagged, uuid-less, already-relevant and structural rows until recent_limit is reached (:164-177). The REST recent lane filters flagged and structural rows (api/routes_bootstrap.py:136-140) but does not drop rows already in the relevant lane, and REST recent_limit is ge=1 (enforced in watched api/routes_support_context.py:18), so REST has no zero lane."
+      "text": "MCP recent lane: recent_limit == 0 skips the fetch (#836; recall_context_memories.py:157-160); otherwise it fetches recent_limit * 3 and skips flagged, uuid-less, already-relevant and structural rows until recent_limit is reached (:161-179). The REST recent lane filters flagged and structural rows (api/routes_bootstrap.py:139-143) but does not drop rows already in the relevant lane; REST recent_limit is ge=0 (enforced in watched api/routes_support_context.py:23), and zero skips the fetch in bootstrap_context (api/routes_bootstrap.py:132-138)."
     },
     {
       "id": "I7",
-      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt on the raw workspace plus that namespace (api/routes_bootstrap.py:44, :56-58). The stray POST /context (:152-174) is a wrapper over backend.build_context: an invalid preset becomes 422 and the namespace is _resolve_namespace(request, body.namespace). It belongs to the S3.5.1 operation but is filed here with its module."
+      "text": "GET /bootstrap/flagged resolves the namespace with _resolve_namespace(request, None) and records the receipt on the raw workspace plus that namespace (api/routes_bootstrap.py:54, :66-68). The stray POST /context (:155-181) is a wrapper over backend.build_context: an invalid preset or an InvalidTemporalCutoff becomes 422, the namespace is _resolve_namespace(request, body.namespace), warden_notice is forwarded when set and warden_status only when the request sets include_warden_status. It belongs to the S3.5.1 operation but is filed here with its module."
     }
   ],
   "audits": [

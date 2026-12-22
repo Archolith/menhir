@@ -20,6 +20,7 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     ScoredMemory,
     SourceMemory,
+    WardenExecutionStatus,
 )
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
@@ -228,6 +229,8 @@ class ContextResult:
     memory_ids: list[str]
     truncated: bool
     preset: str
+    warden_status: WardenExecutionStatus | None = None
+    warden_notice: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -681,4 +684,6 @@ class ContextBuilderService:
             memory_ids=memory_ids,
             truncated=budget.truncated,
             preset=preset.value,
+            warden_status=recall_result.warden_status if include_warden_status else None,
+            warden_notice=recall_result.warden_notice,
         )
