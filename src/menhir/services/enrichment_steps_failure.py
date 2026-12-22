@@ -24,6 +24,7 @@ from menhir.infrastructure.self_binding import (
     SelfBindMode,
 )
 from menhir.infrastructure import GraphitiClient
+from menhir.infrastructure.finish_in_thread import finish_in_thread
 from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
@@ -83,7 +84,8 @@ async def handle_enrichment_failure(
     exc = quota_exhausted_error(exc) or exc
     error_type = type(exc).__name__
     classification = classify_enrichment_failure(exc, error_type=error_type)
-    failed = await asyncio.to_thread(
+    # A shutdown cancel during the write must not lose the report of a failure that was recorded.
+    failed, cancelled = await finish_in_thread(
         ctx.graph_adapter.mark_episode_failed,
         ctx.episode_uuid,
         persisted_failure_text(exc),
@@ -103,7 +105,23 @@ async def handle_enrichment_failure(
             ctx.worker_id,
             exc,
         )
-        return
+    else:
+        _report_enrichment_failure(
+            ctx, exc, error_type=error_type, classification=classification, duration_ms=duration_ms
+        )
+    if cancelled is not None:
+        raise cancelled
+
+
+def _report_enrichment_failure(
+    ctx: EnrichmentContext,
+    exc: BaseException,
+    *,
+    error_type: str,
+    classification: str,
+    duration_ms: int,
+) -> None:
+    """Emit the lifecycle, MCP and failure events of a failure the graph has recorded."""
     failure_stage = (
         "graphiti_invalid_output"
         if is_graphiti_output_parse_error(exc, error_type=error_type)
