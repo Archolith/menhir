@@ -4,7 +4,8 @@
   changes and the rollout below for 0.4.
 - **Date:** 2026-12-21
 - **Deciders:** ctharvey
-- **Related:** extends [ADR 0018](0018-erasure-fences-every-writer.md); amends
+- **Related:** extends [ADR 0018](0018-erasure-fences-every-writer.md) and amends its release of
+  orphaned erases (decision 6); amends
   [ADR 0019](0019-shared-facts-re-derived-after-erase.md) (decision 6) and
   [ADR 0020](0020-erasure-keeps-no-copy.md) (what an erase leaves behind);
   [ADR 0006](0006-recoverable-sagas-for-cross-store-mutations.md),
@@ -99,33 +100,56 @@ The invariant does not cover:
    through the backend's `delete_namespace` today. They will use an internal mode that records no
    retry keys, so the same data can be loaded again. The mode is not an argument of
    `delete_namespace`, because backend dispatch forwards a caller's arguments: `delete_namespace`
-   always records, and only the reset operations reach the mode. A reset keeps the fence and epoch checks and does not remove
-   records left by an earlier erase. The user documentation will say that a reset is not a privacy
-   erase.
+   always records, and only the reset operations reach the mode. A reset keeps the fence and epoch
+   checks and does not remove records left by an earlier erase. The user documentation will say
+   that a reset is not a privacy erase.
 6. **Nothing but the erase itself or an operator opens the fence of an unfinished erase.** The
-   orphan sweep releases a row in a terminal state, or one absent past the grace period, and never
-   `PREPARED` or `NEEDS_REVIEW`.
+   orphan sweep releases an erase whose journal row is in a terminal state, or that has no journal
+   row past the grace period. It never releases `PREPARED` or `NEEDS_REVIEW`.
    - The erase still releases its own fence after its graph step, before it purges the sidecar. This
      does not change. The fence protects graph text; the sidecar has its own denylist (ADR 0020). So
      an erase quarantined for sidecar residue does not hold the fence.
-   - **A failed graph step keeps the fence closed.** Today the code opens the fence when the graph step
-     fails and leaves the row `PREPARED`. A writer that starts afterwards can read a derived fact the
-     erase had not yet flagged and copy its text under the new epoch. The owner decided on 2026-12-21
-     that the fence stays closed instead, and Menhir retries the erase automatically. If the retries
-     keep failing, writes there stay refused with a retryable error until an operator finishes the
-     erase with a command.
-   - **A retry must not overlap an earlier attempt.** Elapsed time or an expired lease does not prove
-     that an attempt has ended, and a statement already sent to the database can outlive the process
-     that sent it. So each graph delete must check, in its own transaction, that its attempt still
-     holds the fence. A late statement from an earlier attempt then changes nothing.
-   - **A finished graph step is recorded.** The journal row stores that the graph step finished, and
-     what it could not cover, before the fence opens. A later replay of a namespace erase then purges
-     only the sidecar. Without that record, a replay would delete the whole namespace again,
-     including memories stored after the erase. A replay without the record first lists the current
-     members, so that their sidecar text is purged too.
-   - An operator can already move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`), but
-     that does not complete the purge. Step 1 adds a command that finishes the erase first, and the
-     fix for #896, where the error text stored for one quarantine counted as residue of the next.
+   - **A failed graph step keeps the fence closed.** Today the code opens the fence when the graph
+     step fails and leaves the row `PREPARED`. A writer that starts afterwards can read a derived
+     fact the erase had not yet flagged and copy its text under the new epoch. The owner decided on
+     2026-12-21 that the fence stays closed instead, and Menhir retries the erase automatically. If
+     the retries keep failing, writes there stay refused with a retryable error until an operator
+     finishes the erase with a command.
+   - **The retry is bounded and visible.** A scheduled job in the server retries with a growing
+     delay. After a fixed number of failures it moves the row to `NEEDS_REVIEW`, which keeps the
+     fence closed, and logs a warning that names the operation. The operator commands list it.
+   - **A retry must not delete newer memories.** A namespace erase without a graph-step record is
+     retried automatically only if the fence still lists it with an attempt id. Older versions store
+     no attempt id, and a release removes the entry, so this shows that the fence stayed closed
+     since the seal. Otherwise new memories may exist, and only the operator command may finish it.
+     This applies to replay at startup too.
+   - **Only the current attempt may act.** Elapsed time or an expired lease does not prove that an
+     attempt has ended, and a statement already sent to the database can outlive the process that
+     sent it. So each attempt has its own id and stores it on the fence before it deletes, even when
+     a replay skips the seal. Every graph delete of the erase, and the fence release, locks the
+     fence and checks that id in its own transaction; a check without the lock could pass just
+     before a retry takes over. The completion record is written only if the attempt still owns the
+     journal row. An attempt that lost its place changes nothing: it cannot delete, record
+     completion or open the fence of the attempt that replaced it.
+   - **A finished graph step is recorded.** Before the fence opens, the journal row stores that the
+     graph step finished, what it could not cover, and the purge boundary below. If that write
+     fails, the fence stays closed. A later replay of a namespace erase then never deletes from the
+     graph again. Without that record, a replay would delete the whole namespace again, including
+     memories stored after the erase. A replay without the record first lists the current members,
+     so that their sidecar text is purged too.
+   - **The sidecar purge has a durable boundary.** Several sidecar tables are purged by namespace
+     name: lab runs, the recall query log, MCP events, merge snapshots and retained observations. A
+     replay that skips the graph step purges by that name only what the boundary covers: the highest
+     row id in each table, and for retained observations the epoch of the seal. The check for
+     leftover text uses the same boundary, so newer rows cannot keep an erase from finishing. No
+     clock is used. The boundary is stored with the graph-step record and moves forward only in the
+     transaction of the first purge. Purges by memory id have no boundary. A process that read
+     erased text before the erase and logs it by namespace name only after the boundary leaves a row
+     that a later replay does not reach.
+   - An operator can already move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`),
+     but that does not complete the purge. Step 1 adds a command that finishes the erase first, and
+     the fix for #896, where the error text stored for one quarantine counted as residue of the
+     next.
 7. **The lint closes the list.** ADR 0018 says the `UNFENCED` list only shrinks. It now ends:
    `UNFENCED` is not allowed for a product writer. Operator scripts may keep it only with an
    owner-accepted reason. An `EXEMPT` entry must say why its text cannot come from an erased source
@@ -196,9 +220,11 @@ would break the version chain and its links to evidence that remains.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
   a retry or an operator finishes it. That happens after a failed graph step, after a crash between
   seal and release, or when the release itself failed. A lasting graph fault therefore blocks writes
-  in that namespace until an operator acts.
-- An erase quarantined by an older version has no record of its graph step. Finishing it can delete
-  memories stored since, so the operator command shows how many and refuses without an explicit flag.
+  in that namespace until an operator acts. Until step 3 ships, the `UNFENCED` writers are not
+  blocked.
+- An unfinished namespace erase without a graph-step record, such as one from an older version, can
+  only be finished by deleting everything now in the namespace. The operator command shows how many
+  newer memories that includes and refuses without an explicit flag.
 - Erased-key records grow with the number of erased items. They stay in the graph permanently, beside
   the ids in `erasure_subjects`. This amends ADR 0020, which called those ids the only trace.
 - When a client sends neither a prompt id nor a key, `turn_key` is derived from the text. Repeating
@@ -214,8 +240,9 @@ would break the version chain and its links to evidence that remains.
 Each step is its own pull request and leaves the system working:
 
 1. Fence release and quarantine (#893, #896), with the operator command and the graph-step record.
-   A second pull request keeps the fence closed after a failed graph step and adds the automatic
-   retry.
+   A second pull request keeps the fence closed after a failed graph step and adds the attempt ids
+   and the automatic retry. Both ship in the same release: with only the first, a failed namespace
+   erase still opens the fence, and its replay can delete memories stored since.
 2. The admission, erased-key records and both retry paths (#1345).
 3. The other product writers, then the lint rule (#927).
 4. View text and the remaining reads (#901, #884).
@@ -223,14 +250,19 @@ Each step is its own pull request and leaves the system working:
 
 **Older processes.** A release with any of steps 1 to 3 must not share a graph with an older Menhir
 process, including a CLI or script run from an older checkout. An older sweep releases quarantined
-erases, an older replay ignores the graph-step record, an older writer does not check erased keys, and an older erase records none. Nothing enforces
-or detects this. The release notes must tell operators to stop every older process first.
-They must also say to finish `PREPARED` erases before the upgrade: a replay cannot record the keys of
-nodes that an older version already deleted.
+erases, an older replay ignores the graph-step record, an older writer does not check erased keys,
+and an older erase records none. Nothing enforces or detects this. The release notes must tell
+operators to stop every older process first. They must also say that an erase left `PREPARED` by an
+older version cannot be fully protected: a replay cannot record the keys of nodes that are already
+deleted, and finishing a namespace erase in either version deletes memories stored since. Only the
+new operator command shows how many first.
 
-**Rollback.** Going back to an older release is safe for the data: it ignores `ErasedRetryKey`
-nodes. The protection is off while the older release runs, and items it erases have no key records
-after the upgrade is repeated.
+**Rollback.** Finish every `PREPARED` and `NEEDS_REVIEW` erase before going back to an older release,
+and stop every newer process first. An older release ignores the graph-step record, so its replay can
+delete a namespace again, including newer memories, and its sweep opens the fence of a quarantined
+erase. Nothing enforces this, so the release notes must say it. With no unfinished erase, going back
+is safe for existing data: the older release ignores `ErasedRetryKey` nodes. The protection is off
+while it runs, and items it erases have no key records after the upgrade is repeated.
 
 ## Verification required
 
@@ -247,10 +279,21 @@ Each graph case runs on Neo4j and FalkorDB:
   deleting. Each replay finishes with every key recorded once.
 - The graph delete fails after the keys are recorded and another writer tries to copy a derived fact:
   refused. The automatic retry then finishes the erase, and no erased text remains.
-- Retries keep failing: writes stay refused, and the operator command finishes the erase.
-- A delete statement from an earlier attempt runs after a retry has finished: it changes nothing.
+- Retries keep failing: the row moves to `NEEDS_REVIEW`, writes stay refused, and the operator
+  command finishes the erase.
+- A namespace erase has no graph-step record, and the fence does not list it or lists it without an
+  attempt id: neither the scheduled retry nor startup replay deletes anything, and the operator
+  command refuses without the flag.
+- Writing the graph-step record fails: the fence stays closed. A crash between the record and the
+  release: the replay deletes nothing from the graph and opens the fence.
+- An attempt loses its place to a retry, and then its delete, its fence release and its completion
+  record each run late, both while the retry runs and after it finished: none has any effect, and
+  the fence of the retry stays closed until the retry opens it.
 - A namespace erase finishes its graph step and is quarantined, a new memory is stored, and the erase
-  is then finished: the new memory and its sidecar text remain.
+  is then finished: the new memory and its sidecar text remain, and so do newer rows in every table
+  that is purged by namespace name. Older rows are blanked. The same holds when the first attempt
+  crashed after its graph step and before its first purge.
+- Every sidecar column that is purged by namespace name has a boundary rule; a test fails without one.
 - Erased-key records survive a namespace erase and a reset of their namespace.
 - The orphan sweep keeps the fence for `PREPARED` and `NEEDS_REVIEW`, including after a failed
   release, and releases it for `COMMITTED`, `REVERSED` and `FAILED`. The operator command finishes a
