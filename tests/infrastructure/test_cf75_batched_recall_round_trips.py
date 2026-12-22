@@ -70,11 +70,11 @@ class _CountingAdapter:
         self.singular_edge_calls.append(edge_uuid)
         return True
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         self.batched_edge_calls.append(list(edge_uuids))
         return len(edge_uuids)
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         self.touched = list(node_uuids)
         return len(node_uuids)
 

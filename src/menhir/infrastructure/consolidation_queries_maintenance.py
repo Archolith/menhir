@@ -5,8 +5,14 @@ Part of ConsolidationRepository; composed by menhir.infrastructure.consolidation
 
 from __future__ import annotations
 
+from menhir.domain.namespace import (
+    adjacency_write_scope_cypher,
+    same_memory_scope_params,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.base.graph_writes import write_edge_facts
+from menhir.infrastructure.cypher_dialect import dialect_for
 
 
 class MaintenanceMixin:
@@ -71,8 +77,11 @@ class MaintenanceMixin:
         )
         return bool(rows and int(rows[0].get("edges_updated", 0)) > 0)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         """Ratchet many edges in ONE round trip. Returns the number of edges updated.
+
+        With a ``namespace``, only edges that scope could have read are updated
+        (``adjacency_write_scope_cypher``); ``None`` updates every listed edge.
 
         CF-75's recall path called `increment_edge_weight` once per traversed edge, serially, and
         each of those calls is an all-relationship scan. The cost was therefore N scans of the
@@ -82,10 +91,18 @@ class MaintenanceMixin:
         """
         if not edge_uuids:
             return 0
+        match = f"MATCH ()-[r:{adjacency_edge_pattern()}]->()"
+        scope = ""
+        params: dict[str, object] = {"edge_uuids": list(dict.fromkeys(edge_uuids))}
+        if namespace is not None:
+            match = f"MATCH (a)-[r:{adjacency_edge_pattern()}]->(b)"
+            scope = f"AND {adjacency_write_scope_cypher(dialect=dialect_for(self.neo4j))}"
+            params.update(tenant_scope_params(namespace))
+            params.update(same_memory_scope_params())
         rows = self.neo4j.execute(
             f"""
-            MATCH ()-[r:{adjacency_edge_pattern()}]->()
-            WHERE r.uuid IN $edge_uuids
+            {match}
+            WHERE r.uuid IN $edge_uuids {scope}
             SET r.weight = CASE
                     WHEN coalesce(toFloat(r.weight), 1.0) + 0.1 < 5.0
                     THEN coalesce(toFloat(r.weight), 1.0) + 0.1
@@ -94,7 +111,7 @@ class MaintenanceMixin:
                 r.last_traversed = datetime()
             RETURN count(r) AS edges_updated
             """,
-            params={"edge_uuids": list(dict.fromkeys(edge_uuids))},
+            params=params,
         )
         return int(rows[0].get("edges_updated", 0)) if rows else 0
 

@@ -400,7 +400,7 @@ class _StubAdapter:
         return {"entries": page, "total": len(entries),
                 "next_offset": end if end < len(entries) else None}
 
-    def touch_retrieved_nodes(self, node_uuids):
+    def touch_retrieved_nodes(self, node_uuids, *, namespace=None):
         self.touched.extend(node_uuids)
         return len(node_uuids)
 

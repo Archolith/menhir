@@ -6,9 +6,15 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 from __future__ import annotations
 
 from typing import Any
+from menhir.domain.namespace import (
+    adjacency_write_scope_cypher,
+    same_memory_scope_params,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.publish_fence import execute_copy_fenced
@@ -34,11 +40,21 @@ def increment_edge_weight_falkor(repo: Any, edge_uuid: str) -> bool:
     return bool(rows and int(rows[0].get("edges_updated", 0)) > 0)
 
 
-def increment_edge_weights_falkor(repo: Any, edge_uuids: list[str]) -> int:
+def increment_edge_weights_falkor(
+    repo: Any, edge_uuids: list[str], *, namespace: str | None = None
+) -> int:
+    match = f"MATCH ()-[r:{adjacency_edge_pattern()}]->()"
+    scope = ""
+    params: dict[str, Any] = {"edge_uuids": list(dict.fromkeys(edge_uuids)), "now": falkor_now()}
+    if namespace is not None:
+        match = f"MATCH (a)-[r:{adjacency_edge_pattern()}]->(b)"
+        scope = f"AND {adjacency_write_scope_cypher(dialect=FALKOR)}"
+        params.update(tenant_scope_params(namespace))
+        params.update(same_memory_scope_params())
     rows = repo.execute(
         f"""
-        MATCH ()-[r:{adjacency_edge_pattern()}]->()
-        WHERE r.uuid IN $edge_uuids
+        {match}
+        WHERE r.uuid IN $edge_uuids {scope}
         SET r.weight = CASE
                 WHEN coalesce(toFloat(r.weight), 1.0) + 0.1 < 5.0
                 THEN coalesce(toFloat(r.weight), 1.0) + 0.1
@@ -47,7 +63,7 @@ def increment_edge_weights_falkor(repo: Any, edge_uuids: list[str]) -> int:
             r.last_traversed = $now
         RETURN count(r) AS edges_updated
         """,
-        params={"edge_uuids": list(dict.fromkeys(edge_uuids)), "now": falkor_now()},
+        params=params,
     )
     return int(rows[0].get("edges_updated", 0)) if rows else 0
 

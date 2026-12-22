@@ -44,7 +44,7 @@
     },
     {
       "id": "I4",
-      "text": "_post_recall_updates ignores EPISODIC_PENDING results. It calls touch_retrieved_nodes with the remaining uuids and returns its count. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. The ratchet itself, in the watched consolidation_queries_maintenance, adds 0.1 per call to a directed edge weight capped at 5.0."
+      "text": "_post_recall_updates ignores EPISODIC_PENDING results. It calls touch_retrieved_nodes with the remaining uuids and returns its count. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. The ratchet itself, in the watched consolidation_queries_maintenance, adds 0.1 per call to a directed edge weight capped at 5.0. Both writes are scoped by the recall's namespace: with a namespace, only nodes in it, and edges with both endpoints in it that are either in it or unstamped legacy edges joining one silo, are changed; with None every listed row is updated."
     },
     {
       "id": "I5",

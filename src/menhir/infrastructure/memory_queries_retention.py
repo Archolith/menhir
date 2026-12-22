@@ -11,6 +11,7 @@ from menhir.domain.bootstrap_scope import (
     normalize_bootstrap_scope,
     normalize_pin_priority,
 )
+from menhir.domain.namespace import tenant_scope_params, verified_memory_scope_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher, same_tenant_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -22,18 +23,22 @@ from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 class MemoryRetentionMixin(MemoryQueryBase):
     """Touch, flag, promote, retire, and restore mutations for memory nodes."""
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
-        """Update last_accessed for retrieved nodes, return count touched."""
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
+        """Update last_accessed for retrieved nodes, return count touched.
+
+        With a ``namespace``, a uuid naming a node outside it is left unchanged.
+        """
         if not node_uuids:
             return 0
         dialect = self._dialect
         now_expression = dialect.now("retrieved_at")
-        params = {"uuids": node_uuids}
+        params = {"uuids": node_uuids, **tenant_scope_params(namespace)}
         params.update(dialect.now_params("retrieved_at"))
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids
+              AND {verified_memory_scope_cypher("n")}
             SET n.last_accessed = {now_expression}
             RETURN count(n) AS touched
             """,

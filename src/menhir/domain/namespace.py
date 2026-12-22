@@ -386,6 +386,21 @@ def same_memory_scope_cypher(
     )
 
 
+def adjacency_write_scope_cypher(*, dialect: CypherDialect) -> str:
+    """Which matched ``(a)-[r]->(b)`` a scoped recall may reinforce.
+
+    The same rule ``fetch_adjacency_pairs`` reads with: both endpoints in scope, and the
+    relationship in scope or a legacy unstamped one whose endpoints share a silo. Bind
+    :func:`tenant_scope_params` and :func:`same_memory_scope_params`.
+    """
+    return (
+        f"{verified_memory_scope_cypher('a')} AND {verified_memory_scope_cypher('b')} "
+        f"AND ({verified_memory_scope_cypher('r')} "
+        "OR (r.namespace IS NULL AND r.group_id IS NULL "
+        f"AND {same_memory_scope_cypher('a', 'b', dialect=dialect)}))"
+    )
+
+
 def silo_key_cypher(variable: str = "n") -> str:
     """Cypher for node *variable*'s silo key: the ``EvidenceNamespaceFence.namespace_key`` an
     erasure of that node locks (``namespace``, else ``group_id``, trimmed; blank is the default).

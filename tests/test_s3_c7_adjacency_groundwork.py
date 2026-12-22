@@ -79,13 +79,13 @@ async def test_finite_weights_remain_normalized_when_ordinary_sum_overflows():
 async def test_recall_update_steps_are_independent_and_pending_is_not_written(failing, caplog):
     calls = []
 
-    def touch(ids):
+    def touch(ids, *, namespace=None):
         calls.append(("touch", ids))
         if failing == "touch":
             raise RuntimeError(MARKER)
         return len(ids)
 
-    def edge(ids):
+    def edge(ids, *, namespace=None):
         calls.append(("edge", ids))
         if failing == "edge":
             raise RuntimeError(MARKER)
@@ -120,7 +120,7 @@ async def test_no_updates_are_dispatched_for_pending_only_results():
 
 @pytest.mark.asyncio
 async def test_cancelled_update_does_not_run_later_steps():
-    def cancelled(_):
+    def cancelled(_, *, namespace=None):
         raise asyncio.CancelledError
 
     service = _support(touch_retrieved_nodes=cancelled)
@@ -155,7 +155,7 @@ async def test_public_recall_reports_successful_touches_if_edge_reinforcement_fa
     stub_memory_graph_adapter.adjacency_pairs = [_row("entity-1", "entity-2", 1.0, "edge")]
     edge_calls = []
 
-    def fail_edge_write(edge_uuids):
+    def fail_edge_write(edge_uuids, *, namespace=None):
         edge_calls.append(edge_uuids)
         raise RuntimeError("synthetic edge writer failure")
 
@@ -191,7 +191,7 @@ class _DriverError(Exception):
 ])
 @pytest.mark.asyncio
 async def test_write_failure_log_keeps_stack_and_status_code_but_not_messages(code, logged, caplog):
-    def touch(_):
+    def touch(_, *, namespace=None):
         try:
             raise OSError(MARKER)
         except OSError as cause:

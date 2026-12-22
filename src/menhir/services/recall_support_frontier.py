@@ -293,6 +293,8 @@ class RecallFrontierMixin:
                 "Frontier apply failed query=%s -> degrading to ScoringService order: %s",
                 query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
+            if explain is not None:
+                explain.clear()  # never explain a ranking that was discarded
             if warden_status is not None:
                 warden_status.state = "failed"
                 warden_status.evaluated = warden_status.flagged = warden_status.refused = 0

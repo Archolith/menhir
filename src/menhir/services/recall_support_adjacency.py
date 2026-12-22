@@ -118,10 +118,10 @@ def _traversed_edges(
 
 
 async def _try_reinforcement_step(
-    operation: str, callback: Callable[[list[str]], int], uuids: list[str],
+    operation: str, callback: Callable[..., int], uuids: list[str], namespace: str | None,
 ) -> int:
     try:
-        return await asyncio.to_thread(callback, uuids)
+        return await asyncio.to_thread(callback, uuids, namespace=namespace)
     except Exception as exc:
         # Stack frames and exception class names only: messages can echo graph data.
         logger.warning(
@@ -204,21 +204,25 @@ class RecallAdjacencyMixin:
         top_results: list[ScoredMemory],
         metadata_by_uuid: dict[str, Any],
         edge_index: dict[tuple[str, str], list[str]],
+        *,
+        namespace: str | None = None,
     ) -> int:
         """Touch accessed nodes, increment traversed edge weights, schedule rehydration.
 
+        Both writes are limited to the recall's ``namespace`` when it has one.
         Returns the count of nodes whose last_accessed was updated.
         """
         result_uuids = [r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"]
         if not result_uuids:
             return 0
         nodes_touched = await _try_reinforcement_step(
-            "node touch", self.graph_adapter.touch_retrieved_nodes, result_uuids,
+            "node touch", self.graph_adapter.touch_retrieved_nodes, result_uuids, namespace,
         )
         traversed_edge_uuids = _traversed_edges(set(result_uuids), edge_index)
         if traversed_edge_uuids:
             await _try_reinforcement_step(
                 "edge reinforcement", self.graph_adapter.increment_edge_weights, traversed_edge_uuids,
+                namespace,
             )
 
         if self.lifecycle_service is not None:

@@ -88,10 +88,10 @@ class FalkorConsolidationRepository:
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return increment_edge_weight_falkor(self._repo, edge_uuid)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         if not edge_uuids:
             return 0
-        return increment_edge_weights_falkor(self._repo, edge_uuids)
+        return increment_edge_weights_falkor(self._repo, edge_uuids, namespace=namespace)
 
     def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
         return write_edge_facts(self._repo.execute, updates)

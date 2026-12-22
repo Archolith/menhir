@@ -641,7 +641,7 @@ class StubMemoryGraphAdapter:
         self.weighted_edges.append(edge_uuid)
         return True
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         # CF-75 batched the recall path onto this. Recorded into the same `weighted_edges` list
         # the singular form uses, so the existing assertions keep testing what they always did:
         # which edges got reinforced, not how many round trips it took.
@@ -1893,7 +1893,7 @@ class StubMemoryGraphAdapter:
         )
         return self.adjacency_pairs
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         self.touch_count += len(node_uuids)
         return len(node_uuids)
 
