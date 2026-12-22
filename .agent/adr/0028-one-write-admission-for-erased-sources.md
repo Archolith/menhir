@@ -146,10 +146,12 @@ The invariant does not cover:
      transaction of the first purge. Purges by memory id have no boundary. A process that read
      erased text before the erase and logs it by namespace name only after the boundary leaves a row
      that a later replay does not reach.
-   - An operator can already move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`),
-     but that does not complete the purge. Step 1 adds a command that finishes the erase first, and
-     the fix for #896, where the error text stored for one quarantine counted as residue of the
-     next.
+   - **An operator cannot close an erase whose graph step is not recorded.** Today `clear-review`
+     can move a quarantined erase to `COMMITTED` by hand (`cli/saga_ops.py`). That does not complete
+     the purge, and the sweep then opens the fence, possibly over text that was never deleted.
+     Step 1 refuses this without a graph-step record and adds a command that finishes the erase
+     first. It also fixes #896, where the error text stored for one quarantine counted as residue
+     of the next.
 7. **The lint closes the list.** ADR 0018 says the `UNFENCED` list only shrinks. It now ends:
    `UNFENCED` is not allowed for a product writer. Operator scripts may keep it only with an
    owner-accepted reason. An `EXEMPT` entry must say why its text cannot come from an erased source
@@ -284,6 +286,8 @@ Each graph case runs on Neo4j and FalkorDB:
 - A namespace erase has no graph-step record, and the fence does not list it or lists it without an
   attempt id: neither the scheduled retry nor startup replay deletes anything, and the operator
   command refuses without the flag.
+- An operator tries to close a quarantined erase that has no graph-step record: refused, and the
+  fence stays closed.
 - Writing the graph-step record fails: the fence stays closed. A crash between the record and the
   release: the replay deletes nothing from the graph and opens the fence.
 - An attempt loses its place to a retry, and then its delete, its fence release and its completion
