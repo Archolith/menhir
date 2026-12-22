@@ -653,10 +653,15 @@ def release_orphaned_erasing_ops(
 ) -> list[str]:
     """Release ``erasing_ops`` entries whose journal row is terminal, or absent past the grace.
 
-    A PREPARED row is left alone: its replay releases it. An absent row is released only when the
-    op's markers were sealed more than ``absent_grace_s`` ago; with no markers (a namespace seal)
-    it is held and logged. Returns the op ids released.
+    A journal row releases its fence hold only when its state is in ``_LOCK_RELEASE_STATES``
+    (COMMITTED, REVERSED, FAILED). A PREPARED row is left alone: its replay releases it. Any other
+    state (NEEDS_REVIEW, an unknown value, an empty string) is quarantined: the fence is kept and
+    one warning names the op, the state and ``menhir saga complete-erasure``. An absent row is
+    released only when the op's markers were sealed more than ``absent_grace_s`` ago; with no
+    markers (a namespace seal) it is held and logged. Returns the op ids released.
     """
+    from menhir.infrastructure.graph_operations_model import _LOCK_RELEASE_STATES
+
     warn_if_on_event_loop("release_orphaned_erasing_ops")
     rows = neo4j.execute(
         "MATCH (f:EvidenceNamespaceFence) UNWIND coalesce(f.erasing_ops, []) AS op "
@@ -665,8 +670,18 @@ def release_orphaned_erasing_ops(
     released: list[str] = []
     for op_id in sorted({str(r["op"]) for r in rows if r.get("op")}):
         row = journal.get(op_id)
-        if row is not None and str(row.get("state") or "") == "PREPARED":
-            continue
+        if row is not None:
+            state = str(row.get("state") or "")
+            if state == "PREPARED":
+                continue
+            if state not in _LOCK_RELEASE_STATES:
+                logger.warning(
+                    "erasing op %s is quarantined in journal state %r; keeping its fence hold "
+                    "(menhir saga complete-erasure)",
+                    op_id,
+                    state,
+                )
+                continue
         if row is None and _hold_absent_op(neo4j, journal, op_id, absent_grace_s):
             continue
         if not release_memory(neo4j, op_id):

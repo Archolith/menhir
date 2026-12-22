@@ -1,8 +1,9 @@
 """Operator logic for stranded saga rows (#427 fix B). Plain dicts out, no Typer.
 
 Every function takes the journal, the kind->handler mapping and the reconciliation gate as
-parameters so tests can inject fakes. Writes happen only in ``attest``, ``resolve(apply=True)`` and
-``clear_review``; ``list_operations``, ``show_operation`` and a dry-run ``resolve`` write nothing.
+parameters so tests can inject fakes. Writes happen only in ``attest``, ``resolve(apply=True)``,
+``clear_review`` and ``complete_erasure(apply=True)``; ``list_operations``, ``show_operation`` and a
+dry-run ``resolve`` or ``complete_erasure`` write nothing.
 """
 
 from __future__ import annotations
@@ -10,18 +11,24 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
 from menhir.services.saga_reconcile_outcomes import (
+    REPLAYED,
+    SKIPPED,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
     WOULD_RESTORE,
 )
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.services.erasure_coordinator import ErasureCoordinator
 
 ERASURE_KIND = "EXPLICIT_ERASURE"
 _DELETE_KINDS = frozenset({"ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE"})
@@ -131,6 +138,15 @@ def resolve(
     if row is None:
         return _refuse(f"no such operation {op_id!r}")
     if row.get("state") != "PREPARED":
+        if (
+            row.get("state") == "NEEDS_REVIEW"
+            and row.get("operation_kind") == ERASURE_KIND
+        ):
+            return _refuse(
+                "a quarantined erasure must be completed, not resolved: use "
+                "`menhir saga complete-erasure`",
+                kind=ERASURE_KIND,
+            )
         return _refuse(f"row is {row.get('state')}, not PREPARED; use clear-review for NEEDS_REVIEW")
     token = row.get("owner_token")
     if not isinstance(token, str) or not token.strip():
@@ -223,3 +239,112 @@ def clear_review(journal: Any, op_id: str, *, to_state: str, by: str) -> dict[st
     except (GraphOperationError, StaleTransitionError) as exc:
         return _refuse(str(exc), op_id=op_id, to_state=to_state)
     return {"ok": True, "op_id": op_id, "to_state": to_state, "operator": by}
+
+
+def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Refusal for a row that is not a NEEDS_REVIEW erasure, or None."""
+    kind = str(row.get("operation_kind"))
+    state = row.get("state")
+    if kind != ERASURE_KIND:
+        reason = f"row is kind {kind!r}, not {ERASURE_KIND}; complete-erasure is erasure-only"
+    elif state == "PREPARED":
+        reason = (
+            "row is PREPARED, not quarantined: it is finished by live replay "
+            "(MENHIR_SAGA_RECONCILE_STARTUP_MODE=live), not complete-erasure"
+        )
+    elif state != "NEEDS_REVIEW":
+        reason = f"row is {state}, not NEEDS_REVIEW; only a quarantined erasure can be completed"
+    else:
+        return None
+    return _refuse(reason, kind=kind)
+
+
+def complete_erasure(
+    journal: GraphOperationsJournal,
+    handlers: Mapping[str, Any],
+    op_id: str,
+    *,
+    by: str,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Finish a quarantined EXPLICIT_ERASURE by running the live-replay recovery for its row.
+
+    Does not take the reconciliation gate, which would pause every other saga writer for the whole
+    erase; it owns this one row through ``reopen_quarantined_erasure``, as a normal erase does.
+    Failures report the exception type only: the text can quote erased content.
+    """
+    if not (by or "").strip():
+        return _refuse("--by is required")
+    row = journal.get(op_id)
+    if row is None:
+        return _refuse(f"no such operation {op_id!r}")
+    refusal = _refuse_unquarantined(row)
+    if refusal is not None:
+        return refusal
+    context = {"op_id": op_id, "kind": ERASURE_KIND}
+    handler = handlers.get(ERASURE_KIND)
+    if not hasattr(handler, "replay_prepared_row"):
+        return _refuse(f"no handler with replay_prepared_row for kind {ERASURE_KIND!r}", **context)
+
+    # Every recorded subject, purged or not: replay commits a row with no unpurged subjects, which is
+    # right when they were all purged and wrong when none was ever recorded.
+    try:
+        recorded = handler.subjects.fetch_subjects(op_id)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"subject inventory unreadable: {type(exc).__name__}", **context)
+    if not recorded:
+        return _refuse(
+            "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
+            "complete from",
+            **context,
+        )
+    if apply:
+        return _apply_complete_erasure(journal, handler, op_id, by=by)
+    try:
+        outcome, diag = handler.classify_prepared_row(row)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"classification failed: {type(exc).__name__}", **context)
+    return {
+        "ok": True,
+        **context,
+        "outcome": outcome,
+        "diag": diag,
+        "applied": False,
+        "subjects_total": len(recorded),
+    }
+
+
+def _apply_complete_erasure(
+    journal: GraphOperationsJournal, handler: ErasureCoordinator, op_id: str, *, by: str
+) -> dict[str, Any]:
+    """Claim the quarantined row, replay it, and quarantine it again if the replay raises."""
+    token = oo.new_claim_token()
+    context = {"op_id": op_id, "kind": ERASURE_KIND}
+    if not journal.reopen_quarantined_erasure(op_id, owner_token=token, operator=by):
+        return _refuse(
+            "re-open refused (row no longer NEEDS_REVIEW, or a participant lock is held by another "
+            "op)",
+            **context,
+        )
+    context["claim_token"] = token
+    try:
+        outcome, diag = handler.replay_prepared_row(journal.get(op_id) or {}, owner_token=token)
+    except Exception as exc:  # noqa: BLE001 -- the claim must not strand the row
+        message = f"completion failed: {type(exc).__name__}"
+        try:
+            journal.mark_needs_review(
+                op_id, owner_token=token, observed_error=f"operator {by}: {message}"
+            )
+        except Exception:  # noqa: BLE001
+            message += (
+                "; the row could not be moved back to NEEDS_REVIEW. Check `menhir saga show`: if it "
+                "is PREPARED, attest this claim token once this command has exited, then restart "
+                "the server with MENHIR_SAGA_RECONCILE_STARTUP_MODE=live"
+            )
+            return _refuse(message, quarantined=False, **context)
+        return _refuse(message, quarantined=True, **context)
+    report = {**context, "outcome": outcome, "diag": diag, "applied": True}
+    if outcome in (REPLAYED, SKIPPED):
+        return {"ok": True, **report}
+    # DRIFTED: the coordinator quarantined the row again. STALE: another owner finished it.
+    return _refuse(f"completion outcome {outcome}: {diag.get('observed_error') or diag}", **report)

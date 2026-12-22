@@ -86,6 +86,7 @@ menhir saga attest OP_ID --owner-token TOKEN --by NAME
 menhir saga resolve OP_ID --by NAME            # dry run: prints the planned close
 menhir saga resolve OP_ID --by NAME --apply    # COMMITTED / FAILED / NEEDS_REVIEW from the graph
 menhir saga clear-review OP_ID --to FAILED|COMMITTED|REVERSED --by NAME
+menhir saga complete-erasure OP_ID --by NAME [--apply]   # finish a quarantined erasure
 ```
 
 `attest` states that the writer process named by `TOKEN` has stopped, so it is true only once that
@@ -93,9 +94,35 @@ process is gone: a container restarted after the row's `created_at`, or the host
 row was written by the server that is still running, restart the server first, then attest the old
 token, then `resolve`. On a single-PID-namespace host, `MENHIR_HOST_PID_NAMESPACE_VERIFIABLE` lets
 a dead PID prove this without an attestation. `resolve` takes the reconciliation gate (briefly
-pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure:
-complete a partial erasure with live replay instead. Rows with no owner token need direct repair.
+pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure: a
+quarantined erasure is finished with `complete-erasure` (below), and a `PREPARED` erasure is
+finished by live replay. Rows with no owner token need direct repair.
 
+### Finish a quarantined erasure
+
+A quarantined erasure stays `NEEDS_REVIEW` until an operator finishes it, and keeps its write
+fence if it had not released it yet:
+
+```bash
+menhir saga list --state NEEDS_REVIEW
+menhir saga show OP_ID
+menhir saga complete-erasure OP_ID --by NAME            # dry run: prints the planned outcome
+menhir saga complete-erasure OP_ID --by NAME --apply    # purge the recorded subjects and close the row
+```
+
+Fix the cause named by `show` first. If the fence is still held, writes that derive from stored
+memories in that namespace are blocked until the erase finishes. If the command reports residue in
+a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first. `clear-review --to
+COMMITTED` does **not** finish the purge and opens the fence, so use it only after a completed
+erase, or when the operator accepts the leftover text. The command refuses when the op has no
+recorded subjects (inventory missing) and refuses `PREPARED` rows, which live replay finishes. The
+operator name is recorded in the claim. Errors are reported by exception type name only.
+
+With embedded FalkorDB, stop the server first: embedded FalkorDBLite takes an exclusive file lock
+(`src/menhir/infrastructure/falkor.py:431-449`, `FalkorStoreBusy`) at its first graph call. `saga`
+commands use `_wiring()` (`src/menhir/cli/saga_ops.py:19-33`), which does not eagerly acquire it,
+so with a running server the apply fails at its first graph call with a store-busy error type, the
+row is moved back to `NEEDS_REVIEW`, and you can re-run it after stopping the server.
 
 ## Default-silo recovery rehearsal (disposable Neo4j Community)
 

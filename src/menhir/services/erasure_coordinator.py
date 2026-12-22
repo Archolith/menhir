@@ -610,8 +610,13 @@ class ErasureCoordinator:
         try:
             subjects = self.subjects.fetch_subjects(op_id, unpurged_only=True)
         except Exception as exc:  # noqa: BLE001
+            # The exception text can quote the content being erased, so only the type name is
+            # recorded on the row; the type is logged with the op id for triage.
+            logger.warning(
+                "erasure %s: subject inventory unreadable: %s", op_id, type(exc).__name__
+            )
             return WOULD_NEEDS_REVIEW, {
-                "observed_error": f"subject inventory unreadable: {type(exc).__name__}: {exc}"
+                "observed_error": f"subject inventory unreadable: {type(exc).__name__}"
             }
         if not subjects:
             return SKIP, {"reason": "no unpurged subjects"}

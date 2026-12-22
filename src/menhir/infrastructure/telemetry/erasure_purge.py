@@ -312,6 +312,10 @@ def count_residual_content(
         if clause is None:
             continue
         where, params = clause
+        if entry.residual_exempt:
+            # Registry-provided predicate, never caller input. Applied here and nowhere else: the
+            # purge still treats these rows as content, so only the verification step is relaxed.
+            where = f"({where}) AND NOT ({entry.residual_exempt})"
         # Registry-provided identifiers; every value is bound.
         # The marker counts as erased, not as residue: a NOT NULL column holds it precisely
         # because it could not hold NULL.

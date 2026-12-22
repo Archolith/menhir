@@ -79,6 +79,10 @@ class ContentColumn:
     # INDEXED_SUBJECT only: columns of ``table`` itself ORed with the via clause (a namespace
     # erase reaches the rows by key). Empty keeps ``key_columns`` out of the clause.
     extra_key_columns: tuple[str, ...] = ()
+    # SQL predicate for rows whose value in this column is known to hold no memory text. Applied
+    # ONLY by ``count_residual_content``, as ``AND NOT (<predicate>)``: such a row is not residue,
+    # but the purge still treats it as content (``purge_filter`` is the opposite lever).
+    residual_exempt: str | None = None
 
 
 # Unresolved saga rows still need their snapshot to replay; never purge under them.
@@ -369,6 +373,12 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         via_subject="subject_uuid",
         row_key="op_id",
         purge_filter=_GRAPH_OPS_TERMINAL,
+        # Safe to exempt: every writer of this column on a NEEDS_REVIEW EXPLICIT_ERASURE row stores
+        # fixed text, exception type names or table.column names, never exception text. Such a row
+        # is not residue for the subjects it names; counting it would quarantine every later erase.
+        residual_exempt=(
+            "operation_kind = 'EXPLICIT_ERASURE' AND state = 'NEEDS_REVIEW'"
+        ),
     ),
     ContentColumn(
         table="graphiti_observations",

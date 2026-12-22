@@ -243,7 +243,8 @@ class _GraphOperationsTransitionsMixin:
             # FAILED asserts "no mutation" and releases the fence, but a quarantined erasure has
             # already purged part of its subject: it must be completed, never abandoned.
             raise GraphOperationError(
-                "clear_needs_review refuses FAILED for an erasure: complete it by live replay"
+                "clear_needs_review refuses FAILED for an erasure: complete it with "
+                "`menhir saga complete-erasure`"
             )
         self._transition(
             op_id,
