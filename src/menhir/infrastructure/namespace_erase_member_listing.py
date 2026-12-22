@@ -36,7 +36,9 @@ def list_namespace_members(
     watermark identity of the erased namespace and of every dependent View's namespace, and the
     two read-marker identities of every listed turn, whether or not those nodes exist now.
     """
-    logical = str(logical_namespace or group_id).strip()
+    # As passed (stripped): a blank value is resolved to ``group_id`` by the backends, exactly as the
+    # delete resolves it, so listing and delete send the same parameters.
+    logical = str(logical_namespace).strip()
     namespace_key = normalize_namespace(logical)
     native = dialect_for(store).native
     params = {"group_id": group_id, "namespace": logical, "namespace_key": namespace_key}
