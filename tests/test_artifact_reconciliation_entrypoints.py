@@ -224,3 +224,48 @@ def test_startup_safe_apply_runs_even_when_the_ledger_has_no_drift(
     assert applied["expected_digest"] == "digest"
     assert applied["repository"] == "menhir"
     assert applied["allow_new_repository"] is False
+
+
+@pytest.mark.unit
+def test_s433_metadata_list_values_empty_frontmatter_and_route_order() -> None:
+    """S4.3.3 F01/F02/F08: reject list-valued scalar fields, detect empty frontmatter, sort routes."""
+    from menhir.domain.artifact_reconciliation_metadata import read_document_metadata
+    from menhir.domain.artifact_reconciliation_routing import CORPUS_ROUTES
+
+    meta_lists = read_document_metadata(
+        "---\nartifact_type: [plan, review]\nartifact_status: [ACTIVE, CLOSED]\nartifact_schema: [1, 2]\n---\n# Title\n"
+    )
+    assert "unknown_artifact_type" in meta_lists.errors
+    assert "status_invalid_for_type" in meta_lists.errors
+    assert "invalid_artifact_schema" in meta_lists.errors
+    assert meta_lists.artifact_type is None
+    assert meta_lists.artifact_status is None
+    assert meta_lists.schema is None
+
+    empty_fm = read_document_metadata("---\n---\n# Title\n")
+    assert empty_fm.has_frontmatter is True
+
+    lengths = [len(r.directory) for r in CORPUS_ROUTES]
+    assert lengths == sorted(lengths, reverse=True)
+
+
+@pytest.mark.unit
+def test_s434_audit_readonly_scope_and_relocate_rejects_noop_move() -> None:
+    """S4.3.4 F17/F21: audit tool uses menhir:read; relocate refuses identical old_path/new_path."""
+    from menhir.mcp.contracts import McpToolRefusal
+    from menhir.mcp.tools.ops.audit_artifact_corpus import AuditArtifactCorpusTool
+    from menhir.mcp.tools.ops.relocate_artifact_source import RelocateArtifactSourceTool
+
+    assert AuditArtifactCorpusTool.read_only_hint is True
+    assert AuditArtifactCorpusTool.oauth_scopes == ("menhir:read",)
+
+    tool = RelocateArtifactSourceTool()
+    with pytest.raises(McpToolRefusal) as exc_info:
+        asyncio.run(
+            tool.endpoint(
+                artifact_uuid="a1",
+                old_path=".agent/plans/a.md",
+                new_path=".agent/plans/a.md",
+            )
+        )
+    assert exc_info.value.code == "invalid_argument"

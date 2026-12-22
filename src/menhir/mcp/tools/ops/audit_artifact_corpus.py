@@ -52,7 +52,7 @@ class AuditArtifactCorpusTool(BaseTextTool):
     # each other's artifacts reported as conflicts in their own corpus.
     scope = ToolScope.NAMESPACED
     title = "Audit Artifact Corpus"
-    oauth_scopes = ("menhir:write",)
+    oauth_scopes = ("menhir:read",)
     read_only_hint = True
     destructive_hint = False
     open_world_hint = False
