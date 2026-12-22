@@ -45,12 +45,13 @@ def compensate_erased_enrichment(
         _erase_and_clear(graph_adapter, episode_uuid, coordinator_factory)
         return {"linked": True, "erased": True}
     except Exception as exc:
+        # An erase's exception text can quote the content being erased: log and return the type.
         logger.warning(
-            "Erasure compensation failed episode_id=%s; sweep will retry",
+            "Erasure compensation failed episode_id=%s error=%s; sweep will retry",
             episode_uuid,
-            exc_info=True,
+            type(exc).__name__,
         )
-        return {"error": str(exc)}
+        return {"error": type(exc).__name__}
 
 
 def sweep_erased_twin_compensations(
@@ -63,22 +64,26 @@ def sweep_erased_twin_compensations(
     counts = {"retried": 0, "compensated": 0, "ambiguous": 0, "none": 0, "errors": 0}
     try:
         rows = getattr(graph_adapter, "list_erased_twin_compensations")(limit)
-    except Exception:
-        logger.warning("Listing erasure compensations failed", exc_info=True)
+    except Exception as exc:
+        logger.warning("Listing erasure compensations failed: %s", type(exc).__name__)
         rows = []
         counts["errors"] += 1
     for row in rows:
         try:
             _erase_and_clear(graph_adapter, str(row["uuid"]), coordinator_factory)
             counts["retried"] += 1
-        except Exception:
+        except Exception as exc:
             counts["errors"] += 1
-            logger.warning("Erasure compensation retry failed episode_id=%s", row.get("uuid"), exc_info=True)
+            logger.warning(
+                "Erasure compensation retry failed episode_id=%s error=%s",
+                row.get("uuid"),
+                type(exc).__name__,
+            )
 
     try:
         unlinked = getattr(graph_adapter, "list_unlinked_erased_queue_nodes")(limit)
-    except Exception:
-        logger.warning("Listing unlinked erased queue nodes failed", exc_info=True)
+    except Exception as exc:
+        logger.warning("Listing unlinked erased queue nodes failed: %s", type(exc).__name__)
         unlinked = []
         counts["errors"] += 1
     for uuid in unlinked:
@@ -108,7 +113,9 @@ def sweep_erased_twin_compensations(
             else:
                 getattr(graph_adapter, "mark_compensation_checked")(uuid, "none")
                 counts["none"] += 1
-        except Exception:
+        except Exception as exc:
             counts["errors"] += 1
-            logger.warning("Unlinked twin backstop failed episode_id=%s", uuid, exc_info=True)
+            logger.warning(
+                "Unlinked twin backstop failed episode_id=%s error=%s", uuid, type(exc).__name__
+            )
     return counts

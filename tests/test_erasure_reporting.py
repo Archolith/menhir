@@ -155,6 +155,31 @@ def test_a_replay_that_skips_the_purge_reports_a_failed_observation_drop(tmp_pat
     assert "observation_drop_failed" in diag["incomplete_reasons"]
 
 
+def test_a_replay_that_finds_nothing_reports_a_failed_observation_drop(tmp_path):
+    """No graph or recorded reason exists here, so only ``release_fence`` opens the gate."""
+    coord = _coordinator(tmp_path, MemoryAdapter(present=False))
+    op_id = _memory_erasure_prepared(coord.journal.db_path, coord.subjects)
+
+    with patch(_DROP, side_effect=_boom):
+        outcome, diag = coord.replay_prepared_row(
+            coord.journal.get(op_id), owner_token=oo.process_owner_token()
+        )
+
+    assert outcome == REPLAYED and diag["reason"] == ERASED_INCOMPLETE
+    assert diag["incomplete_reasons"] == ["observation_drop_failed"]
+
+
+def test_an_incomplete_noop_lists_failed_sidecar_checks_too(tmp_path):
+    adapter = MemoryAdapter(present=False)
+    _unscrubbed(adapter)
+
+    with patch(_DROP, side_effect=_boom):
+        out = _coordinator(tmp_path, adapter).erase_memory("n-1")
+
+    assert out["graph_deleted"] == 0 and not sum(out["purged"].values())
+    assert out["incomplete_reasons"] == ["merge_audits_unscrubbed", "observation_drop_failed"]
+
+
 def test_damaged_record_after_a_finished_purge_still_closes_with_its_reason(tmp_path):
     """The checks after the purge must not let the damaged record escape as an exception."""
     coord, op_id = _killed_after_purge(tmp_path, by_operator=True)
@@ -374,6 +399,31 @@ def test_reopen_refuses_an_unreadable_quarantining_token_without_quoting_it(tmp_
 
     assert MARKER not in str(got.value)
     assert _snapshot() == before
+
+
+@pytest.mark.parametrize("column", ["request_json", "owner_token"])
+def test_reopen_refuses_other_unreadable_columns_without_quoting_them(tmp_path, column):
+    journal = GraphOperationsJournal(db_path=tmp_path / "ops.db")
+    journal._ensure_ready()
+    journal.prepare(
+        operation_kind="EXPLICIT_ERASURE",
+        request_json=json.dumps({"targets": []}),
+        target_key="erase|op-1",
+        op_id="op-1",
+        owner_token="inst:other-host:1:nonce",
+    )
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute(
+            f"UPDATE graph_operations SET state = 'NEEDS_REVIEW', {column} = CAST(? AS TEXT)",
+            (MARKER.encode() + b"\xff",),
+        )
+
+    with pytest.raises(GraphOperationError) as got:
+        journal.reopen_quarantined_erasure("op-1", owner_token="inst:h:2:new", operator="op")
+
+    assert f"column '{column}'" in str(got.value) and MARKER not in str(got.value)
+    with sqlite3.connect(journal.db_path) as conn:
+        assert conn.execute("SELECT state FROM graph_operations").fetchone() == ("NEEDS_REVIEW",)
 
 
 # ------------------------------------------------------------------ clearing the row's own error

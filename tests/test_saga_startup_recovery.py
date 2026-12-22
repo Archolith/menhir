@@ -321,6 +321,43 @@ def test_a_not_write_ready_recovery_refuses_to_finish_booting(monkeypatch):
         asyncio.run(rt._run_startup_saga_recovery(object()))
 
 
+def _recovered(monkeypatch, caplog, run):
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: run)
+    with caplog.at_level("WARNING", logger="menhir.core.runtime_saga"):
+        try:
+            asyncio.run(rt._run_startup_saga_recovery(object()))
+        except rt.SagaRecoveryNotWriteReady:
+            assert not run.write_ready
+    return [r.getMessage() for r in caplog.records if "incomplete_reasons" in r.getMessage()]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("write_ready", [True, False])
+def test_recovery_warns_once_with_at_most_twenty_incomplete_ops(monkeypatch, caplog, write_ready):
+    run = _Run(write_ready=write_ready)
+    run.rows = [{"op_id": "clean", "outcome": "REPLAYED"}] + [
+        {
+            "op_id": f"op-{i:02d}",
+            "outcome": "SKIPPED",
+            "observed_error": "MARKER-ERASED-CONTENT",
+            "incomplete_reasons": ["twin_missing", "bounds_incomplete"],
+        }
+        for i in range(25)
+    ]
+
+    (message,) = _recovered(monkeypatch, caplog, run)
+
+    assert "25 replayed operation(s)" in message
+    assert "op-00=twin_missing,bounds_incomplete" in message and "op-19=" in message
+    assert "op-20" not in message and "clean" not in message and "MARKER" not in message
+
+
+@pytest.mark.unit
+def test_recovery_of_a_run_without_rows_logs_no_incomplete_warning(monkeypatch, caplog):
+    assert _recovered(monkeypatch, caplog, _Run()) == []
+
+
 @pytest.mark.unit
 def test_an_observation_failure_never_breaks_boot(monkeypatch):
     """Observation exists to make a hazard visible; a bug in it must not become a new outage."""

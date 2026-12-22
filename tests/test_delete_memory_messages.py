@@ -118,3 +118,66 @@ def test_census_not_mentioned_when_unaddressable_known_true(monkeypatch):
 def test_nothing_to_erase_text_unchanged(monkeypatch):
     text = _run(monkeypatch, {"reason": "nothing_to_erase"})
     assert text == f"No memory found with uuid={NODE}, and no stored content for it."
+
+
+def _nothing_found(**extra) -> dict:
+    return {"reason": "erased_incomplete", "graph_deleted": 0, "purged": {"t.c": 0}, **extra}
+
+
+def test_incomplete_noop_does_not_claim_an_erase(monkeypatch):
+    text = _run(
+        monkeypatch,
+        _nothing_found(
+            derived={"merge_audits_unscrubbed": 1},
+            incomplete_reasons=["merge_audits_unscrubbed"],
+        ),
+    )
+    assert (
+        f"Nothing was found to erase for {NODE}, but completeness could not be confirmed: "
+        "Reasons: merge_audits_unscrubbed."
+    ) in text
+    assert "Erased memory" not in text
+    assert text.count("completeness could not be confirmed") == 1
+
+
+def test_incomplete_noop_without_details_ends_the_sentence(monkeypatch):
+    text = _run(monkeypatch, _nothing_found())
+    assert f"Nothing was found to erase for {NODE}, but completeness could not be confirmed." in text
+    assert text.count("completeness could not be confirmed") == 1
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"graph_deleted": 1},
+        {"purged": {"t.c": 1}},
+        {"derived": {"entities_deleted": 1}},
+        {"derived": {"entities_flagged": 1}},
+        {"derived": {"edges_deleted": 1}},
+        {"derived": {"edges_flagged": 1}},
+        {"derived": {"conflicts_deleted": 1}},
+        {"derived": {"merge_audits_tombstoned": 1}},
+    ],
+)
+def test_incomplete_erase_that_changed_something_says_erased(monkeypatch, changed):
+    text = _run(monkeypatch, {**_nothing_found(), **changed})
+    assert f"Erased memory {NODE}, but the erasure is INCOMPLETE:" in text
+
+
+def test_incomplete_lists_only_the_codes_no_sentence_explains(monkeypatch):
+    text = _run(
+        monkeypatch,
+        {
+            "reason": "erased_incomplete",
+            "derived": {"twin_missing": True},
+            "incomplete_reasons": [
+                "observation_drop_failed",
+                "twin_missing",
+                # A late-twin follow-up merges its codes without its fields.
+                "unknown_provenance",
+            ],
+        },
+    )
+    assert "no twin link" in text
+    assert "Reasons: observation_drop_failed, unknown_provenance." in text
+    assert "completeness could not be confirmed" not in text

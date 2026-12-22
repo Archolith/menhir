@@ -743,8 +743,9 @@ Required tier: `operator`
 
 Tear down a throwaway/eval namespace silo. Refuses the default/shared namespace.
 Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
-structure graph. Results carry `by_label` and `incomplete_reasons` (reason codes, empty when
-there are none); dry runs also list `not_covered`.
+structure graph. Results carry `by_label`, `complete` and `incomplete_reasons` (reason codes).
+`complete` is the field to check: an empty `incomplete_reasons` does not prove the erase was
+complete. Dry runs also list `not_covered`.
 - **`namespace`** (str): The namespace silo to delete.
 - **`max_nodes`** (int, optional): Safety gate — refuses deletion if the namespace has
   more nodes than this (default: 200).

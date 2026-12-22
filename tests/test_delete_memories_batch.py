@@ -66,6 +66,17 @@ def _refused(monkeypatch, backend: _Backend, **kwargs: Any) -> dict:
     return error_of(result, code="invalid_argument", tool="delete_memories")
 
 
+def test_a_row_carries_the_reason_codes_only_when_there_are_any(monkeypatch) -> None:
+    ids = _ids(2)
+    codes = ["observation_drop_failed"]
+    backend = _Backend(
+        outcomes={ids[0]: {"reason": "erased_incomplete", "incomplete_reasons": codes}}
+    )
+    rows = _call(monkeypatch, backend, node_uuids=ids, dry_run=False)["results"]
+    assert rows[0]["incomplete_reasons"] == codes
+    assert "incomplete_reasons" not in rows[1]
+
+
 def test_over_the_cap_is_refused_with_nothing_run(monkeypatch) -> None:
     """Fails if a 101-id call erases anything or is silently truncated to 100."""
     backend = _Backend()
