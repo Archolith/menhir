@@ -361,6 +361,75 @@ async def test_recall_stale_label_no_rank_change(
         assert no_stale.uuid == with_stale.uuid
         assert no_stale.final_score == with_stale.final_score
 
+def _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter):
+    """RecallService whose search returns m1 and m2."""
+    from menhir.services.recall_service import RecallService
+    from menhir.services.scoring_service import ScoringService
+
+    stub_graphiti_client.search_scored_results = [("m1", "foo", 0.85), ("m2", "bar", 0.65)]
+    stub_memory_graph_adapter.candidate_metadata = [
+        {"uuid": u, "name": n, "scope": "PERSISTENT", "type": "SEMANTIC",
+         "content": f"{n} content", "summary": None,
+         "last_accessed": "2026-07-01T00:00:00Z", "edge_count": 1,
+         "freshness": "ACTIVE", "user_flagged": False}
+        for u, n in (("m1", "foo"), ("m2", "bar"))
+    ]
+    return RecallService(
+        graphiti_client=stub_graphiti_client,
+        graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_labels_through_shared_stale_helper(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+):
+    """Recall must label through label_stale_anchors, not an inline copy."""
+    calls = []
+
+    def _fake(items, stale_anchors):
+        calls.append(stale_anchors)
+        for item in items:
+            item["stale_anchor"] = False
+            item["marker"] = "from-helper"
+
+    monkeypatch.setattr("menhir.services.recall_pipeline_run.label_stale_anchors", _fake)
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: []
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    result = await svc.recall("test query")
+
+    assert len(calls) == 1
+    assert [r.stale_anchor_info for r in result.results] == [
+        {"stale_anchor": False, "marker": "from-helper"}
+    ] * 2
+
+
+@pytest.mark.asyncio
+async def test_recall_stale_anchor_info_is_exact(
+    stub_graphiti_client, stub_memory_graph_adapter
+):
+    """The attached info carries exactly these keys; the lookup uuid is not one."""
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: [
+        {"memory_uuid": "m1", "name": "foo", "project": "menhir", "path": "src/foo.py",
+         "dirty_at": "2026-07-08T12:00:00Z", "anchored_at": "2026-07-01T00:00:00Z",
+         "operation": "edit"}
+    ]
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    result = await svc.recall("test query")
+
+    info = {r.uuid: r.stale_anchor_info for r in result.results}
+    assert info["m1"] == {
+        "stale_anchor": True,
+        "stale_reason": "file_changed_after_anchor",
+        "dirty_at": "2026-07-08T12:00:00Z",
+        "anchored_at": "2026-07-01T00:00:00Z",
+        "path": "src/foo.py",
+    }
+    assert info["m2"] == {"stale_anchor": False}
+
 
 # ---------------------------------------------------------------------------
 # _compact_scored_item stale output

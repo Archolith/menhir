@@ -138,7 +138,6 @@ class RecallAdjacencyMixin:
     async def _compute_adjacency(
         self,
         eligible_uuids: list[str],
-        context_node_ids: list[str] | None,
         namespace: str | None = None,
         *,
         degradation_notes: list[str] | None = None,
@@ -150,7 +149,7 @@ class RecallAdjacencyMixin:
         ``edge_index`` maps (min_uuid, max_uuid) → list of edge uuids for the pair.
 
         ``namespace``, when set, constrains the adjacency traversal to same-namespace
-        edges only (SSOT-04) -- otherwise context/structural edges from a foreign
+        edges only (SSOT-04) -- otherwise structural edges from a foreign
         namespace could influence ranking even though the initial candidate fetch was
         already namespace-scoped.
 
@@ -161,8 +160,7 @@ class RecallAdjacencyMixin:
             adjacency_rows = await asyncio.to_thread(
                 self.graph_adapter.fetch_adjacency_pairs,
                 eligible_uuids,
-                context_node_ids,
-                namespace,
+                namespace=namespace,
             )
             if not isinstance(adjacency_rows, (list, tuple)):
                 raise TypeError("adjacency adapter returned an invalid row collection")

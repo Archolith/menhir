@@ -169,7 +169,8 @@ FLOOR_EXEMPT_SOURCES: frozenset[CandidateSource] = frozenset(
 )
 
 
-# How recall orders the post-floor candidates (plan menhir-rerank-as-oracle-plan-2026-11-09).
+# How recall orders the post-floor candidates. Plan (workspace root):
+# .agent/archive/plans/menhir-rerank-as-oracle-plan-2026-11-09.md
 RANKER_RERANKER_ONLY = "reranker_only"
 RANKER_ORACLE_ONLY = "oracle_only"
 RANKER_ORACLE_COMBINED = "oracle_combined"

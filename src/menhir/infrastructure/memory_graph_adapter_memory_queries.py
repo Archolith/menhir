@@ -340,12 +340,11 @@ class MemoryQueryMixin:
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
-        """Find edges connecting candidates to each other or to context nodes."""
+        """Find edges connecting candidates to each other."""
         return self._memory_queries.fetch_adjacency_pairs(
-            candidate_uuids, context_uuids, namespace=namespace,
+            candidate_uuids, namespace=namespace,
         )
 
     def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:

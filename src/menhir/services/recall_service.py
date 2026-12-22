@@ -74,7 +74,6 @@ class RecallService(RecallSupportMixin):
         limit: int = 10,
         limit_is_explicit: bool = False,
         candidate_k: int = 50,
-        context_node_ids: list[str] | None = None,
         include_session: bool = False,
         session_id: str | None = None,
         include_superseded: bool = False,
@@ -91,7 +90,7 @@ class RecallService(RecallSupportMixin):
         source_memory_limit: int | None = None, counted_verdict_limit: int | None = None,
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
-        """Recall memories. Context IDs are explicit Python input; built-in callers omit them."""
+        """Recall memories."""
         if limit <= 0:
             raise ValueError("limit must be positive")
         if candidate_k <= 0:
@@ -102,7 +101,6 @@ class RecallService(RecallSupportMixin):
             limit=limit,
             limit_is_explicit=limit_is_explicit,
             candidate_k=candidate_k,
-            context_node_ids=context_node_ids,
             include_session=include_session,
             session_id=session_id,
             include_superseded=include_superseded,

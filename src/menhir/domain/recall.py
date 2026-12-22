@@ -57,8 +57,8 @@ def parse_query_preset(value: str) -> QueryPreset:
 #: what an untyped pattern gives you. 30+ types are created across the codebase.
 #:
 #: **Only four of those could ever reach adjacency**, because both endpoints must be recall
-#: candidates -- non-structural `:Entity`/`:Episodic` -- and `context_node_ids` is never populated
-#: by any caller. `ANCHORED_TO` targets a structural entity the recall filter excludes; the view
+#: candidates -- non-structural `:Entity`/`:Episodic` -- and the adjacency read takes no other
+#: nodes. `ANCHORED_TO` targets a structural entity the recall filter excludes; the view
 #: plumbing (`CURRENT_ANCHOR`, `CONTRIBUTED_TO`, `SUPERSEDED_ANCHOR`, `HISTORY_ENTRY`) targets
 #: `:TypedAssertion`; `ADMITTED_ON` targets `:TurnEvidence`; `HAS_MEMBER`/`HAS_EPISODE` target
 #: communities. None of them is recallable, so none of them was ever in play.

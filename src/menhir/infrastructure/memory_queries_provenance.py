@@ -298,7 +298,6 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
         """Read each eligible physical edge once; no write/reinforcement policy here.
@@ -308,16 +307,15 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         endpoints are in the same silo. An omitted scope keeps the established unscoped
         traversal.
         """
-        all_uuids = list(dict.fromkeys(candidate_uuids + (context_uuids or [])))
-        if not candidate_uuids or len(all_uuids) < 2:
+        unique_uuids = list(dict.fromkeys(candidate_uuids))
+        if len(unique_uuids) < 2:
             return []
         # CF-247: retain the shared typed edge set used by the reinforcement writer.
         # Canonical orientation removes the reverse traversal without merging distinct
         # parallel relationships (DISTINCT retains the physical relationship variable).
         query = f"""
             MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)
-            WHERE a.uuid IN $all_uuids AND b.uuid IN $all_uuids
-              AND (a.uuid IN $candidate_uuids OR b.uuid IN $candidate_uuids)
+            WHERE a.uuid IN $candidate_uuids AND b.uuid IN $candidate_uuids
               AND a.uuid < b.uuid
               AND {verified_memory_scope_cypher("a")}
               AND {verified_memory_scope_cypher("b")}
@@ -354,8 +352,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                    toString(r.created_at) AS created_at, toString(r.expired_at) AS expired_at
             """
         params = {
-            "all_uuids": all_uuids,
-            "candidate_uuids": list(dict.fromkeys(candidate_uuids)),
+            "candidate_uuids": unique_uuids,
             **tenant_scope_params(namespace),
             **same_memory_scope_params(),
         }

@@ -8,7 +8,7 @@ untyped pattern gives you. 30+ types are created across the codebase.
 
 **The entry's own severity estimate was never measured, and the measurement narrows it hard.**
 Both endpoints of an adjacency row must be recall candidates -- non-structural `:Entity` /
-`:Episodic` -- and `context_node_ids` is accepted by `run_recall` but populated by NO caller, so
+`:Episodic` -- and the adjacency read takes no nodes other than those candidates, so
 the candidate set is exactly the recall results. Checking every type's endpoint labels at source:
 
 * `ANCHORED_TO` targets a STRUCTURAL entity, which the recall filter excludes.
@@ -188,7 +188,7 @@ def test_an_edge_with_no_uuid_ranks_but_is_never_reinforced() -> None:
     from menhir.services.recall_support import RecallSupportMixin
 
     class _Adapter:
-        def fetch_adjacency_pairs(self, *_args):
+        def fetch_adjacency_pairs(self, *_args, **_kwargs):
             return [
                 {"source": "a", "target": "b", "weight": 2.0, "edge_uuid": None},
                 {"source": "a", "target": "c", "weight": 1.0, "edge_uuid": "edge-1"},
@@ -198,7 +198,7 @@ def test_an_edge_with_no_uuid_ranks_but_is_never_reinforced() -> None:
     service.graph_adapter = _Adapter()
 
     adjacency_map, edge_index = asyncio.run(
-        service._compute_adjacency(["a", "b", "c"], None, None)
+        service._compute_adjacency(["a", "b", "c"], None)
     )
 
     assert adjacency_map, "the uuid-less edge must still contribute to ranking"
