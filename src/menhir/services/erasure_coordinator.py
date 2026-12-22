@@ -26,9 +26,18 @@ from menhir.infrastructure.erasure_fence import (
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_graph_step import (
+    RECORD_INVALID_REASON,
+    InvalidGraphStepRecordError,
+    bounds_from_record,
+    graph_step_record_is_invalid,
+    parse_graph_step_record,
+)
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure.telemetry.erasure_purge import (
     ErasureSubjects,
+    NamespaceBounds,
+    capture_namespace_bounds,
     count_residual_content,
     count_unaddressable_content,
     purge_content,
@@ -42,7 +51,7 @@ from menhir.services.saga_reconcile_outcomes import (
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
 )
-from menhir.services.saga_writer_heartbeat import owned_mutation
+from menhir.services.saga_writer_heartbeat import SagaOwnershipLost, owned_mutation
 from menhir.services.saga_writer_outcomes import (
     COMPLETED_BY_OTHER_OWNER,
     commit_or_settle,
@@ -51,6 +60,11 @@ from menhir.services.saga_writer_outcomes import (
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+INVALID_RECORD_ERROR = (
+    "the graph-step record is damaged, so it is unknown whether the graph delete finished; "
+    "check it with `menhir saga complete-erasure`"
+)
 
 ERASURE_KIND = "EXPLICIT_ERASURE"
 
@@ -69,6 +83,8 @@ ERASED_INCOMPLETE = "erased_incomplete"
 DELETION_SUCCEEDED_REASONS = frozenset({ERASED, GRAPH_ALREADY_ABSENT})
 
 
+class MembershipCaptureFailedError(RuntimeError):
+    """Namespace membership could not be read; the replay deleted nothing (invariant C)."""
 
 
 def _subjects_for_uuids(
@@ -396,12 +412,25 @@ class ErasureCoordinator:
         derived: dict[str, Any] | None = None,
         seal: Any = None,
         release_fence: bool = False,
+        seeded_graph_deleted: int = 0,
+        seeded_reasons: "list[str] | None" = None,
+        replace_invalid_record: bool = False,
     ) -> dict[str, Any]:
-        """Seal, delete graph state, release, purge the sidecar, verify, then transition."""
+        """Seal, delete graph state, release, purge the sidecar, verify, then transition.
+
+        ``seeded_graph_deleted`` and ``seeded_reasons`` come from a prior run's durable
+        ``erasure_graph_step`` record: a replay that skips the graph step must still report the
+        delete it observed then, and its recorded reasons must keep the outcome incomplete.
+        """
         if derived is None:
             derived = _new_derived()
-        incomplete_reasons: list[str] = []
+        incomplete_reasons: list[str] = list(dict.fromkeys(seeded_reasons or []))
+        baseline_graph_deleted = int(seeded_graph_deleted or 0)
         sealed: SealResult | None = None
+        graph_step_recorded = False
+        # True once the graph delete returned, so a failure AFTER it (the record write) is
+        # distinguishable from the delete itself failing.
+        graph_delete_returned = False
         try:
             if seal is not None:
                 result_seal = seal(op_id)
@@ -425,6 +454,41 @@ class ErasureCoordinator:
                 if sealed.unfenced_inflight:
                     incomplete_reasons.append("unfenced_inflight")
             graph_deleted = int(delete_graph(op_id, closure) or 0)
+            # The delete returned: from here a failure is the record write, not the delete, so the
+            # fence must NOT be released on a first attempt (the delete may have partially applied
+            # and the record is not yet durable).
+            graph_delete_returned = True
+            # Freeze the namespace purge boundary at the seal instant, BEFORE the record write and
+            # so before the fence release below. Everything queued for the namespace must land first
+            # (#527), then the boundary is snapshotted: rows written after it belong to traffic this
+            # erase never sealed and must not be touched. A drain timeout or capture failure takes
+            # the except path (record_attempt, raise); the record is not written, so the fence stays
+            # held (``graph_delete_returned`` is already True).
+            from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
+            from menhir.infrastructure.telemetry.helpers import _SQLITE_BUSY_TIMEOUT_S
+
+            TELEMETRY_WRITER.drain_strict(_SQLITE_BUSY_TIMEOUT_S * 2)
+            with contextlib.closing(self._connect()) as conn, conn:
+                # The seal's epoch comes from the graph; a graph reset or replaced under a kept
+                # sidecar restarts it below older rows, so also cover every row already stored.
+                sealed_epoch = max(
+                    int(sealed.sealed_epoch) if sealed is not None else 0,
+                    self._stored_gate_epoch(conn, op_id),
+                )
+                captured_bounds = capture_namespace_bounds(conn, sealed_epoch=sealed_epoch)
+            # The graph delete has RETURNED. Durably record that before the fence is released, so a
+            # later replay of this op never deletes the same graph state again (invariants A/B). A
+            # write failure takes the except path below (record_attempt, raise). The frozen bounds
+            # ride along: an existing record's bounds are kept unchanged and never advanced.
+            self.journal.record_graph_step_finished(
+                op_id,
+                owner_token=owner_token,
+                graph_deleted=max(graph_deleted, baseline_graph_deleted),
+                incomplete_reasons=[*incomplete_reasons, *_derived_reason_codes(derived)],
+                bounds=_bounds_to_dict(captured_bounds),
+                replace_invalid=replace_invalid_record,
+            )
+            graph_step_recorded = True
         except Exception as exc:  # noqa: BLE001
             self.journal.record_attempt(
                 op_id,
@@ -434,19 +498,31 @@ class ErasureCoordinator:
             raise
         finally:
             if seal is not None or release_fence:
-                fence = self._erasure_fence()
-                if fence is not None:
-                    if isinstance(fence, ErasureFenceRepository) and not purge.namespaces:
-                        # If persistence fails, leave the fence and PREPARED row for replay.
-                        self._checkpoint_graph_receipt(fence, op_id)
-                    try:
-                        fence.release(op_id)
-                    except GraphOperationNotImplemented:
-                        raise
-                    except Exception:  # noqa: BLE001
-                        # Markers stay and the orphan sweep releases the epoch later.
-                        logger.warning("erasure %s: fence release failed", op_id, exc_info=True)
-                        incomplete_reasons.append("fence_release_failed")
+                # Release only once the graph step finished AND its record is durable (invariant D).
+                # This now holds for the FIRST attempt too: a record write that raised leaves the
+                # fence held for replay, exactly as a replay does. The one exception is a
+                # seal, floor write or delete that raised on the first attempt (``not
+                # graph_delete_returned``): nothing was recorded. That first attempt still releases,
+                # as before; the follow-up PR changes that.
+                should_release = graph_step_recorded or (
+                    not graph_delete_returned and not release_fence
+                )
+                if should_release:
+                    fence = self._erasure_fence()
+                    if fence is not None:
+                        if isinstance(fence, ErasureFenceRepository) and not purge.namespaces:
+                            # If persistence fails, leave the fence and PREPARED row for replay.
+                            self._checkpoint_graph_receipt(fence, op_id)
+                        try:
+                            fence.release(op_id)
+                        except GraphOperationNotImplemented:
+                            raise
+                        except Exception:  # noqa: BLE001
+                            # Markers stay and the orphan sweep releases the epoch later.
+                            logger.warning(
+                                "erasure %s: fence release failed", op_id, exc_info=True
+                            )
+                            incomplete_reasons.append("fence_release_failed")
 
         try:
             # #527: a queued observability row for this subject must land before the purge,
@@ -455,22 +531,24 @@ class ErasureCoordinator:
             from menhir.infrastructure.telemetry.helpers import _SQLITE_BUSY_TIMEOUT_S
 
             TELEMETRY_WRITER.drain_strict(_SQLITE_BUSY_TIMEOUT_S * 2)
+            # The frozen bounds are read back FRESH from the durable record, so every run -- the one
+            # that performed the graph step and every later replay -- purges and counts against the
+            # SAME boundary the seal captured. A record without bounds is a bug, not a licence to
+            # purge unbounded, so it raises rather than running on.
+            record = self._read_graph_step_record(op_id)
+            if record is None:
+                raise RuntimeError(f"erasure {op_id}: no graph-step record to bound the purge")
+            bounds = bounds_from_record(record)
             with contextlib.closing(self._connect()) as conn, conn:
-                # This erasure's own row is still PREPARED (the purge skips unresolved rows), but
-                # a recorded attempt's exception text can quote the content being erased.
-                # Bound to this writer's claim (#406): a writer that lost the row must not rewrite
-                # whatever evidence its new owner recorded.
-                conn.execute(
-                    "UPDATE graph_operations SET last_error = NULL "
-                    "WHERE op_id = ? AND state = 'PREPARED' AND owner_token = ?",
-                    (op_id, owner_token),
-                )
+                _clear_own_error(conn, op_id, owner_token)
                 # Op-keyed: the purge and census read subjects by subquery over erasure_subjects,
                 # never as one bound variable per member (40k-member erases). Rows are blanked,
                 # not deleted; secure_delete plus scheduled compaction removes the old bytes.
+                # Namespace-keyed matches are bounded by the frozen record; uuid/episode-keyed
+                # predicates stay unbounded automatically.
                 op_purge = ErasureSubjects(op_id=op_id)
-                result = purge_content(conn, op_purge, dry_run=False)
-                leftover = count_residual_content(conn, op_purge)
+                result = purge_content(conn, op_purge, dry_run=False, bounds=bounds)
+                leftover = count_residual_content(conn, op_purge, bounds=bounds)
                 if not leftover:
                     self.subjects.mark_purged(op_id, conn=conn)
                 conn.commit()
@@ -482,7 +560,93 @@ class ErasureCoordinator:
             )
             raise
 
-        # Best effort: fold the WAL so purged pages do not linger in it.
+        wal_checkpoint_complete = self._checkpoint_wal(op_id)
+
+        if leftover:
+            quarantine_after_graph_work(
+                self.journal, op_id,
+                observed_error=f"{RESIDUAL_CONTENT}: {sorted(leftover)}",
+                owner_token=owner_token,
+            )
+            return {
+                "reason": RESIDUAL_CONTENT,
+                "op_id": op_id,
+                "purged": result.rows_affected,
+                "residual": leftover,
+            }
+
+        stranded, stranded_known = self._drop_purged_and_census(op_id)
+
+        settled = commit_or_settle(
+            self.journal,
+            op_id,
+            owner_token=owner_token,
+            after_graph_work=True,
+            observed="erasure graph and sidecar purge complete",
+        )
+        purged_total = sum(result.rows_affected.values())
+        # A skipped graph step (replay of an already-recorded op) contributes 0 here; the baseline
+        # from the record keeps the reported count honest.
+        graph_deleted = max(graph_deleted, baseline_graph_deleted)
+        if graph_deleted:
+            reason = ERASED
+        elif purged_total:
+            reason = GRAPH_ALREADY_ABSENT
+        else:
+            reason = NOTHING_TO_ERASE
+
+        derived_summary = {
+            "entities_deleted": len(derived["entities_deleted"]),
+            "entities_flagged": len(derived["entities_flagged"]),
+            "edges_deleted": len(derived["edges_deleted"]),
+            "edges_flagged": len(derived["edges_flagged"]),
+            "unknown_provenance": int(derived["unknown_provenance"]),
+            "conflicts_deleted": int(derived["conflicts_deleted"]),
+            "twin_missing": bool(derived["twin_missing"]),
+            "merge_audits_tombstoned": int(derived["merge_audits_tombstoned"]),
+            "merge_audits_unscrubbed": int(derived["merge_audits_unscrubbed"]),
+        }
+        for flag, why in (
+            (derived_summary["unknown_provenance"] > 0, "unknown_provenance"),
+            # An unparseable merge_audit entry naming the target may still hold its text.
+            (derived_summary["merge_audits_unscrubbed"] > 0, "merge_audits_unscrubbed"),
+            (derived_summary["twin_missing"], "twin_missing"),
+            *(
+                (True, why)
+                for why in _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
+            ),
+        ):
+            # A replay finishes an erase that had begun, so finding nothing left to delete is not
+            # "nothing to erase": its flags still count.
+            if flag and (release_fence or reason in (ERASED, GRAPH_ALREADY_ABSENT)):
+                incomplete_reasons.append(why)
+        if incomplete_reasons:
+            reason = ERASED_INCOMPLETE
+
+        return {
+            **({"completed_by_other_owner": True} if settled == COMPLETED_BY_OTHER_OWNER else {}),
+            **(
+                {"incomplete_reasons": list(dict.fromkeys(incomplete_reasons))}
+                if reason == ERASED_INCOMPLETE
+                else {}
+            ),
+            "wal_checkpoint_complete": wal_checkpoint_complete,
+            "derived": derived_summary,
+            "reason": reason,
+            "op_id": op_id,
+            "graph_deleted": graph_deleted,
+            "purged": result.rows_affected,
+            "unaddressable": sorted({*result.skipped_unaddressable, *stranded}),
+            "unaddressable_rows": stranded,
+            "unaddressable_known": stranded_known,
+            # Generic, not session-specific: any future content class whose key dimensions are
+            # absent from this erasure is surfaced rather than silently treated as covered.
+            "not_covered": list(result.skipped_no_subjects),
+        }
+
+    # ------------------------------------------------------------------ after the purge
+    def _checkpoint_wal(self, op_id: str) -> bool:
+        """Fold the WAL so purged pages do not linger in it; False when it did not complete."""
         import time as _time
 
         wal_checkpoint_complete = False
@@ -506,26 +670,16 @@ class ErasureCoordinator:
             logger.warning("erasure %s: wal_checkpoint(TRUNCATE) failed: %s", op_id, exc)
         if not wal_checkpoint_complete:
             logger.warning("erasure %s: WAL checkpoint did not complete (busy reader/writer)", op_id)
+        return wal_checkpoint_complete
 
-        if leftover:
-            quarantine_after_graph_work(
-                self.journal, op_id,
-                observed_error=f"{RESIDUAL_CONTENT}: {sorted(leftover)}",
-                owner_token=owner_token,
-            )
-            return {
-                "reason": RESIDUAL_CONTENT,
-                "op_id": op_id,
-                "purged": result.rows_affected,
-                "residual": leftover,
-            }
-
+    def _drop_purged_and_census(self, op_id: str) -> tuple[dict[str, int], bool]:
+        """Drop purged observations, then count unaddressable text: ``(rows, census_succeeded)``."""
         try:
             # Residuals read zero: the NULL-payload observation rows and their index can go.
             from menhir.infrastructure import graphiti_observation_store as _obs
 
             with contextlib.closing(self._connect()) as conn, conn:
-                _obs.drop_purged(_obs.purged_digests(conn, op_purge), conn=conn)
+                _obs.drop_purged(_obs.purged_digests(conn, ErasureSubjects(op_id=op_id)), conn=conn)
                 conn.commit()
         except Exception:  # noqa: BLE001
             logger.warning("erasure %s: dropping purged observations failed", op_id, exc_info=True)
@@ -541,63 +695,22 @@ class ErasureCoordinator:
                 exc,
             )
             stranded, stranded_known = {}, False
+        return stranded, stranded_known
 
-        settled = commit_or_settle(
-            self.journal,
-            op_id,
-            owner_token=owner_token,
-            after_graph_work=True,
-            observed="erasure graph and sidecar purge complete",
-        )
-        purged_total = sum(result.rows_affected.values())
-        if graph_deleted:
-            reason = ERASED
-        elif purged_total:
-            reason = GRAPH_ALREADY_ABSENT
-        else:
-            reason = NOTHING_TO_ERASE
+    def _verify_purged_row(self, op_id: str, *, owner_token: str) -> list[str]:
+        """Run the checks that follow a purge again; return what keeps the erase incomplete.
 
-        derived_summary = {
-            "entities_deleted": len(derived["entities_deleted"]),
-            "entities_flagged": len(derived["entities_flagged"]),
-            "edges_deleted": len(derived["edges_deleted"]),
-            "edges_flagged": len(derived["edges_flagged"]),
-            "unknown_provenance": int(derived["unknown_provenance"]),
-            "conflicts_deleted": int(derived["conflicts_deleted"]),
-            "twin_missing": bool(derived["twin_missing"]),
-            "merge_audits_tombstoned": int(derived["merge_audits_tombstoned"]),
-            "merge_audits_unscrubbed": int(derived["merge_audits_unscrubbed"]),
-        }
-        for flag, why in (
-            (stranded, "unaddressable_content"),
-            (not stranded_known, "unaddressable_census_failed"),
-            (derived_summary["unknown_provenance"] > 0, "unknown_provenance"),
-            # An unparseable merge_audit entry naming the target may still hold its text.
-            (derived_summary["merge_audits_unscrubbed"] > 0, "merge_audits_unscrubbed"),
-            (derived_summary["twin_missing"], "twin_missing"),
-            (not wal_checkpoint_complete, "wal_checkpoint_incomplete"),
-        ):
-            if flag and reason in (ERASED, GRAPH_ALREADY_ABSENT):
-                incomplete_reasons.append(why)
-        if incomplete_reasons:
-            reason = ERASED_INCOMPLETE
-
-        return {
-            **({"completed_by_other_owner": True} if settled == COMPLETED_BY_OTHER_OWNER else {}),
-            **({"incomplete_reasons": incomplete_reasons} if reason == ERASED_INCOMPLETE else {}),
-            "wal_checkpoint_complete": wal_checkpoint_complete,
-            "derived": derived_summary,
-            "reason": reason,
-            "op_id": op_id,
-            "graph_deleted": graph_deleted,
-            "purged": result.rows_affected,
-            "unaddressable": sorted({*result.skipped_unaddressable, *stranded}),
-            "unaddressable_rows": stranded,
-            "unaddressable_known": stranded_known,
-            # Generic, not session-specific: any future content class whose key dimensions are
-            # absent from this erasure is surfaced rather than silently treated as covered.
-            "not_covered": list(result.skipped_no_subjects),
-        }
+        Subjects are marked purged before these checks run, so "no unpurged subjects" does not
+        prove they ran. Their results are not stored, so every replay that skips the purge repeats
+        them before it commits the row. The row's own error text goes first: a failed attempt can
+        have stored one after the purge, and the census would count it.
+        """
+        with contextlib.closing(self._connect()) as conn, conn:
+            _clear_own_error(conn, op_id, owner_token)
+            conn.commit()
+        wal_checkpoint_complete = self._checkpoint_wal(op_id)
+        stranded, stranded_known = self._drop_purged_and_census(op_id)
+        return _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
 
     # ------------------------------------------------------------------ recovery
     def classify_prepared_row(
@@ -607,75 +720,63 @@ class ErasureCoordinator:
         op_id = str(row.get("op_id") or "")
         if not op_id:
             return WOULD_NEEDS_REVIEW, {"observed_error": "erasure row has no op_id"}
+        if graph_step_record_is_invalid(row.get("erasure_graph_step")):
+            return WOULD_NEEDS_REVIEW, {"observed_error": INVALID_RECORD_ERROR}
+        return self._classify_subjects(op_id)
+
+    def _classify_subjects(self, op_id: str) -> tuple[str, dict[str, Any]]:
+        """What the durable subject inventory alone says a PREPARED row needs."""
         try:
             subjects = self.subjects.fetch_subjects(op_id, unpurged_only=True)
         except Exception as exc:  # noqa: BLE001
+            # The exception text can quote the content being erased, so only the type name is
+            # recorded on the row; the type is logged with the op id for triage.
+            logger.warning(
+                "erasure %s: subject inventory unreadable: %s", op_id, type(exc).__name__
+            )
             return WOULD_NEEDS_REVIEW, {
-                "observed_error": f"subject inventory unreadable: {type(exc).__name__}: {exc}"
+                "observed_error": f"subject inventory unreadable: {type(exc).__name__}"
             }
         if not subjects:
             return SKIP, {"reason": "no unpurged subjects"}
         return WOULD_REPLAY, {"subjects": len(subjects)}
 
     def replay_prepared_row(
-        self, row: "Mapping[str, Any]", *, owner_token: str
+        self,
+        row: "Mapping[str, Any]",
+        *,
+        owner_token: str,
+        replace_invalid_record: bool = False,
     ) -> tuple[str, dict[str, Any]]:
         """Resume one crashed erasure from its durable subject inventory.
 
         Graph deletion is part of the same fail-closed replay body as sidecar purge. The old replay
         caught graph-delete exceptions, logged them, and then committed the sidecar purge anyway;
         that could terminally mark an erasure whose graph state was still present.
+
+        A damaged graph-step record quarantines the row: repeating a namespace delete could remove
+        memories stored since. Only the operator command passes ``replace_invalid_record``, after
+        ``--include-newer`` accepted that; the outcome then stays incomplete.
         """
         op_id = str(row.get("op_id") or "")
-        outcome, diagnostics = self.classify_prepared_row(row)
-        if outcome == SKIP:
-            if commit_or_settle(
-                self.journal,
-                op_id,
-                owner_token=owner_token,
-                after_graph_work=False,
-                observed="no unpurged subjects remain",
-            ) == COMPLETED_BY_OTHER_OWNER:
-                return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
-            return SKIPPED, dict(diagnostics)
-        if outcome == WOULD_NEEDS_REVIEW:
-            observed = str(diagnostics.get("observed_error"))
-            self.journal.mark_needs_review(
-                op_id, observed_error=observed, owner_token=owner_token
-            )
-            return DRIFTED, {"observed_error": observed}
+        try:
+            record = self._read_graph_step_record(op_id)
+            recorded_reasons = list(record.get("incomplete_reasons") or []) if record else []
+        except InvalidGraphStepRecordError:
+            if not replace_invalid_record:
+                return self._quarantine_replay(op_id, INVALID_RECORD_ERROR, owner_token=owner_token)
+            record, recorded_reasons = None, [RECORD_INVALID_REASON]
+        outcome, diagnostics = self._classify_subjects(op_id)
+        early = self._replay_early_exit(
+            op_id, outcome, diagnostics, owner_token=owner_token, recorded_reasons=recorded_reasons
+        )
+        if early is not None:
+            return early
 
-        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
-        node_uuids = {
-            str(r["subject_value"])
-            for r in pending
-            if r["subject_type"] == "NODE_UUID"
-        }
-        namespaces = {
-            str(r["subject_value"])
-            for r in pending
-            if r["subject_type"] == "NAMESPACE"
-        }
-        derived_uuids = {
-            str(r["subject_value"]) for r in pending if r["subject_type"] == "DERIVED_UUID"
-        }
         # CF-334: the seal commits before its closure is recorded here, so a crash in between
         # leaves closure-only twins known only to their markers. Read them back by op id.
         markers = self._sealed_closure_uuids(op_id)
-        sealed_closure = markers - node_uuids - derived_uuids
-        if sealed_closure:
-            self.subjects.record_subjects(
-                op_id, [("NODE_UUID", u) for u in sorted(sealed_closure)]
-            )
-            node_uuids |= sealed_closure
-        # CF-335: the cascade's flagged items are known only to the graph once it commits; a
-        # crash before the first attempt recorded them leaves their repair nodes, keyed by the
-        # erased uuid, as the durable fact.
-        repaired = self._rederive_flagged_uuids(node_uuids | derived_uuids)
-        if repaired:
-            self.subjects.record_subjects(
-                op_id, [("FLAGGED_UUID", u) for u in sorted(repaired)]
-            )
+        node_uuids, namespaces, derived_uuids = self._load_replay_inventory(op_id, markers=markers)
         purge = _subjects_for_uuids(
             node_uuids | derived_uuids, namespaces=frozenset(namespaces)
         )
@@ -688,8 +789,16 @@ class ErasureCoordinator:
         derived["caller_namespace"] = _request_caller_namespace(row)
         fence = self._erasure_fence()
         group, scope = _replay_namespace_scope(row, namespaces)
+        # A namespace op whose graph step already finished and is recorded must NOT seal, raise the
+        # floor or delete again (invariant A): a replay only finishes the sidecar purge and releases
+        # the fence if it is still held.
+        namespace_done = group is not None and record is not None
 
         def seal(op: str) -> SealResult | None:
+            if namespace_done:
+                # The graph partition was already deleted; re-sealing would re-open the fence over
+                # text written since.
+                return None
             if fence is None:
                 return None
             if group:
@@ -705,7 +814,15 @@ class ErasureCoordinator:
             )
 
         def delete_graph(op: str, closure: list[str]) -> int:
+            if namespace_done:
+                # Invariant A/B: the record proves this op's namespace graph delete returned.
+                return 0
             if group:
+                # Invariant C: capture current membership, record anything not already a durable
+                # subject, then delete. An unreadable membership aborts before the delete.
+                self._record_namespace_members_replay(
+                    op_id, group, scope, recorded=node_uuids
+                )
                 return self._delete_namespace_graph(group, namespace=scope)
             targets = sorted(node_uuids.union(closure))
             return self._delete_memory_targets(op, targets, derived) if targets else 0
@@ -721,6 +838,9 @@ class ErasureCoordinator:
                 derived=derived,
                 seal=seal,
                 release_fence=True,
+                seeded_graph_deleted=int(record["graph_deleted"]) if record else 0,
+                seeded_reasons=recorded_reasons,
+                replace_invalid_record=replace_invalid_record,
             )
         try:
             self.release_orphaned_erasing_ops()
@@ -736,7 +856,199 @@ class ErasureCoordinator:
             }
         if result.get("completed_by_other_owner"):
             return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
-        return REPLAYED, {"purged": result.get("purged", {})}
+        reason = str(result.get("reason") or "")
+        incomplete = list(result.get("incomplete_reasons") or [])
+        self._warn_incomplete_replay(op_id, REPLAYED, incomplete)
+        diag: dict[str, Any] = {"purged": result.get("purged", {}), "reason": reason}
+        if incomplete:
+            diag["incomplete_reasons"] = incomplete
+        return REPLAYED, diag
+
+    # ------------------------------------------------------------------ graph-step record helpers
+    def _stored_gate_epoch(self, conn: sqlite3.Connection, op_id: str) -> int:
+        """``MAX(gate_epoch)`` of the observations this op's namespaces hold, or 0 when none.
+
+        Read while the fence is held, so every such row predates the boundary. A missing table is
+        0: there is nothing to bound.
+        """
+        try:
+            row = conn.execute(
+                "SELECT MAX(gate_epoch) FROM graphiti_observations WHERE namespace IN "
+                "(SELECT subject_value FROM erasure_subjects "
+                "WHERE op_id = ? AND subject_type = 'NAMESPACE')",
+                (op_id,),
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return 0
+        return int(row[0]) if row and row[0] is not None else 0
+
+    def _read_graph_step_record(self, op_id: str) -> dict[str, Any] | None:
+        """Read this op's durable graph-step record FRESH from the journal, or None.
+
+        Never trusts the passed row: the caller's snapshot can predate the record. A read error
+        raises, and so does a damaged record, because "unknown" is not "not recorded": None makes a
+        namespace replay seal and delete the whole partition again.
+        """
+        row = self.journal.get(op_id) or {}
+        return parse_graph_step_record(row.get("erasure_graph_step"))
+
+    def _replay_early_exit(
+        self,
+        op_id: str,
+        outcome: str,
+        diagnostics: Mapping[str, Any],
+        *,
+        owner_token: str,
+        recorded_reasons: "list[str]",
+    ) -> tuple[str, dict[str, Any]] | None:
+        """The SKIP / WOULD_NEEDS_REVIEW outcomes of a replay, or None to carry on."""
+        if outcome == SKIP:
+            completed_elsewhere = STALE, {
+                "observed_error": "completed by another owner during this claim", "stale": True
+            }
+            try:
+                with owned_mutation(
+                    self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=owner_token
+                ):
+                    found = self._verify_purged_row(op_id, owner_token=owner_token)
+            except SagaOwnershipLost:
+                if (self.journal.get(op_id) or {}).get("state") != "COMMITTED":
+                    raise
+                return completed_elsewhere
+            recorded_reasons = list(dict.fromkeys([*recorded_reasons, *found]))
+            if commit_or_settle(
+                self.journal,
+                op_id,
+                owner_token=owner_token,
+                after_graph_work=False,
+                observed="no unpurged subjects remain",
+            ) == COMPLETED_BY_OTHER_OWNER:
+                return completed_elsewhere
+            self._warn_incomplete_replay(op_id, SKIPPED, recorded_reasons)
+            return SKIPPED, {**diagnostics, **self._recorded_reason_diag(recorded_reasons)}
+        if outcome == WOULD_NEEDS_REVIEW:
+            return self._quarantine_replay(
+                op_id, str(diagnostics.get("observed_error")), owner_token=owner_token
+            )
+        return None
+
+    def _quarantine_replay(
+        self, op_id: str, observed: str, *, owner_token: str
+    ) -> tuple[str, dict[str, Any]]:
+        self.journal.mark_needs_review(op_id, observed_error=observed, owner_token=owner_token)
+        return DRIFTED, {"observed_error": observed}
+
+    def _load_replay_inventory(
+        self, op_id: str, *, markers: "set[str]"
+    ) -> tuple[set[str], set[str], set[str]]:
+        """Load NODE_UUID/NAMESPACE/DERIVED_UUID subjects and fold in seal/repair discoveries."""
+        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
+        node_uuids = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NODE_UUID"}
+        namespaces = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NAMESPACE"}
+        derived_uuids = {
+            str(r["subject_value"]) for r in pending if r["subject_type"] == "DERIVED_UUID"
+        }
+        # CF-334: the seal commits before its closure is recorded, so a crash in between leaves
+        # closure-only twins known only to their markers.
+        sealed_closure = markers - node_uuids - derived_uuids
+        if sealed_closure:
+            self.subjects.record_subjects(
+                op_id, [("NODE_UUID", u) for u in sorted(sealed_closure)]
+            )
+            node_uuids |= sealed_closure
+        # CF-335: the cascade's flagged items are known only to the graph once it commits; their
+        # repair nodes, keyed by the erased uuid, are the durable fact.
+        repaired = self._rederive_flagged_uuids(node_uuids | derived_uuids)
+        if repaired:
+            self.subjects.record_subjects(op_id, [("FLAGGED_UUID", u) for u in sorted(repaired)])
+        return node_uuids, namespaces, derived_uuids
+
+    @staticmethod
+    def _recorded_reason_diag(reasons: "list[str]") -> dict[str, Any]:
+        return {"incomplete_reasons": list(reasons)} if reasons else {}
+
+    def _warn_incomplete_replay(self, op_id: str, outcome: str, reasons: "list[str]") -> None:
+        """One warning, op id and fixed codes only, when a replay finishes incomplete (invariant F)."""
+        if reasons:
+            logger.warning(
+                "erasure %s: replay finished %s with incomplete reasons %s",
+                op_id,
+                outcome,
+                sorted(set(reasons)),
+            )
+
+    def _record_namespace_members_replay(
+        self,
+        op_id: str,
+        group_id: str,
+        scope: str | None,
+        *,
+        recorded: "set[str]",
+    ) -> None:
+        """Capture current namespace members, then record any not already durable subjects (invariant C).
+
+        Capture returning ``None`` aborts before the delete. Members already covered by the durable
+        subject inventory are left alone; anything new is recorded before the delete so a replay
+        reaches it.
+        """
+        members = self._capture_namespace_uuids(group_id, scope)
+        if members is None:
+            raise MembershipCaptureFailedError(
+                "namespace membership could not be read; refusing the replay delete"
+            )
+        unrecorded = {str(u) for u in members} - set(recorded)
+        if not unrecorded:
+            return
+        self.subjects.record_subjects(op_id, [("NODE_UUID", u) for u in sorted(unrecorded)])
+
+    def namespace_graph_step_status(self, op_id: str) -> tuple[bool | None, int | None]:
+        """Public read-only check for the operator command (Unit 2 consumes it).
+
+        Returns ``(recorded, unrecorded_members)``:
+
+        * ``recorded`` -- whether the op's graph step is durable; ``None`` when the row is missing.
+          A damaged record counts as not durable, so the operator command asks for
+          ``--include-newer``.
+        * ``unrecorded_members`` -- count of current namespace members that are not recorded subjects;
+          ``0`` for a memory op or an already-recorded op; ``None`` when membership cannot be read.
+        """
+        row = self.journal.get(op_id)
+        if row is None:
+            return None, None
+        recorded = _has_valid_record(row)
+        if recorded:
+            return True, 0
+        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
+        namespaces = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NAMESPACE"}
+        group, scope = _replay_namespace_scope(row, namespaces)
+        if group is None:
+            return recorded, 0
+        recorded_members = {
+            str(r["subject_value"]) for r in pending if r["subject_type"] == "NODE_UUID"
+        }
+        members = self._capture_namespace_uuids(group, scope)
+        if members is None:
+            return recorded, None
+        return recorded, len({str(u) for u in members} - recorded_members)
+
+    def is_namespace_erase_without_record(self, op_id: str) -> bool:
+        """True when ``op_id`` is a namespace erase whose graph step is not durably recorded.
+
+        The operator command uses this to refuse finishing such a row: a replay would delete the
+        whole namespace partition, including memories stored since the original erase ran. Reuses
+        the same subject fetch and record parse ``namespace_graph_step_status`` reads.
+        """
+        row = self.journal.get(op_id)
+        if row is None:
+            return False
+        if _has_valid_record(row):
+            return False
+        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
+        namespaces = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NAMESPACE"}
+        group, _scope = _replay_namespace_scope(row, namespaces)
+        return group is not None
 
     # ------------------------------------------------------------------ helpers
     def _delete_namespace_graph(self, group_id: str, *, namespace: str | None) -> int:
@@ -843,12 +1155,12 @@ class ErasureCoordinator:
             ]
         except AttributeError:
             raise
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            # Type only: the message and the namespace name can both identify erased content.
             logger.warning(
-                "erasure: could not capture namespace membership for %s; abstaining before "
+                "erasure: could not capture namespace membership (%s); abstaining before "
                 "any graph deletion",
-                group_id,
-                exc_info=True,
+                type(exc).__name__,
             )
             return None
 
@@ -868,6 +1180,59 @@ def _new_derived() -> dict[str, Any]:
         "extra_uuids": set(),
         "deletable": set(),
     }
+
+
+def _bounds_to_dict(bounds: NamespaceBounds) -> dict[str, object]:
+    """The wire shape of frozen purge bounds: ``{"ids": {table: int}, "sealed_epoch": int}``."""
+    return {
+        "ids": {str(table): int(bound) for table, bound in bounds.id_bounds.items()},
+        "sealed_epoch": int(bounds.sealed_epoch),
+    }
+
+
+def _clear_own_error(conn: sqlite3.Connection, op_id: str, owner_token: str) -> None:
+    """Drop this erase's own error text, which can quote the content being erased.
+
+    The purge skips unresolved rows, so it does not reach this one. Bound to this writer's claim
+    (#406): a writer that lost the row must not rewrite evidence its new owner recorded.
+    """
+    conn.execute(
+        "UPDATE graph_operations SET last_error = NULL "
+        "WHERE op_id = ? AND state = 'PREPARED' AND owner_token = ?",
+        (op_id, owner_token),
+    )
+
+
+def _has_valid_record(row: Mapping[str, Any]) -> bool:
+    raw = row.get("erasure_graph_step")
+    return raw is not None and not graph_step_record_is_invalid(raw)
+
+
+def _verification_reasons(
+    stranded: Mapping[str, int], stranded_known: bool, wal_checkpoint_complete: bool
+) -> list[str]:
+    """Reason codes for the checks that follow a purge."""
+    return [
+        why
+        for flag, why in (
+            (stranded, "unaddressable_content"),
+            (not stranded_known, "unaddressable_census_failed"),
+            (not wal_checkpoint_complete, "wal_checkpoint_incomplete"),
+        )
+        if flag
+    ]
+
+
+def _derived_reason_codes(derived: Mapping[str, Any]) -> list[str]:
+    """The graph-step reason codes derivable from a run's derived-cleanup accumulator."""
+    reasons: list[str] = []
+    if int(derived.get("unknown_provenance") or 0) > 0:
+        reasons.append("unknown_provenance")
+    if int(derived.get("merge_audits_unscrubbed") or 0) > 0:
+        reasons.append("merge_audits_unscrubbed")
+    if derived.get("twin_missing"):
+        reasons.append("twin_missing")
+    return reasons
 
 
 def _request_fence_uuids(row: Mapping[str, Any]) -> list[str]:
@@ -943,6 +1308,7 @@ __all__ = [
     "ErasureCoordinator",
     "GRAPH_ALREADY_ABSENT",
     "MEMBERSHIP_CAPTURE_FAILED",
+    "MembershipCaptureFailedError",
     "NOTHING_TO_ERASE",
     "PREPARE_FAILED",
     "RESIDUAL_CONTENT",

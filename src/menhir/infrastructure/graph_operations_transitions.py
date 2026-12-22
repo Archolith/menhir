@@ -226,6 +226,21 @@ class _GraphOperationsTransitionsMixin:
         PREPARED is refused as a target (#406 F-7): the claim was retired when the row left
         PREPARED, so re-opening it would create an ownerless PREPARED row that any token could
         terminate and that recovery could never claim.
+
+        An ``EXPLICIT_ERASURE`` row is tightened the same way at the two other terminal targets
+        (this is not relaxed by :meth:`reopen_quarantined_erasure`, which is a separate,
+        erasure-only path):
+
+        * FAILED is refused: it asserts "no mutation" and releases the fence, but a quarantined
+          erasure has already purged part of its subject, so it must be completed, never abandoned.
+        * REVERSED is refused for the same reason: a reverse op cannot un-purge what was purged.
+        * COMMITTED is refused unless the row carries a VALID graph-step record. COMMITTED releases
+          the fence and asserts the graph work is done; without a durably recorded graph step a
+          replay would re-run the whole-namespace delete and remove memories stored since. The
+          record is judged by ``parse_graph_step_record`` -- the SAME function the replay uses -- and
+          the read is folded into the same ``BEGIN IMMEDIATE`` as the UPDATE
+          (``refuse_committed_without_erasure_record``), so a valid record cannot be cleared and
+          then have the column disappear between the check and the write.
         """
         if to_state not in OPERATION_STATES:
             raise GraphOperationError(f"unknown target state {to_state!r}")
@@ -239,17 +254,27 @@ class _GraphOperationsTransitionsMixin:
         name = str(operator or "").strip()
         if not name:
             raise GraphOperationError("clear_needs_review requires the operator's name")
-        if to_state == "FAILED" and (self.get(op_id) or {}).get("operation_kind") == "EXPLICIT_ERASURE":
+        erasure = (self.get(op_id) or {}).get("operation_kind") == "EXPLICIT_ERASURE"
+        if to_state == "FAILED" and erasure:
             # FAILED asserts "no mutation" and releases the fence, but a quarantined erasure has
             # already purged part of its subject: it must be completed, never abandoned.
             raise GraphOperationError(
-                "clear_needs_review refuses FAILED for an erasure: complete it by live replay"
+                "clear_needs_review refuses FAILED for an erasure: complete it with "
+                "`menhir saga complete-erasure`"
             )
+        if to_state == "REVERSED" and erasure:
+            # REVERSED also releases the fence: a quarantined erasure may not be dropped either.
+            raise GraphOperationError(
+                "clear_needs_review refuses REVERSED for an erasure: complete it with "
+                "`menhir saga complete-erasure`"
+            )
+        require_erasure_record = to_state == "COMMITTED" and erasure
         self._transition(
             op_id,
             to_state=to_state,
             allowed_from={"NEEDS_REVIEW"},
             owner_token=f"{OPERATOR_TOKEN_PREFIX}{name}",
+            refuse_committed_without_erasure_record=require_erasure_record,
         )
 
     def record_attempt(
@@ -424,6 +449,7 @@ class _GraphOperationsTransitionsMixin:
         set_committed_at: bool = False,
         last_error: str | None = None,
         commit_graph_work: bool | None = None,
+        refuse_committed_without_erasure_record: bool = False,
     ) -> None:
         """Compare-and-set transition (CF-271).
 
@@ -433,6 +459,14 @@ class _GraphOperationsTransitionsMixin:
         stale writer cannot overwrite a state a reconciler already moved. Zero matched rows changes
         nothing and releases nothing; it raises :class:`StaleTransitionError`. Lock release runs
         only in the same transaction as a successful update.
+
+        ``refuse_committed_without_erasure_record`` folds one extra check into that SAME
+        ``BEGIN IMMEDIATE`` (used only by :meth:`clear_needs_review`): before transitioning an
+        ``EXPLICIT_ERASURE`` row to COMMITTED, the row's ``erasure_graph_step`` column is read inside
+        the transaction and the move is refused when :func:`parse_graph_step_record` finds no valid
+        record. Reading the column in the same transaction as the UPDATE is what makes the check
+        atomic: the stored column cannot change between the validity read and the state write. The
+        transition to any other state ignores it.
         """
         # Immutable-after-PREPARED fields (op_id, request_json, expected_after_sha256) are
         # never in the SET list here -- a transition only moves state and audit stamps.
@@ -444,6 +478,8 @@ class _GraphOperationsTransitionsMixin:
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("BEGIN IMMEDIATE")
+            if refuse_committed_without_erasure_record:
+                self._refuse_commit_without_erasure_record(conn, op_id)
             sets = ["state = ?", "updated_at = ?", "resolved_by_token = ?"]
             params: list[Any] = [to_state, now, token]
             if set_committed_at:
@@ -530,3 +566,24 @@ class _GraphOperationsTransitionsMixin:
         if stale_evidence:
             # Idempotent, but a DIFFERENT owner made the move: keep this writer's evidence (F-9).
             self._record_stale_evidence(op_id, to_state, token, last_error)
+
+    def _refuse_commit_without_erasure_record(
+        self, conn: sqlite3.Connection, op_id: str
+    ) -> None:
+        """Inside the caller's transaction: refuse COMMITTED unless a valid graph-step record exists."""
+        from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
+
+        row = conn.execute(
+            "SELECT erasure_graph_step FROM graph_operations WHERE op_id = ?", (op_id,)
+        ).fetchone()
+        if row is None:
+            conn.rollback()
+            raise GraphOperationError(f"no operation {op_id!r}")
+        raw = row["erasure_graph_step"]
+        if raw is None or graph_step_record_is_invalid(raw):
+            conn.rollback()
+            raise GraphOperationError(
+                "clear_needs_review refuses COMMITTED for an erasure with no valid graph-step "
+                "record: the graph delete was never durably recorded, so a replay could delete "
+                "memories stored since. Complete it with `menhir saga complete-erasure`"
+            )
