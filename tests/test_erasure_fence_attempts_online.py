@@ -1,0 +1,400 @@
+"""Online fence-attempt tests (ADR 0028 step 1, unit 1) against a real fence node, both engines.
+
+Neo4j through ``test_neo4j_repo``; FalkorDBLite through a per-test ``FalkorLiteRepository``. Every
+scenario runs on both engines via the ``engine`` parametrization. Marked ``online`` so CI runs them
+(they are skipped locally without infrastructure), matching ``test_erasure_fence_seal_online.py``.
+"""
+
+from __future__ import annotations
+
+import os
+import queue
+import re
+import threading
+import time
+import uuid as uuidlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from menhir.infrastructure.erasure_fence import (
+    ErasureAttemptLostError,
+    ReleaseResult,
+    attempt_entry,
+    release_attempt,
+    release_memory,
+    release_orphaned_erasing_ops,
+    seal_memory,
+    seal_namespace,
+    take_attempt,
+    take_attempt_for_memory_replay,
+    take_attempt_for_namespace_replay,
+)
+from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.telemetry import connect_telemetry_db
+from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.services.erasure_coordinator import ERASURE_KIND
+
+ENGINES = ["neo4j", "falkor"]
+
+
+def _owns_true() -> bool:
+    return True
+
+
+def _owns_false() -> bool:
+    return False
+
+
+class _Rig:
+    """A fence node plus the sidecar journal, on one engine."""
+
+    def __init__(self, repo: Any, tmp_path: Path, engine: str) -> None:
+        self.repo = repo
+        self.engine = engine
+        self.tag = f"att-{uuidlib.uuid4().hex[:8]}"
+        self.ns = f"{self.tag}-ns"
+        self.db = tmp_path / "attempts.db"
+        McpTelemetryStore(db_path=self.db)._ensure_ready()
+        self.journal = GraphOperationsJournal(db_path=self.db)
+        self.subjects = ErasureSubjectStore(db_path=self.db)
+
+    def fence(self) -> dict[str, Any]:
+        rows = self.repo.execute(
+            "MATCH (f:EvidenceNamespaceFence {namespace_key: $k}) "
+            "RETURN coalesce(f.erasure_epoch, 0) AS epoch, "
+            "coalesce(f.erasing_ops, []) AS ops, coalesce(f.erasing_attempts, []) AS attempts",
+            params={"k": self.ns},
+        )
+        if not rows:
+            return {"epoch": 0, "ops": [], "attempts": []}
+        return {
+            "epoch": int(rows[0]["epoch"]),
+            "ops": list(rows[0]["ops"] or []),
+            "attempts": list(rows[0]["attempts"] or []),
+        }
+
+    def markers(self, uuid: str) -> list[dict[str, Any]]:
+        return [
+            dict(r)
+            for r in self.repo.execute(
+                "MATCH (m:ErasureMarker {subject_uuid: $u}) RETURN m.namespace_key AS key, "
+                "m.op_id AS op_id, m.cascade_done AS cascade_done",
+                params={"u": uuid},
+            )
+        ]
+
+    def seed_episode(self, uuid: str) -> None:
+        self.repo.execute(
+            "CREATE (q:Episodic {uuid: $u, group_id: $ns, namespace: $ns, "
+            "processing_state: 'READY', name: $u, content: $u})",
+            params={"u": uuid, "ns": self.ns},
+        )
+
+    def prepare_row(self, op_id: str) -> None:
+        with connect_telemetry_db(self.db) as conn:
+            self.journal.prepare(
+                operation_kind=ERASURE_KIND,
+                request_json=f'{{"op_id":"{op_id}","kind":"{ERASURE_KIND}","targets":[]}}',
+                target_uuid=None,
+                target_key=f"erasure:test:{op_id}",
+                op_id=op_id,
+                conn=conn,
+            )
+            self.subjects.record_subjects(op_id, [("NAMESPACE", self.ns)], conn=conn)
+            conn.commit()
+
+    def cleanup(self) -> None:
+        self.repo.execute(
+            "MATCH (n) WHERE n.uuid STARTS WITH $tag OR n.turn_id STARTS WITH $tag "
+            "OR n.group_id = $ns OR n.namespace = $ns OR n.namespace_key = $ns DETACH DELETE n",
+            params={"tag": self.tag, "ns": self.ns},
+        )
+
+
+@pytest.fixture(params=ENGINES)
+def engine(request) -> str:
+    return request.param
+
+
+@pytest.fixture
+def rig(engine, request, tmp_path):
+    if engine == "neo4j":
+        repo = request.getfixturevalue("test_neo4j_repo")
+        r = _Rig(repo, tmp_path, engine)
+    else:
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        repo = FalkorLiteRepository(tmp_path / "attempts.rdb", database="menhir_attempts_test")
+        r = _Rig(repo, tmp_path, engine)
+    try:
+        yield r
+    finally:
+        r.cleanup()
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_take_records_the_attempt_and_bumps_the_epoch(rig) -> None:
+    op, attempt = uuidlib.uuid4().hex, uuidlib.uuid4().hex
+    epoch = take_attempt(rig.repo, op, [rig.ns], attempt, _owns_true)
+    assert epoch == 1
+    fence = rig.fence()
+    assert fence["ops"] == [op]
+    assert fence["attempts"] == [attempt_entry(op, attempt)]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_take_replaces_a_previous_attempt_for_the_same_op(rig) -> None:
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    take_attempt(rig.repo, op, [rig.ns], "B", _owns_true)
+    fence = rig.fence()
+    assert fence["attempts"] == [attempt_entry(op, "B")]
+    assert fence["ops"] == [op]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_lost_owns_writes_nothing(rig) -> None:
+    op = uuidlib.uuid4().hex
+    with pytest.raises(ErasureAttemptLostError):
+        take_attempt(rig.repo, op, [rig.ns], "A", _owns_false)
+    assert rig.fence() == {"epoch": 0, "ops": [], "attempts": []}
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_seal_namespace_records_the_attempt(rig) -> None:
+    op = uuidlib.uuid4().hex
+    out = seal_namespace(rig.repo, op, rig.ns, attempt_id="A", owns=_owns_true)
+    assert out.namespace_keys == [rig.ns]
+    fence = rig.fence()
+    assert fence["ops"] == [op]
+    assert fence["attempts"] == [attempt_entry(op, "A")]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_seal_memory_records_the_attempt_and_markers(rig) -> None:
+    op, target = uuidlib.uuid4().hex, f"{rig.tag}-q"
+    rig.seed_episode(target)
+    out = seal_memory(rig.repo, op, [target], attempt_id="A", owns=_owns_true)
+    assert out.namespace_keys == [rig.ns]
+    fence = rig.fence()
+    assert fence["ops"] == [op]
+    assert fence["attempts"] == [attempt_entry(op, "A")]
+    assert [m for m in rig.markers(target) if m["op_id"] == op]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_release_attempt_removes_op_and_entry(rig) -> None:
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    out = release_attempt(rig.repo, op, "A")
+    assert out == ReleaseResult(released=[rig.ns], attempt_lost=False)
+    fence = rig.fence()
+    assert fence["ops"] == []
+    assert fence["attempts"] == []
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_release_attempt_from_a_replaced_attempt_is_lost(rig) -> None:
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    take_attempt(rig.repo, op, [rig.ns], "B", _owns_true)  # replaces A
+    out = release_attempt(rig.repo, op, "A")
+    assert out == ReleaseResult(released=[], attempt_lost=True)
+    fence = rig.fence()
+    assert fence["ops"] == [op]
+    assert fence["attempts"] == [attempt_entry(op, "B")]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_release_attempt_on_a_legacy_fence_is_lost_then_sweep_releases(rig) -> None:
+    op = uuidlib.uuid4().hex
+    rig.prepare_row(op)
+    seal_namespace(rig.repo, op, rig.ns)  # legacy: no attempt entry
+    out = release_attempt(rig.repo, op, "A")
+    assert out == ReleaseResult(released=[], attempt_lost=True)
+    assert rig.fence()["ops"] == [op]
+    # The sweep releases by op id (via release_memory), which also drops the entry.
+    assert release_memory(rig.repo, op) == [rig.ns]
+    assert rig.fence()["ops"] == []
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_sweep_cleans_the_attempt_entry(rig) -> None:
+    op = uuidlib.uuid4().hex
+    rig.prepare_row(op)
+    with connect_telemetry_db(rig.db) as conn:
+        conn.execute("UPDATE graph_operations SET state = 'COMMITTED' WHERE op_id = ?", (op,))
+        conn.commit()
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    assert rig.fence()["attempts"] == [attempt_entry(op, "A")]
+
+    released = release_orphaned_erasing_ops(rig.repo, rig.journal)
+
+    assert released == [op]
+    fence = rig.fence()
+    assert fence["ops"] == []
+    assert fence["attempts"] == []
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_memory_replay_takes_the_marker_key(rig) -> None:
+    op, target = uuidlib.uuid4().hex, f"{rig.tag}-q"
+    rig.seed_episode(target)
+    seal_memory(rig.repo, op, [target])  # legacy seal: marker exists, no attempt entry
+    epoch = take_attempt_for_memory_replay(rig.repo, op, "A", _owns_true)
+    assert epoch >= 1
+    fence = rig.fence()
+    assert fence["attempts"] == [attempt_entry(op, "A")]
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_namespace_replay_never_opens_a_fence(rig) -> None:
+    op = uuidlib.uuid4().hex
+    # No fence lists the op: nothing is written, and no fence is created.
+    assert take_attempt_for_namespace_replay(rig.repo, op, "A", _owns_true) == 0
+    assert rig.fence() == {"epoch": 0, "ops": [], "attempts": []}
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_namespace_replay_takes_a_listing_fence(rig) -> None:
+    op = uuidlib.uuid4().hex
+    seal_namespace(rig.repo, op, rig.ns)  # legacy seal: op listed, no entry
+    epoch = take_attempt_for_namespace_replay(rig.repo, op, "A", _owns_true)
+    assert epoch == 2
+    fence = rig.fence()
+    assert fence["ops"] == [op]
+    assert fence["attempts"] == [attempt_entry(op, "A")]
+
+
+#: Bound on every wait in the release race: a stuck schedule fails the test instead of hanging.
+_RACE_WAIT_S = 10.0
+
+
+def _wait_until_blocked(driver: Any, database: str, tag: str) -> bool:
+    """True once ``SHOW TRANSACTIONS`` reports a transaction blocked by B's uncommitted take.
+
+    Only B is tagged: A runs through the repository, which sets no transaction metadata. Nothing
+    else touches this test's fence, so whatever B blocks is A's release.
+    """
+    deadline = time.monotonic() + _RACE_WAIT_S
+    with driver.session(database=database) as monitor:
+        while time.monotonic() < deadline:
+            rows = monitor.run(
+                "SHOW TRANSACTIONS YIELD transactionId, status, metaData "
+                "RETURN transactionId, status, metaData.attempt_race AS who"
+            ).data()
+            for b_id in [row["transactionId"] for row in rows if row["who"] == tag]:
+                blocked_by_b = re.compile(rf"^Blocked by\b.*{re.escape(b_id)}(?!\d)")
+                if any(blocked_by_b.search(str(row["status"])) for row in rows):
+                    return True
+            time.sleep(0.05)
+    return False
+
+
+@pytest.mark.online
+def test_release_attempt_blocks_on_an_uncommitted_take_and_then_loses(
+    test_neo4j_repo, tmp_path
+) -> None:
+    """Neo4j only: B holds the fence node lock with its take uncommitted while A releases.
+
+    A's release blocks on the node lock, so it re-scans the entries only after B commits and must
+    see B's entry, not the one it read before the lock: nothing is released and the epoch stays at
+    B's bumped value.
+    """
+    neo4j = pytest.importorskip("neo4j")
+    rig = _Rig(test_neo4j_repo, tmp_path, "neo4j")
+    op = uuidlib.uuid4().hex
+    tag = uuidlib.uuid4().hex
+    database = os.getenv("MENHIR_TEST_NEO4J_DATABASE", "neo4j")
+    driver = neo4j.GraphDatabase.driver(
+        os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688"),
+        auth=(
+            os.getenv("MENHIR_TEST_NEO4J_USER", "neo4j"),
+            os.getenv("MENHIR_TEST_NEO4J_PASSWORD", "testpassword"),
+        ),
+    )
+    b_locked = threading.Event()
+    b_committed = threading.Event()
+    outcomes: queue.Queue[tuple[str, Any]] = queue.Queue()
+    try:
+        take_attempt(test_neo4j_repo, op, [rig.ns], "A", _owns_true)  # A took it first
+        assert rig.fence()["attempts"] == [attempt_entry(op, "A")]
+
+        def writer_b() -> None:
+            try:
+                with driver.session(database=database) as session_b:
+                    tx_b = session_b.begin_transaction(metadata={"attempt_race": tag})
+                    tx_b.run(
+                        "MERGE (f:EvidenceNamespaceFence {namespace_key: $key}) "
+                        "SET f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) "
+                        "  WHERE NOT e STARTS WITH $entry_prefix] + [$entry], "
+                        " f.erasing_ops = CASE WHEN $op_id IN coalesce(f.erasing_ops, []) "
+                        "  THEN f.erasing_ops ELSE coalesce(f.erasing_ops, []) + [$op_id] END, "
+                        " f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1",
+                        key=rig.ns,
+                        op_id=op,
+                        entry=attempt_entry(op, "B"),
+                        entry_prefix=f"{op}:",
+                    ).consume()
+                    b_locked.set()
+                    if not b_committed.wait(timeout=_RACE_WAIT_S):
+                        tx_b.rollback()
+                        outcomes.put(("error", RuntimeError("B was never released to commit")))
+                        return
+                    tx_b.commit()
+                outcomes.put(("ok", None))
+            except Exception as exc:  # surfaced by the assertions below
+                outcomes.put(("error", exc))
+
+        def releaser_a() -> None:
+            try:
+                outcomes.put(("release", release_attempt(test_neo4j_repo, op, "A")))
+            except Exception as exc:  # surfaced by the assertions below
+                outcomes.put(("error", exc))
+
+        thread_b = threading.Thread(target=writer_b)
+        thread_b.start()
+        thread_a = threading.Thread(target=releaser_a)
+        try:
+            assert b_locked.wait(timeout=_RACE_WAIT_S), "B never took the fence lock"
+            thread_a.start()
+            assert _wait_until_blocked(driver, database, tag), (
+                "A's release never blocked on B's uncommitted fence write"
+            )
+            assert thread_a.is_alive(), "A's release finished before B committed"
+        finally:
+            b_committed.set()
+            thread_b.join(timeout=_RACE_WAIT_S)
+            if thread_a.ident is not None:
+                thread_a.join(timeout=_RACE_WAIT_S)
+        assert not thread_b.is_alive(), "B's transaction did not finish"
+        assert not thread_a.is_alive(), "A's release did not finish"
+
+        results: dict[str, Any] = {}
+        while not outcomes.empty():
+            kind, value = outcomes.get(timeout=_RACE_WAIT_S)
+            results[kind] = value
+        assert "error" not in results, results["error"]
+        assert results["release"] == ReleaseResult(released=[], attempt_lost=True), results
+
+        fence = rig.fence()
+        assert fence["ops"] == [op], fence
+        assert fence["attempts"] == [attempt_entry(op, "B")], fence
+        assert fence["epoch"] == 2, fence  # A's take, then B's bump; A bumped nothing
+    finally:
+        driver.close()
+        rig.cleanup()
