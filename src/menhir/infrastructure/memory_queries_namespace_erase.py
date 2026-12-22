@@ -6,7 +6,7 @@ Composed by menhir.infrastructure.memory_queries.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from menhir.domain.namespace import (
@@ -18,6 +18,7 @@ from menhir.domain.namespace import (
 from menhir.infrastructure.erasure_attempt_guard import (
     ErasureAttempt,
     run_checked,
+    run_checked_members,
 )
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import (
@@ -28,6 +29,18 @@ from menhir.infrastructure.memory_queries_core import (
     MemoryQueryBase,
     logger,
 )
+from menhir.infrastructure.namespace_erase_members import (
+    MembersGateClosed,
+    check_rows,
+    expected_params,
+    gate_cypher,
+    member_rows_cypher,
+    reset_namespaces_cypher,
+    split_member_rows,
+)
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 
 # A head is doomed only when some version lies in the erased scope and no version lies
 # outside it. Sibling scope is the normalized silo key, never NULL: a NULL-namespace
@@ -60,6 +73,64 @@ _NAMESPACE_SUBORDINATES_CALL_NATIVE = """
 
 NAMESPACE_ERASE_PREDICATE_NATIVE = _NAMESPACE_ERASE_PREDICATE_NATIVE
 NAMESPACE_SUBORDINATES_CALL_NATIVE = _NAMESPACE_SUBORDINATES_CALL_NATIVE
+
+
+def doomed_selection_cypher(
+    engine_native: bool, carry: str = "f, repairs, ", predicate: str | None = None
+) -> str:
+    """The namespace delete's selection, shared with the member list.
+
+    From ``OPTIONAL MATCH (n)`` to the ``WITH`` that names ``doomed``, ``doomed_uuids``,
+    ``dependent_views``, ``current_views`` and ``dependent_namespaces``. ``carry`` is what the
+    statement carries along: ``"f, repairs, "`` in the delete, ``""`` in the listing. Reads only.
+    """
+    native = engine_native
+    if predicate is None:
+        predicate = _NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE
+    doomed_mentions_view = (
+        "any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE evidence IN doomed)"
+        if native else """EXISTS {
+                      MATCH (evidence)-[:MENTIONS]->(v)
+                      WHERE evidence IN doomed
+                  }"""
+    )
+    return f"""OPTIONAL MATCH (n)
+            {f'WITH {carry}collect(DISTINCT CASE WHEN' if native else 'WHERE'} {predicate}
+            {'THEN n ELSE null END) AS direct' if native else f'WITH {carry}collect(DISTINCT n) AS direct'}
+            {_NAMESPACE_SUBORDINATES_CALL_NATIVE if native else NAMESPACE_SUBORDINATES_CALL}
+            WITH {carry}direct + subs AS doomed
+            WITH {carry}doomed,
+                 [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |
+                    coalesce(n.uuid, n.turn_id)] AS doomed_uuids
+            OPTIONAL MATCH (v:Entity)
+            {f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
+                   OR coalesce(v.is_quantstate, false)
+                   OR v.view_kind IS NOT NULL)
+              AND NOT v IN doomed
+              AND (
+                  any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN doomed_uuids)
+                  OR v.turn_evidence_uuid IN doomed_uuids
+                  OR {doomed_mentions_view}
+              )
+            {'THEN v ELSE null END) AS dependent_views' if native else f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
+            WITH {carry}doomed, doomed_uuids, dependent_views,
+                 [v IN dependent_views
+                  WHERE coalesce(v.view_current, v.qs_current, true)
+                    AND NOT coalesce(v.retired, false)] AS current_views,
+                 [v IN dependent_views
+                  | coalesce(v.namespace, v.group_id, 'default')] AS dependent_namespaces"""
+
+
+def doomed_members_select_cypher(engine_native: bool) -> str:
+    """Read-only: identity rows of the namespace delete's doomed set plus the namespaces it resets."""
+    return (
+        doomed_selection_cypher(engine_native, "")
+        + member_rows_cypher("doomed", "doomed")
+        + "\n            "
+        + reset_namespaces_cypher("dependent_namespaces", "[$namespace_key] + dependent_namespaces")
+        + "\n            RETURN member_rows, reset_namespaces AS namespaces"
+    )
+
 
 class NamespaceEraseMixin(MemoryQueryBase):
     """Merge-audit scrub and whole-namespace erasure."""
@@ -237,13 +308,6 @@ class NamespaceEraseMixin(MemoryQueryBase):
         of the partition, which is the only way that durability argument holds."""
         namespace_key = normalize_namespace(namespace)
         native = self._dialect.native
-        doomed_mentions_view = (
-            "any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE evidence IN doomed)"
-            if native else """EXISTS {
-                      MATCH (evidence)-[:MENTIONS]->(v)
-                      WHERE evidence IN doomed
-                  }"""
-        )
         view_has_events = (
             "size([(v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion) | entry]) > 0"
             if native else """EXISTS {
@@ -267,8 +331,30 @@ class NamespaceEraseMixin(MemoryQueryBase):
                              WHERE NOT source IN doomed
                          }"""
         )
+        members = attempt is not None and attempt.members is not None
+        scalar_repair_foreach = f"""FOREACH (repair IN repairs |
+                MERGE (rr:ScalarProjectionRepair {{
+                    repair_key: {self._scalar_repair_key_expression('NAMESPACE_DELETE')}
+                }})
+                ON CREATE SET rr.operation_id = $operation_id,
+                              rr.operation_kind = 'NAMESPACE_DELETE',
+                              rr.namespace = repair.namespace,
+                              rr.subject_uuid = repair.subject_uuid,
+                              rr.status = 'pending', rr.started_at = {self._erasure_clock_expression}
+            )"""
+        # With a member list the gate comes before the first write other than the fence bump, so
+        # the repair rows are merged after it (the doomed set does not match repair rows).
+        members_gate = (
+            gate_cypher(
+                "doomed", "doomed", "f, dependent_namespaces",
+                "[f.namespace_key] + dependent_namespaces",
+                "f, repairs, doomed, doomed_uuids, dependent_views, current_views, dependent_namespaces",
+            )
+            + "\n            " + scalar_repair_foreach
+        ) if members else ""
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
-        rows = self._execute_erasure(
+        def statement(predicate: str) -> str:
+            return (
             f"""
             MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
             ON CREATE SET f.generation = 0, f.created_at = {self._erasure_clock_expression}
@@ -284,42 +370,9 @@ class NamespaceEraseMixin(MemoryQueryBase):
                      subject_uuid: a.subject_uuid,
                      namespace: a.namespace
                  }} END) AS repairs
-            FOREACH (repair IN repairs |
-                MERGE (rr:ScalarProjectionRepair {{
-                    repair_key: {self._scalar_repair_key_expression('NAMESPACE_DELETE')}
-                }})
-                ON CREATE SET rr.operation_id = $operation_id,
-                              rr.operation_kind = 'NAMESPACE_DELETE',
-                              rr.namespace = repair.namespace,
-                              rr.subject_uuid = repair.subject_uuid,
-                              rr.status = 'pending', rr.started_at = {self._erasure_clock_expression}
-            )
+            {'' if members else scalar_repair_foreach}
             WITH f, repairs
-            OPTIONAL MATCH (n)
-            {'WITH f, repairs, collect(DISTINCT CASE WHEN' if native else 'WHERE'} {_NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE}
-            {'THEN n ELSE null END) AS direct' if native else 'WITH f, repairs, collect(DISTINCT n) AS direct'}
-            {_NAMESPACE_SUBORDINATES_CALL_NATIVE if native else NAMESPACE_SUBORDINATES_CALL}
-            WITH f, repairs, direct + subs AS doomed
-            WITH f, repairs, doomed,
-                 [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |
-                    coalesce(n.uuid, n.turn_id)] AS doomed_uuids
-            OPTIONAL MATCH (v:Entity)
-            {'WITH f, repairs, doomed, doomed_uuids, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
-                   OR coalesce(v.is_quantstate, false)
-                   OR v.view_kind IS NOT NULL)
-              AND NOT v IN doomed
-              AND (
-                  any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN doomed_uuids)
-                  OR v.turn_evidence_uuid IN doomed_uuids
-                  OR {doomed_mentions_view}
-              )
-            {'THEN v ELSE null END) AS dependent_views' if native else 'WITH f, repairs, doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
-            WITH f, repairs, doomed, doomed_uuids, dependent_views,
-                 [v IN dependent_views
-                  WHERE coalesce(v.view_current, v.qs_current, true)
-                    AND NOT coalesce(v.retired, false)] AS current_views,
-                 [v IN dependent_views
-                  | coalesce(v.namespace, v.group_id, 'default')] AS dependent_namespaces
+            {doomed_selection_cypher(native, predicate=predicate)}{members_gate}
             FOREACH (v IN dependent_views |
                 SET v.episode_uuids = [eid IN coalesce(v.episode_uuids, [])
                                        WHERE NOT eid IN doomed_uuids],
@@ -414,16 +467,28 @@ class NamespaceEraseMixin(MemoryQueryBase):
                    size(dependent_views) AS dependent_views_scrubbed,
                    size(current_views) AS view_repairs_created,
                    watermarks_reset
-            """,
-            params={
-                "group_id": group_id,
-                "namespace": namespace,
-                "namespace_key": namespace_key,
-                "operation_id": operation_id,
-            },
-            attempt=attempt,
-            require_listed=True,
+            """
         )
+        params = {
+            "group_id": group_id,
+            "namespace": namespace,
+            "namespace_key": namespace_key,
+            "operation_id": operation_id,
+        }
+        if attempt is not None and attempt.members is not None:
+            rows = self._delete_namespace_with_members(
+                statement(_NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE),
+                params, attempt, doomed_members_select_cypher(native)
+            )
+        else:
+            # ``namespace_key`` is bound at the call too: test_namespace_erase_predicate_callers
+            # reads this call segment (it needs the predicate name and the key together).
+            rows = self._execute_erasure(
+                statement(_NAMESPACE_ERASE_PREDICATE_NATIVE if native else NAMESPACE_ERASE_PREDICATE),
+                params={**params, "namespace_key": namespace_key},
+                attempt=attempt,
+                require_listed=True,
+            )
         row = dict(rows[0]) if rows else {}
         return {
             "deleted": int(row.get("deleted", 0) or 0),
@@ -433,3 +498,37 @@ class NamespaceEraseMixin(MemoryQueryBase):
             "watermarks_reset": int(row.get("watermarks_reset", 0) or 0),
             "repairs": [dict(r) for r in (row.get("repairs") or [])],
         }
+
+    def _delete_namespace_with_members(
+        self,
+        query: str,
+        params: dict[str, Any],
+        attempt: ErasureAttempt,
+        select_query: str,
+    ) -> list[dict[str, Any]]:
+        """Select, check against the member list, then delete under the gate (ADR 0028 decision 6).
+
+        Inside ``run_checked``'s work: read the identities of the doomed set, refuse unless every
+        one is listed, then run the delete with ``$expected_identities`` and ``$expected_namespaces``.
+        The statement's own gate (``gate_cypher``) writes nothing when the doomed set differs, and
+        the round restarts (``run_checked_members``, at most 3 rounds).
+        """
+        native = self._dialect.native
+        run_params = dict(params)
+        if native:
+            run_params.update(self._dialect.now_params("erasure_now"))
+        select_params = {k: params[k] for k in ("group_id", "namespace", "namespace_key")}
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            rows, namespaces = split_member_rows(tx.execute(select_query, params=select_params))
+            check_rows(attempt.members, rows, namespaces, attempt.op_id)
+            out = tx.execute(query, params={**run_params, **expected_params(rows, namespaces)})
+            if not out:
+                raise MembersGateClosed()
+            return out
+
+        return run_checked_members(
+            self.neo4j, attempt, work,
+            extra_keys=[str(params["namespace_key"])] if native else (),
+            require_listed=True,
+        )

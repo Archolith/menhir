@@ -15,6 +15,7 @@ from typing import Any
 import uuid as uuidlib
 
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.namespace_erase_members import NamespaceMembers
 
 
 import logging
@@ -75,6 +76,16 @@ class MemoryQueryMixin:
         """
         return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
 
+    def capture_namespace_members(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> NamespaceMembers:
+        """List every node ``delete_namespace`` and the turn purge would remove, for the retry guard.
+
+        Reads only. Pass the result as ``ErasureAttempt.members`` so a retry deletes only if every
+        node its two deletes would remove is on this list (ADR 0028 decision 6).
+        """
+        return self._backend.capture_namespace_members(group_id, namespace=namespace)
+
     def delete_namespace(
         self, group_id: str, *, namespace: str | None = None, attempt: ErasureAttempt | None = None
     ) -> int:
@@ -83,7 +94,10 @@ class MemoryQueryMixin:
         The caller is responsible for refusing the default/shared group and for any
         node-count safety gate. Intended for tearing down throwaway/eval namespaces.
         """
-        operation_id = uuidlib.uuid4().hex
+        # With an attempt the id carries its op_id, so the guard can tell this erase's own repair rows.
+        operation_id = (
+            uuidlib.uuid4().hex if attempt is None else f"{attempt.op_id}:{uuidlib.uuid4().hex}"
+        )
         logical_namespace = str(namespace or group_id).strip()
         extra = {"attempt": attempt} if attempt is not None else {}
         result = self._memory_queries.delete_namespace_with_scalar_cascade(

@@ -36,6 +36,7 @@ from menhir.infrastructure.graph_repository_contracts import (
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.namespace_erase_members import NamespaceMembers
     from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.correlation_queries import CorrelationRepository
     from menhir.infrastructure.episode_repository import EpisodeRepository
@@ -669,6 +670,11 @@ class GraphBackend(ABC):
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
+
+    def capture_namespace_members(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> NamespaceMembers:
+        raise GraphOperationNotImplemented(self.name, "capture_namespace_members")
 
     def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
         raise GraphOperationNotImplemented(self.name, "fetch_artifact_source_owner")
