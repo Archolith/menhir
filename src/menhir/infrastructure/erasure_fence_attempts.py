@@ -12,7 +12,7 @@ This module never imports ``erasure_fence`` (the dependency runs the other way).
 
 Every take resolves its key set through a *resolver* run afresh in every round: the caller
 returns a ``dict[str, bool]`` mapping each fence key to ``require_listed``. ``require_listed``
-is True for a fence this take must not open or re-claim: the guarded write only applies where
+is True for a fence this take must not close or re-claim: the guarded write only applies where
 the fence already lists the op (``A3``), so a key released between the resolve and the write is
 refused with ``_Retry`` and simply drops out of the next resolve.
 
@@ -66,8 +66,8 @@ class LocksHolder(Protocol):
 #: The caller-owned predicate: does this run still own the PREPARED journal row?
 OwnsFn = Callable[[], bool]
 
-#: One fence key -> whether this take must refuse to open or re-claim a fence that does not
-#: already list the op (``require_listed`` True). ``take_attempt`` uses all-False.
+#: One fence key -> whether this take must refuse to close or re-claim a fence that does not
+#: already list the op (``require_listed`` True).
 KeyResolver = Callable[[], "dict[str, bool]"]
 
 
@@ -132,13 +132,14 @@ def _take_write_cypher(dialect: CypherDialect) -> str:
     changes --- not even the timestamps.
 
     ``$require_listed`` adds ``A3``'s guard: an already-listed op is appended idempotently, but
-    when this take may not open or re-claim a fence, the write applies only where the op is
+    when this take may not close or re-claim a fence, the write applies only where the op is
     already in ``erasing_ops``. A refused write returns no row, so the caller raises ``_Retry``.
     """
     now_expr = dialect.now("fence_now")
     stamp = f", f.last_seal_at = {now_expr}" if dialect.native else ""
     return (
-        f"MERGE (f:EvidenceNamespaceFence {{namespace_key: $key}}) "
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: $key}) "
+        f"ON CREATE SET f.generation = 0, f.created_at = {now_expr}, f.erasure_epoch = 0 "
         "SET f.lock_nonce = $fence_nonce "
         " WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch "
         " AND (NOT $require_listed OR $op_id IN coalesce(f.erasing_ops, [])) "
@@ -195,8 +196,17 @@ def _take_locked(
     return epoch
 
 
-def _check_owns(owns: OwnsFn | None) -> None:
-    if owns is not None and not owns():
+def _require_attempt(attempt_id: str, owns: OwnsFn | None) -> OwnsFn:
+    """Refuse an attempt without an id or an ownership check: it would write unguarded."""
+    if not attempt_id:
+        raise ValueError("attempt_id must not be blank")
+    if owns is None:
+        raise ValueError("owns is required when attempt_id is given")
+    return owns
+
+
+def _check_owns(owns: OwnsFn) -> None:
+    if not owns():
         raise ErasureAttemptLostError("owner token no longer owns the PREPARED journal row")
 
 
@@ -217,7 +227,7 @@ def _take_neo4j(
     op_id: str,
     resolve: KeyResolver,
     attempt_id: str,
-    owns: OwnsFn | None,
+    owns: OwnsFn,
     max_attempts: int,
     dialect: CypherDialect,
 ) -> int:
@@ -260,7 +270,7 @@ def _take_falkor(
     op_id: str,
     resolve: KeyResolver,
     attempt_id: str,
-    owns: OwnsFn | None,
+    owns: OwnsFn,
     max_attempts: int,
     dialect: CypherDialect,
 ) -> int:
@@ -301,11 +311,12 @@ def _run_take(
     op_id: str,
     resolve: KeyResolver,
     attempt_id: str,
-    owns: OwnsFn | None,
+    owns: OwnsFn,
     *,
     max_attempts: int = MAX_ATTEMPTS,
 ) -> int:
     """Pick the engine once and run the matching take against a per-round ``resolve``."""
+    _require_attempt(attempt_id, owns)
     dialect = dialect_for(neo4j)
     if dialect.native:
         return _take_falkor(neo4j, op_id, resolve, attempt_id, owns, max_attempts, dialect)
@@ -317,25 +328,26 @@ def take_attempt(
     op_id: str,
     keys: list[str],
     attempt_id: str,
-    owns: OwnsFn | None,
+    owns: OwnsFn,
     *,
     max_attempts: int = MAX_ATTEMPTS,
 ) -> int:
     """Claim the fence for ``attempt_id``: bump the epoch and record the attempt, compare-and-set.
 
     ``owns`` is a zero-arg callable returning ``True`` while the caller still owns the PREPARED
-    journal row. Order: resolve the key set (every key ``require_listed`` False, so a missing
-    fence is created), read every key's epoch (absent = 0), check ``owns()`` (raising
+    journal row. Order: resolve the key set (``keys`` with ``require_listed`` False, so a missing
+    fence is created, plus every other fence that already lists the op, which is re-claimed but
+    never closed again after a release), read every key's epoch (absent = 0), check ``owns()`` (raising
     ``ErasureAttemptLostError`` and writing nothing when it is gone), then write --- all keys or
     none on Neo4j --- where every key's epoch still equals what was read. A mismatch restarts the
     resolve; ``max_attempts`` rounds in total, then ``ErasureAttemptContendedError``. Returns the
-    maximum resulting epoch, or 0 when there are no keys.
+    maximum resulting epoch, or 0 when there is nothing to take.
     """
     warn_if_on_event_loop("take_attempt")
     return _run_take(
         neo4j,
         op_id,
-        lambda: {str(k): False for k in keys if k},
+        lambda: _target_and_listing_keys(neo4j, op_id, [str(k) for k in keys if k]),
         attempt_id,
         owns,
         max_attempts=max_attempts,
@@ -407,6 +419,16 @@ def _listing_keys(tx: FenceExecutor, op_id: str) -> list[str]:
         {"op_id": op_id},
     )
     return sorted({str(row["key"]) for row in rows if row.get("key") is not None})
+
+
+def _target_and_listing_keys(
+    tx: FenceExecutor, op_id: str, target_keys: Iterable[str]
+) -> dict[str, bool]:
+    """Target keys (``require_listed`` False) plus every other fence listing the op (True)."""
+    taken: dict[str, bool] = {key: False for key in target_keys}
+    for key in _listing_keys(tx, op_id):
+        taken.setdefault(key, True)
+    return taken
 
 
 def _listing_replay_keys(tx: FenceExecutor, op_id: str) -> dict[str, bool]:
@@ -513,11 +535,15 @@ def release_attempt(
 
     A fence that lists the op but holds another attempt entry (or none, a legacy fence) is left
     alone and sets ``attempt_lost``. An op listed nowhere is idempotent (``released=[]``,
-    ``attempt_lost=False``). If any key is lost, nothing is released at all (all or none). The
+    ``attempt_lost=False``). If the scan under the locks shows any key lost, nothing is released.
+    Only a FalkorDB guarded write that then matches no row can return a partial release
+    (``attempt_lost=True`` with the keys already released), because Falkor has no rollback. The
     entries are read under the fence locks (Neo4j: inside the write transaction; Falkor: under
     ``fence_locks.hold``), never on read-committed data.
     """
     warn_if_on_event_loop("release_attempt")
+    if not attempt_id:
+        raise ValueError("attempt_id must not be blank")
     entry = attempt_entry(op_id, attempt_id)
     if dialect_for(neo4j).native:
         return _release_falkor(neo4j, op_id, entry, max_attempts)
@@ -592,20 +618,20 @@ def _memory_replay_keys(tx: FenceExecutor, op_id: str) -> dict[str, bool]:
 
 
 def take_attempt_for_memory_replay(
-    neo4j: FenceStore, op_id: str, attempt_id: str, owns: OwnsFn | None
+    neo4j: FenceStore, op_id: str, attempt_id: str, owns: OwnsFn
 ) -> int:
     """Take the attempt over the op's marker keys UNION fences that list the op.
 
     Skips the seal: a replay that already marked its closure only needs the fence to carry this
     attempt. Marker keys are ``require_listed`` False; a fence that lists the op without a marker
-    key is True, so it is never opened. A lost ``owns`` still raises ``ErasureAttemptLostError``.
+    key is True, so a released one is never closed again. A lost ``owns`` still raises ``ErasureAttemptLostError``.
     """
     warn_if_on_event_loop("take_attempt_for_memory_replay")
     return _run_take(neo4j, op_id, lambda: _memory_replay_keys(neo4j, op_id), attempt_id, owns)
 
 
 def take_attempt_for_namespace_replay(
-    neo4j: FenceStore, op_id: str, attempt_id: str, owns: OwnsFn | None
+    neo4j: FenceStore, op_id: str, attempt_id: str, owns: OwnsFn
 ) -> int:
     """Take the attempt over ONLY the fences that still list the op, never creating or closing one.
 

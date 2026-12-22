@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from menhir.infrastructure import erasure_fence_attempts as attempts
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence import (
     ErasureAttemptLostError,
     ReleaseResult,
@@ -180,6 +182,65 @@ def test_take_records_the_attempt_and_bumps_the_epoch(rig) -> None:
     assert fence["attempts"] == [attempt_entry(op, attempt)]
 
 
+def _raw_fence(rig: _Rig, key: str) -> dict[str, Any]:
+    """Every property of the fence except the lock nonce, which a refused write still sets."""
+    rows = rig.repo.execute(
+        "MATCH (f:EvidenceNamespaceFence {namespace_key: $k}) RETURN properties(f) AS props",
+        params={"k": key},
+    )
+    return {k: v for k, v in dict(rows[0]["props"]).items() if k != "lock_nonce"}
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_take_initialises_a_new_fence(rig) -> None:
+    take_attempt(rig.repo, uuidlib.uuid4().hex, [rig.ns], "A", _owns_true)
+    fence = _raw_fence(rig, rig.ns)
+    assert fence["generation"] == 0
+    assert fence["created_at"] is not None
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+@pytest.mark.parametrize("refusal", ["stale-epoch", "not-listed"])
+def test_guarded_take_statement_refuses_and_changes_nothing(rig, refusal) -> None:
+    """The engine itself refuses the write: a stale ``$epoch``, or ``$require_listed`` unlisted."""
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+    if refusal == "not-listed":
+        release_attempt(rig.repo, op, "A")
+    before = _raw_fence(rig, rig.ns)
+    epoch = rig.fence()["epoch"]
+    dialect = dialect_for(rig.repo)
+    params = {
+        "key": rig.ns,
+        "fence_nonce": uuidlib.uuid4().hex,
+        "op_id": op,
+        "entry": attempt_entry(op, "B"),
+        "entry_prefix": f"{op}:",
+        "require_listed": refusal == "not-listed",
+        "epoch": epoch - 1 if refusal == "stale-epoch" else epoch,
+        **dialect.now_params("fence_now"),
+    }
+
+    assert list(rig.repo.execute(attempts._take_write_cypher(dialect), params=params)) == []
+    assert _raw_fence(rig, rig.ns) == before
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("engine", ENGINES)
+def test_seal_with_no_target_left_takes_and_releases_the_listing_fence(rig) -> None:
+    op = uuidlib.uuid4().hex
+    take_attempt(rig.repo, op, [rig.ns], "A", _owns_true)
+
+    out = seal_memory(rig.repo, op, [], attempt_id="B", owns=_owns_true)
+
+    assert out.namespace_keys == [rig.ns]
+    assert rig.fence()["attempts"] == [attempt_entry(op, "B")]
+    assert release_attempt(rig.repo, op, "B") == ReleaseResult(released=[rig.ns])
+    assert rig.fence()["ops"] == []
+
+
 @pytest.mark.online
 @pytest.mark.parametrize("engine", ENGINES)
 def test_take_replaces_a_previous_attempt_for_the_same_op(rig) -> None:
@@ -327,7 +388,7 @@ def test_release_attempt_after_a_namespace_listing_is_lost(rig) -> None:
 
     assert out == ReleaseResult(released=[], attempt_lost=True)
     fence = rig.fence()
-    assert fence["ops"] == [op]  # the fence stays open
+    assert fence["ops"] == [op]  # the fence stays closed
     assert fence["attempts"] == []
     assert fence["epoch"] == before["epoch"]  # the late release did not move the epoch
 
