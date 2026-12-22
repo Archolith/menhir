@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from menhir.domain.structured_candidate import StructuredCandidate
     from menhir.domain.typed_assertion import TypedAssertion
     from menhir.domain.work_artifact import ArtifactSourceSpec
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
     from menhir.infrastructure.evidence_publication_intents_models import (
         EpisodeArtifact,
         PublicationActivationStatus,
@@ -701,7 +702,7 @@ class TurnEvidenceRepositoryContract(Protocol):
     def prior_version_occurrences(
         self, namespace: str, turn_ids: list[str], *, perceiver_version: str
     ) -> list[dict[str, Any]]: ...
-    def purge_namespace(self, namespace: str) -> int: ...
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int: ...
     def record_turn_evidence(
         self,
         *,
@@ -810,6 +811,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
         read_epoch: int | None = None,
+        namespace: str | None = None,
     ) -> bool: ...
     def compress_node(
         self,
@@ -860,7 +862,9 @@ class ConsolidationRepositoryContract(Protocol):
         limit: int = 500,
     ) -> list[dict[str, object]]: ...
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]: ...
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]: ...
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]: ...
     def fetch_session_entities(
         self, session_id: str | None = None, max_age_hours: float = 0
     ) -> list[dict[str, Any]]: ...
@@ -868,7 +872,7 @@ class ConsolidationRepositoryContract(Protocol):
         self, session_id: str | None = None
     ) -> list[dict[str, Any]]: ...
     def increment_edge_weight(self, edge_uuid: str) -> bool: ...
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int: ...
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int: ...
     def list_conflict_groups(
         self,
         *,

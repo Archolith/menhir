@@ -276,7 +276,11 @@ class RecallReadsMixin:
             namespace=namespace,
             **context_kwargs,
         )
-        return _to_jsonable(result)
+        payload = _to_jsonable(result)
+        for key in ("warden_status", "warden_notice"):
+            if payload.get(key) is None:
+                payload.pop(key, None)
+        return payload
 
     async def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None

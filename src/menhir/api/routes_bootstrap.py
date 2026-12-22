@@ -129,10 +129,13 @@ async def bootstrap_context(
             for row in recalled.get("results", [])
         ]
 
-    recent_rows = await backend.fetch_recent_memories(
-        limit=body.recent_limit * 3,
-        namespace=resolved_namespace,
-    )
+    if body.recent_limit == 0:
+        recent_rows: list[dict[str, object]] = []
+    else:
+        recent_rows = await backend.fetch_recent_memories(
+            limit=body.recent_limit * 3,
+            namespace=resolved_namespace,
+        )
     recent = [
         {**row, **_memory_lifecycle_fields(row)}
         for row in recent_rows
@@ -149,7 +152,7 @@ async def bootstrap_context(
     }
 
 
-@router.post("/context", response_model=ContextResponse)
+@router.post("/context", response_model=ContextResponse, response_model_exclude_none=True)
 async def context(request: Request, body: ContextRequest) -> ContextResponse:
     backend = _get_backend(request)
     try:
@@ -168,7 +171,11 @@ async def context(request: Request, body: ContextRequest) -> ContextResponse:
         query=str(result.get("query") or body.query),
         context=str(result.get("context") or ""),
         token_estimate=int(result.get("token_estimate") or 0),
+        estimation_mode=result.get("estimation_mode"),
         memory_count=int(result.get("memory_count") or 0),
+        memory_ids=[str(u) for u in (result.get("memory_ids") or [])],
         truncated=bool(result.get("truncated")),
         preset=str(result.get("preset") or body.preset),
+        warden_status=result.get("warden_status") if body.include_warden_status else None,
+        warden_notice=result.get("warden_notice"),
     )

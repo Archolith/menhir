@@ -96,3 +96,113 @@ def test_scan_scopes_through_the_shared_tenancy_predicate() -> None:
     query, params = execute.calls[0]
     assert tenant_scope_cypher("n") in query
     assert params["tenant_namespaces"] and "work" in params["tenant_namespaces"]
+
+
+def _fake_composite_execute(
+    *,
+    node_rows: list[dict] | None = None,
+    evidence_rows: list[dict] | None = None,
+    edge_rows: list[dict] | None = None,
+):
+    """Simulate the three Cypher queries with exact composite-cursor filtering and ordering."""
+    calls = []
+
+    def _filter_source(rows: list[dict], params: dict) -> list[dict]:
+        after = params["after"]
+        after_elem = params["after_element_id"]
+        tie_all = params["tie_all"]
+        tie_after_elem = params["tie_after_elem"]
+        matched = []
+        for row in rows:
+            key = str(row["uuid"])
+            elem = str(row["scan_element_id"])
+            if key > after or (
+                key == after and (tie_all or (tie_after_elem and elem > after_elem))
+            ):
+                matched.append(row)
+        matched.sort(key=lambda r: (str(r["uuid"]), str(r["scan_element_id"])))
+        return matched[: params["batch"]]
+
+    def execute(query, params):
+        calls.append((query, dict(params)))
+        if "n:Evidence" in query:
+            return _filter_source(evidence_rows or [], params)
+        if "RELATES_TO" in query:
+            return _filter_source(edge_rows or [], params)
+        return _filter_source(node_rows or [], params)
+
+    execute.calls = calls  # type: ignore[attr-defined]
+    return execute
+
+
+def test_tied_keys_within_query_straddling_page_boundary(monkeypatch) -> None:
+    monkeypatch.setattr(secret_scan, "BATCH", 2)
+    nodes = [
+        {"uuid": "dup", "scan_element_id": "4:db:1", "labels": ["Entity"], "type": "SEMANTIC",
+         "content": f"first {AWS}"},
+        {"uuid": "dup", "scan_element_id": "4:db:2", "labels": ["Entity"], "type": "SEMANTIC",
+         "content": "clean middle"},
+        {"uuid": "dup", "scan_element_id": "4:db:3", "labels": ["WorkArtifact"], "type": None,
+         "body": f"third {GH}"},
+        {"uuid": "z99", "scan_element_id": "4:db:4", "labels": ["Entity"], "type": "SEMANTIC",
+         "content": "clean tail"},
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert data["nodes_scanned"] == 4
+    assert data["nodes_with_hits"] == 2
+    assert {"memory_type": "SEMANTIC", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert {"memory_type": "WorkArtifact", "kind": "GitHub Token", "nodes": 1} in data["matches"]
+
+
+def test_tied_keys_across_query_sources_straddling_page_boundary(monkeypatch) -> None:
+    nodes = [
+        {"uuid": "same", "scan_element_id": "1", "labels": ["Entity"], "type": "SEMANTIC",
+         "content": f"node {AWS}"},
+    ]
+    evidence = [
+        {"uuid": "same", "scan_element_id": "1", "labels": ["Evidence"], "type": None,
+         "note": f"evidence {GH}"},
+    ]
+    edges = [
+        {"uuid": "same", "scan_element_id": "1", "labels": ["RELATES_TO"], "type": None,
+         "fact": f"edge {AWS}"},
+    ]
+    for batch_size in (1, 2):
+        monkeypatch.setattr(secret_scan, "BATCH", batch_size)
+        report = scan_namespace(
+            _fake_composite_execute(node_rows=nodes, evidence_rows=evidence, edge_rows=edges),
+            "work",
+        )
+        data = report.to_dict()
+        assert data["nodes_scanned"] == 3
+        assert data["nodes_with_hits"] == 3
+        assert {"memory_type": "SEMANTIC", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+        assert {"memory_type": "Evidence", "kind": "GitHub Token", "nodes": 1} in data["matches"]
+        assert {"memory_type": "RELATES_TO", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+
+
+def test_cursor_codec_and_dialect_element_id() -> None:
+    import pytest
+
+    from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+    from menhir.infrastructure.secret_scan_queries import (
+        decode_scan_cursor,
+        encode_scan_cursor,
+        secret_scan_page,
+    )
+
+    encoded = encode_scan_cursor('k:with"special', "1:evidence", "4:db:99")
+    assert decode_scan_cursor(encoded) == ('k:with"special', "1:evidence", "4:db:99")
+    assert decode_scan_cursor("") == ("", "", "")
+    assert decode_scan_cursor("legacy-uuid") == ("legacy-uuid", "", "")
+    with pytest.raises(ValueError, match="malformed secret scan cursor"):
+        decode_scan_cursor("scan-cursor:v1:[1,2]")
+
+    neo4j_exec = _fake_composite_execute()
+    secret_scan_page(neo4j_exec, "work", after="", limit=5, dialect=NEO4J)
+    assert all("elementId(n)" in q for q, _ in neo4j_exec.calls)
+
+    falkor_exec = _fake_composite_execute()
+    secret_scan_page(falkor_exec, "work", after="", limit=5, dialect=FALKOR)
+    assert all("toString(id(n))" in q for q, _ in falkor_exec.calls)

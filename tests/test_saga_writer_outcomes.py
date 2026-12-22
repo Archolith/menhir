@@ -42,6 +42,9 @@ from menhir.services.saga_writer_outcomes import (
 
 pytestmark = pytest.mark.unit
 
+#: The class name redis-py uses, without needing redis installed.
+ResponseError = type("ResponseError", (Exception,), {})
+
 _REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
 
 
@@ -90,6 +93,7 @@ def _taken_over(journal) -> tuple[str, str]:
     ClientError("syntax"),
     ConstraintError("node still has relationships"),
     TransientError("deadlock"),
+    ResponseError("Query timed out"),  # FalkorDB stopped it at its time limit
 ])
 def test_server_reported_statement_errors_prove_rollback(exc):
     assert server_rolled_back(exc) is True
@@ -100,6 +104,8 @@ def test_server_reported_statement_errors_prove_rollback(exc):
     SessionExpired("session gone"),
     DatabaseError("internal"),
     RuntimeError("raised after the statement may have committed"),
+    TimeoutError("Query timed out"),  # the client gave up, the server may not have
+    ResponseError("some other server error"),
 ])
 def test_ambiguous_errors_prove_nothing(exc):
     assert server_rolled_back(exc) is False

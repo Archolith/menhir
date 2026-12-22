@@ -424,7 +424,7 @@
     "query": 10
   },
   "src/menhir/infrastructure/consolidation_queries_maintenance.py": {
-    "driver": 4,
+    "driver": 5,
     "query": 3
   },
   "src/menhir/infrastructure/consolidation_queries_resolve.py": {
@@ -505,9 +505,16 @@
     "driver": 1,
     "query": 8
   },
+  "src/menhir/infrastructure/erasure_attempt_guard.py": {
+    "transaction": 1
+  },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 20,
-    "transaction": 3
+    "query": 24,
+    "transaction": 4
+  },
+  "src/menhir/infrastructure/erasure_fence_attempts.py": {
+    "query": 8,
+    "transaction": 2
   },
   "src/menhir/infrastructure/erasure_receipts.py": {
     "query": 2
@@ -563,7 +570,7 @@
     "query": 1
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py": {
-    "query": 17
+    "query": 21
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py": {
     "query": 9
@@ -708,8 +715,8 @@
     "query": 4
   },
   "src/menhir/infrastructure/memory_queries_core.py": {
-    "driver": 6,
-    "query": 3
+    "driver": 8,
+    "query": 5
   },
   "src/menhir/infrastructure/memory_queries_episode_search.py": {
     "construction": 2,
@@ -726,8 +733,8 @@
     "query": 8
   },
   "src/menhir/infrastructure/memory_queries_namespace_erase.py": {
-    "driver": 3,
-    "query": 3
+    "driver": 5,
+    "query": 6
   },
   "src/menhir/infrastructure/memory_queries_overview.py": {
     "construction": 2,
@@ -757,6 +764,9 @@
     "query": 3
   },
   "src/menhir/infrastructure/migration_batches.py": {
+    "query": 1
+  },
+  "src/menhir/infrastructure/namespace_erase_member_listing.py": {
     "query": 1
   },
   "src/menhir/infrastructure/namespace_rebuild_erase.py": {
@@ -925,7 +935,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
-    "query": 5
+    "query": 9
   },
   "src/menhir/infrastructure/turn_evidence_repository_record.py": {
     "query": 5

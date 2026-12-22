@@ -20,6 +20,7 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     ScoredMemory,
     SourceMemory,
+    WardenExecutionStatus,
 )
 from menhir.domain.profile_line import render_profile_line
 from menhir.domain.recall_provenance import provenance_label
@@ -229,6 +230,8 @@ class ContextResult:
     memory_ids: list[str]
     truncated: bool
     preset: str
+    warden_status: WardenExecutionStatus | None = None
+    warden_notice: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +243,8 @@ SOURCE_MEMORY_HEADER = "Source memories (raw episodes, oldest first):"
 
 
 def _source_line(sm: SourceMemory) -> str:
-    return _one_block(f"  - {sm.reference_time or 'unknown time'} | {sm.content}")
+    tag = " [retired]" if sm.retired else ""
+    return _one_block(f"  - {sm.reference_time or 'unknown time'}{tag} | {sm.content}")
 
 
 def _pack_source_memories(
@@ -455,11 +459,10 @@ class ContextBuilderService:
         # the transition without re-adjudicating which value is current. Disabled/no-verdict path
         # adds no lines and preserves the historical context byte-for-byte.
         for verdict in recall_result.authority_layer or ():
-            shown_value = (
-                f"at least {verdict.value} you mentioned" if verdict.lower_bound
-                else verdict.value
-            )
-            if verdict.lower_bound:
+            if verdict.value is None:
+                shown_value: Any = "unknown"
+            elif verdict.lower_bound:
+                shown_value = f"at least {verdict.value} you mentioned"
                 _uncertain = verdict.count_uncertain
                 if (
                     isinstance(_uncertain, (int, float))
@@ -470,6 +473,18 @@ class ContextBuilderService:
                         f"at least {verdict.value} you mentioned, plus "
                         f"{_fmt_count(_uncertain)} more that may be repeats"
                     )
+            else:
+                shown_value = verdict.value
+            scope_text = (verdict.scope or "").strip()
+            unit_text = (verdict.unit or "").strip()
+            meta_parts = [verdict.kind]
+            if unit_text:
+                meta_parts.append(f"unit {unit_text}")
+            if scope_text:
+                meta_parts.append(f"scope {scope_text}")
+            if verdict.valid_at:
+                meta_parts.append(f"valid {verdict.valid_at}")
+            meta = ", ".join(meta_parts)
             if verdict.kind == "history":
                 _history_n = (
                     verdict.contributors_total if (verdict.contributors_total or 0) > 0
@@ -477,16 +492,12 @@ class ContextBuilderService:
                 )
                 heading = (
                     f"[Scalar authority: {verdict.status.upper()}] {verdict.attribute} "
-                    f"history, {_history_n} entries (history"
-                    + (f", valid {verdict.valid_at}" if verdict.valid_at else "")
-                    + ")"
+                    f"history, {_history_n} entries ({meta})"
                 )
             else:
                 heading = (
                     f"[Scalar authority: {verdict.status.upper()}] {verdict.attribute} = "
-                    f"{shown_value} ({verdict.kind}"
-                    + (f", valid {verdict.valid_at}" if verdict.valid_at else "")
-                    + ")"
+                    f"{shown_value} ({meta})"
                 )
             authority_lines = [heading]
             if verdict.lower_bound:
@@ -685,4 +696,6 @@ class ContextBuilderService:
             memory_ids=memory_ids,
             truncated=budget.truncated,
             preset=preset.value,
+            warden_status=recall_result.warden_status if include_warden_status else None,
+            warden_notice=recall_result.warden_notice,
         )

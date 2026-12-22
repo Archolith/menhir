@@ -209,7 +209,8 @@ def bootstrap_phase_one(
         for query in _node_defaults_queries(now_expression="$schema_now") + _edge_defaults_queries(
             now_expression="$schema_now"
         ):
-            repo.execute(query, params, timeout_s=30)
+            # No limit: a stopped backfill is undone, so a large graph would fail every startup.
+            repo.execute(query, params)
             executed += 1
     except Exception as exc:  # noqa: BLE001 - bootstrap reports failure to the existing startup gate
         return PhaseOneSchemaResult(False, executed, [str(exc)])

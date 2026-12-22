@@ -79,6 +79,10 @@ class ContentColumn:
     # INDEXED_SUBJECT only: columns of ``table`` itself ORed with the via clause (a namespace
     # erase reaches the rows by key). Empty keeps ``key_columns`` out of the clause.
     extra_key_columns: tuple[str, ...] = ()
+    # SQL predicate for rows whose value in this column is known to hold no memory text. Applied
+    # ONLY by ``count_residual_content``, as ``AND NOT (<predicate>)``: such a row is not residue,
+    # but the purge still treats it as content (``purge_filter`` is the opposite lever).
+    residual_exempt: str | None = None
 
 
 # Unresolved saga rows still need their snapshot to replay; never purge under them.
@@ -369,6 +373,12 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         via_subject="subject_uuid",
         row_key="op_id",
         purge_filter=_GRAPH_OPS_TERMINAL,
+        # Safe to exempt: every writer of this column on a NEEDS_REVIEW EXPLICIT_ERASURE row stores
+        # fixed text, exception type names or table.column names, never exception text. Such a row
+        # is not residue for the subjects it names; counting it would quarantine every later erase.
+        residual_exempt=(
+            "operation_kind = 'EXPLICIT_ERASURE' AND state = 'NEEDS_REVIEW'"
+        ),
     ),
     ContentColumn(
         table="graphiti_observations",
@@ -624,6 +634,14 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operations", "owner_death_attested_for_token"),
         ("graph_operations", "resolved_by_token"),
         ("graph_operations", "commit_graph_work"),
+        # graph_operations.erasure_graph_step -- fixed reason codes, a count and a timestamp;
+        # never ids, names or text (invariant F, PR #1591 review).
+        ("graph_operations", "erasure_graph_step"),
+        # graph_operations.erasure_attempt_ended_token / erasure_retry_count /
+        # erasure_next_retry_at -- a claim token, a count and a timestamp; never text.
+        ("graph_operations", "erasure_attempt_ended_token"),
+        ("graph_operations", "erasure_retry_count"),
+        ("graph_operations", "erasure_next_retry_at"),
         # graph_operation_claims -- claim tokens only (#404)
         ("graph_operation_claims", "op_id"),
         ("graph_operation_claims", "claim_token"),

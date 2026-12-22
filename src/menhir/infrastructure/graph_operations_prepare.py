@@ -123,7 +123,11 @@ class _GraphOperationsPrepareMixin:
                         owner_death_attested_by TEXT,
                         owner_death_attested_at TEXT,
                         owner_death_attested_for_token TEXT,
-                        resolved_by_token     TEXT
+                        resolved_by_token     TEXT,
+                        erasure_graph_step    TEXT,
+                        erasure_attempt_ended_token TEXT,
+                        erasure_retry_count   INTEGER,
+                        erasure_next_retry_at TEXT
                     )
                     """
                 )
@@ -149,6 +153,16 @@ class _GraphOperationsPrepareMixin:
                     # tokenless move keeps it. owner_token is cleared on leaving PREPARED, so
                     # without this a stale commit reads as idempotent.
                     "resolved_by_token",
+                    # PR #1591 review: a durable "this op's graph delete finished" record so a
+                    # replay never deletes the same namespace partition twice. Nullable; a row
+                    # written before this column existed reads as "not recorded" (JSON NULL).
+                    "erasure_graph_step",
+                    # ADR 0028 decision 6: the token is the owner that reported its attempt
+                    # ended. NULL means the CURRENT owner has not said so; it is also NULL after
+                    # a retry claim, a takeover or a reopen, when earlier attempts may already
+                    # be counted in erasure_retry_count.
+                    "erasure_attempt_ended_token",
+                    "erasure_next_retry_at",
                 ):
                     # Column names are literals from the tuple above, never caller input.
                     add_column_if_missing(
@@ -159,6 +173,9 @@ class _GraphOperationsPrepareMixin:
                 # committed it, which readers treat as "did graph work" (fail closed).
                 add_column_if_missing(
                     conn, "graph_operations", "commit_graph_work", "INTEGER", operation_columns
+                )
+                add_column_if_missing(
+                    conn, "graph_operations", "erasure_retry_count", "INTEGER", operation_columns
                 )
                 # #404: every token that ever held a claim on an op (PREPARE and each takeover),
                 # written in the same transaction as the claim. Binds an escalation to a writer

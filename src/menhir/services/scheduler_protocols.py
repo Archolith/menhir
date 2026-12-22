@@ -134,6 +134,8 @@ class LifecycleServiceProtocol(Protocol):
         node_uuid: str,
         new_context: str | None,
         source_node_uuid: str | None = None,
+        *,
+        namespace: str | None = None,
     ) -> bool:
         ...
 

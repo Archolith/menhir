@@ -167,7 +167,8 @@ def test_validation_generates_and_uploads_structurally_checked_evidence() -> Non
     assert '"artifacts"' in BUILDER_TEXT
     assert '"artifactRelationships"' in BUILDER_TEXT
     assert 'for field in ("matches", "ignoredMatches")' in BUILDER_TEXT
-    assert 'if counts["Critical"]:' in BUILDER_TEXT
+    assert 'if severity != "Critical":' in BUILDER_TEXT
+    assert "if rejected:" in BUILDER_TEXT
     assert '"image_archive_sha256": archive_sha256' in BUILDER_TEXT
     assert validate.index("Verify native Graphiti fork inside candidate image") < validate.index(
         "Upload sealed candidate and evidence"

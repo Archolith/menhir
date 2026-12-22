@@ -344,6 +344,21 @@ class BackendReadsMixin:
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
 
+    def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
+        """Every node the namespace delete and the turn purge would remove (ADR 0028 decision 6)."""
+        from menhir.infrastructure.namespace_erase_member_listing import list_namespace_members
+
+        from menhir.infrastructure.memory_queries_namespace_erase import doomed_members_select_cypher
+        from menhir.infrastructure.turn_evidence_repository_purge import list_turn_purge_members
+
+        return list_namespace_members(
+            self._store,
+            group_id,
+            str(namespace or group_id).strip(),
+            list_turn_purge_members,
+            doomed_members_select_cypher,
+        )
+
     def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
         rows = self._store.execute(
             """

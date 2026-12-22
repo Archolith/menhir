@@ -49,6 +49,8 @@ class ToolEventResponse(BaseModel):
     operation: str
     matched: int          # existing structure-file nodes matched
     marked_dirty: bool
+    project_fallback_used: bool = False
+    matched_project: str | None = None
     ignored_reason: str | None = None
     # Optional and additive. Artifact reconciliation runs AFTER structural dirty
     # marking and cannot fail it: a path outside the corpus, an ambiguous move,

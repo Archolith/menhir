@@ -6,7 +6,6 @@ uses these exact expressions, so the namespace key and the marker predicate cann
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import uuid as uuidlib
@@ -15,7 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
     ERASURE_MARKER_LABEL,
     FENCE_LABEL,
@@ -27,8 +26,34 @@ from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-expo
     marker_native_match_cypher,
     turn_marker_absent_cypher,
 )
+from menhir.infrastructure.erasure_fence_loop_guard import (  # noqa: F401  (re-exported)
+    FENCE_LOCK_ON_EVENT_LOOP,
+    warn_if_on_event_loop,
+)
+from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-exports)
+    MAX_ATTEMPTS,
+    ErasureAttemptContendedError,
+    ErasureAttemptLostError,
+    FenceExecutor,
+    FenceStore,
+    OwnsFn,
+    ReleaseResult,
+    _Retry,
+    _check_owns,
+    _entry_prefix,
+    _read_epochs,
+    _require_attempt,
+    _take_locked,
+    _target_and_listing_keys,
+    attempt_entry,
+    release_attempt,
+    take_attempt,
+    take_attempt_for_memory_replay,
+    take_attempt_for_namespace_replay,
+)
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor_instant import decode_instant
+
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
 
@@ -40,15 +65,48 @@ class ErasureFenceRepository:
     _store: Any
 
     def seal_memory(
-        self, op_id: str, targets: list[str], *, caller_namespace: str | None
+        self,
+        op_id: str,
+        targets: list[str],
+        *,
+        caller_namespace: str | None,
+        attempt_id: str | None = None,
+        owns: OwnsFn | None = None,
     ) -> SealResult:
-        return seal_memory(self._store, op_id, targets, caller_namespace=caller_namespace)
+        return seal_memory(
+            self._store,
+            op_id,
+            targets,
+            caller_namespace=caller_namespace,
+            attempt_id=attempt_id,
+            owns=owns,
+        )
 
-    def seal_namespace(self, op_id: str, namespace: str) -> SealResult:
-        return seal_namespace(self._store, op_id, namespace)
+    def seal_namespace(
+        self,
+        op_id: str,
+        namespace: str,
+        *,
+        attempt_id: str | None = None,
+        owns: OwnsFn | None = None,
+    ) -> SealResult:
+        return seal_namespace(self._store, op_id, namespace, attempt_id=attempt_id, owns=owns)
 
     def release(self, op_id: str) -> list[str]:
         return release_memory(self._store, op_id)
+
+    def release_attempt(self, op_id: str, attempt_id: str) -> ReleaseResult:
+        return release_attempt(self._store, op_id, attempt_id)
+
+    def take_attempt_for_memory_replay(
+        self, op_id: str, attempt_id: str, owns: OwnsFn
+    ) -> int:
+        return take_attempt_for_memory_replay(self._store, op_id, attempt_id, owns)
+
+    def take_attempt_for_namespace_replay(
+        self, op_id: str, attempt_id: str, owns: OwnsFn
+    ) -> int:
+        return take_attempt_for_namespace_replay(self._store, op_id, attempt_id, owns)
 
     def read_purge_receipt(self, op_id: str) -> tuple[set[str], set[str]]:
         from menhir.infrastructure.erasure_receipts import read_receipt
@@ -97,32 +155,11 @@ def _decode_falkor_instant(value: Any) -> datetime:
 
 logger = logging.getLogger(__name__)
 
-#: Grep marker for a sync fence-lock write issued on an event-loop thread.
-FENCE_LOCK_ON_EVENT_LOOP = "FENCE_LOCK_ON_EVENT_LOOP"
-
-
-def warn_if_on_event_loop(op: str) -> None:
-    """Log an ERROR (with stack) when a sync fence-lock write runs on an event-loop thread.
-
-    A publish holds the fence inside an async transaction only that loop can commit, so a sync
-    wait for the same lock on the loop never returns. Logs instead of raising: several callers
-    are best-effort and swallow exceptions, which would hide a raise.
-    """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    logger.error(
-        "%s op=%s: sync fence-lock write on the event loop thread; a same-namespace publish "
-        "can hang the process. Run it with asyncio.to_thread.",
-        FENCE_LOCK_ON_EVENT_LOOP, op, stack_info=True,
-    )
-
 #: A statement that writes a fence node, which takes its write lock: a MERGE on the label, or a
 #: SET of a fence property in a statement that names the label. Reads take no lock and don't match.
 _FENCE_MERGE_RE = re.compile(r"MERGE\s*\(\s*\w*\s*:\s*" + FENCE_LABEL + r"\b", re.IGNORECASE)
 _FENCE_SET_RE = re.compile(
-    r"\bSET\b[^;]*?\b\w+\.(?:lock_nonce|erasure_epoch|erasing_ops|generation|locked_at|publish_seq)\s*=(?!=)"
+    r"\bSET\b[^;]*?\b\w+\.(?:lock_nonce|erasure_epoch|erasing_ops|erasing_attempts|generation|locked_at|publish_seq)\s*=(?!=)"
     r"|\bSET\s+\w+\s*\+=|\b(?:REMOVE|DELETE)\s+\w+",
     re.DOTALL | re.IGNORECASE,
 )
@@ -189,7 +226,9 @@ def _fill(template: str, **vars_: str) -> str:
 _BUMP_AND_APPEND = (
     "SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1, "
     "f.erasing_ops = CASE WHEN $op_id IN coalesce(f.erasing_ops, []) "
-    "THEN f.erasing_ops ELSE coalesce(f.erasing_ops, []) + [$op_id] END "
+    "THEN f.erasing_ops ELSE coalesce(f.erasing_ops, []) + [$op_id] END, "
+    "f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) "
+    "  WHERE NOT e STARTS WITH $entry_prefix] "
     "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch"
 )
 
@@ -338,11 +377,49 @@ def _lock_and_bump(
     for key in sorted(keys):
         rows = tx.execute(
             fence_lock_cypher("$key", now_expression=now_expr) + stamp + " " + _BUMP_AND_APPEND,
-            {"key": key, "fence_nonce": nonce, "op_id": op_id, **params_extra},
+            {
+                "key": key,
+                "fence_nonce": nonce,
+                "op_id": op_id,
+                "entry_prefix": _entry_prefix(op_id),
+                **params_extra,
+            },
         )
         for row in rows:
             epoch = max(epoch, int(row.get("epoch") or 0))
     return epoch
+
+
+def _seal_lock_and_bump(
+    tx: FenceExecutor,
+    op_id: str,
+    keys: dict[str, bool],
+    nonce: str,
+    *,
+    dialect: CypherDialect,
+    attempt_id: str | None = None,
+    owns: OwnsFn | None = None,
+    cas_epochs: dict[str, int] | None = None,
+) -> int:
+    """Epoch bump for a seal: legacy ``_lock_and_bump``, or a taken attempt with a CAS guard.
+
+    ``keys`` maps each fence key to ``require_listed`` (see ``_take_locked``); the legacy bump
+    ignores the flag. With ``attempt_id`` set, the write applies only where every key's
+    ``erasure_epoch`` still equals ``cas_epochs`` (0 for a missing fence). ``cas_epochs`` is
+    REQUIRED then (``ValueError`` when it is None): reading the epochs here, after the caller's
+    ``owns`` check, would defeat the guard. On a mismatch ``_Retry`` is raised out of the
+    transaction, so the whole seal rolls back and the caller starts again. A lost ``owns`` raises ``ErasureAttemptLostError`` before any fence is written.
+    """
+    if attempt_id is None:
+        return _lock_and_bump(tx, sorted(keys), op_id, nonce, native=dialect.native)
+    if cas_epochs is None:
+        raise ValueError("cas_epochs is required when attempt_id is given")
+
+    _check_owns(_require_attempt(attempt_id, owns))
+    if _read_epochs(tx, sorted(keys)) != cas_epochs:
+        raise _Retry()
+    epochs = _take_locked(tx, keys, op_id, attempt_id, cas_epochs, dialect=dialect)
+    return max(epochs.values(), default=0)
 
 
 def _seal_memory_body(
@@ -355,26 +432,55 @@ def _seal_memory_body(
     native: bool = False,
     prelocked_keys: list[str] | None = None,
     prefound: list[dict[str, Any]] | None = None,
+    attempt_id: str | None = None,
+    owns: OwnsFn | None = None,
+    cas_epochs: dict[str, int] | None = None,
+    start_targets: list[dict[str, Any]] | None = None,
+    seal_keys: dict[str, bool] | None = None,
 ) -> SealResult:
     nonce = uuidlib.uuid4().hex
     # 1. pre-read the fence keys of the targets, before any lock.
     found = prefound if prefound is not None else tx.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
     keys = prelocked_keys if prelocked_keys is not None else sorted({str(r["key"]) for r in found if r.get("key")})
-    if not keys:
+    if attempt_id is None and not keys:
         return SealResult()
-    if scope_key and keys != [scope_key]:
+    if scope_key and keys and keys != [scope_key]:
         raise PermissionError(
             f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
         )
+    # 1b. A5: the seal takes the target keys (require_listed False, so a missing fence is created)
+    #     plus every other fence that already lists the op (require_listed True, so a released
+    #     one is never closed again). ``keys`` stays the target keys: the closure and marker queries use only those.
+    lock_keys: dict[str, bool] = (
+        seal_keys if seal_keys is not None else {key: False for key in keys}
+    )
     target_key: dict[str, str] = {}
     for r in found:
         target_key.setdefault(str(r["uuid"]), str(r["key"]))
-    # 2. lock the fences in sorted order; epoch + op id.
-    epoch = _lock_and_bump(tx, keys, op_id, nonce, native=native)
+    # 2. lock the fences in sorted order; epoch + op id (and the attempt, when sealing for one).
+    epoch = _seal_lock_and_bump(
+        tx,
+        op_id,
+        lock_keys,
+        nonce,
+        dialect=FALKOR if native else NEO4J,
+        attempt_id=attempt_id,
+        owns=owns,
+        cas_epochs=cas_epochs,
+    )
     # 3. lock the target queue nodes (separate statement), then read the closure under lock.
     locked = tx.execute(
         _LOCK_QUEUE_NODES_CYPHER, {"targets": targets, "keys": keys, "nonce": nonce}
     )
+    # 3a. A5: for an attempt's seal, re-read the target keys right after the queue-node locks and
+    #     refuse to commit for a target set that changed since the seal began. An old attempt's
+    #     seal must not commit for a target that vanished after its ``owns`` check. The queue-node
+    #     locks make a later delete of an Episodic target wait for this transaction.
+    if attempt_id is not None and start_targets is not None:
+        if {(r["uuid"], r["key"]) for r in tx.execute(_TARGET_KEYS_CYPHER, {"targets": targets})} != {
+            (r["uuid"], r["key"]) for r in start_targets
+        }:
+            raise _Retry()
     qs = [str(u) for u in (locked[0].get("qs") if locked else []) or []]
     rows = tx.execute(SEAL_CLOSURE_CYPHER, {"qs": qs, "keys": keys, "targets": targets})
     row = rows[0] if rows else {}
@@ -399,7 +505,11 @@ def _seal_memory_body(
                 items.setdefault(u, k)
     # 4. ENRICHING claims that cannot honour the publish fence.
     unfenced = sorted({str(u) for u in row.get("unfenced") or []})
-    # 5. one marker per closure uuid; the primary fields on the targets' markers.
+    # 5. one marker per closure uuid; the primary fields on the targets' markers. With no target
+    #    keys (seal taken for the listing fences only) there is nothing to mark, so the seal
+    #    records the epoch on those fences and returns.
+    if not keys:
+        return SealResult(namespace_keys=sorted(lock_keys), sealed_epoch=epoch)
     marker_params: dict[str, Any] = {
         "items": [{"key": k, "uuid": u} for u, k in items.items()],
         "op_id": op_id,
@@ -424,11 +534,23 @@ def _seal_memory_body(
             {"op_id": op_id, "targets": subjects, "subjects": subjects},
         )
     return SealResult(
-        namespace_keys=keys,
+        namespace_keys=sorted(lock_keys),
         closure_uuids=list(items),
         unfenced_inflight=unfenced,
         sealed_epoch=epoch,
     )
+
+
+def _seal_owner(attempt_id: str | None, owns: OwnsFn | None) -> OwnsFn | None:
+    """The ownership check of an attempt's seal, or ``None`` for a legacy seal.
+
+    ``attempt_id`` and ``owns`` come together: one without the other raises ``ValueError``.
+    """
+    if attempt_id is not None:
+        return _require_attempt(attempt_id, owns)
+    if owns is not None:
+        raise ValueError("attempt_id is required when owns is given")
+    return None
 
 
 def seal_memory(
@@ -437,13 +559,25 @@ def seal_memory(
     target_uuids: list[str] | tuple[str, ...],
     *,
     caller_namespace: str | None = None,
+    attempt_id: str | None = None,
+    owns: OwnsFn | None = None,
 ) -> SealResult:
     """Seal the namespaces of ``target_uuids`` and mark the erase closure, in one transaction.
 
     With ``caller_namespace`` set, a target whose fence key is another namespace raises
     ``PermissionError`` before any fence is locked (CF-326, defense in depth).
+
+    With ``attempt_id`` set, the seal is that attempt's: the fence epoch is taken
+    compare-and-set against the pre-read epochs, so a seal from a REPLACED attempt writes no fence
+    entry and no marker (all or none). The scope check applies to the target keys only. The seal
+    takes the target keys (a missing fence is created; ``require_listed`` False) plus every other
+    fence that already lists the op (``require_listed`` True, so the seal never closes a released one).
+    ``SealResult.namespace_keys`` is every key taken --- the coordinator raises floors from it ---
+    while the closure queries use the target keys only. ``owns`` is the owner-token predicate; a
+    lost token raises ``ErasureAttemptLostError`` before any write.
     """
     warn_if_on_event_loop("seal_memory")
+    owner = _seal_owner(attempt_id, owns)
     targets = [str(u) for u in dict.fromkeys(target_uuids) if u]
     scope = normalize_namespace(caller_namespace) if caller_namespace is not None else ""
     scope_key = scope
@@ -451,29 +585,38 @@ def seal_memory(
     if _is_falkor(neo4j):
         found = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
         keys = sorted({str(r["key"]) for r in found if r.get("key")})
-        if not keys:
-            return SealResult()
-        if scope_key and keys != [scope_key]:
-            raise PermissionError(
-                f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
-            )
-        with neo4j.fence_locks.hold(keys):
-            current = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
-            # Compare identities too, since two targets can swap keys.
-            if {(r["uuid"], r["key"]) for r in current} != {
-                (r["uuid"], r["key"]) for r in found
-            }:
-                raise RuntimeError("seal targets changed while acquiring fence locks")
-            return _seal_memory_body(
-                neo4j,
-                op_id,
-                targets,
-                scope,
-                scope_key,
-                native=True,
-                prelocked_keys=keys,
-                prefound=current,
-            )
+        if attempt_id is None or owner is None:
+            if not keys:
+                return SealResult()
+            if scope_key and keys != [scope_key]:
+                raise PermissionError(
+                    f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
+                )
+            with neo4j.fence_locks.hold(keys):
+                current = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
+                # Compare identities too, since two targets can swap keys.
+                if {(r["uuid"], r["key"]) for r in current} != {
+                    (r["uuid"], r["key"]) for r in found
+                }:
+                    raise RuntimeError("seal targets changed while acquiring fence locks")
+                return _seal_memory_body(
+                    neo4j,
+                    op_id,
+                    targets,
+                    scope,
+                    scope_key,
+                    native=True,
+                    prelocked_keys=keys,
+                    prefound=current,
+                )
+        return _seal_memory_falkor_attempt(
+            neo4j, op_id, targets, scope, scope_key, attempt_id, owner
+        )
+
+    if attempt_id is not None and owner is not None:
+        return _seal_memory_neo4j_attempt(
+            neo4j, op_id, targets, scope, scope_key, attempt_id, owner
+        )
 
     def work(tx: Any) -> SealResult:
         return _seal_memory_body(tx, op_id, targets, scope, scope_key, native=False)
@@ -481,10 +624,144 @@ def seal_memory(
     return neo4j.execute_write(work)
 
 
-def seal_namespace(neo4j: Any, op_id: str, namespace: str) -> SealResult:
-    """Seal one namespace for a namespace erase: epoch bump plus ``erasing_ops`` (no per-member markers)."""
+def _seal_memory_neo4j_attempt(
+    neo4j: FenceStore,
+    op_id: str,
+    targets: list[str],
+    scope: str,
+    scope_key: str,
+    attempt_id: str,
+    owns: OwnsFn,
+) -> SealResult:
+    """Neo4j attempt seal: pre-read the targets, then one CAS transaction, retried on contention.
+
+    The resolver runs afresh every round: the target keys (``require_listed`` False) plus every
+    other fence that lists the op (``require_listed`` True). Nothing at all checks ``owns`` and
+    returns an empty ``SealResult``. The closure and marker keys come from the same target read as
+    the fence keys, so one round never mixes two target sets. ``_seal_memory_body`` re-reads the
+    ``(uuid, key)`` set right after ``_LOCK_QUEUE_NODES_CYPHER`` and raises ``_Retry`` if it changed
+    since this round began.
+    """
+    for _ in range(MAX_ATTEMPTS):
+        found = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
+        keys = sorted({str(r["key"]) for r in found if r.get("key")})
+        if scope_key and keys and keys != [scope_key]:
+            raise PermissionError(
+                f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
+            )
+        taken = _target_and_listing_keys(neo4j, op_id, keys)
+        if not taken:
+            _check_owns(owns)
+            return SealResult()
+        # Epoch read for the CAS is taken here, before the write lock is held.
+        cas_epochs = _read_epochs(neo4j, sorted(taken))
+
+        def work(
+            tx: FenceExecutor,
+            _cas: dict[str, int] = cas_epochs,
+            _taken: dict[str, bool] = taken,
+            _start: list[dict[str, Any]] = found,
+            _keys: list[str] = keys,
+        ) -> SealResult:
+            return _seal_memory_body(
+                tx, op_id, targets, scope, scope_key, native=False,
+                attempt_id=attempt_id, owns=owns, cas_epochs=_cas,
+                prelocked_keys=_keys, prefound=_start, start_targets=_start, seal_keys=_taken,
+            )
+
+        try:
+            return neo4j.execute_write(work)
+        except _Retry:
+            continue
+    raise ErasureAttemptContendedError(f"seal_memory({op_id}) contended after {MAX_ATTEMPTS} rounds")
+
+
+def _seal_memory_falkor_attempt(
+    neo4j: FenceStore,
+    op_id: str,
+    targets: list[str],
+    scope: str,
+    scope_key: str,
+    attempt_id: str,
+    owns: OwnsFn,
+) -> SealResult:
+    """Falkor attempt seal: read the targets again each round; epoch read, ``owns`` and write held.
+
+    The targets and the listing fences are read again every round; a changed ``(uuid, key)`` set or
+    a ``_Retry`` starts the next round, and ``MAX_ATTEMPTS`` exhausted raises
+    ``ErasureAttemptContendedError`` (never a plain ``RuntimeError``). The hold covers the target
+    keys plus the listing fences resolved for the round; the hold is not re-entrant, so both are
+    read before it and compared again inside it.
+    """
+    for _ in range(MAX_ATTEMPTS):
+        found = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
+        keys = sorted({str(r["key"]) for r in found if r.get("key")})
+        if scope_key and keys and keys != [scope_key]:
+            raise PermissionError(
+                f"seal targets resolve to fence keys {keys}, outside {scope!r}; refusing"
+            )
+        taken = _target_and_listing_keys(neo4j, op_id, keys)
+        if not taken:
+            _check_owns(owns)
+            return SealResult()
+        with neo4j.fence_locks.hold(sorted(taken)):
+            current = neo4j.execute(_TARGET_KEYS_CYPHER, {"targets": targets})
+            # A changed target set (two targets can swap keys) starts the next round.
+            if {(r["uuid"], r["key"]) for r in current} != {
+                (r["uuid"], r["key"]) for r in found
+            }:
+                continue
+            # Falkor has no rollback: a listing fence released before the hold must drop out here,
+            # before any fence is written, not at its refused write.
+            if _target_and_listing_keys(neo4j, op_id, keys) != taken:
+                continue
+            # The epoch read for the CAS is taken here, under the hold, and compared by the write.
+            # The ``owns`` check happens once, inside ``_seal_lock_and_bump``, after this read.
+            cas_epochs = _read_epochs(neo4j, sorted(taken))
+            try:
+                return _seal_memory_body(
+                    neo4j,
+                    op_id,
+                    targets,
+                    scope,
+                    scope_key,
+                    native=True,
+                    prelocked_keys=keys,
+                    prefound=current,
+                    attempt_id=attempt_id,
+                    owns=owns,
+                    cas_epochs=cas_epochs,
+                    seal_keys=taken,
+                )
+            except _Retry:
+                continue
+    raise ErasureAttemptContendedError(
+        f"seal_memory({op_id}) contended after {MAX_ATTEMPTS} rounds"
+    )
+
+
+def seal_namespace(
+    neo4j: Any,
+    op_id: str,
+    namespace: str,
+    *,
+    attempt_id: str | None = None,
+    owns: OwnsFn | None = None,
+) -> SealResult:
+    """Seal one namespace for a namespace erase: epoch bump plus ``erasing_ops`` (no per-member markers).
+
+    With ``attempt_id`` set, the epoch bump and attempt entry are taken compare-and-set (see
+    :func:`take_attempt`): a seal from a REPLACED attempt writes no fence entry.
+    ``namespace_keys`` and ``sealed_epoch`` describe only the sealed namespace, even when another
+    fence that already listed the op was re-claimed with it.
+    """
     warn_if_on_event_loop("seal_namespace")
+    owner = _seal_owner(attempt_id, owns)
     key = normalize_namespace(namespace)
+
+    if attempt_id is not None and owner is not None:
+        epoch = take_attempt(neo4j, op_id, [key], attempt_id, owner)
+        return SealResult(namespace_keys=[key], sealed_epoch=epoch)
 
     if _is_falkor(neo4j):
         with neo4j.fence_locks.hold([key]):
@@ -527,9 +804,12 @@ def _release_memory_body(
             "WHERE $op_id IN coalesce(f.erasing_ops, []) "
             f"SET f.lock_nonce = $nonce, f.locked_at = {now_expr}, "
             "f.erasing_ops = [o IN f.erasing_ops WHERE o <> $op_id], "
+            "f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) "
+            "  WHERE NOT e STARTS WITH $entry_prefix], "
             "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
             f"{stamp}RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
-            {"key": key, "op_id": op_id, "nonce": nonce, **params_extra},
+            {"key": key, "op_id": op_id, "entry_prefix": _entry_prefix(op_id),
+             "nonce": nonce, **params_extra},
         )
         for row in rows:
             released.append(str(row["key"]))
@@ -640,10 +920,15 @@ def release_orphaned_erasing_ops(
 ) -> list[str]:
     """Release ``erasing_ops`` entries whose journal row is terminal, or absent past the grace.
 
-    A PREPARED row is left alone: its replay releases it. An absent row is released only when the
-    op's markers were sealed more than ``absent_grace_s`` ago; with no markers (a namespace seal)
-    it is held and logged. Returns the op ids released.
+    A journal row releases its fence hold only when its state is in ``_LOCK_RELEASE_STATES``
+    (COMMITTED, REVERSED, FAILED). A PREPARED row is left alone: its replay releases it. Any other
+    state (NEEDS_REVIEW, an unknown value, an empty string) is quarantined: the fence is kept and
+    one warning names the op, the state and ``menhir saga complete-erasure``. An absent row is
+    released only when the op's markers were sealed more than ``absent_grace_s`` ago; with no
+    markers (a namespace seal) it is held and logged. Returns the op ids released.
     """
+    from menhir.infrastructure.graph_operations_model import _LOCK_RELEASE_STATES
+
     warn_if_on_event_loop("release_orphaned_erasing_ops")
     rows = neo4j.execute(
         "MATCH (f:EvidenceNamespaceFence) UNWIND coalesce(f.erasing_ops, []) AS op "
@@ -652,8 +937,18 @@ def release_orphaned_erasing_ops(
     released: list[str] = []
     for op_id in sorted({str(r["op"]) for r in rows if r.get("op")}):
         row = journal.get(op_id)
-        if row is not None and str(row.get("state") or "") == "PREPARED":
-            continue
+        if row is not None:
+            state = str(row.get("state") or "")
+            if state == "PREPARED":
+                continue
+            if state not in _LOCK_RELEASE_STATES:
+                logger.warning(
+                    "erasing op %s is quarantined in journal state %r; keeping its fence hold "
+                    "(menhir saga complete-erasure)",
+                    op_id,
+                    state,
+                )
+                continue
         if row is None and _hold_absent_op(neo4j, journal, op_id, absent_grace_s):
             continue
         if not release_memory(neo4j, op_id):

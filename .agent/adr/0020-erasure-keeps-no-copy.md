@@ -1,7 +1,7 @@
 # ADR 0020 — Erasure Keeps No Copy of What It Erased
 
 - **Status:** ACCEPTED retrospectively (2026-12-18). Shipped by CF-165 and the erasure rebuild;
-  always on.
+  always on. Amended 2026-12-21.
 - **Date:** 2026-12-18
 - **Deciders:** ctharvey
 - **Related:** [ADR 0006](0006-recoverable-sagas-for-cross-store-mutations.md),
@@ -84,6 +84,15 @@ retention or assignment based on guesswork.
 - `src/menhir/services/erasure_coordinator.py`
 - `tests/test_erasure_subjects.py`, `tests/test_sidecar_erasure_inventory.py`,
   `tests/test_sidecar_physical_erasure.py`, `tests/test_erasure_backfill.py`
+
+## Amendment 2026-12-21: digests of erased retry keys are kept
+
+[ADR 0028](0028-one-write-admission-for-erased-sources.md) adds a second permanent trace. An erase
+will record the SHA-256 digests of the retry keys it deletes as `ErasedRetryKey` graph nodes, so a
+late retry cannot restore the text. They hold no text. A digest derived from a turn's text can
+confirm a guess at that text for someone who has the database and knows the session details. Once
+this ships ([#1345](https://github.com/Archolith/menhir/issues/1345)), the ids in `erasure_subjects`
+are no longer the only trace.
 
 ## Non-goals
 

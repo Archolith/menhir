@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
+#: FalkorDB applies a write's own timeout only when a server maximum is set, but that maximum also
+#: stops statements that pass no timeout (a large erase). So it is about 24 days: no real limit.
+SERVER_TIMEOUT_MAX_MS = 2**31 - 1
+
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
 except ImportError:  # pragma: no cover - Windows
@@ -259,7 +263,7 @@ async def _run_composed_publish(
 
     claim = getattr(fence, "claim")
     episode_uuid = _extract_fence_episode_uuid(fence, kwargs) or ""
-    namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
+    namespace_key = await asyncio.to_thread(claim_lock_key, repo, claim, error=PublishFenced)
 
     async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
         return (await session.run(query, **params)).data()  # type: ignore[attr-defined]
@@ -456,8 +460,20 @@ class FalkorLiteRepository:
 
                 self._acquire_file_lock()
                 try:
-                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
-                except Exception:
+                    # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    db = FalkorDB(
+                        str(self.path), retry=Retry(NoBackoff(), 0), socket_timeout=None
+                    )
+                    try:
+                        db.client.execute_command(
+                            "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
+                        )
+                    except BaseException:
+                        with contextlib.suppress(Exception):  # keep the first error
+                            db.close()
+                        raise
+                    self._db = db
+                except BaseException:
                     self._release_file_lock()
                     raise
             return self._db

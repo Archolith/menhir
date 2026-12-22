@@ -18,10 +18,10 @@ from menhir.infrastructure.graphiti_request_log import (
     record_sent_request,
 )
 from menhir.infrastructure.observability import (
+    acomplete_llm_usage_call,
+    afail_llm_usage_call,
+    astart_llm_usage_call,
     build_async_openai_client,
-    complete_llm_usage_call,
-    fail_llm_usage_call,
-    start_llm_usage_call,
 )
 from menhir.infrastructure.openai_calls import acreate_chat_completion
 
@@ -305,9 +305,9 @@ class OpenAIStyleChatBackend:
         # nothing and must leave no usage row and no budget charge (#469).
         handle: Any = None
 
-        def _announce() -> None:
+        async def _announce() -> None:
             nonlocal handle
-            handle = start_llm_usage_call(
+            handle = await astart_llm_usage_call(
                 kind="chat",
                 model=self.provider.chat_model,
                 endpoint="chat.completions.create",
@@ -342,12 +342,12 @@ class OpenAIStyleChatBackend:
                 # No response came back: incomplete unless an identical resend follows (#469).
                 record_failed_attempt(prompt_name=operation, slot=sent, got_response=False)
             if handle is not None:
-                fail_llm_usage_call(handle, exc)
+                await afail_llm_usage_call(handle, exc)
             raise
         if active_request_log() is not None:
             record_sent_request(prompt_name=operation, slot=sent)
         if handle is not None:  # None: served from replay, no provider call, no usage
-            complete_llm_usage_call(handle, result=response)
+            await acomplete_llm_usage_call(handle, result=response)
         choices = response.choices or []
         if not choices:
             return ""

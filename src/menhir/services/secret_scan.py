@@ -66,6 +66,6 @@ def scan_namespace(graph: GraphBackend, namespace: str | None) -> ScanReport:
                 mtype = _memory_type(row)
                 for kind in kinds:
                     report.by_type_and_kind[(mtype, kind)] += 1
-        after = str(rows[-1]["uuid"])
+        after = str(rows[-1].get("cursor") or rows[-1]["uuid"])
         if len(rows) < BATCH:
             return report

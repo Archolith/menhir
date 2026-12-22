@@ -342,7 +342,7 @@ def test_recall_audit_records_query_ref_not_canary(
     RECALL.set_enabled(True)
     try:
         svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
-        svc._plan_view_authority_suppression(CANARY, "ns-1", [{"uuid": "c1"}])
+        asyncio.run(svc._plan_view_authority_suppression(CANARY, "ns-1", [{"uuid": "c1"}]))
     finally:
         RECALL.set_enabled(False)
 

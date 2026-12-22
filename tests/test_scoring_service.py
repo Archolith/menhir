@@ -297,3 +297,129 @@ def test_all_below_threshold_returns_empty() -> None:
     ]
     results = svc.score_candidates(candidates, QueryPreset.KNOWLEDGE)
     assert results == []
+
+
+@pytest.mark.unit
+def test_nan_min_similarity_falls_back_to_default_threshold() -> None:
+    """S3.2.1 F03: NaN min_similarity must not floor every non-exempt candidate."""
+    svc = ScoringService()
+    candidates = [
+        _make_candidate(uuid="good", similarity=0.5),
+        _make_candidate(uuid="noise", similarity=0.05),
+    ]
+    results = svc.score_candidates(
+        candidates, QueryPreset.KNOWLEDGE, min_similarity=float("nan"),
+    )
+    assert [r.uuid for r in results] == ["good"]
+
+
+@pytest.mark.unit
+def test_negative_last_accessed_days_ago_clamps_recency_without_overflow() -> None:
+    """S3.2.1 F01: negative last_accessed_days_ago clamps to 0.0 before exp()."""
+    svc = ScoringService()
+    candidates = [
+        _make_candidate(uuid="future", similarity=0.6, last_accessed_days_ago=-1e6),
+    ]
+    results = svc.score_candidates(candidates, QueryPreset.RECENT)
+    assert len(results) == 1
+    assert results[0].breakdown.recency_bonus == 1.0
+
+
+@pytest.mark.unit
+def test_conflict_signal_boost_unresolved_resolved_and_none() -> None:
+    """S3.2.1 F10: conflict_signal is 1.0 (unresolved), 0.5 (resolved), 0.0 (none)."""
+    svc = ScoringService()
+    candidates = [
+        _make_candidate(
+            uuid="unresolved", similarity=0.5, has_conflict=True, conflict_status="unresolved",
+        ),
+        _make_candidate(
+            uuid="resolved", similarity=0.5, has_conflict=True, conflict_status="resolved",
+        ),
+        _make_candidate(
+            uuid="clean", similarity=0.5, has_conflict=False, conflict_status=None,
+        ),
+    ]
+    results = svc.score_candidates(candidates, QueryPreset.CONFLICT)
+    by_uuid = {r.uuid: r for r in results}
+    assert by_uuid["unresolved"].breakdown.conflict_bonus == 1.0
+    assert by_uuid["resolved"].breakdown.conflict_bonus == 0.5
+    assert by_uuid["clean"].breakdown.conflict_bonus == 0.0
+    assert (
+        by_uuid["unresolved"].final_score
+        > by_uuid["resolved"].final_score
+        > by_uuid["clean"].final_score
+    )
+
+
+@pytest.mark.unit
+def test_trace_preserves_distinct_candidate_metadata_for_duplicate_uuids() -> None:
+    """S3.2.1 F02: duplicate UUIDs keep their own source/similarity in ScoringTrace."""
+    from menhir.domain.retrieval_trace_models import ScoringTrace
+    from menhir.domain.retrieval_tuning import CandidateSource
+
+    svc = ScoringService()
+    candidates = [
+        _make_candidate(uuid="dup", similarity=0.9, source=CandidateSource.VECTOR, cosine_rank=1),
+        _make_candidate(uuid="dup", similarity=0.3, source=CandidateSource.BM25, bm25_rank=2),
+    ]
+    trace = ScoringTrace()
+    results = svc.score_candidates(candidates, QueryPreset.KNOWLEDGE, trace=trace)
+    assert len(results) == 2
+    assert len(trace.candidates) == 2
+    assert trace.candidates[0].source is CandidateSource.VECTOR
+    assert trace.candidates[0].similarity == pytest.approx(0.9)
+    assert trace.candidates[0].cosine_rank == 1
+    assert trace.candidates[1].source is CandidateSource.BM25
+    assert trace.candidates[1].similarity == pytest.approx(0.3)
+    assert trace.candidates[1].bm25_rank == 2
+
+
+@pytest.mark.unit
+def test_build_ranking_rows_with_and_without_frontier_explain() -> None:
+    """S3.2.1 F10: build_ranking_rows populates oracle fields when present and empties when absent."""
+    from types import SimpleNamespace
+
+    from menhir.domain.warden import WardenDecision
+    from menhir.services.ranking_explain import build_ranking_rows
+
+    results = [SimpleNamespace(uuid="u1"), SimpleNamespace(uuid="u2")]
+    packet = SimpleNamespace(
+        role_logits={"relevance": 1.2},
+        contributions={"relevance": 0.9},
+        ranking_score=0.9,
+        rationale=("high relevance",),
+    )
+    decision = SimpleNamespace(
+        rank=0,
+        decision=WardenDecision.ADMIT,
+        reason="ok",
+        label=None,
+    )
+    rows = build_ranking_rows(
+        results,
+        "oracle_combined",
+        {"u1": 1.2},
+        {"packets": {"u1": packet}, "decisions": {"u1": decision}},
+        {"relevance": 0.75},
+    )
+    assert len(rows) == 2
+    assert rows[0].candidate_id == "u1"
+    assert rows[0].rank == 1
+    assert rows[0].strategy == "oracle_combined"
+    assert rows[0].rerank_logit == pytest.approx(1.2)
+    assert rows[0].role_logits == {"relevance": 1.2}
+    assert rows[0].weights == {"relevance": 0.75}
+    assert rows[0].contributions == {"relevance": 0.9}
+    assert rows[0].ranking_score == pytest.approx(0.9)
+    assert rows[0].combiner_rank == 0
+    assert rows[0].decision == "admit"
+    assert rows[0].rationale == ["high relevance"]
+    # Second item has no packet/decision in explain
+    assert rows[1].candidate_id == "u2"
+    assert rows[1].rank == 2
+    assert rows[1].rerank_logit is None
+    assert rows[1].role_logits == {}
+    assert rows[1].weights == {}
+    assert rows[1].decision is None
+    assert rows[1].rationale == []

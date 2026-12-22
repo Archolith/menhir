@@ -131,7 +131,7 @@ CLASSIFIED = {
         ("operator", "operator-requested erasure"),
     _I + "erasure_receipts.py::clear_receipt":
         ("operator", "drops an erasure's purge receipts once its SQLite checkpoint commits"),
-    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
+    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
         ("operator", "namespace delete"),
     _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":
         ("operator", "namespace purge"),
@@ -195,8 +195,10 @@ CLASSIFIED = {
         ("automatic", "native session purge behind the same adapter delegate"),
     _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
         ("derived", "clears an unlinked empty twin before re-extraction"),
-    _I + "falkor_backend/_turn_evidence_cypher_purge.py::purge_namespace_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_purge_namespace_body":
         ("operator", "explicit namespace purge"),
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_delete_selected":
+        ("operator", "explicit namespace purge, member-list variant: deletes only the checked nodes"),
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":

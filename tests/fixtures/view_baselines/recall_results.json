@@ -14,7 +14,9 @@
         "preset": "knowledge",
         "query": "What is the Atlas Lantern refund approval threshold?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -99,7 +101,9 @@
         "preset": "knowledge",
         "query": "What was the refund threshold before the correction?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -184,7 +188,9 @@
         "preset": "knowledge",
         "query": "Which payment provider does the Atlas Lantern service use?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -267,7 +273,9 @@
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
         "token_estimate": 400,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -447,7 +455,9 @@
         "preset": "knowledge",
         "query": "How many do I own?",
         "token_estimate": 626,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -530,7 +540,9 @@
         "preset": "knowledge",
         "query": "As of January 2026, how many did I own?",
         "token_estimate": 300,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -615,7 +627,9 @@
         "preset": "knowledge",
         "query": "When does the on-call rotation change?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -700,7 +714,9 @@
         "preset": "knowledge",
         "query": "How many croissants are in the bakery order?",
         "token_estimate": 626,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -785,7 +801,9 @@
         "preset": "knowledge",
         "query": "What is the Atlas Lantern refund approval threshold?",
         "token_estimate": 366,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
@@ -850,7 +868,9 @@
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
         "token_estimate": 234,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [

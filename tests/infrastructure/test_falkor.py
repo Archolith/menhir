@@ -1,5 +1,7 @@
 """Contracts for the internal native Falkor repository and shared runtime seam."""
 
+import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from shutil import copyfile
@@ -150,6 +152,119 @@ def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, m
     monkeypatch.setattr(bootstrap.GraphitiClient, "from_settings_with_capabilities", fail)
     with pytest.raises(RuntimeError, match="matching Graphiti provider failed"):
         bootstrap.build_memory_services(MemorySettings(), graph_repository=repo)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(
+    tmp_path, monkeypatch, error, close_fails
+):
+    calls = []
+
+    def refuse(*args):
+        calls.append(args)
+        raise error("config refused")
+
+    def close():
+        calls.append("close")
+        if close_fails:
+            raise OSError("close failed")
+
+    fake = SimpleNamespace(client=SimpleNamespace(execute_command=refuse), close=close)
+    monkeypatch.setitem(
+        sys.modules, "redislite.falkordb_client", SimpleNamespace(FalkorDB=lambda *a, **k: fake)
+    )
+    monkeypatch.setitem(sys.modules, "redislite", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "redis.backoff", SimpleNamespace(NoBackoff=lambda: None))
+    monkeypatch.setitem(sys.modules, "redis.retry", SimpleNamespace(Retry=lambda *a: None))
+    monkeypatch.setitem(sys.modules, "redis", SimpleNamespace())
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    with pytest.raises(error, match="config refused"):
+        repo.execute("RETURN 1")
+    assert calls == [("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", 2**31 - 1), "close"]
+    assert repo._db is None and repo._lock_fd is None
+
+
+@pytest.mark.online
+def test_a_write_past_its_time_limit_is_stopped_and_undone(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    write = "UNWIND range(1, 1000000) AS i CREATE (:Slow {i: i})"
+    count = "MATCH (n:Slow) RETURN count(n) AS n"
+    path = tmp_path / "memory.rdb"
+    for opened in ("first", "again"):  # the setting is not stored, so every open must set it
+        repo = FalkorLiteRepository(path, database="menhir_test")
+        try:
+            with pytest.raises(Exception, match="(?i)timed out"):
+                repo.execute(write, timeout_s=0.02)
+            assert repo.execute(count) == [{"n": 0}], opened
+            config = repo._get_db().client.execute_command
+            # Either setting would also stop a statement that passes no limit, such as an erase.
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_DEFAULT")[1] == 0
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_MAX")[1] == 2**31 - 1
+        finally:
+            repo.close()
+
+
+@pytest.mark.online
+def test_a_merge_stopped_at_its_time_limit_frees_its_pair(tmp_path: Path, monkeypatch) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.services.merge_coordinator import MergeCoordinator
+
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    execute = repo.execute
+
+    def slow_mutation(query, params=None, *, timeout_s=None, **kwargs):
+        if timeout_s is not None:  # only the merge itself passes a limit
+            query = f"UNWIND range(1, 5000000) AS i WITH count(i) AS i {query}"
+            timeout_s = 0.02
+        return execute(query, params, timeout_s=timeout_s, **kwargs)
+
+    try:
+        for uuid in ("survivor", "absorbed"):
+            execute(
+                "CREATE (:Entity {uuid: $uuid, name: $uuid, namespace: 'n', group_id: 'n', "
+                "freshness: 'ACTIVE', scope: 'PERSISTENT', source: 'codex', "
+                "created_at: '2026-01-01T00:00:00Z'})",
+                {"uuid": uuid},
+            )
+        journal = GraphOperationsJournal(db_path=tmp_path / "saga.db")
+        merger = MergeCoordinator(graph_adapter=CorrelationRepository(repo), journal=journal)
+        pair = {"survivor_uuid": "survivor", "absorbed_uuid": "absorbed", "similarity": 0.97}
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "execute", slow_mutation)
+            with pytest.raises(Exception, match="(?i)timed out"):
+                merger.merge(**pair)
+        assert execute("MATCH (e:Entity) RETURN count(e) AS n") == [{"n": 2}]
+        with sqlite3.connect(journal.db_path) as conn:
+            assert conn.execute("SELECT state FROM graph_operations").fetchall() == [("FAILED",)]
+            assert conn.execute("SELECT count(*) FROM graph_operation_locks").fetchone() == (0,)
+        assert merger.merge(**pair)["merged"] == 1
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_neither_falkor_connection_gives_up_on_a_long_statement(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    try:
+        repo.execute("RETURN 1 AS one")
+        driver = repo.graphiti_driver()
+        if driver._init_task is not None:
+            await driver._init_task
+        pools = (
+            repo._get_db().client.connection_pool,
+            driver.client.connection.connection_pool,
+        )
+        # The key must be present: when it is missing, redis-py applies its own 5 second default.
+        assert [pool.connection_kwargs["socket_timeout"] for pool in pools] == [None, None]
+    finally:
+        if repo._driver is not None:
+            await repo._driver.close()
+        repo.close()
 
 
 @pytest.mark.online

@@ -293,6 +293,8 @@ class RecallFrontierMixin:
                 "Frontier apply failed query=%s -> degrading to ScoringService order: %s",
                 query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
+            if explain is not None:
+                explain.clear()  # never explain a ranking that was discarded
             if warden_status is not None:
                 warden_status.state = "failed"
                 warden_status.evaluated = warden_status.flagged = warden_status.refused = 0
@@ -425,7 +427,7 @@ class RecallFrontierMixin:
         if warden_status is not None and expected - seen:
             warden_status.add_gap("provenance_missing_rows")
 
-    def _plan_view_authority_suppression(
+    async def _plan_view_authority_suppression(
         self, query: str, namespace: str, candidate_inputs: list[dict[str, object]]
     ) -> frozenset[str]:
         """Provenance-linked current-state View suppression (Step 7 canary).
@@ -459,7 +461,8 @@ class RecallFrontierMixin:
         if backend is None:
             _audit.audit("skip", "no_neo4j", namespace=namespace)
             return frozenset()
-        rows = backend.suppressible_provenance(
+        rows = await asyncio.to_thread(
+            backend.suppressible_provenance,
             namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,

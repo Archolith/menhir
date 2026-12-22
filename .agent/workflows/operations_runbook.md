@@ -86,6 +86,7 @@ menhir saga attest OP_ID --owner-token TOKEN --by NAME
 menhir saga resolve OP_ID --by NAME            # dry run: prints the planned close
 menhir saga resolve OP_ID --by NAME --apply    # COMMITTED / FAILED / NEEDS_REVIEW from the graph
 menhir saga clear-review OP_ID --to FAILED|COMMITTED|REVERSED --by NAME
+menhir saga complete-erasure OP_ID --by NAME [--apply] [--include-newer]   # finish a quarantined erasure
 ```
 
 `attest` states that the writer process named by `TOKEN` has stopped, so it is true only once that
@@ -93,9 +94,78 @@ process is gone: a container restarted after the row's `created_at`, or the host
 row was written by the server that is still running, restart the server first, then attest the old
 token, then `resolve`. On a single-PID-namespace host, `MENHIR_HOST_PID_NAMESPACE_VERIFIABLE` lets
 a dead PID prove this without an attestation. `resolve` takes the reconciliation gate (briefly
-pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure:
-complete a partial erasure with live replay instead. Rows with no owner token need direct repair.
+pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure: a
+quarantined erasure is finished with `complete-erasure` (below), and a `PREPARED` erasure is
+finished by live replay. Rows with no owner token need direct repair.
 
+### Finish a quarantined erasure
+
+A quarantined erasure stays `NEEDS_REVIEW` until an operator finishes it, and keeps its write
+fence if it had not released it yet:
+
+```bash
+menhir saga list --state NEEDS_REVIEW
+menhir saga show OP_ID
+menhir saga complete-erasure OP_ID --by NAME            # dry run: prints the planned outcome
+menhir saga complete-erasure OP_ID --by NAME --apply    # finish the erase and close the row
+menhir saga complete-erasure OP_ID --by NAME --apply --include-newer   # also delete memories stored since
+```
+
+Fix the cause named by `show` first. If the fence is still held, writes that derive from stored
+memories in that namespace are blocked until the erase finishes. If the command reports residue in
+a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first.
+
+For a namespace erase, what the command deletes depends on what the original erase recorded (a
+memory erase always deletes its recorded memories by id again). When that erase recorded that its
+graph delete finished, `complete-erasure` does not delete from the graph again: it removes
+sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the
+erase's recorded boundary are left alone. When the graph delete was not recorded (an erase made by
+an older version, or one that stopped before its delete was recorded), finishing it deletes
+everything now in the namespace, including memories stored since. That needs `--include-newer`; the
+dry run prints how many such memories there are (`unrecorded_members`) and `graph_step_finished`.
+The command also refuses when namespace membership cannot be read, and `--include-newer` does not
+override that refusal.
+
+If the stored graph-step record is damaged, nobody can tell whether the graph delete finished, so
+live replay quarantines the row and deletes nothing. The dry run then prints a warning and
+`graph_step_finished` false. Finishing the erase repeats the graph delete and stores a new record, and
+for a namespace erase it needs `--include-newer`. If the purge had already finished, `--apply` deletes
+nothing more and needs no flag. Either way the result is reported as incomplete.
+
+If an erase was interrupted after its purge, the next replay or `--apply` runs the final checks again
+(WAL checkpoint and the search for text no erase can reach) before it closes the row.
+
+If the replay closes the row but the coordinator reports an incomplete erase, the command prints
+`ok` false with `row_closed` true, `complete` false and the reasons, and exits 1: the row is closed
+but some text may remain.
+
+A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`. If the graph step did not
+finish, writes in the namespace stay blocked until the erase is finished. If only the sidecar purge
+failed, writes are open again. If the process was killed hard, run `menhir saga show OP_ID`: if the
+row is `PREPARED`, wait for its lease to expire, attest the claim token once the process has exited,
+then restart the server with `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
+
+An erase that fails between its graph delete and the record of it stays `PREPARED` with writes
+blocked, and `complete-erasure` refuses it. Recover it with a `live` restart as above. That replay
+has no record, so it deletes everything now in the namespace.
+
+`clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
+`COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to
+`complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence,
+and a later erase may not reach the leftover text, so use it only when the operator accepts that
+text. `complete-erasure` refuses when the op has no recorded subjects (inventory missing)
+and refuses `PREPARED` rows, which live replay finishes. The operator name is recorded in the
+claim. Errors are reported by exception type name only.
+
+Before going back to an older version, finish every `PREPARED` and `NEEDS_REVIEW` erase, because
+older versions ignore the graph-step record and can delete the namespace again. Stop servers
+running older versions first: they ignore the record and open fences that are still held.
+
+With embedded FalkorDB, stop the server first: embedded FalkorDBLite takes an exclusive file lock
+(`src/menhir/infrastructure/falkor.py:431-449`, `FalkorStoreBusy`) at its first graph call. `saga`
+commands use `_wiring()` (`src/menhir/cli/saga_ops.py:19-33`), which does not eagerly acquire it,
+so with a running server the apply fails at its first graph call with a store-busy error type, the
+row is moved back to `NEEDS_REVIEW`, and you can re-run it after stopping the server.
 
 ## Default-silo recovery rehearsal (disposable Neo4j Community)
 

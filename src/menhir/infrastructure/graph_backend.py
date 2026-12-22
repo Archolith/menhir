@@ -36,6 +36,7 @@ from menhir.infrastructure.graph_repository_contracts import (
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.namespace_erase_members import NamespaceMembers
     from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.correlation_queries import CorrelationRepository
     from menhir.infrastructure.episode_repository import EpisodeRepository
@@ -355,6 +356,20 @@ class GraphBackend(ABC):
     ) -> int:
         raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
 
+    def mark_structure_files_dirty_detail(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[int, str | None]:
+        matched = self.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return matched, (project if matched > 0 else None)
+
     def mark_structure_files_dirty_unknown_project(
         self,
         paths: list[str],
@@ -367,6 +382,20 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(
             self.name, "structural.mark_structure_files_dirty_unknown_project"
         )
+
+    def mark_structure_files_dirty_unknown_project_detail(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int, str | None]:
+        known, matched = self.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return known, matched, None
 
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None
@@ -804,6 +833,11 @@ class GraphBackend(ABC):
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
 
+    def capture_namespace_members(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> NamespaceMembers:
+        raise GraphOperationNotImplemented(self.name, "capture_namespace_members")
+
     def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
         raise GraphOperationNotImplemented(self.name, "fetch_artifact_source_owner")
 
@@ -875,6 +909,10 @@ class GraphBackend(ABC):
 
 def is_server_rolled_back_error(exc: BaseException) -> bool:
     """Return True when ``exc`` proves the graph server rolled the statement back."""
+    from menhir.infrastructure.falkor_atomic import is_statement_timeout
+
+    if is_statement_timeout(exc):
+        return True
     try:
         from neo4j.exceptions import ClientError, TransientError
     except ImportError:

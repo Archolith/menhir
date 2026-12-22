@@ -62,7 +62,7 @@ def test_record_file_event_marks_matching_file_dirty():
     out = ToolEventRepository(fake).record_file_event(
         path="src/foo.py", operation="edit", project="menhir", after_hash="abc", mtime="2026-07-08")
     assert out == {"accepted": True, "matched": 1, "marked_dirty": True, "paths": ["src/foo.py"],
-                   "project_fallback_used": False}
+                   "project_fallback_used": False, "matched_project": "menhir"}
     q, params = fake.executed[-1]
     assert params["paths"] == ["src/foo.py"] and params["project"] == "menhir"
     assert params["after_hash"] == "abc" and params["op"] == "edit"
@@ -531,6 +531,33 @@ def test_dirty_diagnostic_endpoint():
     assert body["counts"]["dirty_files"] == 1 and body["counts"]["stale_anchors"] == 1
 
 
+@pytest.mark.unit
+def test_dirty_diagnostic_returns_503_when_adapter_lacks_stale_method():
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from menhir.api.routes import router
+
+    called = False
+
+    def _list_dirty(**_k):
+        nonlocal called
+        called = True
+        return []
+
+    partial_adapter = SimpleNamespace(list_dirty_files=_list_dirty)
+    app = FastAPI()
+    app.include_router(router)
+    app.state.runtime_ctx = SimpleNamespace(built=SimpleNamespace(graph_adapter=partial_adapter))
+
+    r = TestClient(app).get("/api/tool-events/dirty")
+    assert r.status_code == 503
+    assert r.json()["detail"] == "tool-event diagnostics unavailable"
+    assert called is False
+
+
 # ----------------------------------------------------------------------------- end-to-end smoke
 
 
@@ -615,12 +642,15 @@ def test_unknown_project_ambiguous_fallback_marks_nothing():
 
 @pytest.mark.unit
 def test_unknown_project_single_project_fallback_marks():
-    fake = _seq_fake([{"matched": 0}], [{"known": False, "matched": 1}])
+    fake = _seq_fake([{"matched": 0}], [{"known": False, "matched": 1, "matched_project": "p1"}])
     out = ToolEventRepository(fake).record_file_event(
         path="src/x.py", operation="edit", project="alias")
     assert out["matched"] == 1 and out["marked_dirty"] is True
     assert out["project_fallback_used"] is True
-    assert set(out) == {"accepted", "matched", "marked_dirty", "paths", "project_fallback_used"}
+    assert out["matched_project"] == "p1"
+    assert set(out) == {
+        "accepted", "matched", "marked_dirty", "paths", "project_fallback_used", "matched_project",
+    }
 
 
 @pytest.mark.unit
@@ -697,3 +727,218 @@ def test_online_rename_across_projects_marks_nothing(test_neo4j_repo):
         path="src/new.py", old_path="src/old.py", operation="rename", project="alias")
     assert out["matched"] == 0 and out["project_fallback_used"] is True
     assert _dirty_set(test_neo4j_repo) == set()
+
+
+# ----------------------------------------------------------------------------- #1490 / #1491
+
+
+@pytest.mark.unit
+def test_endpoint_exposes_project_fallback_used():
+    c = _client(record_file_event=lambda **k: {
+        "accepted": True,
+        "matched": 1,
+        "marked_dirty": True,
+        "paths": [k["path"]],
+        "project_fallback_used": True,
+        "matched_project": "menhir",
+    })
+    r = c.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/distinct.py",
+        "project": "unknown-alias",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["marked_dirty"] is True
+    assert body["project_fallback_used"] is True
+    assert body["matched_project"] == "menhir"
+
+    c_direct = _client(record_file_event=lambda **k: {
+        "accepted": True,
+        "matched": 1,
+        "marked_dirty": True,
+        "paths": [k["path"]],
+        "project_fallback_used": False,
+        "matched_project": "menhir",
+    })
+    r_direct = c_direct.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/foo.py",
+        "project": "menhir",
+    })
+    assert r_direct.status_code == 200
+    assert r_direct.json()["project_fallback_used"] is False
+    assert r_direct.json()["matched_project"] == "menhir"
+
+
+@pytest.mark.unit
+def test_endpoint_blank_project_derives_from_project_root():
+    seen = {}
+
+    def _rec(**k):
+        seen.update(k)
+        return {"accepted": True, "matched": 1, "marked_dirty": True, "paths": [k["path"]]}
+
+    c = _client(record_file_event=_rec)
+    r = c.post("/api/tool-events", json={
+        "event_type": "file_changed",
+        "path": "src/foo.py",
+        "project": "   ",
+        "project_root": "/home/u/menhir",
+    })
+    assert r.status_code == 200
+    assert seen["project"] == "menhir"
+
+
+@pytest.mark.unit
+def test_unscoped_project_none_uses_single_project_guard_neo4j():
+    fake = _seq_fake([{"matched": 0}])
+    out = ToolEventRepository(fake).record_file_event(path="README.md", operation="edit")
+    assert out["matched"] == 0 and out["marked_dirty"] is False
+    assert len(fake.executed) == 1
+    query = fake.executed[0][0]
+    assert "count(DISTINCT coalesce(f.structure_project, '')) AS nproj" in query
+    assert "CASE WHEN nproj = 1 THEN files ELSE [] END" in query
+
+
+@pytest.mark.unit
+def test_unscoped_project_none_atomic_single_project_guard_falkor():
+    from menhir.infrastructure.falkor_backend.queries import (
+        mark_structure_files_dirty_falkor_detail,
+    )
+
+    fake_ambiguous = _seq_fake([])
+    matched, matched_project = mark_structure_files_dirty_falkor_detail(
+        fake_ambiguous, ["README.md"], None, "edit", None, None, "claude_code"
+    )
+    assert matched == 0 and matched_project is None
+    assert len(fake_ambiguous.executed) == 1
+    query = fake_ambiguous.executed[0][0]
+    assert "count(DISTINCT coalesce(f.structure_project, '')) AS nproj" in query
+    assert "WHERE nproj = 1" in query
+    assert "UNWIND files AS f" in query
+
+    fake_unique = _seq_fake([{"matched": 1, "matched_project": "p1"}])
+    matched_unique, proj_unique = mark_structure_files_dirty_falkor_detail(
+        fake_unique, ["src/only_p1.py"], None, "edit", None, None, "claude_code"
+    )
+    assert matched_unique == 1 and proj_unique == "p1"
+    assert len(fake_unique.executed) == 1
+
+
+@pytest.mark.unit
+def test_falkor_unknown_project_eligibility_and_mark_are_one_command():
+    from menhir.infrastructure.falkor_backend.queries import (
+        mark_structure_files_dirty_unknown_project_falkor_detail,
+    )
+
+    for response, expected in [
+        ({"known": True, "matched": 0}, (True, 0, None)),
+        ({"known": False, "matched": 0}, (False, 0, None)),
+        ({"known": False, "matched": 1, "matched_project": "p1"}, (False, 1, "p1")),
+    ]:
+        fake = _seq_fake([response])
+        result = mark_structure_files_dirty_unknown_project_falkor_detail(
+            fake, ["src/foo.py"], "alias", "edit", None, None, "claude_code"
+        )
+        assert result == expected
+        assert len(fake.executed) == 1
+        query, params = fake.executed[0]
+        assert "WITH count(k) > 0 AS known" in query
+        assert "NOT known AND nproj = 1 AS can_mark" in query
+        assert "FOREACH (f IN CASE WHEN can_mark THEN files ELSE [] END" in query
+        assert params["project"] == "alias"
+        assert params["paths"] == ["src/foo.py"]
+
+
+@pytest.mark.online
+def test_online_no_project_does_not_mark_ambiguous_path_across_projects(test_neo4j_repo):
+    _file(test_neo4j_repo, "p1", "README.md")
+    _file(test_neo4j_repo, "p2", "README.md")
+    out = ToolEventRepository(test_neo4j_repo).record_file_event(
+        path="README.md", operation="edit"
+    )
+    assert out["matched"] == 0 and out["marked_dirty"] is False
+    assert _dirty_set(test_neo4j_repo) == set()
+
+
+@pytest.mark.unit
+def test_hook_post_event_logs_missed_mark_and_stays_quiet_when_marked(
+    tmp_path, monkeypatch, capsys
+):
+    import urllib.request
+
+    log_path = tmp_path / "hook.log"
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(log_path))
+    hook = _load_hook()
+
+    class _FakeResp:
+        def __init__(self, body: dict):
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+    # 1. Successfully marked event stays completely quiet (no log, no stdout/stderr).
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=3.0: _FakeResp({
+            "accepted": True,
+            "matched": 1,
+            "marked_dirty": True,
+            "project_fallback_used": False,
+        }),
+    )
+    assert hook.post_event({
+        "path": "src/indexed.py",
+        "operation": "edit",
+        "source_client": "claude_code",
+        "project_root": "/repo/menhir",
+    }) is True
+    assert not log_path.exists()
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+    # 2. Accepted-but-unmarked event logs an actionable missed-mark record while failing open.
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda req, timeout=3.0: _FakeResp({
+            "accepted": True,
+            "matched": 0,
+            "marked_dirty": False,
+            "project_fallback_used": True,
+        }),
+    )
+    assert hook.post_event({
+        "path": "src/unindexed.py",
+        "operation": "write",
+        "source_client": "claude_code",
+        "project_root": "/repo/menhir",
+    }) is True
+    entry = json.loads(log_path.read_text(encoding="utf-8").strip())
+    assert entry == {
+        "event": "tool_event_missed_mark",
+        "source_client": "claude_code",
+        "operation": "write",
+        "path": "src/unindexed.py",
+        "project": "menhir",
+        "matched": 0,
+        "marked_dirty": False,
+        "project_fallback_used": True,
+    }
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
+
+    # 3. Filename-only MENHIR_TURN_HOOK_LOG (no directory component) still writes cleanly.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", "missed-only.log")
+    assert hook.post_event({
+        "path": "src/no_dir_log.py",
+        "operation": "edit",
+        "source_client": "claude_code",
+    }) is True
+    bare_entry = json.loads((tmp_path / "missed-only.log").read_text(encoding="utf-8").strip())
+    assert bare_entry["event"] == "tool_event_missed_mark"
+    assert bare_entry["path"] == "src/no_dir_log.py"
