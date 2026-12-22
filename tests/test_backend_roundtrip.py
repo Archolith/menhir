@@ -782,3 +782,19 @@ def test_rest_context_returns_warden_fields_from_real_builder(server_app, show):
     if show:
         status = body["warden_status"]
         assert (status["state"], status["evaluated"], status["refused"]) == ("failed", 3, 1)
+
+
+@pytest.mark.asyncio
+async def test_build_context_payload_omits_unset_warden_fields(backend_client):
+    bc, ctx = backend_client
+    recalled = RecallResult(
+        query="config", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0
+    )
+    ctx.built.context_builder = ContextBuilderService(
+        recall_service=SimpleNamespace(recall=AsyncMock(return_value=recalled))
+    )
+
+    result = await bc.build_context("config", include_warden_status=True)
+
+    assert result["query"] == "config"
+    assert not {"warden_status", "warden_notice"} & set(result)
