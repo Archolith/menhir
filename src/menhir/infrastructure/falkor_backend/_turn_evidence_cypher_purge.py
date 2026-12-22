@@ -157,6 +157,8 @@ def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -
     """
     if not rows:
         return 0
+    # One row per node: a repeated id would be counted twice and could hide a missing node.
+    listed = {int(r["id"]): r["identity"] for r in rows}
     result = repo.execute(
         f"""
         UNWIND $rows AS r
@@ -168,10 +170,10 @@ def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -
         FOREACH (d IN doomed | DETACH DELETE d)
         RETURN size(doomed_ids) AS deleted
         """,
-        params={"rows": [{"id": int(r["id"]), "identity": r["identity"]} for r in rows]},
+        params={"rows": [{"id": i, "identity": identity} for i, identity in listed.items()]},
     )
     deleted = int(result[0]["deleted"]) if result else 0
-    expected_count = len({int(r["id"]) for r in rows})
+    expected_count = len(listed)
     if deleted < expected_count:
         raise ErasureMembersChangedError(
             f"{label}: deleted {deleted} of {expected_count} listed nodes; the set changed"

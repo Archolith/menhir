@@ -63,6 +63,8 @@ def test_claim_locks_every_fence_before_it_matches_the_assertions_again() -> Non
     assert lock < rematch
     assert query.count("MERGE (f:EvidenceNamespaceFence") == 1
     assert set(params) == {"as_of", "namespaces", "limit"}
+    # writing the fence is what takes its lock; without this the claim would only read it
+    assert "f.lock_nonce = $as_of" in query[lock:rematch]
     # the lock keys are taken in sorted order
     assert "WITH chosen_ids, lock_key ORDER BY lock_key" in query
     assert query.index("ORDER BY lock_key") < lock
@@ -158,6 +160,7 @@ def test_falkor_producer_locks_the_fence_in_the_same_statement_and_raises_when_c
     assert params["fence_key"] == "ns-a"
     assert flat.index("MERGE (f:EvidenceNamespaceFence") < flat.index("coalesce(size(f.erasing_ops), 0) > 0 AS closed")
     assert flat.index("AS closed") < flat.index("MERGE (r:ViewProjectionRepair")
+    assert "FOREACH (_ IN CASE WHEN closed THEN [] ELSE [1] END | MERGE (r:ViewProjectionRepair" in flat
     assert "datetime()" not in flat
 
 
@@ -199,6 +202,50 @@ def test_a_closed_namespace_refuses_the_run_and_leaves_it_resumable(tmp_path: Pa
     assert env.apply(sha, owner="owner-2").state == "APPLIED"
     assert env.apply(sha, owner="owner-3").state == "APPLIED"
     assert proj.STAGE == "projections"
+
+
+def test_a_rerun_after_the_erase_removed_a_target_asks_for_a_new_dry_run(tmp_path: Path) -> None:
+    env = Env(tmp_path, [("a", "s1"), ("b", "s2")], ["a", "b"])
+    sha = env.dry()["manifest_sha256"]
+    fenced = _FencedRepairs(env.repairs)
+    env.repairs = fenced  # type: ignore[assignment]
+    with pytest.raises(ApplyRefused, match="erase is in progress"):
+        env.apply(sha)
+
+    fenced.inner.subjects.remove(("a", "s1"))  # what the erase did
+    fenced.closed = False
+    with pytest.raises(ApplyRefused, match="gone from the graph .*re-run the dry run") as raised:
+        env.apply(sha, owner="owner-2")
+
+    assert "s1" not in str(raised.value)
+    assert fenced.inner.receipts == {} and env.service.calls == []
+    row = env.store.get(sha)
+    assert row is not None and row["owner_token"] is None
+    new_sha = env.dry()["manifest_sha256"]
+    assert new_sha != sha
+    assert env.apply(new_sha, owner="owner-3").state == "APPLIED"
+
+
+def test_a_rerun_ignores_subjects_that_appeared_since_the_approval(tmp_path: Path) -> None:
+    env = Env(tmp_path, [("a", "s1")], ["a"])
+    sha = env.dry()["manifest_sha256"]
+    fenced = _FencedRepairs(env.repairs)
+    env.repairs = fenced  # type: ignore[assignment]
+    with pytest.raises(ApplyRefused, match="erase is in progress"):
+        env.apply(sha)
+
+    fenced.inner.subjects.append(("a", "s-new"))
+    fenced.closed = False
+    assert env.apply(sha, owner="owner-2").state == "APPLIED"
+    assert {r["target"]["subject_uuid"] for r in fenced.inner.receipts.values()} == {"s1"}
+
+
+def test_a_resume_with_every_receipt_present_does_not_call_the_producer(tmp_path: Path) -> None:
+    env = Env(tmp_path, [("a", "s1"), ("b", "s2")], ["a", "b"])
+    sha = env.dry()["manifest_sha256"]
+    assert env.apply(sha, max_rebuilds=1).stopped == "rebuild_budget"
+    env.repairs = _FencedRepairs(env.repairs)  # type: ignore[assignment]  # closes after the scope check
+    assert env.apply(sha, owner="owner-2").state == "APPLIED"
 
 
 # ------------------------------------------------------------------ T5: the short count

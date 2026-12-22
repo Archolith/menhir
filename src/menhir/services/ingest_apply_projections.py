@@ -234,8 +234,20 @@ def apply(
                     "graph (erased or purged since it started); re-run the dry run and approve "
                     "its SHA"
                 )
-        # Idempotent: a resume finds its receipts already present and creates none.
-        parsed = [parse_target(t) for t in targets]
+            pending: list[str] = []  # all receipts exist, so there is nothing to create
+        else:
+            # A resume of a run that stopped before its receipts were done (an erase, a crash):
+            # an erase may have removed approved subjects since, and a receipt must not bring
+            # their ids back. Subjects that appeared since are not part of this run.
+            gone = set(targets) - set(list_targets(repairs, namespaces, settings))
+            if gone:
+                raise ApplyRefused(
+                    f"{len(gone)} approved target(s) of run {approval_sha256[:12]} are gone from "
+                    "the graph (erased since the dry run); re-run the dry run and approve its SHA"
+                )
+            pending = targets
+        # Idempotent: receipts already written by an earlier attempt are found, not duplicated.
+        parsed = [parse_target(t) for t in pending]
         try:
             for start in range(0, len(parsed), RECEIPT_BATCH):
                 beat()
@@ -250,8 +262,9 @@ def apply(
             # Not marked receipts_produced; the outer handler releases the lease, so the same
             # command resumes. Batches already written are found again and create nothing.
             raise ApplyRefused(
-                "an erase is in progress in a namespace of this run, so no receipts were created "
-                "for that batch; run the same command again once the erase has finished"
+                "an erase is in progress in a namespace of this run; some receipts may already "
+                "have been created. Once the erase has finished, run the same command again; if the "
+                "erase removed anything this run covers, that asks for a new dry run"
             ) from None
         excluded: set[str] = set()
         idle = 0
