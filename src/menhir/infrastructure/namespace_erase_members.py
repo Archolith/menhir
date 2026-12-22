@@ -36,26 +36,34 @@ WATERMARK_LABELS = (
     "CountingConsolidationWatermark",
 )
 
-#: label -> key expression over ``{n}``. First match wins, after ``n.uuid``.
-_KEYED_LABELS: tuple[tuple[str, str], ...] = (
-    ("TurnEvidence", "coalesce({n}.turn_id, {n}.turn_key)"),
-    ("TypedAssertion", "{n}.assertion_key"),
-    ("TypedAssertionHead", "{n}.source_key"),
-    ("TypedEventAssertion", "{n}.assertion_id"),
-    ("TypedEventAssertionHead", "{n}.source_key"),
-    ("ScalarProjectionRepair", "{n}.repair_key"),
-    ("ViewProjectionRepair", "{n}.repair_key"),
-    ("DerivedRederiveRepair", "{n}.repair_key"),
-    ("AssertionRebind", "{n}.rebind_key"),
-    ("TypedReadMarker", "{n}.marker_key"),
-    ("WorkArtifact", "{n}.artifact_uuid"),
-    ("ArtifactSource", "{n}.source_uuid"),
-    ("OpenQuestion", "{n}.question_uuid"),
-    ("ArtifactDeclaration", "{n}.declaration_uuid"),
+#: label -> key properties of ``{n}``, tried in order. First match wins, after ``uuid``. A missing
+#: or blank (empty / whitespace-only) property counts as absent, so the next one is tried.
+_KEYED_LABELS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("TurnEvidence", ("turn_id", "turn_key")),
+    ("TypedAssertion", ("assertion_key",)),
+    ("TypedAssertionHead", ("source_key",)),
+    ("TypedEventAssertion", ("assertion_id",)),
+    ("TypedEventAssertionHead", ("source_key",)),
+    ("ScalarProjectionRepair", ("repair_key",)),
+    ("ViewProjectionRepair", ("repair_key",)),
+    ("DerivedRederiveRepair", ("repair_key",)),
+    ("AssertionRebind", ("rebind_key",)),
+    ("TypedReadMarker", ("marker_key",)),
+    ("WorkArtifact", ("artifact_uuid",)),
+    ("ArtifactSource", ("source_uuid",)),
+    ("OpenQuestion", ("question_uuid",)),
+    ("ArtifactDeclaration", ("declaration_uuid",)),
     # Have no uuid, but the erase predicate matches them by their ``group_id``.
-    ("EvidencePublicationIntent", "{n}.intent_key"),
-    ("CountingFlagState", "{n}.namespace_key"),
+    ("EvidencePublicationIntent", ("intent_key",)),
+    ("CountingFlagState", ("namespace_key",)),
 )
+
+#: Labels whose key is used as written, blank included. ``CountingFlagState`` is keyed by the
+#: namespace the counting run was given, and a run over an explicit blank namespace
+#: (``namespaces=['']`` -> ``claim_counting_namespace`` -> ``mark_counting_flag_state(create_only=True)``)
+#: can write a blank ``namespace_key``; treating that as unidentified would make such an erase refuse
+#: forever. ``counting_flag_identity`` lists it under the same rule.
+_RAW_KEY_LABELS = frozenset({"CountingFlagState"})
 
 #: Locations have no key of their own: owner id + these fields (see ``as_properties()`` of
 #: ``ParsedLocation``), NULL written as ``NULL_PART``. Mutable status fields are left out.
@@ -68,11 +76,47 @@ _NAMESPACE_KEY_EXPRESSION = "coalesce({n}.group_id, {n}.namespace, '')"
 REPAIR_LABELS = ("ScalarProjectionRepair", "ViewProjectionRepair")
 
 
+def blank_text_cypher(expr: str) -> str:
+    """Cypher test: ``expr`` as text is empty or only space, tab, LF or CR.
+
+    FalkorDB's ``trim`` strips spaces only (checked online), so tab, LF and CR are turned into
+    spaces first; Neo4j's ``trim`` alone would also strip other Unicode whitespace.
+    """
+    return (
+        f"trim(replace(replace(replace(toString({expr}), '\\t', ' '), '\\n', ' '), '\\r', ' ')) = ''"
+    )
+
+
+def _text_or_null(expr: str) -> str:
+    """``expr`` as text, or NULL when it is missing or only whitespace. The text is not trimmed."""
+    return f"CASE WHEN {expr} IS NULL OR {blank_text_cypher(expr)} THEN null ELSE toString({expr}) END"
+
+
+def _first_text(exprs: Iterable[str]) -> str:
+    """The first of ``exprs`` that is not missing or blank, as text; NULL when none is."""
+    rendered = [_text_or_null(e) for e in exprs]
+    return rendered[0] if len(rendered) == 1 else f"coalesce({', '.join(rendered)})"
+
+
+def _location_owner(n: str) -> str:
+    """The SMALLEST non-blank owner key of location ``n``: the same text whatever order the owners were made in.
+
+    ``reduce`` over the comprehension, because ``head`` of an unordered list is not stable. The
+    pattern sits in the list expression, not in the lambda body (see
+    ``tests/infrastructure/test_pattern_comprehension_lambda_guard.py``).
+    """
+    owners = f"[(o)-[:HAS_LOCATION]->({n}) | {_first_text(['o.uuid', 'o.artifact_uuid'])}]"
+    return (
+        f"reduce(own_min = null, own_k IN {owners} | "
+        "CASE WHEN own_k IS NULL THEN own_min WHEN own_min IS NULL OR own_k < own_min THEN own_k "
+        "ELSE own_min END)"
+    )
+
+
 def _location_key(n: str) -> str:
-    owner = f"head([(o)-[:HAS_LOCATION]->({n}) | coalesce(o.uuid, o.artifact_uuid)])"
     parts = [f"coalesce(toString({n}.{field}), '{NULL_PART}')" for field in _LOCATION_FIELDS]
     joined = f" + '{KEY_SEP}' + ".join(parts)
-    return f"toString({owner}) + '{KEY_SEP}' + {joined}"
+    return f"{_location_owner(n)} + '{KEY_SEP}' + {joined}"
 
 
 def identity_cypher(var: str = "n") -> str:
@@ -82,12 +126,16 @@ def identity_cypher(var: str = "n") -> str:
     """
     if not var or not var.isidentifier():
         raise ValueError(f"var must be a Cypher identifier, got {var!r}")
-    whens = [f"WHEN {var}.uuid IS NOT NULL THEN 'uuid|' + toString({var}.uuid)"]
-    for label, key in _KEYED_LABELS:
-        expr = key.format(n=var)
-        whens.append(f"WHEN {var}:{label} AND {expr} IS NOT NULL THEN '{label}|' + toString({expr})")
+    uuid = _text_or_null(f"{var}.uuid")
+    whens = [f"WHEN {uuid} IS NOT NULL THEN 'uuid|' + {uuid}"]
+    for label, props in _KEYED_LABELS:
+        if label in _RAW_KEY_LABELS:
+            key = f"toString({var}.{props[0]})"
+        else:
+            key = _first_text(f"{var}.{prop}" for prop in props)
+        whens.append(f"WHEN {var}:{label} AND {key} IS NOT NULL THEN '{label}|' + {key}")
     for label in _LOCATION_LABELS:
-        owner = f"head([(o)-[:HAS_LOCATION]->({var}) | coalesce(o.uuid, o.artifact_uuid)])"
+        owner = _location_owner(var)
         whens.append(
             f"WHEN {var}:{label} AND {owner} IS NOT NULL THEN '{label}|' + {_location_key(var)}"
         )

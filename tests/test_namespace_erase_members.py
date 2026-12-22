@@ -106,7 +106,7 @@ def _neo4j_purge(store: _MemberStore, attempt: ErasureAttempt | None) -> Any:
 @pytest.mark.parametrize(
     "fragment",
     [
-        "n.uuid", "TurnEvidence", "coalesce(n.turn_id, n.turn_key)", "assertion_key", "source_key",
+        "n.uuid", "TurnEvidence", "n.turn_id", "n.turn_key", "assertion_key", "source_key",
         "assertion_id", "repair_key", "rebind_key", "marker_key", "artifact_uuid", "source_uuid",
         "question_uuid", "declaration_uuid", "intent_key", "CountingFlagState", "TodoLocation", "ArtifactLocation", "Watermarks|",
         "ConsolidationWatermark", "ScalarConsolidationWatermark", "EventConsolidationWatermark",
@@ -258,18 +258,27 @@ def test_listing_and_deletes_share_the_selection_text() -> None:
     assert purge_selection_cypher("", "$namespace_key") in purge_members_select_cypher()
 
 
-_LIST_KEY = re.compile(
-    r"(?:repairs|direct|subs|doomed|doomed_uuids|dependent_views|current_views|dependent_namespaces|owners)\b|\["
-)
+#: Lists that reach a statement without an ``AS`` the check could follow (used by the text cases below).
+_LIST_NAMES = ("repairs", "direct", "subs", "doomed", "dependent_views", "dependent_namespaces", "owners")
+_AGGREGATE = re.compile(r"\b(?:collect|count|sum|min|max|avg|stdev|percentileCont|percentileDisc)\(")
 _CLAUSE = re.compile(
     r"\b(?:WITH|RETURN|CALL|MATCH|OPTIONAL|UNWIND|WHERE|FOREACH|ORDER|SET|MERGE|DETACH)\b"
 )
 
 
 def _stages_grouped_by_a_list(query: str) -> list[str]:
-    """Every ``WITH``/``RETURN`` that aggregates, or is ``DISTINCT``, with a node list as a key."""
+    """Every ``WITH``/``RETURN`` that aggregates, or is ``DISTINCT``, with a node list as a key.
+
+    List names are followed through the statement: whatever a stage names from a ``collect``, a
+    list literal, a list function or another list is a list in later stages.
+    """
     text = " ".join(query.split())
     found = []
+    names = set(_LIST_NAMES)
+
+    def is_list(item: str) -> bool:
+        return re.match(rf"(?:(?:{'|'.join(sorted(names))})\b|\[|(?:tail|reverse)\()", item) is not None
+
     for start in re.finditer(r"(?<!STARTS )(?<!ENDS )\b(?:WITH|RETURN)\b", text):
         items, depth, begin, pos = [], 0, start.end(), start.end()
         while pos < len(text):
@@ -282,11 +291,14 @@ def _stages_grouped_by_a_list(query: str) -> list[str]:
                 begin = pos + 1
             pos += 1
         items.append(text[begin:pos].strip())
-        groups = items[0].startswith("DISTINCT ") or any(
-            re.match(r"(?:collect|count|sum|min|max)\(", item) for item in items
-        )
-        if groups and any(_LIST_KEY.match(item.removeprefix("DISTINCT ")) for item in items):
+        groups = items[0].startswith("DISTINCT ") or any(_AGGREGATE.search(item) for item in items)
+        items[0] = items[0].removeprefix("DISTINCT ")
+        if groups and any(is_list(item) for item in items):
             found.append(text[start.start():pos])
+        for item in items:
+            alias = re.search(r" AS (\w+)$", item)
+            if alias and (is_list(item) or item.startswith("collect(")):
+                names.add(alias[1])
     return found
 
 
@@ -316,6 +328,11 @@ def test_falkor_namespace_erase_never_groups_by_a_node_list() -> None:
     "WITH doomed, count(v) AS vc, collect(v) AS vs",
     "WITH DISTINCT doomed, v",
     "WITH dependent_namespaces, collect(v) AS vs",
+    "WITH v, collect(v) AS mine WITH mine, v, count(v) AS c",
+    "WITH doomed AS other WITH other, collect(v) AS vs",
+    "WITH doomed, size(collect(v)) AS c",
+    "WITH doomed, avg(v.n) AS a",
+    "WITH tail(doomed) AS rest, collect(v) AS vs",
 ])
 def test_the_grouping_check_sees_each_form(stage: str) -> None:
     assert len(_stages_grouped_by_a_list(f"MATCH (v) {stage} RETURN 1 AS one")) == 1
@@ -502,6 +519,8 @@ class _FalkorPurgeStore(_FalkorMemberStore):
             return [{"tid": 7, "turn_id": "t1"}]
         if "MATCH (n:TurnEvidence) WHERE id(n) IN $ids" in query:
             return [{"id": 7, "identity": self.turn_identity, "uuid": None, "op": None}]
+        if "UNWIND $rows AS r" in query and "DETACH DELETE" in query:
+            return [{"deleted": len(params["rows"])}]
         return super()._dispatch(query, params)
 
     def deleted(self) -> list[str]:
@@ -574,6 +593,143 @@ def test_falkor_purge_without_members_keeps_the_bare_id_deletes() -> None:
     _falkor_purge(store, _attempt(None))
     assert any("IN $tids" in q for q in store.deleted())
     assert not [q for q, _ in store.statements if "UNWIND $rows AS r" in q]
+
+
+def _delete_digest(store: Any, start: int) -> str:
+    """Hash of EVERY statement the delete sent after ``start``: whitespace-collapsed text + parameter names."""
+    import hashlib
+
+    parts = [" ".join(q.split()) + "|" + ",".join(sorted(p)) for q, p in store.calls[start:]]
+    assert any("DETACH DELETE" in part for part in parts), "the delete ran"
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _pinned_digest(case: str) -> str:
+    if case == "neo4j/namespace-delete":
+        store: Any = _MemberStore([_row("uuid|a")])
+        call: Any = _namespace_delete
+    elif case == "falkor/namespace-delete":
+        store = _FalkorMemberStore([_row("uuid|a")])
+        call = _namespace_delete
+    elif case == "neo4j/turn-purge":
+        store = _MemberStore([_row("uuid|a")])
+        call = _neo4j_purge
+    else:
+        store = _FalkorPurgeStore("TurnEvidence|t1")
+        call = _falkor_purge
+    _list_op(store, "ns", attempt="A")
+    start = len(store.calls)
+    call(store, _attempt(None))
+    return _delete_digest(store, start)
+
+
+class _CountingFalkorPurgeStore(_FalkorPurgeStore):
+    """Answers the checked delete by identity with a scripted number of deleted nodes."""
+
+    def __init__(self, deleted: int | None) -> None:
+        super().__init__("TurnEvidence|t1")
+        self.scripted = deleted
+
+    def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+        if "UNWIND $rows AS r" in query and "DETACH DELETE" in query:
+            self.statements.append((query, params))
+            return [] if self.scripted is None else [{"deleted": self.scripted}]
+        return super()._dispatch(query, params)
+
+
+@pytest.mark.parametrize(("scripted", "expected"), [(5, 5), (0, 0), (None, 0)])
+def test_falkor_checked_purge_returns_the_turns_it_deleted_not_the_ones_it_selected(
+    scripted: int | None, expected: int
+) -> None:
+    store = _CountingFalkorPurgeStore(scripted)  # selects ONE turn
+    _list_op(store, "ns", attempt="A")
+    members = build_members([_row("TurnEvidence|t1")], ["ns"], ["t1"])
+    assert _falkor_purge(store, _attempt(members)) == expected
+
+
+def test_falkor_delete_by_identity_counts_ids_before_it_deletes() -> None:
+    from menhir.infrastructure.falkor_backend._turn_evidence_cypher_purge import _delete_selected
+
+    store = _CountingFalkorPurgeStore(2)
+    assert _delete_selected(store, "TurnEvidence", [{"id": 1, "identity": "a"}, {"id": 2, "identity": "b"}]) == 2
+    query = " ".join(store.statements[-1][0].split())
+    assert "collect(id(n)) AS doomed_ids" in query and "count(n)" not in query
+    assert query.index("collect(id(n))") < query.index("DETACH DELETE")
+    assert _delete_selected(store, "TurnEvidence", []) == 0
+
+
+def test_a_blank_key_is_missing_for_uuid_and_every_keyed_label_except_the_counting_flag() -> None:
+    from menhir.infrastructure import namespace_erase_members as module
+
+    text = " ".join(identity_cypher("n").split())
+    assert module.blank_text_cypher("n.uuid") in text
+    # tab, LF and CR count as blank on FalkorDB too, whose trim() strips spaces only
+    assert "'\\t', ' '" in text and "'\\n', ' '" in text and "'\\r', ' '" in text
+    for label, props in module._KEYED_LABELS:
+        for prop in props:
+            blank_aware = module.blank_text_cypher(f"n.{prop}") in text
+            assert blank_aware == (label not in module._RAW_KEY_LABELS), (label, prop)
+    # the counting flag keeps the key as written (a blank namespace can have a flag state)
+    assert "WHEN n:CountingFlagState AND toString(n.namespace_key) IS NOT NULL" in text
+    # watermarks keep their own rule
+    assert "IN ['', '\\u0000null']" in text
+
+
+def test_a_blank_turn_id_falls_through_to_the_turn_key_in_the_text() -> None:
+    text = " ".join(identity_cypher("n").split())
+    from menhir.infrastructure.namespace_erase_members import blank_text_cypher as blank
+
+    id_part = f"CASE WHEN n.turn_id IS NULL OR {blank('n.turn_id')} THEN null ELSE toString(n.turn_id) END"
+    key_part = f"CASE WHEN n.turn_key IS NULL OR {blank('n.turn_key')} THEN null ELSE toString(n.turn_key) END"
+    assert f"coalesce({id_part}, {key_part})" in text
+
+
+def test_the_identity_keeps_the_raw_text_and_does_not_trim_it() -> None:
+    text = " ".join(identity_cypher("n").split())
+    assert "ELSE toString(n.uuid) END" in text
+    assert "THEN 'uuid|' + CASE" in text and "THEN trim(" not in text
+
+
+def test_the_location_owner_is_the_smallest_non_blank_key_and_is_rendered_once() -> None:
+    from menhir.infrastructure import namespace_erase_members as module
+
+    text = " ".join(identity_cypher("n").split())
+    assert "head(" not in text
+    owner = module._location_owner("n")
+    assert owner.startswith("reduce(own_min = null, own_k IN [(o)-[:HAS_LOCATION]->(n) |")
+    assert "own_k < own_min" in owner and module.blank_text_cypher("o.uuid") in owner
+    assert module._location_key("n").startswith(owner)
+    assert text.count(owner) == 4  # the TodoLocation and ArtifactLocation WHEN and key, from one function
+
+
+def test_the_listing_sends_the_parameters_the_namespace_delete_sends_for_a_blank_namespace() -> None:
+    store = _MemberStore([_row("uuid|a")])
+    list_namespace_members(store, "g", "", list_turn_purge_members, doomed_members_select_cypher)
+    listed = next(p for q, p in store.calls if "RETURN member_rows" in q or "member_rows" in q)
+    deleter = _MemberStore([_row("uuid|a")])
+    _list_op(deleter, "g", attempt="A")
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    MemoryQueryRepository(deleter).delete_namespace_with_scalar_cascade(
+        "g", "", operation_id=f"{OP}:x", attempt=_attempt(None)
+    )
+    sent = next(p for q, p in deleter.calls if "DETACH DELETE" in q)
+    for key in ("group_id", "namespace", "namespace_key"):
+        assert listed[key] == sent[key], key
+
+
+# Pinned from HEAD 8c409f71 (the branch before the member-list fixes); change only on purpose.
+_PINNED_DELETE_DIGESTS = {
+    "neo4j/namespace-delete": "888ae35c412c3e2d9cf35087174ed7f26a237a06fa3fcf2de3efefeb3007fb21",
+    "falkor/namespace-delete": "9ae7151f979138c30dc607576a0bcd30f1ea4aca68beb288b2b097500ae7ceb7",
+    "neo4j/turn-purge": "fa219cecf7f1e7791239e1ea4391af885b854907cbc65fd9ee2853815ae921be",
+    "falkor/turn-purge": "6f552a886c36bb1d317895efe145127b98ebce632d90c7d1fb82e241da5c998b",
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PINNED_DELETE_DIGESTS))
+def test_without_members_the_delete_text_and_parameter_names_are_pinned(case: str) -> None:
+    assert _pinned_digest(case) == _PINNED_DELETE_DIGESTS[case]
 
 
 # ---------------------------------------------------------------------------------------------

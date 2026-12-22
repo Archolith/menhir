@@ -142,24 +142,30 @@ def _check_selected(
     return by_label
 
 
-def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -> None:
-    """Delete exactly these nodes: the id must still carry the identity that was checked.
+def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -> int:
+    """Delete exactly these nodes and return how many were deleted: the id must still carry the
+    identity that was checked.
 
     The identity is projected first: FalkorDB rejects its pattern comprehension inside ``WHERE``.
+    The ids are collected before the delete and counted from that list, never ``count(n)`` over a
+    deleted node.
     """
     if not rows:
-        return
-    repo.execute(
+        return 0
+    result = repo.execute(
         f"""
         UNWIND $rows AS r
         MATCH (n:{label})
         WHERE id(n) = r.id
         WITH n, r.identity AS expected, {identity_cypher('n')} AS identity
         WHERE identity = expected
-        DETACH DELETE n
+        WITH collect(n) AS doomed, collect(id(n)) AS doomed_ids
+        FOREACH (d IN doomed | DETACH DELETE d)
+        RETURN size(doomed_ids) AS deleted
         """,
         params={"rows": [{"id": int(r["id"]), "identity": r["identity"]} for r in rows]},
     )
+    return int(result[0]["deleted"]) if result else 0
 
 
 def list_turn_purge_members(store: FenceStore, logical_namespace: str) -> NamespaceMembers:
@@ -476,10 +482,12 @@ def _purge_namespace_body(
     )
     if members:
         # Heads before their versions, turns last, as below; only the nodes that were checked.
-        for label in ("TypedAssertionHead", "TypedAssertion", "TypedEventAssertionHead",
-                      "TypedEventAssertion", "TurnEvidence"):
-            _delete_selected(repo, label, selected[label])
-        return len(doomed_tids)
+        deleted = {
+            label: _delete_selected(repo, label, selected[label])
+            for label in ("TypedAssertionHead", "TypedAssertion", "TypedEventAssertionHead",
+                          "TypedEventAssertion", "TurnEvidence")
+        }
+        return deleted["TurnEvidence"]
     if scalar_aids:
         repo.execute(
             _SCALAR_HEAD_SELECT + "DETACH DELETE h\n            ",

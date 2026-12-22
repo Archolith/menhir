@@ -478,3 +478,102 @@ def test_watermarks_and_read_markers_created_after_listing_do_not_block(rig: _Ri
     _create(rig, "CREATE (:TypedReadMarker {marker_key: $k, test_tag: $tag})", k=f"scalar:{rig.tag}-t1")
     _erase(rig, _attempt(rig, members))
     assert not [i for i in _identities(rig) if i.startswith(("Watermarks|", "uuid|"))]
+
+
+# ---------------------------------------------------------------------------------------------
+# Follow-up fixes: blank keys, the namespace delete's turns, location identity, the purge count
+# ---------------------------------------------------------------------------------------------
+def test_a_turn_added_after_listing_is_refused_by_the_namespace_delete(rig: _Rig) -> None:
+    _seed_all(rig)
+    members = _list(rig)
+    _create(rig, "CREATE (:TurnEvidence {turn_id: $u, namespace: $ns, test_tag: $tag})", u=f"{rig.tag}-late")
+    before = _graph(rig)
+    with pytest.raises(ErasureUnlistedMembersError):
+        rig.adapter.delete_namespace(rig.ns, namespace=rig.ns, attempt=_attempt(rig, members))
+    assert _graph(rig) == before
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t \n"], ids=["empty", "spaces", "tab-newline"])
+def test_an_unlisted_node_with_a_blank_uuid_is_refused_by_the_namespace_delete(rig: _Rig, blank: str) -> None:
+    _seed(rig)
+    members = _list(rig)
+    _create(rig, "CREATE (:Episodic {uuid: $u, group_id: $ns, namespace: $ns, test_tag: $tag})", u=blank)
+    before = _graph(rig)
+    with pytest.raises(ErasureUnlistedMembersError) as caught:
+        rig.adapter.delete_namespace(rig.ns, namespace=rig.ns, attempt=_attempt(rig, members))
+    assert caught.value.unidentified >= 1, "a blank uuid is no identity"
+    assert _graph(rig) == before
+
+
+@pytest.mark.parametrize(
+    ("turn_id", "turn_key"), [(None, None), ("", "  "), ("  ", None), (None, "\t")],
+    ids=["neither", "both-blank", "blank-id", "blank-key"],
+)
+def test_a_turn_with_neither_turn_id_nor_turn_key_is_refused_by_the_turn_purge(
+    rig: _Rig, turn_id: str | None, turn_key: str | None
+) -> None:
+    _seed(rig)
+    members = _list(rig)
+    _create(rig, "CREATE (:TurnEvidence {turn_id: $i, turn_key: $k, namespace: $ns, test_tag: $tag})",
+            i=turn_id, k=turn_key)
+    before = _graph(rig)
+    with pytest.raises(ErasureUnlistedMembersError) as caught:
+        rig.adapter.purge_turn_evidence(rig.ns, attempt=_attempt(rig, members))
+    assert caught.value.unidentified >= 1
+    assert _graph(rig) == before
+
+
+def test_a_blank_turn_id_falls_through_to_the_turn_key(rig: _Rig) -> None:
+    _create(rig, "CREATE (:TurnEvidence {turn_id: '  ', turn_key: $k, namespace: $ns, test_tag: $tag})",
+            k=f"{rig.tag}-key")
+    assert f"TurnEvidence|{rig.tag}-key" in _identities(rig)
+
+
+def test_a_location_path_with_backslash_quotes_and_newline_is_listed_and_erased(rig: _Rig) -> None:
+    path = "a\\b'c\"d\ne.md"
+    _seed(rig)
+    _create(
+        rig,
+        "MATCH (wa:WorkArtifact {artifact_uuid: $t + '-wa'}) CREATE (wa)-[:HAS_LOCATION]->"
+        "(:ArtifactLocation {ordinal: 3, project: 'p', path: $p, kind: 'file', test_tag: $tag})",
+        t=rig.tag, p=path,
+    )
+    members = _list(rig)
+    mine = [i for i in _identities(rig) if i.startswith("ArtifactLocation|") and path in i]
+    assert len(mine) == 1
+    assert member_hash(mine[0]) in members.graph_members
+    # the namespace delete removes locations; the turn purge is not needed for this check
+    rig.adapter.delete_namespace(rig.ns, namespace=rig.ns, attempt=_attempt(rig, members))
+    assert not [i for i in _identities(rig) if i.startswith("ArtifactLocation|")]
+
+
+def test_a_location_with_two_owners_has_one_identity_whatever_order_they_were_made_in(rig: _Rig) -> None:
+    a1, a2 = f"{rig.tag}-a1", f"{rig.tag}-a2"
+    for owner in (a1, a2):
+        _create(rig, "CREATE (:WorkArtifact {artifact_uuid: $u, group_id: $ns, namespace: $ns, test_tag: $tag})",
+                u=owner)
+    fields = "{ordinal: 0, project: 'p', path: 'x.md', kind: 'file', test_tag: $tag}"
+    for first, second in ((a1, a2), (a2, a1)):  # two locations, owners attached in opposite orders
+        _create(
+            rig,
+            "MATCH (f:WorkArtifact {artifact_uuid: $f}), (s:WorkArtifact {artifact_uuid: $s}) "
+            f"CREATE (l:ArtifactLocation {fields}) CREATE (f)-[:HAS_LOCATION]->(l) CREATE (s)-[:HAS_LOCATION]->(l)",
+            f=first, s=second,
+        )
+    rows = rig.repo.execute(
+        f"MATCH (n:ArtifactLocation) WHERE n.test_tag = $tag RETURN {identity_cypher('n')} AS identity",
+        params={"tag": rig.tag},
+    )
+    identities = [str(r["identity"]) for r in rows]
+    assert len(identities) == 2 and identities[0] == identities[1]
+    assert identities[0].startswith(f"ArtifactLocation|{a1}"), "the smallest owner key is used"
+
+
+def test_the_checked_turn_purge_returns_the_number_of_turns_it_deleted(rig: _Rig) -> None:
+    _seed(rig)
+    for i in range(2):
+        _create(rig, "CREATE (:TurnEvidence {turn_id: $u, namespace: $ns, test_tag: $tag})", u=f"{rig.tag}-x{i}")
+    members = _list(rig)
+    removed = rig.adapter.purge_turn_evidence(rig.ns, attempt=_attempt(rig, members))
+    assert removed == 3
+    assert not [i for i in _identities(rig) if i.startswith("TurnEvidence|")]
