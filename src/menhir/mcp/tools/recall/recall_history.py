@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.recall import RECALL_HISTORY_EMPTY_NOTE
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
@@ -68,7 +69,8 @@ class RecallHistoryTool(BaseJsonTool):
         except (TypeError, ValueError, OverflowError) as exc:
             raise McpToolRefusal("limit must be an integer", code="invalid_argument") from exc
         applied = max(1, min(requested, RECALL_HISTORY_MAX))
-        ns = namespace.strip() or None
+        # Whitespace-only names the default silo; only an omitted or empty value is unscoped.
+        ns = normalize_namespace(namespace) if namespace else None
         backend = self.get_backend()
         try:
             result = await backend.recall_history(

@@ -259,7 +259,8 @@ async def test_mcp_strips_whitespace_namespace(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(tool, "get_backend", lambda: _CapturingBackend())
     await tool.endpoint("q", namespace="   ")
     await tool.endpoint("q", namespace=" work ")
-    assert seen == [None, "work"]
+    await tool.endpoint("q", namespace="")
+    assert seen == ["default", "work", None]
 
 
 @pytest.mark.asyncio
