@@ -6,6 +6,7 @@
   "parent": "S4.1",
   "risk": "medium",
   "owns": [
+    "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/mcp/tools/ops/get_provenance.py"
   ],
   "watches": [
@@ -13,7 +14,6 @@
     "src/menhir/core/tenancy.py",
     "src/menhir/core/backend_protocol_ops.py",
     "src/menhir/core/backend_runtime_data_ops_records.py",
-    "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/infrastructure/graph_repository_contracts.py"
   ],

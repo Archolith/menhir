@@ -15,6 +15,7 @@
   "watches": [
     "src/menhir/infrastructure/episode_lifecycle_evidence.py",
     "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/memory_queries.py",
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/services/enrichment_steps_failure.py",
     "src/menhir/services/ingest_worker.py",

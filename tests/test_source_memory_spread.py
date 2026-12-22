@@ -99,3 +99,13 @@ async def test_lane_is_unchanged_when_off(stub_graphiti_client, stub_memory_grap
 def test_spread_defaults_on_in_tuning_and_settings() -> None:
     assert RetrievalTuningConfig().source_memory_spread is True
     assert MemorySettings().retrieval_tuning().source_memory_spread is True
+
+
+def test_missing_uuid_does_not_collapse_sessionless_spread_slots():
+    rows = [
+        {"session_id": "s", "uuid": "a", "content": "one"},
+        {"session_id": None, "uuid": None, "content": "two"},
+        {"session_id": "", "uuid": None, "content": "three"},
+        {"session_id": "t", "uuid": "d", "content": "four"},
+    ]
+    assert spread_by_session(rows, 3) == rows[:3]

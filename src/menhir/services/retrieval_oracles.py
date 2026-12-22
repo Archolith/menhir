@@ -16,10 +16,12 @@ overlap), Scope (domain/scope), Temporal (domain/temporal), Evidence (provenance
 
 from __future__ import annotations
 
+import math
 from typing import Protocol
 
 from menhir.domain.artifact_role import derive_content_role
 from menhir.domain.intent_affinity import affinity_to_weight, resolve_affinity
+from menhir.domain.metadata_strings import metadata_strings
 from menhir.domain.oracles import (
     CandidateMemory,
     OraclePolarity,
@@ -28,9 +30,10 @@ from menhir.domain.oracles import (
     QueryContext,
     RetrievalOracle,
 )
-from menhir.domain.query_intent import IntentConfidence, TaskIntent, classify_intent
-from menhir.domain.scope import SCOPE_DIMENSIONS, MemoryScope, scope_conflict
-from menhir.domain.temporal import FactTemporal, TemporalRole, temporal_role
+from menhir.domain.query_intent import IntentConfidence
+from menhir.domain.temporal_lens import TemporalLens
+from menhir.domain.scope import MemoryScope, scope_conflict, scope_shared
+from menhir.domain.temporal import TemporalRole, temporal_fact_metadata, temporal_role
 from menhir.domain.truth.kinds import DEFAULT_EVIDENCE_KIND_REGISTRY
 
 
@@ -74,12 +77,16 @@ class SemanticOracle:
         # text scorer (lexical stub or an injected embedder). This lets the combiner rank
         # on the SAME embedding signal ScoringService uses instead of lexical overlap.
         precomputed = candidate.metadata.get("similarity")
-        if precomputed is not None:
-            sim = max(0.0, min(1.0, float(precomputed)))
-            note = f"precomputed_similarity={sim:.2f}"
-        else:
-            sim = self.scorer.similarity(query.text, candidate.content)
-            note = f"lexical_overlap={sim:.2f}"
+        raw = precomputed if precomputed is not None else self.scorer.similarity(query.text, candidate.content)
+        try:
+            sim = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            sim = math.nan
+        if not math.isfinite(sim):
+            return OracleResult.neutral(self.name, note="invalid similarity", source_family=self.source_family)
+        sim = max(0.0, min(1.0, sim))
+        source = "precomputed_similarity" if precomputed is not None else "lexical_overlap"
+        note = f"{source}={sim:.2f}"
         return OracleResult(
             oracle=self.name, probability=sim, confidence=1.0,
             polarity=OraclePolarity.SUPPORT if sim > 0 else OraclePolarity.NEUTRAL,
@@ -91,18 +98,19 @@ class SemanticOracle:
 class StructureOracle:
     """File/symbol/test overlap — structural relevance independent of wording.
 
-    Kept pending #566/#579 (ingest/recall wiring for file/symbol/test inputs) and #659."""
+    File anchors are hydrated in recall. Symbols/tests are opt-in QueryContext inputs
+    for callers with those snapshots; no separate production hydration is implied."""
 
     name = "structure"
     source_family = "structure"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         q = set(query.files) | set(query.symbols) | set(query.tests)
-        c = (
-            set(candidate.metadata.get("files", ()))
-            | set(candidate.metadata.get("symbols", ()))
-            | set(candidate.metadata.get("tests", ()))
-        )
+        c = {
+            item
+            for key in ("files", "symbols", "tests")
+            for item in metadata_strings(candidate.metadata.get(key))
+        }
         score = _overlap_coefficient(q, c) if q and c else 0.0
         return OracleResult(
             oracle=self.name, probability=score, confidence=1.0,
@@ -120,11 +128,7 @@ class ScopeOracle:
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         q_scope = MemoryScope(repo=query.repo, project=query.project, branch=query.branch, namespace=query.namespace)
-        m = candidate.metadata
-        c_scope = MemoryScope(
-            repo=_s(m.get("repo")), project=_s(m.get("project")),
-            branch=_s(m.get("branch")), namespace=_s(m.get("namespace")),
-        )
+        c_scope = MemoryScope.from_candidate_metadata(candidate.metadata)
         conflict, dims = scope_conflict(q_scope, c_scope)
         if conflict:
             return OracleResult(
@@ -133,7 +137,7 @@ class ScopeOracle:
                 source_family=self.source_family, note=f"scope_conflict={','.join(dims)}",
             )
         # no conflict: SUPPORT if any scope dimension was shared, else MISSING.
-        shared = any(getattr(q_scope, d) and getattr(c_scope, d) for d in SCOPE_DIMENSIONS)
+        shared = scope_shared(q_scope, c_scope)
         return OracleResult(
             oracle=self.name, probability=1.0 if shared else 0.0,
             confidence=1.0 if shared else 0.5,
@@ -147,41 +151,35 @@ class TemporalOracle:
     """Currentness/historicality — consumes domain/temporal.temporal_role (the one producer).
 
     Builds a FactTemporal from the candidate's bitemporal metadata and routes the role to a
-    target by intent. Directness is graded: an explicit timestamp role is direct (1.0); a
-    belief-bucket-only inference is softer (0.6). Node-level supersession (superseded_by or
-    artifact_status=historical, no expired_at) is HISTORICALITY support so the warden flags it."""
+    target by intent. Timestamp-backed roles are direct; a missing anchor has reduced
+    directness. Node-level supersession is HISTORICALITY support for the admission label.
+    The ANY lens uses that same label for past evidence, without a historical ranking boost."""
 
     name = "temporal"
     source_family = "temporal"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
         m = candidate.metadata
-        # A `superseded` flag with no explicit expired_at is treated as belief-expired
-        # (temporal_role keys on expired_at IS NOT NULL -> HISTORICAL).
-        expired_at = _s(m.get("expired_at"))
-        if expired_at is None and m.get("superseded"):
-            expired_at = "superseded"
-        fact = FactTemporal(
-            valid_at=_s(m.get("valid_at")), invalid_at=_s(m.get("invalid_at")),
-            created_at=_s(m.get("created_at")), expired_at=expired_at,
-        )
+        fact = temporal_fact_metadata(m)
         role = temporal_role(
-            fact,
-            as_of=query.as_of_time,
-            check_known_at=not query.as_of_world_only,
+            fact, as_of=query.as_of_time, check_known_at=not query.as_of_world_only, context=query.temporal,
         )
         directness = 1.0 if (fact.valid_at or fact.invalid_at or fact.expired_at or fact.created_at) else 0.5
         intent = query.intent
         meta = self.source_family
 
+        if role in (TemporalRole.INVALID_BOUNDS, TemporalRole.FUTURE):
+            return OracleResult.neutral(self.name, note=role.value)
         if role is TemporalRole.NOT_YET_KNOWN:
             return OracleResult(oracle=self.name, probability=1.0, confidence=1.0,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
-                                directness=directness, source_family=meta, note="learned_after_as_of (anachronism)")
+                                directness=directness, source_family=meta, note="learned_after_as_of (anachronism)",
+                                historical_boost_eligible=False)
         if role is TemporalRole.NOT_YET_VALID:
             return OracleResult(oracle=self.name, probability=0.9, confidence=0.9,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
-                                directness=directness, source_family=meta, note="not_yet_valid_at_as_of")
+                                directness=directness, source_family=meta, note="not_yet_valid_at_as_of",
+                                historical_boost_eligible=False)
         # Node-level supersession (Entity row or all same-tenant fact edges belief-expired)
         # is flagged historical, not refused.
         node_superseded = (
@@ -194,13 +192,19 @@ class TemporalOracle:
             return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                 polarity=OraclePolarity.SUPPORT, target=OracleTarget.HISTORICALITY,
                                 directness=1.0, source_family=meta,
-                                note="node_superseded_answers_historical" if intent == "historical"
-                                else "node_superseded_under_current_intent")
+                                note={
+                                    TemporalLens.HISTORICAL: "node_superseded_answers_historical",
+                                    TemporalLens.ANY: "node_superseded_for_drift_check",
+                                }.get(intent, "node_superseded_under_current_intent"))
         if role in (TemporalRole.HISTORICAL, TemporalRole.EXPIRED_WORLD):
-            if intent == "historical":
+            if intent in (TemporalLens.HISTORICAL, TemporalLens.ANY):
+                # ANY ranks by relevance, not historicality. This signal labels old evidence
+                # without turning it into a current assertion or weakening other guards.
+                note = ("superseded_for_drift_check" if intent == TemporalLens.ANY
+                        else "superseded_answers_historical")
                 return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                     polarity=OraclePolarity.SUPPORT, target=OracleTarget.HISTORICALITY,
-                                    directness=directness, source_family=meta, note="superseded_answers_historical")
+                                    directness=directness, source_family=meta, note=note)
             return OracleResult(oracle=self.name, probability=1.0, confidence=0.9,
                                 polarity=OraclePolarity.CONTRADICT, target=OracleTarget.CURRENTNESS,
                                 directness=directness, source_family=meta, note="superseded_under_current_intent")
@@ -214,15 +218,7 @@ class TemporalOracle:
                                 directness=directness, source_family=meta, note="valid_at_as_of")
         return OracleResult(oracle=self.name, probability=0.0, confidence=0.4,
                             polarity=OraclePolarity.MISSING, target=OracleTarget.CURRENTNESS,
-                            directness=directness, source_family=meta, note="no_temporal_anchor")
-
-
-def _normalise_kind(value: object) -> str | None:
-    """Normalize a candidate evidence kind; non-strings and blanks are dropped."""
-    if not isinstance(value, str):
-        return None
-    normalized = value.strip().lower()
-    return normalized or None
+                            directness=0.5, source_family=meta, note="no_temporal_anchor")
 
 
 class EvidenceOracle:
@@ -230,23 +226,15 @@ class EvidenceOracle:
 
     A non-self anchor (git/test/user/log/...) is strong; anything without an external anchor
     (agent_inference, llm_summary, graphiti, unknown kinds) is weak. This oracle is
-    intentionally excluded from ``default_oracles``: admission trust lives in
-    domain/truth/admission_gate.py and no EvidenceAnchorWarden exists yet, so provenance must
-    not act as query relevance. Missing evidence raises uncertainty (MISSING), never
-    contradiction. Kept outside default_oracles pending #566/#579/#659."""
+    intentionally excluded from the default oracle set: admission trust lives in the
+    domain truth gate, and provenance strength is not query relevance. Missing evidence
+    raises uncertainty (MISSING), never contradiction."""
 
     name = "evidence"
     source_family = "evidence"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
-        raw_kinds = candidate.metadata.get("evidence_kinds", ())
-        if isinstance(raw_kinds, str):
-            raw_kinds = (raw_kinds,)
-        kinds = {
-            normalized
-            for raw_kind in raw_kinds
-            if (normalized := _normalise_kind(raw_kind)) is not None
-        }
+        kinds = {kind.lower() for kind in metadata_strings(candidate.metadata.get("evidence_kinds"))}
         if not kinds:
             return OracleResult(oracle=self.name, probability=0.0, confidence=0.3,
                                 polarity=OraclePolarity.MISSING, target=OracleTarget.RELEVANCE,
@@ -272,7 +260,7 @@ class IntentOracle:
     content role (`artifact_role.derive_content_role`) and emits a RELEVANCE result whose
     probability is the intent->role affinity (`intent_affinity`). It NEVER contradicts: a
     wrong-role-for-task hit is less *helpful*, not *unsafe* — so it lifts the relevance band
-    of task-appropriate artifacts and lets the other oracles order within it. That is why
+    of task-appropriate artifacts and gives PENALIZE or IGNORE no ranking lift. That is why
     intent is an oracle and gets no paired warden (only invariant dimensions —
     scope/currentness/anchoring — do).
 
@@ -290,7 +278,7 @@ class IntentOracle:
     source_family = "intent"
 
     def evaluate(self, query: QueryContext, candidate: CandidateMemory) -> OracleResult:
-        hits, confidence = classify_intent(query.text)
+        hits, confidence = query.task_intents
         if confidence is IntentConfidence.LOW:
             # Unclassifiable -> stay neutral, never distort baseline (missing != falsity).
             return OracleResult(
@@ -298,7 +286,7 @@ class IntentOracle:
                 polarity=OraclePolarity.NEUTRAL, target=OracleTarget.RELEVANCE,
                 source_family=self.source_family, note="low-confidence intent -> neutral",
             )
-        intents: list[TaskIntent] = [h.intent for h in hits]
+        intents = [hit.intent for hit in hits]
         roles = derive_content_role(candidate.metadata)
         aff, win_intent, win_role = resolve_affinity(intents, roles)
         weight = affinity_to_weight(aff)
@@ -313,6 +301,13 @@ class IntentOracle:
 
 def _s(value: object) -> str | None:
     return str(value) if value not in (None, "") else None
+
+
+def is_inline_oracle(oracle: RetrievalOracle) -> bool:
+    """Only known bounded local implementations may run on the recall loop."""
+    if type(oracle) is SemanticOracle:
+        return type(oracle.scorer) is LexicalSemanticScorer
+    return type(oracle) in (StructureOracle, ScopeOracle, TemporalOracle, IntentOracle, EvidenceOracle)
 
 
 def default_oracles(semantic_scorer: SemanticScorer | None = None) -> list[RetrievalOracle]:

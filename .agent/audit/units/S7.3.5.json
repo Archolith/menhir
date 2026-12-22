@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.3.5",
   "title": "Feature-flag registry",
-  "responsibility": "The declarative inventory of Menhir's feature and control switches: the FeatureFlag record, the settings-backed and env-only entries with their defaults, categories, descriptions and recall-affecting marks, the prerequisite and observation-only annotations, the empty documentation-exemption ledger, the RETIRED map of removed settings and the startup warning for retired settings explicitly set to false. It is metadata only; settings remain the runtime authority. Owns src/menhir/config/feature_flags.py. The sibling config/feature_scope.py is unwired (only the config package re-exports it) and stays in the baseline.",
+  "responsibility": "The declarative inventory of Menhir's feature and control switches: the FeatureFlag record, the settings-backed and env-only entries with their defaults, categories, descriptions and recall-affecting marks, the prerequisite and observation-only annotations, the empty documentation-exemption ledger, the RETIRED map of removed settings and the startup warning for retired settings explicitly set to false. It is metadata only; settings remain the runtime authority. Owns src/menhir/config/feature_flags.py. The sibling config/feature_scope.py is unwired (only the config package re-exports it) and is owned by S7.3.6.",
   "parent": "S7.3",
   "risk": "low",
   "owns": [

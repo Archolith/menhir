@@ -819,6 +819,8 @@ def test_bridge_edges_for_nodes_forwards_namespace_to_every_endpoint() -> None:
     assert call["params"] == {
         "node_uuids": ["gone-1"],
         "tenant_namespaces": ["tenant_a"],
+        "edge_write_namespace": "tenant_a",
+        "edge_write_namespaces": ["tenant_a"],
     }
     for variable in ("n", "neighbor", "a", "b"):
         assert (
@@ -839,6 +841,8 @@ def test_bridge_edges_for_node_forwards_namespace_to_every_endpoint() -> None:
     assert call["params"] == {
         "node_uuids": ["gone-1"],
         "tenant_namespaces": ["tenant_a"],
+        "edge_write_namespace": "tenant_a",
+        "edge_write_namespaces": ["tenant_a"],
     }
     for variable in ("n", "neighbor", "a", "b"):
         assert (

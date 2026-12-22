@@ -9,9 +9,12 @@
     "src/menhir/infrastructure/publish_fence.py"
   ],
   "watches": [
+    "src/menhir/domain/graphiti_replay_receipt.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_receipt_fields.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/services/enrichment_steps_finalize.py",
     "src/menhir/services/ingest_worker.py",

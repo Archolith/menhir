@@ -9,7 +9,8 @@
     "src/menhir/services/timeline_service.py",
     "src/menhir/domain/timeline.py",
     "src/menhir/infrastructure/memory_queries_timeline.py",
-    "src/menhir/mcp/tools/recall/recall_timeline.py"
+    "src/menhir/mcp/tools/recall/recall_timeline.py",
+    "src/menhir/infrastructure/timeline_read_guards.py"
   ],
   "watches": [
     "src/menhir/infrastructure/falkor_backend/timeline.py",
@@ -20,7 +21,9 @@
     "src/menhir/infrastructure/memory_queries_episode_search.py",
     "src/menhir/services/recall_pipeline.py",
     "src/menhir/services/recall_pipeline_history.py",
-    "src/menhir/domain/namespace.py"
+    "src/menhir/domain/namespace.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/memory_queries_core.py"
   ],
   "entry_points": [
     "src/menhir/services/timeline_service.py#run_recall_timeline",

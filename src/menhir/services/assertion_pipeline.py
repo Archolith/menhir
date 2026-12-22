@@ -9,14 +9,14 @@ Ties the retrieval stack together end to end:
 The combiner RANKS; the wardens DECIDE whether each ranked candidate may enter the agent's
 current-truth context. The result is bucketed like the belief recall packet:
 
-    admitted   -> current-truth context, in ranked order (ADMIT), score = combiner probability
-                  (x attenuation factor)
-    flagged    -> shown but labeled (historical / conflict / uncertain) — FLAG
+    admitted   -> unqualified context (ADMIT or unlabeled ATTENUATE)
+    flagged    -> shown but labeled, including attenuated rows with a qualifier
+    score      -> combiner probability multiplied by any attenuation factor
     refused    -> kept out of current-truth context (superseded / wrong-scope / unsafe) — REFUSE
 
-Wardens read one shared snapshot: ScopeWarden reads the candidate
-metadata (scope), OracleAdmissionWarden reads the OraclePacket (currentness/
-conflict). No double-application — each warden owns a disjoint axis.
+ScopeWarden reads the caller's candidate identity; OracleAdmissionWarden reads its
+OraclePacket. The optional executor prefetch seam may enrich scoring metadata but
+does not replace the caller's identity or other guard inputs.
 """
 
 from __future__ import annotations
@@ -26,8 +26,9 @@ from dataclasses import dataclass, field, replace
 from menhir.domain.belief import QueryIntent
 from menhir.domain.intent_affinity import task_intents_to_lens
 from menhir.domain.oracles import CandidateMemory, OraclePacket, QueryContext
-from menhir.domain.query_intent import classify_intent
 from menhir.domain.scope import MemoryScope
+from menhir.domain.temporal import RecallTemporalContext, temporal_fact_metadata, temporal_role
+from menhir.domain.temporal_intent import capture_recall_temporal
 from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.warden import (
     ContradictionWarden,
@@ -37,11 +38,15 @@ from menhir.domain.warden import (
     WardenChain,
     WardenContext,
     WardenDecision,
+    WardenVerdict,
+    temporal_assertion_verdict,
 )
 from menhir.services.oracle_executor import OracleExecutor
 from menhir.services.retrieval_oracles import default_oracles
 
-# Map the oracle QueryContext intent string to the warden QueryIntent enum.
+# ANY changes temporal evidence labeling, not the policy for unsafe/contradicted
+# current assertions. Keep the current guard here; TemporalOracle emits historical
+# support (rather than a currentness contradiction) for eligible past evidence.
 _INTENT = {"current": QueryIntent.CURRENT, "historical": QueryIntent.HISTORICAL, "any": QueryIntent.CURRENT}
 
 
@@ -70,14 +75,64 @@ class AssertionOutcome:
 
     @property
     def ranked(self) -> list[AdmissionResult]:
-        """All results in the combiner's rank order (admitted+flagged+refused interleaved)."""
+        """All results in final order, including any reranking from attenuation."""
         return sorted([*self.admitted, *self.flagged, *self.refused], key=lambda r: r.rank)
 
 
-def _candidate_scope(candidate: CandidateMemory) -> MemoryScope:
-    m = candidate.metadata
-    def s(k): return str(m[k]) if m.get(k) not in (None, "") else None
-    return MemoryScope(repo=s("repo"), project=s("project"), branch=s("branch"), namespace=s("namespace"))
+def _marked_erased(candidate: CandidateMemory) -> bool:
+    # Positive persisted tombstones suffice to refuse dispatch; missing metadata is
+    # not proof that a native erasure-marker lookup was performed.
+    return (
+        candidate.metadata.get("erased_at") is not None
+        or candidate.metadata.get("processing_substage") == "deleted_by_user"
+    )
+
+
+def _active_conflict_group(group_id: object) -> bool:
+    # A blank ID is a cleared group; any other present ID, numeric included, still marks one.
+    if isinstance(group_id, str):
+        return bool(group_id.strip())
+    return group_id is not None and group_id is not False
+
+
+def _apply_temporal_verdict(ctx: WardenContext, verdict: WardenVerdict) -> WardenVerdict:
+    """Add a fallback temporal qualifier without undoing a refusal or damping."""
+    if verdict.decision is WardenDecision.REFUSE:
+        return verdict
+    temporal = temporal_assertion_verdict(ctx.temporal_role, ctx.intent)
+    if temporal is None:
+        return verdict
+    if temporal.decision is WardenDecision.REFUSE:
+        return replace(temporal, factor=verdict.factor)
+    if verdict.label is not None:
+        return verdict
+    if verdict.decision is WardenDecision.ATTENUATE:
+        return replace(verdict, label=temporal.label)
+    return replace(temporal, factor=verdict.factor)
+
+
+def _bucket_results(outcome: AssertionOutcome, results: list[AdmissionResult]) -> None:
+    # Move only non-refused rows; keep existing refusal rank slots and stable ties.
+    if any(
+        r.decision is WardenDecision.ATTENUATE
+        and r.score < round(outcome.packets[r.candidate_id].combined_probability, 6)
+        for r in results
+    ):
+        eligible = iter(sorted(
+            (r for r in results if r.decision is not WardenDecision.REFUSE),
+            key=lambda r: -r.score,
+        ))
+        results = [
+            row if row.decision is WardenDecision.REFUSE else replace(next(eligible), rank=row.rank)
+            for row in results
+        ]
+    for row in results:
+        if row.decision is WardenDecision.REFUSE:
+            outcome.refused.append(row)
+        elif row.decision is WardenDecision.FLAG or row.label is not None:
+            outcome.flagged.append(row)
+        else:
+            outcome.admitted.append(row)
 
 
 class AssertionPipeline:
@@ -86,14 +141,14 @@ class AssertionPipeline:
     def __init__(self, combiner, *, executor: OracleExecutor | None = None,
                  wardens: list[Warden] | None = None, auto_intent: bool = True,
                  contradiction_interrupt: bool = False) -> None:
-        self.executor = executor or OracleExecutor(default_oracles())
+        self.executor = OracleExecutor(default_oracles()) if executor is None else executor
         self.combiner = combiner
         # The handoff chain: scope (metadata) + oracle-axis (packet).
         default = [ScopeWarden(), OracleAdmissionWarden()]
         if contradiction_interrupt:
             default.append(ContradictionWarden())
-        self.wardens = wardens or default
-        self.chain = WardenChain(self.wardens)
+        self.chain = WardenChain(wardens or default)
+        self.wardens = self.chain.wardens
         self.auto_intent = auto_intent
 
     def _resolve_intent(self, query: QueryContext) -> QueryContext:
@@ -103,23 +158,34 @@ class AssertionPipeline:
         behavior" -> classify the task intent and let it select the lens (avoid_repeat ->
         historical, verify_currentness -> any, else current). An explicitly non-default intent
         is honored as-is. The classifier only ever upgrades the default on an explicit history
-        cue; a no-cue query classifies LOW and the lens stays "current" (no change)."""
+        cue; a no-cue query classifies LOW and the lens stays "current" (no change).
+        Explicit historical task cues also include recall-personal-history."""
         if not self.auto_intent or query.intent != "current":
             return query
-        hits, _ = classify_intent(query.text)
+        hits, _ = query.task_intents
         lens = task_intents_to_lens([h.intent for h in hits])
         return query if lens == "current" else replace(query, intent=lens)
 
     async def run(self, query: QueryContext, candidates: list[CandidateMemory]) -> AssertionOutcome:
         query = self._resolve_intent(query)
-        grouped = await self.executor.evaluate(query, candidates)
-        # The executor keys by candidate id; the combiner breaks score ties by incoming order.
-        # Re-key in the caller's order so ties (and an all-neutral oracle outage) keep the
-        # caller's ranking instead of id order.
-        caller_order = {c.id: grouped[c.id] for c in candidates if c.id in grouped}
-        grouped = caller_order | {cid: r for cid, r in grouped.items() if cid not in caller_order}
+        if query.temporal is None:
+            temporal = (
+                RecallTemporalContext.capture(
+                    query.as_of_time, world_only=query.as_of_world_only, knowledge_only=not query.as_of_world_only,
+                )
+                if query.as_of_time is not None else capture_recall_temporal(query.text)
+            )
+            query = replace(query, temporal=temporal)
+        # Keep a single first-wins input snapshot for both dispatch and admission, and never
+        # accept results for identities absent from the caller's candidates.
+        by_id: dict[str, CandidateMemory] = {}
+        for candidate in candidates:
+            by_id.setdefault(candidate.id, candidate)
+        erased = {c.id for c in candidates if _marked_erased(c)}
+        dispatch = {cid: c for cid, c in by_id.items() if cid not in erased}
+        evaluated = await self.executor.evaluate(query, list(dispatch.values())) if dispatch else {}
+        grouped = {cid: evaluated[cid] for cid in dispatch if cid in evaluated}
         ranked_ids, packets = self.combiner.rank(query, grouped)
-        by_id = {c.id: c for c in candidates}
         intent = _INTENT.get(query.intent, QueryIntent.CURRENT)
 
         outcome = AssertionOutcome(
@@ -127,29 +193,33 @@ class AssertionPipeline:
             packets=packets,
         )
         q_scope = MemoryScope(repo=query.repo, project=query.project, branch=query.branch, namespace=query.namespace)
+        results = []
         for rank, cid in enumerate(ranked_ids):
             candidate = by_id[cid]
             packet = packets[cid]
+            group_id = candidate.metadata.get("conflict_group_id")
+            status = candidate.metadata.get("conflict_status")
+            active_group = _active_conflict_group(group_id)
             ctx = WardenContext(
                 candidate_id=cid, intent=intent,
-                query_scope=q_scope, candidate_scope=_candidate_scope(candidate),
+                query_scope=q_scope, candidate_scope=MemoryScope.from_candidate_metadata(candidate.metadata),
                 oracle_packet=packet,
-                recorded_conflict=(bool(candidate.metadata.get("conflict_group_id"))
-                                   and candidate.metadata.get("conflict_status") == "unresolved"),
-                pending_conflict=(bool(candidate.metadata.get("conflict_group_id"))
-                                  and candidate.metadata.get("conflict_status") == "pending_llm_review"),
-                unsettled_conflict=candidate.metadata.get("conflict_status") == "auto-resolved",
+                temporal_role=temporal_role(temporal_fact_metadata(candidate.metadata), context=query.temporal),
+                recorded_conflict=active_group and status == "unresolved",
+                pending_conflict=active_group and status == "pending_llm_review",
+                # Both aging writers clear the group ID but keep this state for the #652 warning.
+                unsettled_conflict=status == "auto-resolved",
             )
-            verdict = self.chain.evaluate(ctx)
-            result = AdmissionResult(
+            verdict = _apply_temporal_verdict(ctx, self.chain.evaluate(ctx))
+            results.append(AdmissionResult(
                 candidate_id=cid, rank=rank,
                 score=round(packet.combined_probability * verdict.factor, 6),
                 decision=verdict.decision, label=verdict.label, reason=verdict.reason,
-            )
-            if verdict.decision is WardenDecision.REFUSE:
-                outcome.refused.append(result)
-            elif verdict.decision is WardenDecision.FLAG:
-                outcome.flagged.append(result)
-            else:  # ADMIT or ATTENUATE both enter current-truth context (attenuated score)
-                outcome.admitted.append(result)
+            ))
+        # Preserve the refusal for consumers without constructing an oracle packet.
+        results.extend(
+            AdmissionResult(cid, rank, 0.0, WardenDecision.REFUSE, reason="erasure:refuse")
+            for rank, cid in enumerate((cid for cid in by_id if cid not in dispatch), start=len(results))
+        )
+        _bucket_results(outcome, results)
         return outcome

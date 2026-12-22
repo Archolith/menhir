@@ -2,16 +2,17 @@
   "schema": 1,
   "id": "S5.3.4",
   "title": "Git change record value type",
-  "responsibility": "GitChange, the frozen value type for one recorded change to a structural target (path, symbol or dependency) with its commit, branch, ancestry, worktree hash and rename origin, and its rename-aware match test. Despite the module name it defines no staleness logic: the derivation of staleness from changes is in domain/structure_temporal.py and the producers are infrastructure/git_log.py and domain/repo_snapshot.py. Opt-in git staleness substrate moved here from S8.1.",
+  "responsibility": "GitChange, the frozen value type for one recorded change to a structural target (path, symbol or dependency) with its commit, branch, ancestry, worktree hash and rename origin, and its rename-aware match test. It also owns the producers of GitChange records (infrastructure/git_log.py and domain/repo_snapshot.py), the windowed staleness derivation in domain/structure_temporal.py and the bounded structural expansion it uses in domain/structural_expansion.py. Opt-in git staleness substrate moved here from S8.1.",
   "parent": "S5.3",
   "risk": "low",
   "owns": [
-    "src/menhir/domain/git_staleness.py"
+    "src/menhir/domain/git_staleness.py",
+    "src/menhir/domain/repo_snapshot.py",
+    "src/menhir/domain/structural_expansion.py",
+    "src/menhir/domain/structure_temporal.py",
+    "src/menhir/infrastructure/git_log.py"
   ],
   "watches": [
-    "src/menhir/domain/structure_temporal.py",
-    "src/menhir/domain/repo_snapshot.py",
-    "src/menhir/infrastructure/git_log.py",
     "src/menhir/domain/temporal.py"
   ],
   "entry_points": [

@@ -33,10 +33,13 @@ def _content_key(row: Mapping[str, Any]) -> str:
     return " ".join(str(row.get("content") or "").split()).casefold()
 
 
-def session_key(row: Mapping[str, Any]) -> str:
+def session_key(row: Mapping[str, Any]) -> str | None:
     """Group real sessions and give each sessionless row its own slot."""
     session = str(row.get("session_id") or "").strip()
-    return f"session:{session}" if session else f"episode:{row.get('uuid')}"
+    uuid = str(row.get("uuid") or "").strip()
+    if session:
+        return f"session:{session}"
+    return f"episode:{uuid}" if uuid else None
 
 
 def spread_by_session(rows: Sequence[Mapping[str, Any]], limit: int) -> list[Mapping[str, Any]]:
@@ -60,8 +63,9 @@ def spread_by_session(rows: Sequence[Mapping[str, Any]], limit: int) -> list[Map
     rest: list[Mapping[str, Any]] = []
     for row in unique:
         session = session_key(row)
-        (rest if session in seen_sessions else session_best).append(row)
-        seen_sessions.add(session)
+        (rest if session is not None and session in seen_sessions else session_best).append(row)
+        if session is not None:
+            seen_sessions.add(session)
     picked = session_best[:limit]
     picked.extend(rest[: limit - len(picked)])
     return picked

@@ -63,6 +63,7 @@ Consumers import from `menhir.domain.truth` (or via `menhir.domain` which re-exp
 - `workflows/troubleshoot_enrichment_stalls.md`
 - `workflows/scalar_state_measurement.md`
 - `workflows/code_conventions.md`
+- `workflows/frontier-transfer-review.md` -> prompt for finding mechanisms in other disciplines that could simplify Menhir
 
 ## Plans, References & Forward Planning
 

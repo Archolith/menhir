@@ -20,7 +20,8 @@
     "src/menhir/infrastructure/memory_queries_candidate.py",
     "src/menhir/mcp/tools/ops/review_inbox.py",
     "src/menhir/core/tenancy.py",
-    "src/menhir/domain/namespace.py"
+    "src/menhir/domain/namespace.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/candidate_repository.py#CandidateRepository",

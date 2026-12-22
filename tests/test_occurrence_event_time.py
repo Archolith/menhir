@@ -158,11 +158,11 @@ def test_view_contributor_query_joins_turn_text_without_multiplying_rows():
     rec = _Recorder()
     _Repo(rec).fetch_scalar_authority_contributors(view_uuid="v", namespace="ns")
     page = rec.calls[-1]
-    assert "OPTIONAL MATCH (t:TurnEvidence {turn_id: a.episode_uuid})" in page
-    assert "t.namespace = a.namespace" in page
-    assert "RETURN t.text AS turn_text" in page and "LIMIT 1" in page
-    assert page.index("LIMIT $limit") < page.index("CALL {") < page.rindex("collect(")
-    assert "turn_text: turn_text" in page and "time_basis: a.time_basis" in page
+    assert "OPTIONAL MATCH (_r6_turn:TurnEvidence {turn_id: a.episode_uuid})" in page
+    assert "_r6_turn.namespace IN $default_silo_spellings" in page
+    assert "size(turns) = 1 AND size(episodes) = 0" in page
+    assert page.index("LIMIT $limit") < page.rindex("collect(") < page.index("turn_text: turn.text")
+    assert "time_basis: a.time_basis" in page
 
 
 def test_assertion_contributor_query_joins_turn_text():
@@ -170,6 +170,6 @@ def test_assertion_contributor_query_joins_turn_text():
     repo = TypedAssertionWriteMixin(rec)
     repo.fetch_assertion_contributors(assertion_ids=["a1"])
     q = rec.calls[-1]
-    assert "OPTIONAL MATCH (t:TurnEvidence {turn_id: a.episode_uuid})" in q
-    assert "t.namespace = a.namespace" in q
-    assert "turn_text AS turn_text" in q and "a.time_basis AS time_basis" in q
+    assert "OPTIONAL MATCH (_r6_turn:TurnEvidence {turn_id: a.episode_uuid})" in q
+    assert "_r6_turn.namespace IN $default_silo_spellings" in q
+    assert "turn.text AS turn_text" in q and "a.time_basis AS time_basis" in q

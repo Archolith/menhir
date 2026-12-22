@@ -20,7 +20,9 @@ class _StubGraphAdapter:
     def __init__(self, rows: list[dict[str, object]]) -> None:
         self.rows = rows
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         return list(self.rows)
 
 

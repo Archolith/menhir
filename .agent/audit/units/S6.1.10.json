@@ -12,15 +12,19 @@
     "src/menhir/mcp/resources.py",
     "src/menhir/mcp/instructions.py",
     "src/menhir/mcp/namespace_note.py",
-    "src/menhir/mcp/__init__.py"
+    "src/menhir/mcp/__init__.py",
+    "src/menhir/mcp/service_access.py"
   ],
   "watches": [
-    "src/menhir/mcp/service_access.py",
     "src/menhir/mcp/local_profile.py",
     "src/menhir/mcp/contracts.py",
     "src/menhir/mcp/formatters.py",
     "src/menhir/api/mcp_remote.py",
-    "src/menhir/core/runtime.py"
+    "src/menhir/core/runtime.py",
+    "src/menhir/core/__init__.py",
+    "src/menhir/mcp/tools/ops/get_episode_trace.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/mcp/telemetry/__init__.py"
   ],
   "entry_points": [
     "src/menhir/mcp/server.py#apply_loopback_profile",

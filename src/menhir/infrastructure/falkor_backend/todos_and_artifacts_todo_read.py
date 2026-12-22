@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from menhir.domain.namespace import DEFAULT_NAMESPACE, namespace_spellings, normalize_namespace
+from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE, graphiti_search_scope_params, namespace_spellings, normalize_namespace,
+)
+from menhir.infrastructure.todo_repository_core import TODO_INBOUND_LINKS_CYPHER
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
@@ -148,7 +151,7 @@ class FalkorTodoReadMixin:
         age = _age_days(row.get("created_at"))
         row["age_days"] = age
         row["stale"] = age > stale_after
-        row["inbound_links"] = self.todo_inbound_links(uuid)
+        row["inbound_links"] = self.todo_inbound_links(uuid, namespaces=namespaces)
         row["supersession"] = self.todo_supersession(uuid, namespaces)
         return row
 
@@ -190,9 +193,8 @@ class FalkorTodoReadMixin:
         returned by the closing statement itself -- not the number of stale uuids
         selected. With ``dry_run=True`` nothing is closed and ``closed_count`` is 0.
 
-        The namespace filter is the same tenant-silo predicate used by the other
-        Todo reads/writes: requested namespace plus the persisted default spellings,
-        or no filter when ``namespace`` is None.
+        Match only the requested silo (including its legacy spellings) or all
+        silos when ``namespace`` is None.
         """
         namespaces = namespace_spellings(namespace) if namespace is not None else None
         safe_days = max(1, min(int(older_than_days), 365))
@@ -229,7 +231,7 @@ class FalkorTodoReadMixin:
             OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
             WHERE r.status = 'open'
             SET r.status = 'completed', r.last_accessed = $now
-            RETURN count(n) AS closed
+            RETURN count(DISTINCT n) AS closed
             """,
             {"uuids": uuids, "now": now, "tenant_namespaces": namespaces},
         )
@@ -283,17 +285,12 @@ class FalkorTodoReadMixin:
             return {"linked": True, "relation": relation, "edge_type": edge_type}
         return {"linked": False, "reason": "ineligible_or_not_found", "relation": relation}
 
-    def todo_inbound_links(self, todo_uuid: str) -> list[dict[str, Any]]:
+    def todo_inbound_links(
+        self, todo_uuid: str, *, namespaces: list[str] | None = None
+    ) -> list[dict[str, Any]]:
         rows = self._repo.execute(
-            """
-            MATCH (m:Entity)-[r]->(t:Todo {uuid: $uuid})
-            WHERE type(r) IN $edge_types
-            RETURN type(r) AS relation,
-                   m.uuid AS memory_uuid,
-                   m.name AS memory_name,
-                   m.created_at AS created_at
-            ORDER BY m.created_at DESC
-            """,
-            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES},
+            TODO_INBOUND_LINKS_CYPHER,
+            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES,
+             **graphiti_search_scope_params(namespaces)},
         )
         return [dict(r) for r in rows]

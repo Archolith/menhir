@@ -26,14 +26,18 @@
     "src/menhir/mcp/tools/ops/list_todos.py",
     "src/menhir/mcp/tools/ops/reopen_todo.py",
     "src/menhir/mcp/tools/ops/resolve_todo.py",
-    "src/menhir/mcp/tools/ops/supersede_todo.py"
+    "src/menhir/mcp/tools/ops/supersede_todo.py",
+    "src/menhir/infrastructure/todo_context_search.py"
   ],
   "watches": [
     "src/menhir/domain/todo_location.py",
     "src/menhir/core/backend_client_ops_todos.py",
     "src/menhir/core/backend_protocol_todos.py",
     "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
-    "src/menhir/mcp/ownership.py"
+    "src/menhir/mcp/ownership.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/infrastructure/graph_telemetry.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/todo_repository.py#TodoRepository",

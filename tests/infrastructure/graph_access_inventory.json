@@ -523,8 +523,8 @@
   },
   "src/menhir/infrastructure/falkor.py": {
     "construction": 9,
-    "driver": 3,
-    "query": 5
+    "driver": 4,
+    "query": 6
   },
   "src/menhir/infrastructure/falkor_backend/__init__.py": {
     "graphiti": 1
@@ -674,7 +674,8 @@
     "graphiti": 2
   },
   "src/menhir/infrastructure/graphiti_client_search.py": {
-    "driver": 2
+    "driver": 3,
+    "query": 1
   },
   "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
     "driver": 2,
@@ -697,8 +698,8 @@
   },
   "src/menhir/infrastructure/memory_queries_candidate.py": {
     "construction": 3,
-    "driver": 6,
-    "query": 3
+    "driver": 7,
+    "query": 4
   },
   "src/menhir/infrastructure/memory_queries_core.py": {
     "driver": 6,
@@ -944,7 +945,7 @@
   },
   "src/menhir/infrastructure/view_query_repository.py": {
     "driver": 7,
-    "query": 6
+    "query": 7
   },
   "src/menhir/infrastructure/view_write_repository.py": {
     "driver": 9,

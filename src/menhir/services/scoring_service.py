@@ -99,9 +99,12 @@ def _scoring_pools(
     candidates: list[CandidateData], min_similarity: float, reranked_uuids: frozenset[str] | None,
     *, collect_rejected: bool,
 ) -> tuple[list[CandidateData], list[CandidateData], list[CandidateData]]:
-    # Negative infinity remains an explicit advanced caller floor override.
-    if not math.isfinite(min_similarity) and min_similarity != -math.inf:
-        raise ValueError("min_similarity must be finite or negative infinity")
+    # NaN means "no usable threshold" and falls back to the default. +inf would reject
+    # everything and is a caller error. -inf remains an explicit advanced floor override.
+    if math.isnan(min_similarity):
+        min_similarity = MIN_SIMILARITY_THRESHOLD
+    elif min_similarity == math.inf:
+        raise ValueError("min_similarity must not be positive infinity")
     # Filter out vector candidates with negligible similarity before scoring.
     # This prevents "best of bad options" results for off-topic queries.
     # Floor-exempt sources (BM25/pending/file-linked/...) survive regardless:

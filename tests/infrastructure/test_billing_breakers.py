@@ -70,11 +70,19 @@ class _FakeEmbedder:
         return [[0.1, 0.2, 0.3] for _ in input_data_list]
 
 
+class _AdmissionDriver:
+    """Answers the R1 entity admission read: every requested uuid is admitted as ``Node``."""
+
+    async def execute_query(self, query, **params):
+        return [{"uuid": uuid, "name": "Node", "valid_at": None} for uuid in params["uuids"]], None, None
+
+
 class _Native:
     """A Graphiti stand-in that embeds through the embedder it was handed, as Graphiti does."""
 
     def __init__(self, embedder, *, llm_error=None) -> None:
         self.embedder = embedder
+        self.driver = _AdmissionDriver()
         self.llm_error = llm_error
         self.llm_calls = 0
         self.searches: list[list[str]] = []
@@ -232,7 +240,7 @@ async def test_cosine_lane_is_skipped_quietly_when_embed_breaker_is_open(clock, 
 
     inner = _FakeEmbedder()
     client = _client(inner)
-    client.client.driver = object()
+    client.client.driver = _AdmissionDriver()
     await _open_embed_for_billing(client, inner)
 
     async def bm25(*args, **kwargs):

@@ -165,7 +165,9 @@ class TodoRepositoryContract(Protocol):
         self, memory_uuid: str, todo_uuid: str, relation: str
     ) -> dict[str, Any]: ...
 
-    def todo_inbound_links(self, todo_uuid: str) -> list[dict[str, Any]]: ...
+    def todo_inbound_links(
+        self, todo_uuid: str, *, namespaces: list[str] | None = None
+    ) -> list[dict[str, Any]]: ...
 
     def resolve_todo(self, todo_uuid: str, memory_uuid: str) -> dict[str, Any]: ...
 
@@ -192,6 +194,10 @@ class TodoRepositoryContract(Protocol):
     def get_todo(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None: ...
+
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]: ...
 
     def search_by_query(
         self,
@@ -979,6 +985,7 @@ class TypedAssertionRepositoryContract(Protocol):
         assertion_ids: list[str],
         relations: dict[str, str] | None = None,
         limit: int = 8,
+        namespace: str | None = None,
     ) -> dict[str, Any]: ...
     def head_uuids_for_source_key(self, source_key: str) -> list[dict[str, Any]]: ...
     def incompatible_identity_nodes_exist(self) -> dict[str, int]: ...

@@ -9,7 +9,8 @@
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/scheduler_tasks_counters.py",
     "src/menhir/services/scheduler_tasks_telemetry.py",
-    "src/menhir/services/scheduler_protocols.py"
+    "src/menhir/services/scheduler_protocols.py",
+    "src/menhir/services/sidecar_compaction.py"
   ],
   "watches": [
     "src/menhir/services/failure_counter_bridge.py",
@@ -24,7 +25,8 @@
     "src/menhir/services/scheduler_tasks_conflicts.py",
     "src/menhir/services/scheduler_tasks_core.py",
     "src/menhir/services/scheduler_tasks_consolidate.py",
-    "src/menhir/services/scheduler_tasks_structure.py"
+    "src/menhir/services/scheduler_tasks_structure.py",
+    "src/menhir/infrastructure/memory_queries.py"
   ],
   "entry_points": [
     "src/menhir/services/scheduler_tasks_counters.py#sync_experience_counters",

@@ -122,6 +122,10 @@ class FacetShadowTrace:
     note: str = ""
 
 
+class FacetReaderUnavailableTrace(FacetShadowTrace):
+    """Internal marker for a missing reader; inherits the existing trace fields."""
+
+
 @dataclass(frozen=True)
 class ViewReachability:
     """D0 view-reachability: where the first current View landed in the shipped results.

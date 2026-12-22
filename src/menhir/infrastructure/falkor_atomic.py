@@ -119,6 +119,10 @@ class _DeferredRows:
         return "<deferred Falkor atomic write rows>"
 
 
+#: Public name for hosts that hand captured rows back to a caller (``falkor_publish``).
+DeferredRows = _DeferredRows
+
+
 @dataclass(frozen=True)
 class AtomicWriteStep:
     """One statement in the composed command.
@@ -354,3 +358,283 @@ CALL {{ WITH {previous}
         f"RETURN size(range(0,0,CASE WHEN {guard} THEN 1 ELSE 0 END)) AS committed"
     )
     return "\n".join(parts), parameters
+
+
+# --------------------------------------------------------------------------- typed command plan
+#
+# ``FalkorWritePlan`` above serves hosts whose callbacks are plain blind writes. The typed plan
+# below is the same one-command idea for hosts that need more of a transaction: guards that veto
+# the command before any write, writes whose counts are postconditions, and aggregate result
+# columns the host reads after the commit. It is engine-specific on purpose: Neo4j callers keep
+# their native transactions. A host composes its steps, dispatches ``compose()`` as one native
+# query, and reads the reply with ``interpret()``; a failed postcondition is a native execution
+# error that FalkorDB rolls back in full, so ``interpret`` never sees it.
+
+#: Upper bound on the text of one composed command: the query plus the CYPHER parameter header
+#: the client sends in front of it. FalkorDB has no per-query memory quota (``QUERY_MEM_CAPACITY``
+#: defaults to unlimited) and ignores write timeouts by default, so the bound must be ours.
+MAX_COMMAND_BYTES = 32 * 1024 * 1024
+
+#: The error a zero ``range()`` step raises; ``is_postcondition_abort`` matches it. Checked by the
+#: live tests against the pinned falkordblite, so a new wording fails loudly instead of silently.
+POSTCONDITION_ABORT_TEXT = "step argument to range() can't be 0"
+
+_RETURN_CLAUSE = re.compile(r"\bRETURN\b", re.IGNORECASE)
+_PROJECTION_MODIFIERS = re.compile(r"\b(?:ORDER|SKIP|LIMIT|DISTINCT)\b", re.IGNORECASE)
+_COMMAND_UNCOMPOSABLE = re.compile(r"\b(?:CALL|UNION)\b|;", re.IGNORECASE)
+_LABEL = re.compile(r"[a-z][a-z0-9_]{0,47}\Z")
+
+
+class FalkorCommandTooLarge(RuntimeError):
+    """The composed command is over an explicit bound, so it was never dispatched."""
+
+
+class FalkorCommandAborted(FalkorAtomicWriteRolledBack):
+    """A postcondition failed inside the command and FalkorDB rolled every write back.
+
+    ``failures`` holds the failure names of the plan's checks. The server's error cannot say
+    which check failed, so a host that needs one reason gives all its checks the same name.
+    """
+
+    def __init__(self, failures: frozenset[str]) -> None:
+        super().__init__("a required count failed; the command rolled back: " + ", ".join(sorted(failures)))
+        self.failures = failures
+
+
+@dataclass(frozen=True)
+class CommandLimits:
+    """Bounds a host sets for its commands; checked before anything is dispatched."""
+
+    max_steps: int = MAX_ATOMIC_WRITE_STEPS
+    max_bytes: int = MAX_COMMAND_BYTES
+
+
+@dataclass(frozen=True)
+class CommandGuard:
+    """A read that yields one ``veto`` column: null lets the command write, a reason stops it.
+
+    Guards run in order before every write and the first non-null veto wins. A vetoed command
+    writes nothing and returns the reason, with no error.
+    """
+
+    query: str
+    params: dict[str, object]
+
+
+@dataclass(frozen=True)
+class CommandStep:
+    """One write. ``at_least``/``exactly`` make its summed row count a postcondition.
+
+    ``outputs`` are per-row integer expressions over the step's own variables, summed into
+    result columns the host reads after the commit.
+    """
+
+    label: str
+    query: str
+    params: dict[str, object]
+    at_least: int | None = None
+    exactly: int | None = None
+    failure: str | None = None
+    outputs: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class CommandOutcome:
+    """What one dispatched command did: its veto, or the counts and outputs of its writes."""
+
+    veto: str | None
+    counts: dict[str, int]
+    outputs: dict[str, dict[str, int]]
+
+    @property
+    def committed(self) -> bool:
+        return self.veto is None
+
+
+def _blank_tokens(query: str) -> str:
+    """``query`` with literals, quoted names, comments and parameters blanked, same length."""
+    return _PARAMETER_TOKENS.sub(lambda match: " " * len(match.group(0)), query)
+
+
+def command_body(query: str) -> str:
+    """The write part of a statement, without its final ``RETURN`` projection.
+
+    The composed command counts rows itself, so a statement's own projection is dropped. A
+    projection that changes which rows exist (``DISTINCT``, ``ORDER``/``SKIP``/``LIMIT``) or a
+    statement that cannot nest (``CALL``, ``UNION``, ``;``) is refused before any dispatch.
+    """
+    plain = _blank_tokens(query)
+    if _COMMAND_UNCOMPOSABLE.search(plain):
+        raise FalkorAtomicWriteUnsupported(
+            "a composed Falkor command accepts no CALL, UNION or second statement"
+        )
+    if not _WRITE_CLAUSE.search(plain):
+        raise FalkorAtomicWriteUnsupported("a composed Falkor command step must write")
+    returns = list(_RETURN_CLAUSE.finditer(plain))
+    if not returns:
+        return query
+    if len(returns) > 1:
+        raise FalkorAtomicWriteUnsupported("a composed Falkor command step has one RETURN at most")
+    start = returns[0].start()
+    if _PROJECTION_MODIFIERS.search(plain[start:]) or _WRITE_CLAUSE.search(plain[start:]):
+        raise FalkorAtomicWriteUnsupported(
+            "a composed Falkor command step must end in a plain projection"
+        )
+    return query[:start]
+
+
+def _validated_guard(query: str) -> str:
+    plain = _blank_tokens(query)
+    if _READ_ONLY_FORBIDDEN.search(plain) or _COMMAND_UNCOMPOSABLE.search(plain):
+        raise FalkorAtomicWriteUnsupported("a command guard must be a single read")
+    if not re.search(r"\bAS\s+veto\s*$", plain, re.IGNORECASE):
+        raise FalkorAtomicWriteUnsupported("a command guard must end in RETURN ... AS veto")
+    return query
+
+
+def stringified_size(value: object) -> int:
+    """Bytes of ``value`` in the client's CYPHER parameter header."""
+    try:
+        from falkordb.helpers import stringify_param_value
+    except ImportError:  # pragma: no cover - the falkor extra is not installed
+        import json
+
+        return len(json.dumps(value, default=str).encode())
+    return len(str(stringify_param_value(value)).encode())
+
+
+@dataclass
+class FalkorCommandPlan:
+    """A typed plan for one atomic FalkorDBLite command: guards, writes, postconditions."""
+
+    limits: CommandLimits = field(default_factory=CommandLimits)
+    guards: list[CommandGuard] = field(default_factory=list)
+    steps: list[CommandStep] = field(default_factory=list)
+
+    def guard(self, query: str, params: dict[str, object] | None = None) -> None:
+        self.guards.append(CommandGuard(_validated_guard(query), dict(params or {})))
+
+    def write(
+        self,
+        query: str,
+        params: dict[str, object] | None = None,
+        *,
+        label: str,
+        at_least: int | None = None,
+        exactly: int | None = None,
+        failure: str | None = None,
+        outputs: dict[str, str] | None = None,
+    ) -> None:
+        if not _LABEL.match(label) or any(step.label == label for step in self.steps):
+            raise ValueError(f"command step labels must be unique plain names, got {label!r}")
+        for name in outputs or {}:
+            if not _LABEL.match(name):
+                raise ValueError(f"command output names must be plain names, got {name!r}")
+        if (at_least is not None or exactly is not None) and not failure:
+            raise ValueError("a command postcondition needs a failure name")
+        if len(self.steps) >= self.limits.max_steps:
+            raise FalkorCommandTooLarge("falkor command over its step limit")
+        self.steps.append(
+            CommandStep(
+                label=label,
+                query=command_body(query),
+                params=dict(params or {}),
+                at_least=at_least,
+                exactly=exactly,
+                failure=failure,
+                outputs=tuple((outputs or {}).items()),
+            )
+        )
+
+    def compose(self) -> tuple[str, dict[str, object]]:
+        """One command that writes everything or nothing; refused when over a limit."""
+        if not self.steps:
+            raise ValueError("a command requires at least one write step")
+        parameters: dict[str, object] = {}
+        parts = ["WITH 1 AS mx_seed"]
+        vetoes: list[str] = []
+        for index, guard in enumerate(self.guards):
+            name = f"mx_g{index}"
+            parameters[name] = dict(guard.params)
+            body = _bind_parameters(guard.query, guard.params, name)
+            carried = "".join(", " + previous for previous in vetoes)
+            parts.append(
+                f"CALL {{ WITH mx_seed {body} }}\n"
+                f"WITH mx_seed{carried}, collect([veto]) AS mx_v{index}\n"
+                # One guard row, or the guard itself is wrong: fail closed, write nothing.
+                f"WITH mx_seed{carried}, CASE WHEN size(mx_v{index}) = 1 THEN mx_v{index}[0][0] "
+                f"ELSE 'guard_cardinality' END AS mx_c{index}"
+            )
+            vetoes.append(f"mx_c{index}")
+        veto = f"coalesce({', '.join(vetoes)})" if vetoes else "null"
+        parts.append(f"WITH {veto} AS mx_veto")
+        checks: list[str] = []
+        columns: list[str] = ["mx_veto AS veto"]
+        for index, step in enumerate(self.steps):
+            parts.append(self._step_part(index, step, parameters))
+            stage = f"mx_s{index}"
+            columns.append(f"{stage} AS {stage}")
+            columns.extend(f"mx_o{index}_{name} AS mx_o{index}_{name}" for name, _ in step.outputs)
+            if step.at_least is not None:
+                checks.append(f"{stage} >= {int(step.at_least)}")
+            if step.exactly is not None:
+                checks.append(f"{stage} = {int(step.exactly)}")
+        guard = " AND ".join(checks) if checks else "true"
+        # A zero range step is a native execution error, which rolls back every write. A vetoed
+        # command wrote nothing, so its zero counts are not a failure.
+        columns.append(
+            f"size(range(0,0,CASE WHEN mx_veto IS NOT NULL OR ({guard}) THEN 1 ELSE 0 END)) AS mx_ok"
+        )
+        parts.append("RETURN " + ", ".join(columns))
+        query = "\n".join(parts)
+        self._check_size(query, parameters)
+        return query, parameters
+
+    @staticmethod
+    def _step_part(index: int, step: CommandStep, parameters: dict[str, object]) -> str:
+        name, rows, stage = f"mx_p{index}", f"mx_r{index}", f"mx_s{index}"
+        parameters[name] = dict(step.params)
+        body = _bind_parameters(step.query, step.params, name)
+        inner = [f"1 AS {rows}"] + [f"({expr}) AS mx_i{index}_{out}" for out, expr in step.outputs]
+        outer = [f"sum({rows}) AS {stage}"] + [
+            f"sum(mx_i{index}_{out}) AS mx_o{index}_{out}" for out, _ in step.outputs
+        ]
+        # The inner CALL isolates the step: a write that matches nothing, or is gated off by a
+        # veto, still yields one aggregate row (a sum over no rows is 0) instead of ending the
+        # pipeline before the postconditions are checked.
+        return (
+            f"CALL {{ WITH mx_veto\n"
+            f"    CALL {{ WITH mx_veto WITH mx_veto WHERE mx_veto IS NULL {body}\n"
+            f"        RETURN {', '.join(inner)} }}\n"
+            f"    RETURN {', '.join(outer)} }}"
+        )
+
+    def _check_size(self, query: str, parameters: dict[str, object]) -> None:
+        size = len(query.encode()) + sum(
+            len(key.encode()) + 4 + stringified_size(value) for key, value in parameters.items()
+        )
+        if size > self.limits.max_bytes:
+            # No numbers in the text: the failure classifier greps persisted error text.
+            raise FalkorCommandTooLarge("falkor command over its byte limit")
+
+    def interpret(self, rows: Sequence[dict[str, object]]) -> CommandOutcome:
+        """The outcome of a dispatched ``compose()`` command from its single reply row."""
+        if len(rows) != 1:
+            raise FalkorAtomicWriteRolledBack("the composed command returned no single outcome row")
+        [row] = rows
+        veto = row.get("veto")
+        counts = {step.label: int(row.get(f"mx_s{i}") or 0) for i, step in enumerate(self.steps)}
+        outputs = {
+            step.label: {name: int(row.get(f"mx_o{i}_{name}") or 0) for name, _ in step.outputs}
+            for i, step in enumerate(self.steps)
+        }
+        return CommandOutcome(veto=None if veto is None else str(veto), counts=counts, outputs=outputs)
+
+    def aborted(self) -> FalkorCommandAborted:
+        """The error for a postcondition abort of this plan."""
+        return FalkorCommandAborted(frozenset(step.failure for step in self.steps if step.failure))
+
+
+def is_postcondition_abort(error: BaseException) -> bool:
+    """Whether ``error`` is the server's rollback for a failed ``compose()`` postcondition."""
+    return type(error).__name__ == "ResponseError" and POSTCONDITION_ABORT_TEXT in str(error)

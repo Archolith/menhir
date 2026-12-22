@@ -18,7 +18,12 @@ See ``docs/research/retrieval/retrieval-tuning-stack.md`` (hybrid alpha) and
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from enum import Enum
+
+
+class KeywordOnlyEntityHits(list[tuple[str, str, float]]):
+    """Legacy search rows tagged internally when only the lexical lane was available."""
 
 
 class CandidateSource(str, Enum):
@@ -217,11 +222,13 @@ class RetrievalTuningConfig:
     # overlap generation + meet-point convergence) over the candidate pool and attach the
     # outcome to the trace. Default OFF (it adds one bulk graph query per traced recall);
     # opt in to measure FACET's contribution on the live graph before wiring it active.
+    # Experimental per-request tuning (Recall Lab), not a deployed recall setting.
     enable_facet_shadow: bool = False
     # Experimental active FACET lane: derive facet-overlap/convergence order over
     # the retrieved pool and fuse that rank with the existing candidate order.
-    # Unlike enable_facet_shadow, this changes similarity, admission provenance,
-    # and final ranking. Default OFF preserves production behavior.
+    # Unlike enable_facet_shadow, this can change similarity and final ranking.
+    # FACET contributes provenance but does not replace the admission source.
+    # Default OFF preserves production behavior.
     enable_facet_candidates: bool = False
     facet_weight: float = 0.5
     # --- Frontier portions (active; each OFF == plain ScoringService order) ---
@@ -285,7 +292,7 @@ class RetrievalTuningConfig:
     # Presentation only, like the render flag.
     enable_anchored_time_expiry: bool = True
     # One observation per identical stated text in the observation lane (MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED).
-    enable_observation_dedup: bool = False
+    enable_observation_dedup: bool = True
 
     @property
     def oracle_role_weights(self) -> dict[str, float]:
@@ -303,10 +310,13 @@ class RetrievalTuningConfig:
                 'scalar_observation_recall must be "all", "gated" or "off", '
                 f"got {self.scalar_observation_recall!r}"
             )
-        if self.facet_weight < 0.0:
+        if not isfinite(self.facet_weight) or self.facet_weight < 0.0:
             raise ValueError(
-                f"facet_weight must be >= 0.0, got {self.facet_weight!r}"
+                f"facet_weight must be finite and >= 0.0, got {self.facet_weight!r}"
             )
+        # Match Recall Lab's bounded residual input (also rejects NaN and infinities).
+        if not 0.0 <= self.oracle_rank_weight <= 2.0:
+            raise ValueError(f"oracle_rank_weight must be in [0.0, 2.0], got {self.oracle_rank_weight!r}")
         if self.ranking_strategy not in RANKING_STRATEGIES:
             raise ValueError(
                 f"ranking_strategy must be one of {RANKING_STRATEGIES}, got {self.ranking_strategy!r}"

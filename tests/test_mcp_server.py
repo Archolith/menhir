@@ -944,6 +944,28 @@ def test_recall_context_default_recent_limit_returns_five_rows(stubbed_mcp_state
     assert len(payload["recent"]) == 5
 
 
+@pytest.mark.parametrize("limit", [0, -1, 51])
+def test_read_flagged_rejects_invalid_limits_before_fetch(stubbed_mcp_state, monkeypatch, limit):
+    _, adapter, _ = stubbed_mcp_state
+
+    def unexpected_fetch(**kwargs):
+        pytest.fail("pin lookup ran for invalid limit")
+
+    monkeypatch.setattr(adapter, "fetch_flagged_memories", unexpected_fetch)
+    result = asyncio.run(read_flagged_memories(limit=limit))
+    error = error_of(result, code="invalid_argument")
+    assert "1 to 50" in error["message"]
+
+
+def test_bootstrap_tools_map_invalid_workspace_to_an_argument_error(stubbed_mcp_state):
+    workspace = "team" + chr(7) + "tools"
+    flagged = asyncio.run(read_flagged_memories(workspace=workspace))
+    context = asyncio.run(recall_context_memories(workspace=workspace))
+    for result in (flagged, context):
+        error = error_of(result, code="invalid_argument")
+        assert "workspace key" in error["message"]
+
+
 def test_read_flagged_reports_omissions_and_keeps_pin_text(stubbed_mcp_state, monkeypatch):
     _, adapter, _ = stubbed_mcp_state
     rule = ("Apply this project rule first.\n" + "x" * 400)[:400]

@@ -324,6 +324,7 @@ async def stamp_and_finalize(
         )
         # Part 1: namespace-scoped correlation search (deterministic veto gate)
         namespace = claimed_namespace(ctx)
+        stored_write_scope = ctx.claimed.get("namespace")
         for node in extracted_nodes:
             # Part 5: kill the episode-body fallback — skip correlation for unnamed nodes
             node_name = str(getattr(node, "name", "") or "").strip()
@@ -335,6 +336,7 @@ async def stamp_and_finalize(
             try:
                 corr_result = await correlation_service.check_correlation(
                     node.uuid, node_query, namespace=namespace,
+                    write_namespace=stored_write_scope if isinstance(stored_write_scope, str) else None,
                 )
             except FenceLost:
                 raise

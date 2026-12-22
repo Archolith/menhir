@@ -5,6 +5,8 @@ Part of menhir.api.routes; handlers register on the shared router at import.
 
 from __future__ import annotations
 
+from menhir.domain.temporal import InvalidTemporalCutoff
+
 from fastapi import HTTPException, Query, Request
 from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.domain.recall import InvalidQueryPresetError
@@ -13,6 +15,14 @@ from .routes_support import (
     BootstrapContextRequest, ContextRequest, ContextResponse, _get_backend, _resolve_namespace,
 )
 from menhir.api.routes_core import router
+
+
+def _bootstrap_selection_key(workspace: str | None) -> str:
+    try:
+        return bootstrap_selection(workspace)[0]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @router.get("/bootstrap/flagged")
 async def bootstrap_flagged(
@@ -30,9 +40,9 @@ async def bootstrap_flagged(
     )
     from menhir.mcp.lifecycle import _remember_flagged_bootstrap_read
 
+    selection_key = _bootstrap_selection_key(workspace)
     backend = _get_backend(request)
     normalized_reader = _normalize_reader_id(reader_id)
-    selection_key, _allowed = bootstrap_selection(workspace)
     # Resolved server-side, like every other REST read of memory content. This route took no
     # namespace at all, so a pinned client's bootstrap pins were drawn from every silo --
     # and `workspace` is not a substitute: it selects a bootstrap SCOPE, not a tenant.
@@ -84,32 +94,22 @@ async def bootstrap_context(
     from menhir.mcp.lifecycle import _has_recent_flagged_bootstrap_read
     from types import SimpleNamespace
 
+    selection_key = _bootstrap_selection_key(body.workspace)
+    # Pin and header are the selectors both bootstrap routes share. A POST body
+    # may confirm that scope, but cannot use a receipt obtained for another one.
+    resolved_namespace = _resolve_namespace(request, None)
+    if body.namespace and _resolve_namespace(request, body.namespace) != resolved_namespace:
+        raise HTTPException(
+            status_code=409,
+            detail="bootstrap scope must match; use the same X-Menhir-Namespace header for both calls",
+        )
     backend = _get_backend(request)
     normalized_reader = _normalize_reader_id(body.reader_id)
-    # Resolved, not read raw off the body: this route reads memory content and must honour the
-    # server-side namespace pin like every other REST read. It previously used body.namespace
-    # directly and so was exempt from it.
-    resolved_namespace = _resolve_namespace(request, body.namespace)
-    # CF-238. Two different tenants are in play here and conflating them is the defect.
-    #
-    # `resolved_namespace` above scopes the CONTENT this route reads, and honours `body.namespace`.
-    # The RECEIPT's tenant is a different thing: it must be whatever `/bootstrap/flagged` used, and
-    # that route takes no namespace argument at all -- it resolves server-side from the pin or the
-    # header only. Passing `body.namespace` in here made the check side ask about a tenant the
-    # record side could never have written.
-    #
-    # This route also used to fold the namespace into the workspace
-    # (`body.workspace or resolved_namespace`) and compute the version with NO namespace, while the
-    # record side keyed on the raw workspace and versioned WITH the namespace -- so both halves of
-    # the comparison diverged and a pinned client that omitted `workspace` could never clear the
-    # gate. Both halves are now derived exactly as the record side derives them.
-    resolved_receipt_namespace = _resolve_namespace(request, None)
-    selection_key, _allowed = bootstrap_selection(body.workspace)
     version = await backend.fetch_flagged_memory_bootstrap_version(
-        workspace=body.workspace, namespace=resolved_receipt_namespace
+        workspace=body.workspace, namespace=resolved_namespace
     )
     if not _has_recent_flagged_bootstrap_read(
-        normalized_reader, version, workspace=body.workspace, namespace=resolved_receipt_namespace
+        normalized_reader, version, workspace=body.workspace, namespace=resolved_namespace
     ):
         raise HTTPException(
             status_code=409,
@@ -162,13 +162,15 @@ async def context(request: Request, body: ContextRequest) -> ContextResponse:
             namespace=_resolve_namespace(request, body.namespace),
             **context_kwargs,
         )
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ContextResponse(
         query=str(result.get("query") or body.query),
         context=str(result.get("context") or ""),
         token_estimate=int(result.get("token_estimate") or 0),
+        estimation_mode=result.get("estimation_mode"),
         memory_count=int(result.get("memory_count") or 0),
+        memory_ids=[str(u) for u in (result.get("memory_ids") or [])],
         truncated=bool(result.get("truncated")),
         preset=str(result.get("preset") or body.preset),
     )

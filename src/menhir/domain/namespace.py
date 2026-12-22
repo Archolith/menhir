@@ -26,8 +26,12 @@ Mapping rules (see Phase 0 evidence in
 from __future__ import annotations
 
 import re
-from enum import StrEnum
-from typing import Any
+from collections.abc import Mapping
+from enum import Enum, StrEnum
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.cypher_dialect import CypherDialect
 
 # Graphiti's default Neo4j group partition (see graphiti_core.helpers.get_default_group_id).
 _GRAPHITI_DEFAULT_GROUP_ID = ""
@@ -39,6 +43,9 @@ DEFAULT_NAMESPACE = "default"
 #: ($namespace, $ns, $namespaces, $group_id, $group_ids, $ns_stamped, $namespace_norm); a builder
 #: that let callers choose would have made it eight.
 _TENANT_PARAM = "tenant_namespaces"
+
+#: Internal ownership evidence on a processing-status snapshot, not a public status field.
+EPISODE_RECALL_NAMESPACE_FIELD = "_episode_recall_namespace"
 
 # Mirrors graphiti_core.helpers.validate_group_id's character rule exactly. A namespace
 # that fails this becomes an invalid group_id and graphiti rejects it -- but only deep in
@@ -74,29 +81,155 @@ def normalize_namespace(value: Any) -> str:
     return text or DEFAULT_NAMESPACE
 
 
+def optional_recall_namespace(value: object) -> str | None:
+    """Decode explicit default aliases for internal reads, without changing omission policy.
+
+    Keep named inputs exact: this is not endpoint validation and must not turn a padded
+    named input into a different partition. A malformed query is never treated as global.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError("namespace must be a string or None")
+    logical = normalize_namespace(value)
+    return DEFAULT_NAMESPACE if logical == DEFAULT_NAMESPACE else value
+
+
+def timeline_cursor_scope_key(namespace: str | None) -> str:
+    """Preserve existing timeline cursor bytes independently of graph read membership.
+
+    The global marker and the historical empty key already ship in cursors. Keep
+    them distinct without tying either to a temporarily widened alias list.
+    """
+    logical = optional_recall_namespace(namespace)
+    if logical is None:
+        return "*"
+    if logical == DEFAULT_NAMESPACE:
+        return _GRAPHITI_DEFAULT_GROUP_ID
+    return logical
+
+
+def effective_memory_namespace(namespace: object, group_id: object = None) -> str | None:
+    """Decode a hydrated row's explicit stamp, else its legacy partition.
+
+    A malformed stamp is unknown, not permission to fall back to another field.
+    Do not infer ownership from absent or padded stored values: intake aliases are not
+    evidence of which silo a persisted row belongs to.
+    """
+    value = group_id if namespace is None else namespace
+    if not isinstance(value, str) or value != value.strip():
+        return None
+    return normalize_namespace(value)
+
+
+def effective_memory_namespace_cypher(variable: str) -> str:
+    """Project memory ownership without the legacy double-NULL default-membership fallback."""
+    if not variable or not variable.isidentifier():
+        raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
+    return f"coalesce({variable}.namespace, {variable}.group_id)"
+
+
+def memory_scope_projection_cypher(variable: str) -> str:
+    """Internal read projection of the two independent stored ownership fields."""
+    # Validate the generated identifier with the same rule as the membership fragment.
+    effective_memory_namespace_cypher(variable)
+    return f"{variable}.namespace AS namespace_stamp, {variable}.group_id AS namespace_group_id"
+
+
+def projected_memory_scope(row: Mapping[str, object]) -> str | None:
+    """Decode the verified ownership of an internal projection; None never guesses a silo."""
+    return effective_memory_namespace(row.get("namespace_stamp"), row.get("namespace_group_id"))
+
+
+def legacy_scalar_read_scope(namespace: str | None) -> str:
+    """Preserve the scalar lane's current single-spelling selection and View-key preference.
+
+    In particular, an omitted scope still reads the default silo (#1183). Do not reuse
+    the general recall alias filter here until existing scalar View identities are reconciled.
+    """
+    return DEFAULT_NAMESPACE if namespace is None else namespace
+
+
+def recall_group_ids(namespace: str | None) -> list[str] | None:
+    """Graphiti retrieval only: look in both default partitions during the read transition."""
+    return namespace_spellings(optional_recall_namespace(namespace))
+
+
 def namespace_spellings(namespace: str | None) -> list[str] | None:
     """Every persisted spelling of *namespace*, for matching a raw node property.
 
-    OWNER RULING 2026-08-21: ``''`` and ``'default'`` are **the same legacy/default silo**, and
-    ``'default'`` is the canonical value going forward -- an explicit value is far less ambiguous
-    than an empty string.
+    The December 15 storage plan targets an explicitly stored empty string, without
+    changing the logical name. Until writer cutover, legacy data reconciliation and read
+    narrowing are complete, both stored spellings represent the same default silo.
 
-    ``namespace_to_group_ids`` already encodes that rule for graphiti's ``group_id``. This is the
-    same rule for nodes matched on their own ``namespace`` property, which is not the same field:
-    ``:TurnEvidence`` carries ``namespace`` and **no** ``group_id`` at all, so a group_id predicate
-    silently matches nothing there. Two fields, one rule, declared once.
+    ``:TurnEvidence`` has only a namespace property. Graphiti nodes also have group_id;
+    this scoped membership filter is distinct from their single-group write binding.
 
-    ``None`` -> ``None`` (no filter), matching the sibling helpers.
-
-    Both spellings are accepted on READ until the persisted values are migrated to the canonical
-    one; a read that accepted only ``'default'`` would go blind to every existing row the moment
-    the ruling was adopted.
+    ``None`` means no filter, matching the sibling helpers.
     """
     if namespace is None:
         return None
     if namespace in (DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID):
         return [DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID]
     return [namespace]
+
+
+class TurnEvidenceKeyFormat(Enum):
+    """A historical key-format cohort established by the caller, not inferred here."""
+
+    PRE_NAMESPACE_SCOPING = "pre-namespace-scoping"
+    NAMESPACE_SCOPED = "namespace-scoped"
+
+
+class TurnEvidenceSeedUnavailable(Enum):
+    """Why no historical namespace seed candidates can be provided."""
+
+    UNVERIFIED = "unverified"
+    UNSUPPORTED = "unsupported"
+
+
+# Frozen seed strings for the scoped identity format, not live scope/stamp bindings.
+_TURN_EVIDENCE_DEFAULT_SEEDS = frozenset(("", "default"))
+
+
+def turn_evidence_historical_namespace_seeds(
+    *,
+    key_format: TurnEvidenceKeyFormat | None,
+    verified_logical_namespace: str | None,
+    repository_namespace: str | None,
+    repository_namespace_verified: bool,
+) -> frozenset[str] | TurnEvidenceSeedUnavailable:
+    """Return unordered namespace seed candidates for the scoped TurnEvidence format.
+
+    The caller supplies trusted evidence of the format, concrete logical silo
+    and original repository argument. A verified null argument means an omitted
+    or explicitly null namespace; an unverified argument is never an omission.
+    A null logical silo provides no concrete scope. This slice only accepts
+    plain strings for exact ordinary named silos and the documented default
+    seeds; it does not coerce values or call comparison methods on text wrappers.
+    No candidate identifies a row, implies a lookup order or sets a write seed.
+    """
+    if (
+        key_format is None or verified_logical_namespace is None
+        or repository_namespace_verified is not True
+    ):
+        return TurnEvidenceSeedUnavailable.UNVERIFIED
+    if (
+        key_format is not TurnEvidenceKeyFormat.NAMESPACE_SCOPED
+        or type(verified_logical_namespace) is not str
+    ):
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if repository_namespace is not None and type(repository_namespace) is not str:
+        return TurnEvidenceSeedUnavailable.UNSUPPORTED
+    if verified_logical_namespace == DEFAULT_NAMESPACE:
+        if repository_namespace is None or repository_namespace in _TURN_EVIDENCE_DEFAULT_SEEDS:
+            return _TURN_EVIDENCE_DEFAULT_SEEDS
+    elif (
+        repository_namespace == verified_logical_namespace
+        and _GROUP_ID_SAFE_PATTERN.fullmatch(verified_logical_namespace)
+    ):
+        return frozenset((verified_logical_namespace,))
+    return TurnEvidenceSeedUnavailable.UNSUPPORTED
 
 
 #: Watermark key for :TurnEvidence stored with no namespace (pre-#170 writes). Contains NUL, so
@@ -141,6 +274,30 @@ def tenant_scope_params(namespace: str | None) -> dict[str, list[str] | None]:
     opt-in isolation contract at the top of this module.
     """
     return {_TENANT_PARAM: namespace_spellings(namespace)}
+
+
+def graphiti_search_scope_params(group_ids: list[str] | None) -> dict[str, list[str] | None]:
+    """Bind logical membership for a returned Graphiti candidate, not its discovery group.
+
+    Keep None, the explicit empty allowlist, and a default group distinct. This does
+    not modify the actual Graphiti discovery filter or any writer/lock mapping.
+    """
+    if group_ids is None:
+        return {_TENANT_PARAM: None}
+    return {
+        _TENANT_PARAM: list(dict.fromkeys(
+            alias for group in group_ids for alias in (namespace_spellings(group) or ())
+        )),
+    }
+
+
+def verified_memory_scope_cypher(variable: str = "n") -> str:
+    """Explicit scopes need a known stamp or legacy group, not the NULL default fallback."""
+    scope = tenant_scope_cypher(variable)
+    return (
+        f"({scope} AND (${_TENANT_PARAM} IS NULL OR "
+        f"{variable}.namespace IS NOT NULL OR {variable}.group_id IS NOT NULL))"
+    )
 
 
 def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY) -> str:
@@ -197,6 +354,36 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
         attribute = "group_id" if scheme is TenancyScheme.GRAPHITI_GROUP else "namespace"
         silo = f"{variable}.{attribute}"
     return f"(${_TENANT_PARAM} IS NULL OR {silo} IN ${_TENANT_PARAM})"
+
+
+def same_memory_scope_params() -> dict[str, list[str] | None]:
+    """The known default spellings independently of caller scope (including global)."""
+    return {"default_silo_spellings": namespace_spellings(DEFAULT_NAMESPACE)}
+
+
+def same_memory_scope_cypher(
+    left: str, right: str, *, dialect: CypherDialect, right_scheme: TenancyScheme = TenancyScheme.MEMORY
+) -> str:
+    """Compare positively identified silo owners on a persisted read join.
+
+    Named owners compare exactly. Only the two recognized physical aliases may
+    differ. Never infer ownership for missing, padded, or non-string fields.
+    TurnEvidence callers must select NAMESPACE_PROPERTY (no fallback).
+    """
+    lhs = effective_memory_namespace_cypher(left)
+    rhs = effective_memory_namespace_cypher(right)
+    if right_scheme is TenancyScheme.NAMESPACE_PROPERTY:
+        rhs = f"{right}.namespace"
+    elif right_scheme is not TenancyScheme.MEMORY:
+        raise ValueError("same-memory scope requires memory or namespace-only ownership")
+    # Guard the argument itself: Falkor may evaluate expressions in unchosen CASE branches.
+    lhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(lhs)} THEN {lhs} ELSE NULL END)"
+    rhs_checked = f"trim(CASE WHEN {dialect.is_string_not_null(rhs)} THEN {rhs} ELSE NULL END)"
+    return (
+        f"({lhs} = {lhs_checked} AND {rhs} = {rhs_checked} AND "
+        f"({lhs} = {rhs} OR "
+        f"({lhs} IN $default_silo_spellings AND {rhs} IN $default_silo_spellings)))"
+    )
 
 
 def silo_key_cypher(variable: str = "n") -> str:
@@ -257,6 +444,34 @@ def namespace_to_group_ids(namespace: str | None) -> list[str] | None:
     if namespace == DEFAULT_NAMESPACE:
         return [_GRAPHITI_DEFAULT_GROUP_ID]
     return [namespace]
+
+
+def edge_create_scope_params(namespace: str | None) -> dict[str, str | list[str]]:
+    """Bind an explicitly supplied, valid write scope; missing is never the default."""
+    if namespace is None or not isinstance(namespace, str) or namespace_group_id_error(namespace):
+        return {"edge_write_namespace": "", "edge_write_namespaces": []}
+    return {
+        "edge_write_namespace": stamped_namespace(namespace),
+        "edge_write_namespaces": namespace_spellings(namespace) or [],
+    }
+
+
+def edge_create_namespace_cypher(*participants: str) -> str:
+    """Stamp a new edge only when every participant agrees with the explicit operation scope.
+
+    A missing stamp can be backed by a stored group, not by a double-NULL default.
+    When both fields exist, both must be in scope to rule out conflicting ownership.
+    This expression belongs on CREATE, never on a retry/upsert over a pre-existing edge.
+    """
+    if not participants or any(not v.isidentifier() for v in participants):
+        raise ValueError("edge scope requires one or more Cypher variable names")
+    check = " AND ".join(
+        f"({v}.namespace IS NOT NULL OR {v}.group_id IS NOT NULL) "
+        f"AND ({v}.namespace IS NULL OR {v}.namespace IN $edge_write_namespaces) "
+        f"AND ({v}.group_id IS NULL OR {v}.group_id IN $edge_write_namespaces)"
+        for v in participants
+    )
+    return f"CASE WHEN {check} THEN $edge_write_namespace ELSE null END"
 
 
 def namespace_group_id_error(namespace: str | None) -> str | None:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.config.graph_backend_config import (
     VALID_GRAPH_BACKENDS as VALID_GRAPH_BACKENDS,
+    resolve_default_falkor_db_path,
     resolve_effective_backend,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
@@ -173,7 +174,7 @@ class GraphBackend(ABC):
     def erasure_fence(self) -> ErasureFenceRepository:
         raise GraphOperationNotImplemented(self.name, "erasure_fence")
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         raise GraphOperationNotImplemented(self.name, "facet_graph_reader")
 
     def suppressible_provenance(
@@ -354,6 +355,20 @@ class GraphBackend(ABC):
     ) -> int:
         raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
 
+    def mark_structure_files_dirty_detail(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[int, str | None]:
+        matched = self.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return matched, (project if matched > 0 else None)
+
     def mark_structure_files_dirty_unknown_project(
         self,
         paths: list[str],
@@ -366,6 +381,20 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(
             self.name, "structural.mark_structure_files_dirty_unknown_project"
         )
+
+    def mark_structure_files_dirty_unknown_project_detail(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int, str | None]:
+        known, matched = self.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return known, matched, None
 
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None
@@ -500,7 +529,9 @@ class GraphBackend(ABC):
         """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
         raise GraphOperationNotImplemented(self.name, "fetch_assertion_candidate_metadata")
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         raise GraphOperationNotImplemented(self.name, "fetch_candidate_provenance")
 
@@ -692,7 +723,9 @@ class GraphBackend(ABC):
         """Names of structure projects whose identity is bound to a remote host (any state)."""
         raise GraphOperationNotImplemented(self.name, "remote_structure_project_names")
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")
 
     def nominate_retire_candidates(
@@ -745,11 +778,7 @@ def resolve_falkor_db_path(settings: object) -> Path:
             )
         path = candidate.resolve()
     else:
-        # Same state-dir precedence as setup and every other runtime state file (#1203):
-        # MENHIR_STATE_DIR, then legacy WORKSPACE_ROOT/.agent, then ~/.menhir.
-        from menhir.infrastructure.paths import state_dir
-
-        path = (state_dir() / "menhir.rdb").resolve()
+        path = resolve_default_falkor_db_path()
     if path.exists() and path.is_dir():
         raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
     return path

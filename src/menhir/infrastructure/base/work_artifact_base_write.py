@@ -13,7 +13,7 @@ from datetime import (
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.namespace import normalize_namespace
+from menhir.domain.namespace import normalize_namespace, stamped_namespace
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import parse_code_ref
 from menhir.infrastructure.paths import default_workspace_marker
@@ -99,7 +99,7 @@ class WriteMixin(ABC):
                 "status": resolved_status,
                 "status_raw": status_raw,
                 "status_unresolved_reason": status_unresolved_reason,
-                "namespace": safe_namespace,
+                "namespace": stamped_namespace(safe_namespace),
                 "now": now,
                 "schema_version": ARTIFACT_SCHEMA_VERSION,
             },

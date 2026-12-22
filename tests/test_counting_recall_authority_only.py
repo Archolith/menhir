@@ -302,17 +302,18 @@ async def test_stated_view_output_identical_with_flags_on(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("wording", [False, True])
 async def test_wording_counted_founded_is_advisory_lower_bound_and_not_authority(
-    stub_graphiti_client, stub_memory_graph_adapter,
+    stub_graphiti_client, stub_memory_graph_adapter, wording,
 ):
     # Fails if a founded counted View still leads, loses its foundation flag, or lacks lower_bound.
     client, adapter = stub_graphiti_client, stub_memory_graph_adapter
     adapter.scalar_view_has_user_foundation = lambda **kw: True
     res = await _run(client, adapter, [_postcard_observation_hit()[0]],
                      state_view=_state_view("counted"), counting_enabled=True,
-                     counting_recall_authority_only=False, counting_wording_enabled=True)
+                     counting_recall_authority_only=False, counting_wording_enabled=wording)
     verdict = _verdict_for(res, "sv-1")
-    assert verdict.status == "advisory" and verdict.lower_bound is True
+    assert verdict.status == "advisory" and verdict.lower_bound is wording
     assert verdict.has_foundation is True
     ranked = next(r for r in res.results if r.uuid == "sv-1")
     assert ranked.is_scalar_authority is False

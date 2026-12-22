@@ -6,7 +6,7 @@ Part of menhir.api.routes_support; re-exported by that facade.
 from __future__ import annotations
 
 from typing import Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 from menhir.domain.recall import (
     MAX_EXPLICIT_RECALL_RESULTS, VerifierEvidence, normalize_source_memory_sources,
 )
@@ -64,6 +64,7 @@ class RecallTemporalFact(BaseModel):
 
 
 class RecallMemory(BaseModel):
+    warden_label: str | None = None  # includes future for explicit future cutoffs
     verifier_evidence: list[VerifierEvidence] = Field(default_factory=list)
     needs_review: bool = False
     review_reason: str | None = None
@@ -130,7 +131,7 @@ class ScalarAuthorityVerdictResponse(BaseModel):
     view_uuid: str | None = None
     has_foundation: bool
     contributors: list[ScalarAuthorityContributorResponse] = Field(default_factory=list)
-    contributors_total: int = 0
+    contributors_total: int | None = 0
     contributors_truncated: bool = False
     next_offset: int | None = None
     basis: str | None = None
@@ -139,6 +140,14 @@ class ScalarAuthorityVerdictResponse(BaseModel):
     count_actions: str | None = None
     count_items: str | None = None
     newer_approximate: list[NewerApproximateValueResponse] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_unavailable_total(self, serialize: SerializerFunctionWrapHandler):
+        """Keep the explicit unavailable signal on the otherwise exclude-none REST response."""
+        data = serialize(self)
+        if self.contributors_total is None:
+            data["contributors_total"] = None
+        return data
 
 
 class SourceMemoryResponse(BaseModel):

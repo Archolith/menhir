@@ -71,6 +71,15 @@ Use `--repo PATH` to select a source checkout explicitly. A plain wheel install 
 `MENHIR_STATE_DIR` (default `~/.menhir`) for generated configuration and bundled Neo4j compose.
 Git hooks and repository-managed producer scripts require a checkout.
 
+For FalkorDBLite, use an absolute state directory or workspace root. If you previously
+used a relative directory, set `MENHIR_FALKOR_PATH` to the absolute path of your
+existing `menhir.rdb` before starting. Check the path with `menhir up --check`.
+Menhir does not move the database. Shell values, including empty values, mask the
+corresponding entries in the selected dotenv file. Unset empty `MENHIR_GRAPH_BACKEND`
+and `MENHIR_FALKOR_PATH` variables before Falkor setup. A shell-only database path
+applies to that process. To save it for future sessions, pass the same path with
+`--falkor-path`. Otherwise setup keeps an existing file setting or writes the default.
+
 ### Optional FalkorDBLite extra and third-party licenses
 
 `archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
@@ -112,8 +121,8 @@ set values; the evidence-anchor example is a code-corpus choice, not its code de
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,
 `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` and `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`
-(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane, and the
-warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
+(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane. Disabling scalar state also hides any existing scalar
+history Views in recall; you can still disable history independently. The warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
 known limitations below.
 The event-history lane was archived (2026-10-28) and its variables are retired.
 The scalar-view echo drop, diversity gate, fact relevance, fusion admission policy and verb facets settings were removed (2026-10-28) and their variables are retired. Disabling a feature stops its gated paths and leaves persisted data in
@@ -216,7 +225,10 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment (the shell, `ENV_FILE`, or the Menhir checkout's `.env`).
+the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
+unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
+after expanding `~`. Use the same absolute path for the server and hooks.
 
 ### Evidence and file-event producers
 

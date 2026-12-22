@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -82,6 +84,40 @@ def test_falkor_erasure_and_publish_fence_offline_dispatch(tmp_path, monkeypatch
             source_uuids=["q-1"],
             work=lambda _tx: pytest.fail("vetoed copy must not execute work"),
         )
+
+
+def test_falkor_orphan_sweep_holds_quarantined_needs_review_op(tmp_path, monkeypatch, caplog):
+    """#893: a NEEDS_REVIEW journal row keeps its FalkorDB fence hold and warns once."""
+    repo = FalkorLiteRepository(tmp_path / "orphan.rdb")
+    queries: list[str] = []
+
+    def fake_execute(query, params=None, **kwargs):
+        queries.append(query)
+        if "RETURN DISTINCT op" in query:
+            return [{"op": "op-quarantined"}]
+        return []
+
+    monkeypatch.setattr(repo, "execute", fake_execute)
+    journal = SimpleNamespace(
+        get=lambda _op_id: {"op_id": "op-quarantined", "state": "NEEDS_REVIEW"}
+    )
+    release = Mock(return_value=["tenant-a"])
+    monkeypatch.setattr(ef, "release_memory", release)
+
+    with caplog.at_level(logging.WARNING):
+        released = ef.release_orphaned_erasing_ops(repo, journal, absent_grace_s=0)
+
+    assert released == []
+    release.assert_not_called()
+    assert any("RETURN DISTINCT op" in q for q in queries)
+    warnings = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "op-quarantined" in r.getMessage()
+    ]
+    assert len(warnings) == 1, warnings
+    assert "NEEDS_REVIEW" in warnings[0]
+    assert "menhir saga complete-erasure" in warnings[0]
 
 
 def test_falkor_evidence_lifecycle_schema_ready_checks_all_four_constraints(tmp_path, monkeypatch):
@@ -216,8 +252,9 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
                 lambda _tx: pytest.fail("stale-epoch copy must be vetoed"),
             )
 
-        # 3. Mid-publish exception triggers unlinked-twin cleanup while preserving shared Entity
-        #    and scrubbing the unlinked twin from shared RELATES_TO.episodes.
+        # 3. A publish that raises before its command is sent writes nothing (#1483: the fenced
+        #    publish is one composed command). The shared edge keeps the twin uuid an older
+        #    version's partial publish left in it; the startup sweep is what cleans that up.
         repo.execute("CREATE (:Entity {uuid: 'shared-entity', name: 'Shared', group_id: 'tenant-a'})")
         repo.execute(
             """
@@ -253,7 +290,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
             {"cnt": 0}
         ]
         assert repo.execute("MATCH ()-[r:RELATES_TO {uuid: 'edge-shared'}]->() RETURN r.episodes AS eps") == [
-            {"eps": ["older-ep"]}
+            {"eps": ["older-ep", "twin-1"]}
         ]
         assert repo.execute("MATCH (e:Entity {uuid: 'shared-entity'}) RETURN count(e) AS cnt") == [
             {"cnt": 1}

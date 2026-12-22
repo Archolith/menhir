@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.recall import RECALL_HISTORY_EMPTY_NOTE
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.namespace_note import namespace_note
@@ -56,11 +57,17 @@ class RecallHistoryTool(BaseJsonTool):
         namespace scopes the operation, subject to the client's configured pin.
         limit defaults to 30 (max 50).
 
-        Read-only: no access updates. An empty result with a `note` means no embedded
-        memory matched, not that no relevant memory exists.
+        Read-only: no access updates. An empty result is not evidence that no
+        relevant memory exists; the note distinguishes no matches from unavailable search.
         """
         # #670: the server clamps to 1..50; say so instead of returning fewer than asked.
-        applied = max(1, min(int(limit), RECALL_HISTORY_MAX))
+        try:
+            if isinstance(limit, bool) or not isinstance(limit, (int, str)):
+                raise TypeError
+            requested = int(limit)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise McpToolRefusal("limit must be an integer", code="invalid_argument") from exc
+        applied = max(1, min(requested, RECALL_HISTORY_MAX))
         backend = self.get_backend()
         try:
             result = await backend.recall_history(
@@ -86,15 +93,19 @@ class RecallHistoryTool(BaseJsonTool):
                 for m in result.get("memories", []) or []
             ],
         }
-        if applied != limit:
+        if applied != requested:
             payload["limit_applied"] = applied
         if result.get("note"):
             payload["note"] = result.get("note")
-        if not payload["memories"]:
-            # #671: an empty result under a namespace that holds nothing is not "no history".
+        if not payload["memories"] and result.get("note") == RECALL_HISTORY_EMPTY_NOTE:
+            # #671: only diagnose a namespace miss after a search actually completed.
             ns_note = await namespace_note(backend, namespace)
             if ns_note:
                 payload["namespace_note"] = ns_note
         return self.render_recall_json(
-            payload, log_context={"namespace": namespace or None, "limit": applied}
+            payload, log_context={
+                "namespace": namespace or None,
+                "limit": applied,
+                "result_rows": result.get("memories") or [],
+            },
         )

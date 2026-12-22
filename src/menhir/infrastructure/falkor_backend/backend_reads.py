@@ -41,10 +41,10 @@ class BackendReadsMixin:
             self._store, expected_dim=expected_dim, dimension_rows=dimension_rows
         )
 
-    def facet_graph_reader(self) -> Any:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> Any:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        return Neo4jFacetGraphReader(self._store)
+        return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def query_symbols(self, project: str, path: str = "") -> dict[str, Any]:
         """Return symbols for a normalized file path, directory prefix (trailing /), or whole project."""

@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/services/perception.py",
+    "src/menhir/services/seam_types.py",
     "src/menhir/services/typed_scalar_perception.py",
     "src/menhir/services/typed_scalar_rules.py",
     "src/menhir/services/typed_scalar_service.py"
@@ -16,7 +17,6 @@
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/scalar_consolidation.py",
     "src/menhir/services/scheduler_tasks_consolidate.py",
-    "src/menhir/services/seam_types.py",
     "src/menhir/services/typed_scalar_persistence.py"
   ],
   "entry_points": [

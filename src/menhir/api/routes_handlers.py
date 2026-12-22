@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from menhir.domain.temporal import InvalidTemporalCutoff
+
 import asyncio
 import inspect
 import logging
@@ -438,7 +440,7 @@ async def backend_invoke_impl(
     call_kwargs = _pin_backend_invoke_namespace(operation, method, dict(body or {}), logger)
     try:
         result = await method(**call_kwargs)
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except StructureNameConflict as exc:
         # A rename of an indexed checkout is a refusal, not a crash (it is a RuntimeError, so

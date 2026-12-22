@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "id": "S2.1.7",
+  "title": "Scalar extraction research (unwired)",
+  "responsibility": "Offline research protocols that reuse the typed-scalar raw-row contract, validation and grounding: the research adapter feeds a candidate through parse_scalar_row and the structural composer, the clause isolator and isolated adapter add a bounded normalized surface view, and the dependency bridge/rules revalidate untrusted parser evidence against the original source before composing. The proposer/reviewer experiment is the asymmetric claim-card protocol whose commit rule requires every reviewer to return SUPPORTED with its own grounded reading. UNWIRED: no production caller exists; repo grep for these module names under src/menhir returns only the unit's own files, and the only references outside the unit are scripts, reports and tests.",
+  "parent": "S2.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/scalar_dependency_evidence.py",
+    "src/menhir/domain/scalar_dependency_evidence_hashing.py",
+    "src/menhir/domain/scalar_dependency_evidence_limits.py",
+    "src/menhir/domain/scalar_dependency_evidence_receipt.py",
+    "src/menhir/domain/scalar_dependency_evidence_spans.py",
+    "src/menhir/domain/scalar_dependency_evidence_validation.py",
+    "src/menhir/services/research_scalar_adapter.py",
+    "src/menhir/services/research_scalar_clause_isolator.py",
+    "src/menhir/services/research_scalar_dependency_bridge.py",
+    "src/menhir/services/research_scalar_dependency_rules.py",
+    "src/menhir/services/research_scalar_isolated_adapter.py",
+    "src/menhir/services/research_scalar_isolated_adapter_cues.py",
+    "src/menhir/services/typed_scalar_proposer_reviewer.py"
+  ],
+  "watches": [
+    "src/menhir/domain/assertion_operations.py",
+    "src/menhir/domain/scalar_identity.py",
+    "src/menhir/domain/typed_assertion.py",
+    "src/menhir/services/compositional_scalar_identity.py",
+    "src/menhir/services/seam_types.py",
+    "src/menhir/services/structural_scalar_composer.py",
+    "src/menhir/services/typed_scalar_perception.py",
+    "src/menhir/services/typed_scalar_rules.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/scalar_dependency_evidence.py#ScalarDependencyEvidence",
+    "src/menhir/services/research_scalar_adapter.py#adapt_research_candidate",
+    "src/menhir/services/research_scalar_clause_isolator.py#isolate_research_scalar_clause",
+    "src/menhir/services/research_scalar_dependency_bridge.py#validate_source_bound_dependency_evidence",
+    "src/menhir/services/typed_scalar_proposer_reviewer.py#propose_claim_cards"
+  ],
+  "tests": [
+    "tests/services/test_cf77_seam_types_single_source.py",
+    "tests/test_experiment_capture_contract.py",
+    "tests/test_research_scalar_adapter.py",
+    "tests/test_research_scalar_clause_isolator.py",
+    "tests/test_research_scalar_dependency_bridge.py",
+    "tests/test_research_scalar_dependency_rules.py",
+    "tests/test_research_scalar_isolated_adapter.py",
+    "tests/test_scalar_dependency_evidence.py",
+    "tests/test_typed_scalar_proposer_reviewer.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Untrusted parser evidence is revalidated against the source: the bridge rejects any evidence whose source_length or SHA-256 does not match the supplied source_text, whose parser_id/parser_version/model_hash/pipeline_hash differ from the expected values, whose candidate_hash differs, whose proposal source_key does not equal build_source_key(...), whose stated_span does not occur exactly once, case-insensitively, at (span_start, span_end), or whose clause span does not contain the proposal; each failure raises _Reject, which validate_source_bound_dependency_evidence turns into an abstained receipt naming the failing check. (src/menhir/services/research_scalar_dependency_bridge.py:189-275; src/menhir/services/research_scalar_dependency_bridge.py:278-319)"
+    },
+    {
+      "id": "I2",
+      "text": "Every source-bound span in the evidence envelope must hash to the exact source slice it claims: _require_span recomputes source_slice_sha256(source, span.start, span.end) and rejects with surface_hash_mismatch when it differs from span.surface_sha256, and the final check recomputes compute_evidence_hash(evidence) and rejects with evidence_hash_mismatch when evidence_sha256 disagrees. (src/menhir/services/research_scalar_dependency_bridge.py:145-153; src/menhir/services/research_scalar_dependency_bridge.py:273-275)"
+    },
+    {
+      "id": "I3",
+      "text": "The evidence envelope is fail-closed on structure: ScalarDependencyEvidence.__post_init__ rejects unsupported schema/evidence versions, non-SHA-256 hashes, empty or oversized token tuples, non-contiguous token indices, overlapping token spans, self-loop or out-of-range edges, a dependency graph with a cycle or other than exactly one root, cue/marker spans outside the clause span, and a supplied evidence_sha256 that does not equal compute_evidence_hash(self). (src/menhir/domain/scalar_dependency_evidence.py:78-234)"
+    },
+    {
+      "id": "I4",
+      "text": "Receipts are bounded and have no source-text field: ScalarDependencyEvidenceReceipt carries only version tokens, hashes, counts, offsets, length-bounded outcome/reason text and check names, and rejects counts above MAX_TOKENS/MAX_EDGES/MAX_MARKERS, non-hash digests, and check-name tuples longer than MAX_CHECK_NAMES; the bridge builds such a receipt even when the object under validation is malformed. (src/menhir/domain/scalar_dependency_evidence_receipt.py:48-73; src/menhir/services/research_scalar_dependency_bridge.py:82-142)"
+    },
+    {
+      "id": "I5",
+      "text": "The research adapter never trusts candidate-supplied provenance: claimed episode_uuid/span_start/span_end fields are validated for shape and then compared against the parser-derived proposal, and any mismatch (claimed_episode_uuid_mismatch, claimed_span_mismatch) or parse failure returns a rejected result with proposal=None and composition=None without calling the composer. When the candidate has no episode, a claimed episode_uuid selects it (claimed_episode_uuid_unknown if absent from the batch), so on that path only the span comparison constrains the claim. (src/menhir/services/research_scalar_adapter.py:163-189; src/menhir/services/research_scalar_adapter.py:221-265)"
+    },
+    {
+      "id": "I6",
+      "text": "The dependency rule abstains unless the bridge validated the evidence and a deliberately tiny source grammar holds: clause span equals the proposal span, subject is the literal 'I', unit and scope are empty, value_kind is count, there are no modifiers or markers, exactly one integer occurs in the clause, the target is a specific regular plural, and the dependency topology matches; any failure returns identity=None with an abstained receipt. (src/menhir/services/research_scalar_dependency_rules.py:191-311; src/menhir/services/research_scalar_dependency_rules.py:341-362)"
+    },
+    {
+      "id": "I7",
+      "text": "The proposer/reviewer experiment commits a card only when every reviewer it is given returned SUPPORTED with its own grounded reading that agrees with the proposer on the factual core; a missing reviewer, a conflicted reviewer (two differing readings), any non-SUPPORTED verdict, or a factual_core_disagreement sets committed=False and proposal=None, and UNLISTED_CLAIM rows never commit. Nothing rejects an empty reviews list: with no reviewers the per-reviewer loop never runs and the card commits. (src/menhir/services/typed_scalar_proposer_reviewer.py:265-329)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S2.1.6"
+  ],
+  "exclusions": []
+}

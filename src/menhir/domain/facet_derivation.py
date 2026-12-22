@@ -83,6 +83,7 @@ def derive_facets(
     belief_bucket: str | None = None,
     valid_time: str | None = None,
     learned_time: str | None = None,
+    use_text_valid_time: bool = True,
     source_id: str | None = None,
     anchored_files: Iterable[str] = (),
     anchored_symbols: Iterable[str] = (),
@@ -112,7 +113,7 @@ def derive_facets(
     # --- scope / provenance / time: metadata wins, text is a fallback ------------------
     facets.namespace, facets.project, facets.repo = namespace, project, repo
     facets.source_id, facets.learned_time = source_id, learned_time
-    iso = _ISO_RE.search(content)
+    iso = _ISO_RE.search(content) if use_text_valid_time and not valid_time else None
     facets.valid_time = valid_time or (iso.group(0) if iso else None)
     facets.belief_bucket = belief_bucket or _extract_bucket(lower)
 

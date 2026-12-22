@@ -6,6 +6,9 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 from typing import Any
+from menhir.config import MemorySettings
+from menhir.core.request_context import get_request_session
+from menhir.core.tenancy import pinned_namespace_for
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
 from .backend_shared import _to_jsonable
 
@@ -99,9 +102,14 @@ class RecallReadsMixin:
     ) -> dict[str, Any]:
         from dataclasses import asdict
 
-        result = await self.built.recall_service.recall_history(
-            query, namespace=namespace, limit=limit
-        )
+        # A verified in-process caller has the same read filter as REST/MCP.
+        # Only the pin overrides input; an unpinned None and explicit '' remain distinct.
+        session = get_request_session() or getattr(self, "caller_session", None)
+        client_name = getattr(session, "client_name", None)
+        if client_name:
+            settings = getattr(self.built, "settings", None) or MemorySettings.from_env()
+            namespace = pinned_namespace_for(client_name, settings) or namespace
+        result = await self.built.recall_service.recall_history(query, namespace=namespace, limit=limit)
         payload = _to_jsonable(asdict(result))
         if payload.get("note") is None:
             payload.pop("note", None)
@@ -201,8 +209,11 @@ class RecallReadsMixin:
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
         context_kwargs: dict[str, Any] = {}
+        if update_access is False:
+            context_kwargs["update_access"] = False
         if include_warden_status:
             context_kwargs["include_warden_status"] = True
         if exclude_todo_uuids:

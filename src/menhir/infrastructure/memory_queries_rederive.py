@@ -278,6 +278,9 @@ class DerivedRederiveMixin(MemoryQueryBase):
             "AND coalesce(toString(r['rederive_flagged_at']), '') = coalesce($flagged_at, '') "
             "AND coalesce(r.episodes, []) = $episodes"
         )
+        # Falkor's cosine search needs a native Vectorf32 property, not a list (#1466).
+        # Keep a missing embedding as null, so a failed rewrite clears the previous vector.
+        fact_embedding = "vecf32($embedding)" if dialect.native and embedding is not None else "$embedding"
         if item_kind == "fact" and reembed:
             if embedding is None:
                 return False
@@ -286,7 +289,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "WHERE rr.status = 'embed_pending' "
                 + edge_match
                 + " AND NOT coalesce(r['rederive_pending'], false) AND r.fact = $new_text "
-                f"SET r.fact_embedding = $embedding, rr.status = 'done', rr.finished_at = {clock} "
+                f"SET r.fact_embedding = {fact_embedding}, rr.status = 'done', rr.finished_at = {clock} "
                 "RETURN count(r) AS c"
             )
         elif item_kind == "fact" and delete:
@@ -302,7 +305,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
                 + edge_match
                 + f" AND {edge_guard} "
-                "SET r.fact = $new_text, r.fact_embedding = $embedding, "
+                f"SET r.fact = $new_text, r.fact_embedding = {fact_embedding}, "
                 + self._REDERIVE_CLEAR.format(v="r")
                 + ", rr.status = CASE WHEN $embedding_missing THEN 'embed_pending' ELSE 'done' END, "
                 f"rr.finished_at = CASE WHEN $embedding_missing THEN null ELSE {clock} END "

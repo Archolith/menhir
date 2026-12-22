@@ -7,14 +7,112 @@ composes this mixin; every method runs against the facade's ``self.db_path``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from menhir.infrastructure import operation_owner as oo
-from menhir.infrastructure.graph_operations_model import GraphOperationError
+
+from menhir.infrastructure.graph_operations_graph_step import (
+    InvalidGraphStepRecordError,
+    encode_graph_step_record,
+    merge_graph_step_record,
+    parse_bounds,
+    parse_graph_step_record,
+    validate_graph_step_reasons,
+)
+from menhir.infrastructure.graph_operations_model import (
+    GraphOperationError,
+    _participants_from_request_json,
+)
+from menhir.infrastructure.graph_operations_transitions import (
+    OPERATOR_TOKEN_PREFIX,
+    StaleTransitionError,
+    _require_token,
+)
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 
 class _GraphOperationsOwnershipMixin:
     """Ownership claims over PREPARED rows: renew, take over, attest death."""
+
+    def record_graph_step_finished(
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        graph_deleted: int,
+        bounds: Mapping[str, object],
+        incomplete_reasons: "list[str] | tuple[str, ...]" = (),
+        replace_invalid: bool = False,
+    ) -> bool:
+        """Durably record that this op's graph delete returned (PR #1591 review).
+
+        One ``BEGIN IMMEDIATE`` transaction, bound to the owner (compare-and-set): only a row still
+        PREPARED, still an ``EXPLICIT_ERASURE`` and still carrying the caller's ``owner_token`` is
+        written. A writer that lost its claim (the row was quarantined, committed or taken over)
+        must not stamp its observation onto whatever its new owner is doing, so a zero rowcount
+        raises :class:`StaleTransitionError` -- the same idiom every other owner-bound journal write
+        uses. A non-``EXPLICIT_ERASURE`` row changes nothing and returns False.
+
+        The record is merged into any existing one: the first ``finished_at`` is kept,
+        ``graph_deleted`` takes the max, and the reasons are unioned (sorted). ``bounds`` (the frozen
+        purge boundary captured at seal time) are FROZEN too: an existing record's valid bounds are
+        kept unchanged and never advanced. Reasons outside the closed set (``GRAPH_STEP_REASONS``),
+        or bounds that are not ``{"ids": {...}, "sealed_epoch": int}``, are rejected with
+        :class:`GraphOperationError` before any write, so the column can never hold free-form text
+        (invariant F). Raises :class:`GraphOperationError` when the op does not exist.
+
+        A damaged existing record is refused with :class:`InvalidGraphStepRecordError` and left as it
+        is, unless ``replace_invalid`` says an operator accepted repeating the graph step.
+        """
+        try:
+            reasons = validate_graph_step_reasons(incomplete_reasons)
+        except ValueError as exc:
+            raise GraphOperationError(str(exc)) from exc
+        if parse_bounds(bounds) is None:
+            raise GraphOperationError(f"invalid graph-step bounds {bounds!r}")
+        token = _require_token(owner_token, method="record_graph_step_finished")
+        self._ensure_ready()
+        now = _utc_now_iso()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT operation_kind, erasure_graph_step FROM graph_operations WHERE op_id = ?",
+                (op_id,),
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                raise GraphOperationError(f"no operation {op_id!r}")
+            if row[0] != "EXPLICIT_ERASURE":
+                conn.rollback()
+                return False
+            try:
+                existing = parse_graph_step_record(row[1])
+            except InvalidGraphStepRecordError:
+                if not replace_invalid:
+                    conn.rollback()
+                    raise
+                existing = None
+            merged = merge_graph_step_record(
+                existing,
+                finished_at=now,
+                graph_deleted=int(graph_deleted),
+                reasons=reasons,
+                bounds=bounds,
+            )
+            cursor = conn.execute(
+                "UPDATE graph_operations SET erasure_graph_step = ?, updated_at = ? "
+                "WHERE op_id = ? AND operation_kind = 'EXPLICIT_ERASURE' "
+                "  AND state = 'PREPARED' AND owner_token = ?",
+                (encode_graph_step_record(merged), now, op_id, token),
+            )
+            if cursor.rowcount == 0:
+                conn.rollback()
+                raise StaleTransitionError(
+                    f"graph step record for {op_id!r} did not match this owner's PREPARED claim"
+                )
+            conn.commit()
+            return True
 
     def renew_owner_heartbeat(
         self,
@@ -152,6 +250,111 @@ class _GraphOperationsOwnershipMixin:
                     "INSERT OR IGNORE INTO graph_operation_claims "
                     "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, 'takeover', ?)",
                     (op_id, token, now),
+                )
+            conn.commit()
+            return cursor.rowcount == 1
+
+    def reopen_quarantined_erasure(
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        operator: str,
+    ) -> bool:
+        """Re-open a quarantined EXPLICIT_ERASURE so an operator can finish it (one atomic claim).
+
+        A quarantined erasure (NEEDS_REVIEW) has already purged part of its subject, so it may not be
+        cleared to a terminal state -- the ordinary operator escape refuses FAILED for an erasure and
+        PREPARED for everything else (#406 F-7). The only way to finish it is to run the same recovery
+        a live startup replay runs, and that needs the row PREPARED and owned. This method performs
+        exactly that transition.
+
+        Everything happens under one ``BEGIN IMMEDIATE``:
+
+        * only a NEEDS_REVIEW ``EXPLICIT_ERASURE`` row is touched; any other state or kind changes
+          nothing and returns False;
+        * ``owner_token`` and ``operator`` must be non-empty AFTER ``strip()``. Unlike the other
+          methods in this module there is deliberately no ``owner_token or process_token()`` fallback:
+          a blank token is a caller bug that would silently hand the row the process token, so it
+          raises instead. The operator name is required for the same reason ``attest_owner_death``
+          requires ``attested_by`` -- an unattributed re-open is unauditable;
+        * if another op holds ANY participant lock of this row the re-open is refused and nothing
+          changes; missing locks for this row's own participants are inserted (the same re-fence
+          ``_refence_and_quarantine`` performs, reusing ``_participants_from_request_json``);
+        * the row is set to PREPARED with ``owner_token``, a fresh heartbeat, a lease derived from its
+          own ``operation_kind`` (``oo.lease_seconds_for_kind``), ``updated_at``, ``resolved_by_token``
+          cleared, and the three death-attestation columns cleared -- the attestation named the writer
+          that quarantined it, and carrying it across would be evidence about the new claimant;
+        * the claim is recorded in ``graph_operation_claims`` with ``claim_kind = 'operator:<name>'``
+          so a later transition that retires the live claim still names the person.
+
+        The claim is written in the SAME statement/transaction that sets PREPARED, so the row is
+        never observable as PREPARED without an owner (#406 F-7). This does NOT relax
+        ``clear_needs_review``: it is a separate, erasure-only path.
+        """
+        token = owner_token if isinstance(owner_token, str) else ""
+        if not token.strip():
+            raise GraphOperationError(
+                "reopen_quarantined_erasure requires an owner_token: the re-opened row must carry a "
+                "claim (#406 F-7)"
+            )
+        name = str(operator or "").strip()
+        if not name:
+            raise GraphOperationError(
+                "reopen_quarantined_erasure requires the operator's name: a re-open must be "
+                "attributed"
+            )
+        self._ensure_ready()
+        now = _utc_now_iso()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT state, operation_kind, request_json FROM graph_operations WHERE op_id = ?",
+                (op_id,),
+            ).fetchone()
+            if row is None or row[0] != "NEEDS_REVIEW" or row[1] != "EXPLICIT_ERASURE":
+                conn.commit()
+                return False
+            kind = str(row[1])
+            request_json = row[2]
+            # Re-take every participant lock this row owns, identical in effect to
+            # _refence_and_quarantine: refuse if another op now holds one, insert any missing.
+            for entity_uuid in _participants_from_request_json(kind, request_json):
+                holder = conn.execute(
+                    "SELECT op_id FROM graph_operation_locks WHERE entity_uuid = ?",
+                    (entity_uuid,),
+                ).fetchone()
+                if holder is not None and holder[0] != op_id:
+                    # Roll back so lock rows inserted for earlier participants are not kept.
+                    conn.rollback()
+                    return False
+                if holder is None:
+                    conn.execute(
+                        "INSERT INTO graph_operation_locks "
+                        "(entity_uuid, op_id, operation_kind, created_at) VALUES (?, ?, ?, ?)",
+                        (entity_uuid, op_id, kind, now),
+                    )
+            claim_seconds = oo.lease_seconds_for_kind(kind)
+            cursor = conn.execute(
+                "UPDATE graph_operations "
+                "SET state = 'PREPARED', owner_token = ?, owner_heartbeat_at = ?, "
+                "    owner_lease_expires_at = ?, updated_at = ?, resolved_by_token = NULL, "
+                "    owner_death_attested_by = NULL, owner_death_attested_at = NULL, "
+                "    owner_death_attested_for_token = NULL "
+                "WHERE op_id = ? AND state = 'NEEDS_REVIEW'",
+                (
+                    token,
+                    now,
+                    oo.lease_expiry_iso(seconds=claim_seconds),
+                    now,
+                    op_id,
+                ),
+            )
+            if cursor.rowcount == 1:
+                conn.execute(
+                    "INSERT OR IGNORE INTO graph_operation_claims "
+                    "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, ?, ?)",
+                    (op_id, token, f"{OPERATOR_TOKEN_PREFIX}{name}", now),
                 )
             conn.commit()
             return cursor.rowcount == 1

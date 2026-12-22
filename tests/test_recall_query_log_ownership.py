@@ -24,6 +24,10 @@ from menhir.services import recall_pipeline_history
 
 pytestmark = pytest.mark.unit
 
+# Match the fixture-only drain budget in test_telemetry_off_loop_writer.py;
+# loaded Windows shards can miss a 5-second barrier before the SQLite read.
+_WRITER_DRAIN_TIMEOUT_S = 30.0
+
 #: Built at runtime so no literal credential sits in the repository.
 TOKEN = "ghp_" + "a1B2c3D4e5F6" * 3
 QUERY = f"deploy with {TOKEN} please"
@@ -45,7 +49,7 @@ def store(tmp_path, monkeypatch) -> McpTelemetryStore:
 
 
 def _sql(store: McpTelemetryStore, sql: str, *params: object) -> list[sqlite3.Row]:
-    assert TELEMETRY_WRITER.drain(5)
+    TELEMETRY_WRITER.drain_strict(_WRITER_DRAIN_TIMEOUT_S)
     with sqlite3.connect(store.db_path) as conn:
         conn.row_factory = sqlite3.Row
         return conn.execute(sql, params).fetchall()
@@ -56,7 +60,7 @@ def _rows(store: McpTelemetryStore) -> list[sqlite3.Row]:
 
 
 def _purge(store: McpTelemetryStore, **subjects: frozenset[str]) -> None:
-    assert TELEMETRY_WRITER.drain(5)
+    TELEMETRY_WRITER.drain_strict(_WRITER_DRAIN_TIMEOUT_S)
     with sqlite3.connect(store.db_path) as conn:
         purge_content(conn, ErasureSubjects(**subjects))
 
@@ -184,7 +188,9 @@ async def test_receipt_is_written_off_the_loop_and_ratable_at_once(store) -> Non
 
     with patch.object(TelemetryRecallReceiptsMixin, "record_recall_receipt", spy):
         token = feedback.mint_recall_receipt("recall_memories")
-        rated = store.record_recall_feedback(score_label="useful", score_value=1.0, token=token)
+        rated = store.record_recall_feedback(
+            score_label="useful", score_value=1.0, token=token, session_id="sess-1"
+        )
     assert rated is not None and rated["token"] == token
     assert threads and threading.get_ident() not in threads
 
@@ -247,7 +253,7 @@ def test_rating_fails_closed_while_a_receipt_is_still_queued(store, monkeypatch)
     assert older is not None
     newer = feedback.mint_recall_receipt("recall_history")
     assert newer is not None
-    assert TELEMETRY_WRITER.drain(5)
+    TELEMETRY_WRITER.drain_strict(_WRITER_DRAIN_TIMEOUT_S)
 
     monkeypatch.setattr(TELEMETRY_WRITER, "drain", lambda _timeout: False)
     with pytest.raises(TelemetryDrainTimeout):

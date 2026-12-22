@@ -65,7 +65,9 @@ class L4ArtifactMixin:
         *,
         similarity: float,
         source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         return self._correlation.create_related_to_edge(
             source_uuid, target_uuid, similarity=similarity, source=source,
+            write_namespace=write_namespace,
         )

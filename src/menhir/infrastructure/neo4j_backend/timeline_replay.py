@@ -122,9 +122,12 @@ class TimelineReplayMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher_dialect import NEO4J
         from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
+        return secret_scan_page(
+            self._store.execute, namespace, after=after, limit=limit, dialect=NEO4J
+        )
 
     def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
         from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
@@ -263,10 +266,10 @@ class TimelineReplayMixin:
             raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        return Neo4jFacetGraphReader(self._store)
+        return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]

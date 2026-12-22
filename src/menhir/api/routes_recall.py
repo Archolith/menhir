@@ -9,6 +9,7 @@ import asyncio
 from typing import Any, Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from .routes_support import (
@@ -20,16 +21,20 @@ def _log_api_recall_query(body: Any, result: dict[str, Any], resolved_namespace:
     """Opt-in recall query log for POST /api/recall; never raises."""
     try:
         from menhir.config import MemorySettings
+        from menhir.core.request_context import get_request_session
         from menhir.mcp.telemetry import telemetry_store
 
         settings = MemorySettings.from_env()
         if not settings.telemetry_record_recall_queries:
             return
+        session = get_request_session()
         rows = [m for m in (result.get("results") or []) if isinstance(m, dict)]
         telemetry_store.record_recall_query(
             query=body.query,
             token=None,
             operation="api_recall",
+            client_id=session.client_id if session else "",
+            session_id=session.session_id if session else "",
             namespace=resolved_namespace,
             preset=str(result.get("preset") or body.preset),
             limit=body.limit,
@@ -78,7 +83,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
             namespace=resolved_namespace,
             **recall_kwargs,
         )
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _log_api_recall_query(body, result, resolved_namespace)
     return RecallResponse(
@@ -94,6 +99,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                     "Verify the source before asserting this memory as current truth."
                     if m.get("needs_review") is True else None
                 ),
+                warden_label=m.get("warden_label"),
                 status=m.get("status"),
                 artifact_status=m.get("artifact_status"),
                 superseded_by=m.get("superseded_by"),
@@ -163,6 +169,7 @@ async def recall_history(request: Request, body: RecallHistoryRequest) -> Recall
                 reference_time=m.get("reference_time"),
                 cosine=float(m.get("cosine") or 0.0),
                 source=m.get("source"),
+                retired=bool(m.get("retired")),
             )
             for m in result.get("memories", []) or []
         ],
@@ -231,10 +238,20 @@ async def scalar_authority_contributors(
         view_uuid=view_uuid, limit=limit, offset=offset,
         namespace=stamped_namespace(resolved),
     )
+    from menhir.services.occurrence_event_time import contributor_occurrence_timing
+
+    def _public_contributor(raw: dict[str, object]) -> dict[str, object]:
+        timing = contributor_occurrence_timing(raw)
+        out = {k: v for k, v in raw.items() if k != "turn_text"}
+        for field in ("source_sentence", "event_at", "event_basis", "mentioned_at"):
+            if not out.get(field) and timing.get(field) is not None:
+                out[field] = timing[field]
+        return out
+
     payload = {
         **payload,
         "contributors": [
-            {k: v for k, v in dict(c).items() if k != "turn_text"}
+            _public_contributor(dict(c))
             for c in (payload.get("contributors") or [])
         ],
     }

@@ -15,7 +15,7 @@ import pytest
 
 from menhir.domain.recall import CandidateData, QueryPreset, RecallResult
 from menhir.domain.retrieval_trace_models import CandidateTrace, RetrievalTrace, ScoringTrace
-from menhir.domain.retrieval_tuning import CandidateSource
+from menhir.domain.retrieval_tuning import CandidateSource, KeywordOnlyEntityHits
 from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
 
@@ -293,9 +293,49 @@ def test_exact_scoring_ties_do_not_depend_on_input_order() -> None:
 
 
 def test_c5_rejects_invalid_thresholds_with_no_candidates() -> None:
-    for threshold in (float("nan"), float("inf")):
-        with pytest.raises(ValueError, match="min_similarity"):
-            ScoringService().score_candidates([], QueryPreset.KNOWLEDGE, min_similarity=threshold)
+    with pytest.raises(ValueError, match="min_similarity"):
+        ScoringService().score_candidates([], QueryPreset.KNOWLEDGE, min_similarity=float("inf"))
+
+
+def test_c5_nan_threshold_matches_default_for_a_reranked_pool() -> None:
+    pool = [
+        _make_candidate(uuid="head", similarity=0.02),
+        _make_candidate(uuid="tail", similarity=0.8),
+        _make_candidate(uuid="drop", similarity=0.01),
+    ]
+    service = ScoringService()
+    default_trace, nan_trace = ScoringTrace(), ScoringTrace()
+    default = service.score_candidates(
+        pool, QueryPreset.KNOWLEDGE, trace=default_trace, reranked_uuids=frozenset({"head"}))
+    with_nan = service.score_candidates(
+        pool, QueryPreset.KNOWLEDGE, min_similarity=float("nan"), trace=nan_trace,
+        reranked_uuids=frozenset({"head"}))
+    assert {row.uuid for row in default} == {"head", "tail"}
+    assert with_nan == default
+    assert nan_trace.candidates == default_trace.candidates
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [float("nan"), None])
+async def test_c5_keyword_only_recall_drops_only_the_bad_score_row(
+    stub_graphiti_client, stub_memory_graph_adapter, bad, caplog,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    _setup(stub_graphiti_client, stub_memory_graph_adapter)
+    stub_graphiti_client.search_scored = AsyncMock(return_value=KeywordOnlyEntityHits([
+        ("entity-1", "Test Entity", 0.10), ("entity-2", "Another Entity", bad),
+    ]))
+    with caplog.at_level("WARNING"):
+        result = await _service(stub_graphiti_client, stub_memory_graph_adapter).recall("test query", trace=True)
+
+    assert "Dropped 1 of 2 entity search rows with a non-finite score" in caplog.text
+    assert [row.uuid for row in result.results] == ["entity-1"]
+    assert [(row.uuid, row.source) for row in result.trace.candidates] == [("entity-1", CandidateSource.BM25)]
+    assert result.trace.candidates[0].contributing_sources == {CandidateSource.BM25}
+    assert "keyword-only entity search" in result.note
+    assert stub_graphiti_client.ranked_by_method_calls[-1]["methods"] == ["bm25"]
 
 
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), None, "unavailable"])
