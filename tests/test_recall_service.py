@@ -566,7 +566,7 @@ async def test_recall_filters_candidates_before_fetching_adjacency(
     await svc.recall("test query", include_session=False)
 
     assert stub_memory_graph_adapter.adjacency_calls == [
-        {"candidate_uuids": ["entity-1"], "context_uuids": [], "namespace": None}
+        {"candidate_uuids": ["entity-1"], "namespace": None}
     ]
 
 
@@ -634,20 +634,6 @@ async def test_recall_prefers_full_content_for_non_knowledge_presets(
     result = await svc.recall("test query", preset=QueryPreset.RECENT)
 
     assert result.results[0].content == "full content"
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_passes_context_node_ids_for_adjacency(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
-
-    await svc.recall("test query", context_node_ids=["ctx-1", "ctx-2"])
-
-    # The service should still run without error with context node ids
-    # (adjacency pairs are empty in stub, which is fine)
 
 
 @pytest.mark.unit

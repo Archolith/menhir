@@ -98,6 +98,7 @@ from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
     MIN_SIMILARITY_THRESHOLD,
 )
+from menhir.services.stale_labeling import label_stale_anchors
 
 
 from menhir.services.recall_policies import label_and_collapse_self_tiers
@@ -191,7 +192,6 @@ async def _run_recall(
     limit: int = 10,
     limit_is_explicit: bool = False,
     candidate_k: int = 50,
-    context_node_ids: list[str] | None = None,
     include_session: bool = False,
     session_id: str | None = None,
     include_superseded: bool = False,
@@ -1546,7 +1546,7 @@ async def _run_recall(
     adjacency_notes: list[str] = []
     adjacency_map, edge_index = (
         await service._compute_adjacency(
-            eligible_uuids, context_node_ids, namespace,
+            eligible_uuids, namespace=namespace,
             degradation_notes=adjacency_notes, temporal=temporal,
         )
         if eligible_uuids else ({}, {})
@@ -1956,26 +1956,12 @@ async def _run_recall(
             # #923: rows for the returned memories, not the 200 most recently dirtied anchors.
             memory_uuids=[sm.uuid for sm in top_results],
         )
-        stale_by_uuid: dict[str, dict[str, Any]] = {
-            str(r["memory_uuid"]): r
-            for r in stale_rows
-            if r.get("memory_uuid")
-        }
-        labeled: list[ScoredMemory] = []
-        for sm in top_results:
-            row = stale_by_uuid.get(sm.uuid)
-            if row is not None:
-                info: dict[str, Any] = {
-                    "stale_anchor": True,
-                    "stale_reason": "file_changed_after_anchor",
-                    "dirty_at": row.get("dirty_at"),
-                    "anchored_at": row.get("anchored_at"),
-                    "path": row.get("path"),
-                }
-            else:
-                info = {"stale_anchor": False}
-            labeled.append(replace(sm, stale_anchor_info=info))
-        top_results = labeled
+        items: list[dict[str, Any]] = [{"uuid": sm.uuid} for sm in top_results]
+        label_stale_anchors(items, stale_rows)
+        top_results = [
+            replace(sm, stale_anchor_info={k: v for k, v in item.items() if k != "uuid"})
+            for sm, item in zip(top_results, items, strict=True)
+        ]
     except Exception:
         logger.exception(
             "Stale-anchor labeling failed; continuing without stale labels"

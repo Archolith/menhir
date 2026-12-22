@@ -128,13 +128,13 @@ def test_compute_adjacency_failure_appends_a_note():
     from menhir.services.recall_support import RecallSupportMixin
 
     class _Adapter:
-        def fetch_adjacency_pairs(self, *_args):
+        def fetch_adjacency_pairs(self, *_args, **_kwargs):
             raise RuntimeError("adjacency unavailable")
 
     service = RecallSupportMixin()
     service.graph_adapter = _Adapter()
     notes: list[str] = []
-    assert asyncio.run(service._compute_adjacency(["a", "b"], None, None,
+    assert asyncio.run(service._compute_adjacency(["a", "b"], None,
                                                   degradation_notes=notes)) == ({}, {})
     assert notes and "adjacency" in notes[0].lower()
 

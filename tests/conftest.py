@@ -1881,13 +1881,11 @@ class StubMemoryGraphAdapter:
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
         self.adjacency_calls.append(
             {
                 "candidate_uuids": list(candidate_uuids),
-                "context_uuids": list(context_uuids or []),
                 "namespace": namespace,
             }
         )

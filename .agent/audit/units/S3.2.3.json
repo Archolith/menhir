@@ -32,11 +32,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, context_node_ids, namespace) in a worker thread. If the read raises, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
+      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
     },
     {
       "id": "I2",
-      "text": "A malformed row is skipped and logged without losing the rest: a blank source or target, or a non-finite weight, raises inside the per-row try before that row changes any total. The weight is float(row weight or 1.0), so a missing, None or 0 weight counts as 1.0. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it (a context node) gets no score."
+      "text": "A malformed row is skipped and logged without losing the rest: a blank source or target, or a non-finite weight, raises inside the per-row try before that row changes any total. The weight is float(row weight or 1.0), so a missing, None or 0 weight counts as 1.0. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
     },
     {
       "id": "I3",
@@ -48,7 +48,7 @@
     },
     {
       "id": "I5",
-      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate (plus context) uuid list, which the caller built from namespace-scoped candidates. KNOWN GAP (#1286): context_node_ids is accepted and forwarded, but no caller in src supplies it (recall_service default None, recall_pipeline_run default None), so the context-node branch is never exercised."
+      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate uuid list, which the caller built from namespace-scoped candidates; the read takes no other node ids."
     },
     {
       "id": "I6",
