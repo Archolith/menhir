@@ -88,6 +88,10 @@ class ScoringService:
         if not candidates:
             return []
 
+        effective_min_similarity = (
+            MIN_SIMILARITY_THRESHOLD if math.isnan(min_similarity) else min_similarity
+        )
+
         # Filter out vector candidates with negligible similarity before scoring.
         # This prevents "best of bad options" results for off-topic queries.
         # Floor-exempt sources (BM25/pending/file-linked/...) survive regardless:
@@ -96,7 +100,7 @@ class ScoringService:
             return (
                 candidate.source in FLOOR_EXEMPT_SOURCES
                 or not math.isfinite(candidate.similarity)  # NaN/Inf: let _safe_float coerce in scoring
-                or candidate.similarity >= min_similarity
+                or candidate.similarity >= effective_min_similarity
             )
 
         # R0 trace (opt-in): record floored candidates before they are dropped.
@@ -116,14 +120,14 @@ class ScoringService:
         )
         max_log_edge = _safe_float(max_log_edge)
 
-        scored: list[ScoredMemory] = []
+        scored_pairs: list[tuple[CandidateData, ScoredMemory]] = []
         for c in candidates:
             policy = get_policy(c.memory_type)
             recency_lambda = policy.scoring_recency_lambda
             type_boost = policy.scoring_boost
 
             similarity = _safe_float(c.similarity)
-            days_ago = _safe_float(c.last_accessed_days_ago)
+            days_ago = max(0.0, _safe_float(c.last_accessed_days_ago))
             adj_raw = _safe_float(c.adjacency_score)
 
             recency = math.exp(-recency_lambda * days_ago)
@@ -167,42 +171,44 @@ class ScoringService:
                 delta=delta,
             )
 
-            scored.append(
-                ScoredMemory(
-                    uuid=c.uuid,
-                    name=c.name,
-                    content=c.content,
-                    scope=c.scope,
-                    memory_type=c.memory_type,
-                    final_score=relevance,
-                    breakdown=breakdown,
-                    retrieval_score=(
-                        _safe_float(c.retrieval_score)
-                        if c.retrieval_score is not None
-                        else similarity
+            scored_pairs.append(
+                (
+                    c,
+                    ScoredMemory(
+                        uuid=c.uuid,
+                        name=c.name,
+                        content=c.content,
+                        scope=c.scope,
+                        memory_type=c.memory_type,
+                        final_score=relevance,
+                        breakdown=breakdown,
+                        retrieval_score=(
+                            _safe_float(c.retrieval_score)
+                            if c.retrieval_score is not None
+                            else similarity
+                        ),
+                        retrieval_score_kind=c.retrieval_score_kind,
+                        is_superseded_view=c.is_superseded_view,
+                        view_kind=c.view_kind,
+                        status=c.status,
+                        artifact_status=c.artifact_status,
+                        superseded_by=c.superseded_by,
+                        needs_review=c.needs_review,
+                        review_reason=c.review_reason,
+                        review_flagged_at=c.review_flagged_at,
+                        verifier_evidence=c.verifier_evidence,
+                        is_scalar_authority=c.is_scalar_authority,
                     ),
-                    retrieval_score_kind=c.retrieval_score_kind,
-                    is_superseded_view=c.is_superseded_view,
-                    view_kind=c.view_kind,
-                    status=c.status,
-                    artifact_status=c.artifact_status,
-                    superseded_by=c.superseded_by,
-                    needs_review=c.needs_review,
-                    review_reason=c.review_reason,
-                    review_flagged_at=c.review_flagged_at,
-                    verifier_evidence=c.verifier_evidence,
-                    is_scalar_authority=c.is_scalar_authority,
                 )
             )
 
         # #1161: equal final scores fall back to the retrieval score, then to content-stable keys,
         # so the order never depends on upstream arrival order or a random uuid.
-        scored.sort(key=_score_order_key)
+        scored_pairs.sort(key=lambda pair: _score_order_key(pair[1]))
+        scored = [s for _, s in scored_pairs]
 
         if trace is not None:
-            survivor_by_uuid = {c.uuid: c for c in candidates}
-            for rank, s in enumerate(scored):
-                c = survivor_by_uuid[s.uuid]
+            for rank, (c, s) in enumerate(scored_pairs):
                 trace.candidates.append(
                     CandidateTrace(
                         uuid=s.uuid,
