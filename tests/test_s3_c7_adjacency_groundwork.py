@@ -104,7 +104,7 @@ async def test_recall_update_steps_are_independent_and_pending_is_not_written(fa
     metadata = {r.uuid: {"freshness": FreshnessState.COMPRESSED} for r in results}
     edges = {("a", "b"): ["kept", "kept"], ("a", "pending"): ["not-kept"]}
 
-    assert await service._post_recall_updates(results, metadata, edges) == (0 if failing == "touch" else 2)
+    assert await service._post_recall_updates(results, metadata, edges, namespace=None) == (0 if failing == "touch" else 2)
     assert calls == [("touch", ["a", "b"]), ("edge", ["kept"]), ("rehydrate", "a"), ("rehydrate", "b")]
     assert "RuntimeError" in caplog.text
     assert "Traceback" in caplog.text
@@ -115,7 +115,7 @@ async def test_recall_update_steps_are_independent_and_pending_is_not_written(fa
 async def test_no_updates_are_dispatched_for_pending_only_results():
     service = _support()
     result = SimpleNamespace(uuid="waiting", memory_type="EPISODIC_PENDING")
-    assert await service._post_recall_updates([result], {}, {}) == 0
+    assert await service._post_recall_updates([result], {}, {}, namespace=None) == 0
 
 
 @pytest.mark.asyncio
@@ -126,7 +126,7 @@ async def test_cancelled_update_does_not_run_later_steps():
     service = _support(touch_retrieved_nodes=cancelled)
     results = [SimpleNamespace(uuid="a", memory_type="SEMANTIC")]
     with pytest.raises(asyncio.CancelledError):
-        await service._post_recall_updates(results, {}, {})
+        await service._post_recall_updates(results, {}, {}, namespace=None)
 
 
 @pytest.mark.asyncio
@@ -199,7 +199,7 @@ async def test_write_failure_log_keeps_stack_and_status_code_but_not_messages(co
 
     service = _support(touch_retrieved_nodes=touch)
     results = [SimpleNamespace(uuid="a", memory_type="SEMANTIC")]
-    assert await service._post_recall_updates(results, {}, {}) == 0
+    assert await service._post_recall_updates(results, {}, {}, namespace=None) == 0
     assert logged in caplog.text
     assert "Traceback" in caplog.text and "in touch" in caplog.text
     assert "_DriverError <- OSError" in caplog.text

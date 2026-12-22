@@ -10,6 +10,7 @@ from menhir.domain.namespace import (
     adjacency_write_scope_cypher,
     same_memory_scope_params,
     tenant_scope_params,
+    verified_memory_scope_cypher,
 )
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.retention import canonical_tenant_cypher
@@ -196,10 +197,13 @@ def compress_node_falkor(
     )
 
 
-def fetch_rehydration_state_falkor(repo: Any, node_uuid: str) -> dict[str, object]:
+def fetch_rehydration_state_falkor(
+    repo: Any, node_uuid: str, *, namespace: str | None = None
+) -> dict[str, object]:
     rows = repo.execute(
         f"""
         MATCH (n:Entity {{uuid: $node_uuid}})
+        WHERE {verified_memory_scope_cypher("n")}
         WITH n, {fence_key_cypher("n")} AS fence_key
         OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: fence_key}})
         RETURN CASE WHEN coalesce(n.rederive_pending, false) THEN null ELSE n.content END AS content,
@@ -214,7 +218,7 @@ def fetch_rehydration_state_falkor(repo: Any, node_uuid: str) -> dict[str, objec
                true AS found,
                coalesce(n.rederive_pending, false) AS rederive_pending
         """,
-        params={"node_uuid": node_uuid},
+        params={"node_uuid": node_uuid, **tenant_scope_params(namespace)},
     )
     if not rows:
         return {
@@ -240,12 +244,14 @@ def complete_rehydration_falkor(
     read_base: str | None,
     source_uuids: tuple[str, ...] = (),
     read_epoch: int | None = None,
+    namespace: str | None = None,
 ) -> list[dict[str, Any]]:
     query = f"""
         MATCH (n:Entity {{uuid: $node_uuid}})
         {_reTAINING_view_optional("n")}
         WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
         WHERE _rv_cnt = 0 AND _lifecycle_ok
+          AND {verified_memory_scope_cypher("n")}
           AND n.scope = 'PERSISTENT' AND n.freshness = 'COMPRESSED'
           AND NOT coalesce(n.rederive_pending, false)
           AND ($updated_content IS NULL OR (
@@ -263,6 +269,7 @@ def complete_rehydration_falkor(
         "read_base": read_base,
         "updated_content": updated_content,
         "now": falkor_now(),
+        **tenant_scope_params(namespace),
     }
     if updated_content is None:
         return repo.execute(query, params=params)

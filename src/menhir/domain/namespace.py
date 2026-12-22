@@ -389,8 +389,9 @@ def same_memory_scope_cypher(
 def adjacency_write_scope_cypher(*, dialect: CypherDialect) -> str:
     """Which matched ``(a)-[r]->(b)`` a scoped recall may reinforce.
 
-    The same rule ``fetch_adjacency_pairs`` reads with: both endpoints in scope, and the
-    relationship in scope or a legacy unstamped one whose endpoints share a silo. Bind
+    Both endpoints in scope, and the relationship in scope or a legacy unstamped one whose
+    endpoints share a silo. Only this namespace part matches ``fetch_adjacency_pairs``, which
+    also drops unstamped relationships and filters on lifecycle and erasure state. Bind
     :func:`tenant_scope_params` and :func:`same_memory_scope_params`.
     """
     return (

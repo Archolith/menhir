@@ -53,8 +53,10 @@ class ConsolidationMixin:
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]:
         return self._consolidation.fetch_node_freshness(node_uuids)
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
-        return self._consolidation.fetch_rehydration_state(node_uuid)
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
+        return self._consolidation.fetch_rehydration_state(node_uuid, namespace=namespace)
 
     def complete_rehydration(
         self,
@@ -65,10 +67,11 @@ class ConsolidationMixin:
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
         read_epoch: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
         return self._consolidation.complete_rehydration(
             node_uuid, updated_content, read_summary=read_summary, read_base=read_base,
-            source_uuids=source_uuids, read_epoch=read_epoch,
+            source_uuids=source_uuids, read_epoch=read_epoch, namespace=namespace,
         )
 
     def bridge_and_delete(self, node_uuid: str, **gate: Any) -> dict[str, Any]:

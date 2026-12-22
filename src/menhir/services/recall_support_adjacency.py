@@ -205,11 +205,12 @@ class RecallAdjacencyMixin:
         metadata_by_uuid: dict[str, Any],
         edge_index: dict[tuple[str, str], list[str]],
         *,
-        namespace: str | None = None,
+        namespace: str | None,
     ) -> int:
         """Touch accessed nodes, increment traversed edge weights, schedule rehydration.
 
-        Both writes are limited to the recall's ``namespace`` when it has one.
+        All three writes (touch, edge reinforcement, rehydration) are limited to the recall's
+        ``namespace`` when it has one.
         Returns the count of nodes whose last_accessed was updated.
         """
         result_uuids = [r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"]
@@ -232,7 +233,10 @@ class RecallAdjacencyMixin:
                 meta = metadata_by_uuid.get(result.uuid)
                 if meta and str(meta.get("freshness") or FreshnessState.ACTIVE) == FreshnessState.COMPRESSED:
                     try:
-                        self._schedule_rehydration(result.uuid)
+                        self._schedule_rehydration(
+                            result.uuid,
+                            **({"namespace": namespace} if namespace is not None else {}),
+                        )
                     except Exception as exc:
                         logger.warning(
                             "Recall rehydration scheduling failed (%s, code=%s); continuing",

@@ -106,7 +106,7 @@ async def test_edge_reinforcement_is_one_round_trip_for_every_traversed_edge() -
     }
     results = [_Result(u) for u in ("a", "b", "c", "d")]
 
-    await _support(adapter)._post_recall_updates(results, {}, edge_index)
+    await _support(adapter)._post_recall_updates(results, {}, edge_index, namespace=None)
 
     assert adapter.singular_edge_calls == [], "still calling the per-edge query"
     assert len(adapter.batched_edge_calls) == 1, adapter.batched_edge_calls
@@ -126,7 +126,7 @@ async def test_only_edges_between_two_returned_results_are_reinforced() -> None:
     }
 
     await _support(adapter)._post_recall_updates(
-        [_Result("a"), _Result("b")], {}, edge_index
+        [_Result("a"), _Result("b")], {}, edge_index, namespace=None
     )
 
     assert adapter.batched_edge_calls == [["kept"]]
@@ -139,7 +139,7 @@ async def test_no_traversed_edges_issues_no_query_at_all() -> None:
     results is the common case, not an edge case."""
     adapter = _CountingAdapter()
 
-    await _support(adapter)._post_recall_updates([_Result("a")], {}, {})
+    await _support(adapter)._post_recall_updates([_Result("a")], {}, {}, namespace=None)
 
     assert adapter.batched_edge_calls == []
 
@@ -154,7 +154,7 @@ async def test_a_duplicated_edge_is_reinforced_once() -> None:
     edge_index = {("a", "b"): ["shared"], ("b", "a"): ["shared"]}
 
     await _support(adapter)._post_recall_updates(
-        [_Result("a"), _Result("b")], {}, edge_index
+        [_Result("a"), _Result("b")], {}, edge_index, namespace=None
     )
 
     assert adapter.batched_edge_calls == [["shared"]]
