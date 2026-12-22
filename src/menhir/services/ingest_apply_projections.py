@@ -243,7 +243,7 @@ def apply(
             if gone:
                 raise ApplyRefused(
                     f"{len(gone)} approved target(s) of run {approval_sha256[:12]} are gone from "
-                    "the graph (erased since the dry run); re-run the dry run and approve its SHA"
+                    "the graph (erased or merged since the dry run); re-run the dry run and approve its SHA"
                 )
             pending = targets
         # Idempotent: receipts already written by an earlier attempt are found, not duplicated.
@@ -264,7 +264,7 @@ def apply(
             raise ApplyRefused(
                 "an erase is in progress in a namespace of this run; some receipts may already "
                 "have been created. Once the erase has finished, run the same command again; if the "
-                "erase removed anything this run covers, that asks for a new dry run"
+                "erase removed a subject of this run, that asks for a new dry run"
             ) from None
         excluded: set[str] = set()
         idle = 0

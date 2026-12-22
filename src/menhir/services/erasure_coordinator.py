@@ -40,6 +40,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     capture_namespace_bounds,
     count_residual_content,
     count_unaddressable_content,
+    namespace_bounds_missing_tables,
     purge_content,
 )
 from menhir.services.saga_reconcile_outcomes import (
@@ -67,6 +68,10 @@ INVALID_RECORD_ERROR = (
 )
 
 ERASURE_KIND = "EXPLICIT_ERASURE"
+
+#: Reported (never stored) when the frozen purge bounds omit a table that exists now and has an
+#: integer key: its old rows were left in place because no bound says which are older.
+BOUNDS_INCOMPLETE = "bounds_incomplete"
 
 NOTHING_TO_ERASE = "nothing_to_erase"
 GRAPH_ALREADY_ABSENT = "graph_already_absent"
@@ -541,6 +546,8 @@ class ErasureCoordinator:
             bounds = bounds_from_record(record)
             with contextlib.closing(self._connect()) as conn, conn:
                 _clear_own_error(conn, op_id, owner_token)
+                if _bounds_incomplete(conn, op_id, bounds):
+                    incomplete_reasons.append(BOUNDS_INCOMPLETE)
                 # Op-keyed: the purge and census read subjects by subquery over erasure_subjects,
                 # never as one bound variable per member (40k-member erases). Rows are blanked,
                 # not deleted; secure_delete plus scheduled compaction removes the old bytes.
@@ -705,12 +712,20 @@ class ErasureCoordinator:
         them before it commits the row. The row's own error text goes first: a failed attempt can
         have stored one after the purge, and the census would count it.
         """
+        try:
+            record = self._read_graph_step_record(op_id)
+        except InvalidGraphStepRecordError:
+            record = None  # the caller already reports the damaged record itself
         with contextlib.closing(self._connect()) as conn, conn:
             _clear_own_error(conn, op_id, owner_token)
+            bounds_incomplete = record is not None and _bounds_incomplete(
+                conn, op_id, bounds_from_record(record)
+            )
             conn.commit()
         wal_checkpoint_complete = self._checkpoint_wal(op_id)
         stranded, stranded_known = self._drop_purged_and_census(op_id)
-        return _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
+        reasons = _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
+        return [BOUNDS_INCOMPLETE, *reasons] if bounds_incomplete else reasons
 
     # ------------------------------------------------------------------ recovery
     def classify_prepared_row(
@@ -1206,6 +1221,20 @@ def _clear_own_error(conn: sqlite3.Connection, op_id: str, owner_token: str) -> 
 def _has_valid_record(row: Mapping[str, Any]) -> bool:
     raw = row.get("erasure_graph_step")
     return raw is not None and not graph_step_record_is_invalid(raw)
+
+
+def _bounds_incomplete(conn: sqlite3.Connection, op_id: str, bounds: NamespaceBounds) -> bool:
+    """Whether this op's purge could not reach old rows because its record lacks a table's bound.
+
+    The purge reads a missing bound as 0 and never deletes beyond a known bound, so such a table
+    keeps its old rows. Only namespace matches are bounded, so an op with no NAMESPACE subject
+    (purged or not) misses nothing. Recomputed on every run; nothing is stored for it.
+    """
+    is_namespace_erase = conn.execute(
+        "SELECT 1 FROM erasure_subjects WHERE op_id = ? AND subject_type = 'NAMESPACE' LIMIT 1",
+        (op_id,),
+    ).fetchone()
+    return is_namespace_erase is not None and bool(namespace_bounds_missing_tables(conn, bounds))
 
 
 def _verification_reasons(

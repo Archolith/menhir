@@ -127,12 +127,17 @@ def capture_namespace_bounds(
 
     For every ``NAMESPACE_BOUND_RULES`` table that has an INTEGER PRIMARY KEY, records
     ``SELECT MAX(pk)`` (0 when the table is empty). The ``gate_epoch``-bounded tables record
-    nothing here: their boundary is ``sealed_epoch`` itself. A table the database has not
-    created is skipped -- there is nothing to bound.
+    nothing here: their boundary is ``sealed_epoch`` itself. A rule-"id" table the database has
+    not created yet is recorded with an explicit bound of 0: it holds nothing now, and any row it
+    gets later is newer than the seal. Leaving it out would be indistinguishable from a record
+    that lost the entry (see :func:`namespace_bounds_missing_tables`).
     """
     id_bounds: dict[str, int] = {}
     for table, rule in NAMESPACE_BOUND_RULES.items():
-        if rule != "id" or not _table_exists(conn, table):
+        if rule != "id":
+            continue
+        if not _table_exists(conn, table):
+            id_bounds[table] = 0
             continue
         pk = _integer_pk(conn, table)
         if pk is None:
@@ -140,6 +145,25 @@ def capture_namespace_bounds(
         row = conn.execute(f"SELECT MAX({pk}) FROM {table}").fetchone()
         id_bounds[table] = int(row[0]) if row and row[0] is not None else 0
     return NamespaceBounds(id_bounds=id_bounds, sealed_epoch=int(sealed_epoch))
+
+
+def namespace_bounds_missing_tables(
+    conn: sqlite3.Connection, bounds: NamespaceBounds
+) -> list[str]:
+    """Rule-"id" tables that exist now, have an integer primary key and have no entry in ``bounds``.
+
+    The purge reads a missing entry as bound 0, so such a table keeps every old row it holds and
+    the erase would otherwise report complete. The result is sorted, empty when nothing is missing,
+    and changes nothing.
+    """
+    return sorted(
+        table
+        for table, rule in NAMESPACE_BOUND_RULES.items()
+        if rule == "id"
+        and table not in bounds.id_bounds
+        and _table_exists(conn, table)
+        and _integer_pk(conn, table) is not None
+    )
 
 
 # SUBJECT_TYPE values (``erasure_subjects.subject_type``) feeding each purge bucket.
