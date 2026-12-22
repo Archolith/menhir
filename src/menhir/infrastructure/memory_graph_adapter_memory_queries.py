@@ -14,6 +14,8 @@ from typing import Any
 
 import uuid as uuidlib
 
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+
 
 import logging
 
@@ -73,7 +75,9 @@ class MemoryQueryMixin:
         """
         return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
 
-    def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+    def delete_namespace(
+        self, group_id: str, *, namespace: str | None = None, attempt: ErasureAttempt | None = None
+    ) -> int:
         """Delete every node in the given graphiti group partition; returns the count.
 
         The caller is responsible for refusing the default/shared group and for any
@@ -81,8 +85,9 @@ class MemoryQueryMixin:
         """
         operation_id = uuidlib.uuid4().hex
         logical_namespace = str(namespace or group_id).strip()
+        extra = {"attempt": attempt} if attempt is not None else {}
         result = self._memory_queries.delete_namespace_with_scalar_cascade(
-            group_id, logical_namespace, operation_id=operation_id)
+            group_id, logical_namespace, operation_id=operation_id, **extra)
         repair = self.scalar_state_service().repair_pending_deletions(
             operation_id=operation_id, as_of=datetime.now(timezone.utc))
         if repair["failed"]:
@@ -133,6 +138,7 @@ class MemoryQueryMixin:
         deletable_entity_uuids: list[str] | None = None,
         scope_namespace: str | None = None,
         receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, object]:
         """delete_memory returning the full cascade result; erased_uuids spans the whole erasure.
 
@@ -146,6 +152,8 @@ class MemoryQueryMixin:
             extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
         if receipt_op:
             extra["receipt_op"] = receipt_op
+        if attempt is not None:
+            extra["attempt"] = attempt
         if scope_namespace is not None:
             extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(

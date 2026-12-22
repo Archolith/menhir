@@ -15,6 +15,10 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_attempt_guard import (
+    ErasureAttempt,
+    run_checked,
+)
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import (
     NAMESPACE_ERASE_PREDICATE,
@@ -74,6 +78,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
         *,
         namespace: str | None = None,
         receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, Any]:
         """Tombstone merge_audit entries that copied erased content; such merges become irreversible.
 
@@ -95,6 +100,14 @@ class NamespaceEraseMixin(MemoryQueryBase):
         if not needles:
             return result
         needle_set = set(needles)
+
+        def _write_scrub(stmt: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+            """One compare-and-set write, guarded by ``run_checked`` when an attempt is present."""
+            if attempt is None:
+                return self.neo4j.execute(stmt, params=params)
+            return run_checked(
+                self.neo4j, attempt, lambda store: store.execute(stmt, params=params)
+            )
 
         def _leaves(node: Any) -> Iterator[str]:
             if isinstance(node, str):
@@ -133,7 +146,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
             if not suuid:
                 continue
             row_unparseable = 0
-            for attempt in range(2):
+            for cas_round in range(2):
                 old = [str(e) for e in (row.get("merge_audit") or [])]
                 new: list[str] = []
                 tombstoned = 0
@@ -164,7 +177,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 row_unparseable = unparseable
                 if not tombstoned:
                     break
-                written = self.neo4j.execute(
+                written = _write_scrub(
                     """
                     MATCH (s:Entity {uuid: $uuid})
                     WHERE s.merge_audit = $old
@@ -172,14 +185,14 @@ class NamespaceEraseMixin(MemoryQueryBase):
                     """ + receipt_clause("$absorbed", "[]") + """
                     RETURN count(s) AS updated
                     """,
-                    params={"uuid": suuid, "old": old, "new": new, "node_uuid": suuid,
+                    {"uuid": suuid, "old": old, "new": new, "node_uuid": suuid,
                             "receipt_op": receipt_op, "absorbed": found},
                 )
                 if written and int(written[0].get("updated", 0) or 0) > 0:
                     result["merge_audits_tombstoned"] += tombstoned
                     absorbed.extend(found)
                     break
-                if attempt == 0:
+                if cas_round == 0:
                     # merge_audit changed under us: re-read once and retry.
                     again = self.neo4j.execute(
                         "MATCH (s:Entity {uuid: $uuid}) RETURN s.merge_audit AS merge_audit",
@@ -197,7 +210,12 @@ class NamespaceEraseMixin(MemoryQueryBase):
         return result
 
     def delete_namespace_with_scalar_cascade(
-        self, group_id: str, namespace: str, *, operation_id: str
+        self,
+        group_id: str,
+        namespace: str,
+        *,
+        operation_id: str,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, Any]:
         """Atomically delete a graph partition plus its namespace-keyed scalar and event logs (G15/G20).
 
@@ -403,6 +421,8 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 "namespace_key": namespace_key,
                 "operation_id": operation_id,
             },
+            attempt=attempt,
+            require_listed=True,
         )
         row = dict(rows[0]) if rows else {}
         return {

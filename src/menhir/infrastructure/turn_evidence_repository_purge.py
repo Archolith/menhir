@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 
 class TurnEvidencePurgeMixin:
     """Namespace counting, purge, and evidence stats."""
@@ -20,7 +21,7 @@ class TurnEvidencePurgeMixin:
         )
         return int(rows[0]["c"]) if rows else 0
 
-    def purge_namespace(self, namespace: str) -> int:
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
         """Delete a namespace's evidence and atomically invalidate dependent Views.
 
         `:TurnEvidence` is keyed by `t.namespace` (not `group_id`), so the graph-partition
@@ -232,14 +233,21 @@ class TurnEvidencePurgeMixin:
             .replace("__EVENT_SCOPE__", tenant_scope_cypher("event"))
             .replace("__REPAIR_SCOPE__", tenant_scope_cypher("stale_repair"))
         )
-        rows = self._neo4j.execute(
-            purge_query,
-            params={
-                "namespace_key": namespace_key,
-                "operation_id": operation_id,
-                **tenant_scope_params(namespace),
-            },
-        )
+        purge_params = {
+            "namespace_key": namespace_key,
+            "operation_id": operation_id,
+            **tenant_scope_params(namespace),
+        }
+        if attempt is None:
+            rows = self._neo4j.execute(purge_query, params=purge_params)
+        else:
+            rows = run_checked(
+                self._neo4j,
+                attempt,
+                lambda store: store.execute(purge_query, params=purge_params),
+                extra_keys=[namespace_key],
+                require_listed=True,
+            )
         return int(rows[0]["c"]) if rows else 0
 
     def evidence_stats(self) -> dict[str, Any]:

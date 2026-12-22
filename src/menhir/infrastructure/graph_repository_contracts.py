@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from menhir.domain.artifact_shape import ShapeReport
     from menhir.domain.typed_assertion import TypedAssertion
     from menhir.domain.work_artifact import ArtifactSourceSpec
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
     from menhir.infrastructure.evidence_publication_intents_models import (
         EpisodeArtifact,
         PublicationActivationStatus,
@@ -697,7 +698,7 @@ class TurnEvidenceRepositoryContract(Protocol):
     def prior_version_occurrences(
         self, namespace: str, turn_ids: list[str], *, perceiver_version: str
     ) -> list[dict[str, Any]]: ...
-    def purge_namespace(self, namespace: str) -> int: ...
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int: ...
     def record_turn_evidence(
         self,
         *,

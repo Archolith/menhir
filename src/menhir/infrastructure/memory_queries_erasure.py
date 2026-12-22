@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 
@@ -62,6 +63,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         deletable_entity_uuids: Sequence[str] | None = None,
         scope_namespace: str | None = None,
         receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, Any]:
         """Delete one memory/observation and its authoritative scalar assertions atomically.
 
@@ -94,12 +96,14 @@ class MemoryErasureMixin(MemoryQueryBase):
                     stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased,
                             "namespace_key": scope, "receipt_op": receipt_op},
+                    attempt=attempt,
                 )
             else:
                 stmt = self._derived_edge_only_statement(dialect)
                 edge_rows = self._execute_erasure(
                     stmt,
                     params={"node_uuid": node_uuid, "erased_uuids": erased, "receipt_op": receipt_op},
+                    attempt=attempt,
                 )
             edge_row = dict(edge_rows[0]) if edge_rows else {}
             result["derived_edges_deleted_uuids"] = list(edge_row.get("edges_deleted_uuids") or [])
@@ -124,6 +128,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             receipt_op=receipt_op,
             erased_uuids=erased or [node_uuid],
             deletable_entity_uuids=deletable_entity_uuids,
+            attempt=attempt,
         )
 
     @staticmethod
@@ -161,6 +166,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         receipt_op: str | None = None,
         erased_uuids: Sequence[str] | None = None,
         deletable_entity_uuids: Sequence[str] | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, Any]:
         """Apply one erasure after locking and revalidating its preflight namespace."""
         dialect = self._dialect
@@ -578,6 +584,8 @@ class MemoryErasureMixin(MemoryQueryBase):
                 "erased_uuids": erased,
                 "deletable_entity_uuids": deletable,
             },
+            attempt=attempt,
+            require_listed=True,
         )
         if not rows:
             return self._empty_memory_erasure_result()
