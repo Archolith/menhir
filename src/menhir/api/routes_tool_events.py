@@ -96,7 +96,11 @@ async def tool_events_dirty(request: Request, project: str | None = None) -> dic
     _require_tier("readonly")
     runtime_ctx = _require_runtime_context(request)
     adapter = getattr(runtime_ctx.built, "graph_adapter", None)
-    if adapter is None or not hasattr(adapter, "list_dirty_files"):
+    if (
+        adapter is None
+        or not callable(getattr(adapter, "list_dirty_files", None))
+        or not callable(getattr(adapter, "stale_anchored_memories", None))
+    ):
         raise HTTPException(status_code=503, detail="tool-event diagnostics unavailable")
     dirty = await asyncio.to_thread(adapter.list_dirty_files, project=project)
     resolved_namespace = _resolve_namespace(request, None)
