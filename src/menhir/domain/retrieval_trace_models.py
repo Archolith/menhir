@@ -7,7 +7,7 @@ and (for survivors) the full score breakdown, final score, and rank.
 
 Design contract:
 - Producing a trace is OFF by default. When no trace is requested the recall and
-  scoring paths are byte-for-byte unchanged (zero overhead).
+  scoring paths do not allocate trace rows.
 - These types are pure data with no infrastructure dependency. A persistence or
   log sink can consume ``RetrievalTrace`` later without changing the producer.
 - Scope is retrieval scoring plus an OPTIONAL observe-only oracle/warden shadow
@@ -21,6 +21,7 @@ one-way and giving retrieval observability a single canonical owner.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from menhir.domain.retrieval_tuning import CandidateSource
@@ -59,6 +60,7 @@ class CandidateTrace:
     bm25_rank: int | None = None
     cosine_rank: int | None = None
     contributing_sources: frozenset[CandidateSource] = frozenset()
+    # Legacy serialized fields; no production content-lane producer today.
     content_rank: int | None = None
     content_cosine: float | None = None
 
@@ -187,6 +189,15 @@ class RetrievalTrace:
     rank_shadow_warning: str | None = None
     # Per returned result: rerank logit, oracle role logits, weights and warden decision.
     ranking: list[RankingExplainRow] | None = None
+
+    def __post_init__(self) -> None:
+        # Keep the public Python containers but detach the published snapshot from
+        # caller-owned builders, including nested facet/combiner fields.
+        for field_name in ("phases", "candidates", "assertion_shadow", "facet_shadow",
+                           "facet_active", "ranking"):
+            value = getattr(self, field_name)
+            if value is not None:
+                object.__setattr__(self, field_name, deepcopy(value))
 
 
 @dataclass
