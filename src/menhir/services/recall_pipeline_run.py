@@ -330,6 +330,7 @@ async def _run_recall(
             resolve_with_project = getattr(service, "_resolve_file_context_with_project", None)
             if (
                 resolve_with_project is not None
+                and getattr(resolve, "__self__", None) is service
                 and getattr(resolve, "__func__", None)
                 is getattr(type(service), "_resolve_file_context", None)
             ):
