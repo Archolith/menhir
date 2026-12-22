@@ -369,6 +369,6 @@ class MemoryQueryMixin:
             candidate_uuids, namespace=namespace,
         )
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         """Update last_accessed for retrieved nodes, return count touched."""
-        return self._memory_queries.touch_retrieved_nodes(node_uuids)
+        return self._memory_queries.touch_retrieved_nodes(node_uuids, namespace=namespace)

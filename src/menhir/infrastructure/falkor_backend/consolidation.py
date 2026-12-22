@@ -88,10 +88,10 @@ class FalkorConsolidationRepository:
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return increment_edge_weight_falkor(self._repo, edge_uuid)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         if not edge_uuids:
             return 0
-        return increment_edge_weights_falkor(self._repo, edge_uuids)
+        return increment_edge_weights_falkor(self._repo, edge_uuids, namespace=namespace)
 
     def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
         return write_edge_facts(self._repo.execute, updates)
@@ -196,8 +196,10 @@ class FalkorConsolidationRepository:
             return False
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
-        return fetch_rehydration_state_falkor(self._repo, node_uuid)
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
+        return fetch_rehydration_state_falkor(self._repo, node_uuid, namespace=namespace)
 
     def complete_rehydration(
         self,
@@ -208,6 +210,7 @@ class FalkorConsolidationRepository:
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
         read_epoch: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
         try:
             rows = complete_rehydration_falkor(
@@ -218,6 +221,7 @@ class FalkorConsolidationRepository:
                 read_base=read_base,
                 source_uuids=source_uuids,
                 read_epoch=read_epoch,
+                namespace=namespace,
             )
         except CopyFenced:
             return False

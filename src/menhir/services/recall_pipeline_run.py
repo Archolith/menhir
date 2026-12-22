@@ -2021,7 +2021,7 @@ async def _run_recall(
     if update_access:
         try:
             nodes_touched = await service._post_recall_updates(
-                top_results, metadata_by_uuid, edge_index
+                top_results, metadata_by_uuid, edge_index, namespace=namespace,
             )
         except Exception:
             logger.exception(

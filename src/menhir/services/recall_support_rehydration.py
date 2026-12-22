@@ -13,7 +13,9 @@ from menhir.services.recall_support_core import logger
 class RecallRehydrationMixin:
     """Rehydration firing and file-context resolution."""
 
-    async def _fire_rehydration(self, node_uuid: str, *, source_node_uuid: str | None = None) -> None:
+    async def _fire_rehydration(
+        self, node_uuid: str, *, source_node_uuid: str | None = None, namespace: str | None = None
+    ) -> None:
         """Supervised background rehydration for a COMPRESSED node."""
         if self.lifecycle_service is None:
             return
@@ -24,6 +26,7 @@ class RecallRehydrationMixin:
                 node_uuid,
                 new_context=None,
                 source_node_uuid=source_node_uuid,
+                **({"namespace": namespace} if namespace is not None else {}),
             )
             duration_ms = int((perf_counter() - started) * 1000)
             record_mcp_event(
