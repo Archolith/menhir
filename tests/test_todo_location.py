@@ -108,6 +108,92 @@ def test_conflicting_explicit_and_parsed_project_is_unresolved() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Two-segment workspace refs: is the trailing <name> a project root?
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_two_segment_ref_unknown_name_without_marker_is_not_a_project() -> None:
+    """projects/<org>/README.md is a plain file path, not a bare project root."""
+    loc = parse_code_ref("projects/archolith/README.md")[0]
+    assert loc.project is None
+    assert loc.path == "projects/archolith/README.md"
+    assert loc.kind == "file"
+
+
+@pytest.mark.unit
+def test_two_segment_ref_with_line_suffix_is_never_a_project_root() -> None:
+    loc = parse_code_ref("projects/archolith/docker-compose.yml:12")[0]
+    assert loc.project is None
+    assert loc.path == "projects/archolith/docker-compose.yml"
+    assert loc.kind == "file"
+    assert loc.line_start == 12
+
+
+@pytest.mark.unit
+def test_two_segment_ref_absolute_under_marker_is_not_a_project() -> None:
+    loc = parse_code_ref(
+        "/home/dev/IdeaProjects/projects/archolith/README.md",
+        workspace_marker="/IdeaProjects/",
+    )[0]
+    assert loc.project is None
+    assert loc.path == "projects/archolith/README.md"
+    assert loc.kind == "file"
+
+
+@pytest.mark.unit
+def test_two_segment_ref_name_matching_explicit_project_is_a_project_root() -> None:
+    loc = parse_code_ref("projects/archolith/menhir", structure_project="menhir")[0]
+    assert loc.resolution_status == "resolved"
+    assert loc.project == "menhir"
+    assert loc.unresolved_reason is None
+
+
+@pytest.mark.unit
+def test_two_segment_file_with_explicit_project_keeps_whole_path() -> None:
+    loc = parse_code_ref("projects/archolith/README.md", structure_project="menhir")[0]
+    assert loc.resolution_status == "resolved"
+    assert loc.project == "menhir"
+    assert loc.path == "projects/archolith/README.md"
+    assert loc.unresolved_reason is None
+
+
+@pytest.mark.unit
+def test_two_segment_ref_trailing_slash_is_a_project_root() -> None:
+    loc = parse_code_ref("projects/yawn/yawn.dashboard/")[0]
+    assert loc.project == "yawn.dashboard"
+    assert loc.path == "."
+    assert loc.kind == "directory"
+
+
+@pytest.mark.unit
+def test_two_segment_ref_known_project_is_a_project_root() -> None:
+    loc = parse_code_ref(
+        "projects/archolith/archolith.dev",
+        known_projects=frozenset({"archolith.dev"}),
+    )[0]
+    assert loc.project == "archolith.dev"
+    assert loc.path == "."
+
+
+@pytest.mark.unit
+def test_two_segment_ref_unknown_project_is_a_plain_path() -> None:
+    loc = parse_code_ref("projects/archolith/archolith.dev")[0]
+    assert loc.project is None
+    assert loc.path == "projects/archolith/archolith.dev"
+
+
+@pytest.mark.unit
+def test_two_segment_ref_with_zero_line_is_not_a_project_root() -> None:
+    """projects/archolith/menhir:0 with menhir known is not a project root."""
+    loc = parse_code_ref("projects/archolith/menhir:0", known_projects=KNOWN)[0]
+    assert loc.project is None
+    assert loc.path == "projects/archolith/menhir"
+    assert loc.resolution_status == "resolved"
+    assert loc.unresolved_reason == "invalid_line_range"
+
+
+# ---------------------------------------------------------------------------
 # Line / symbol suffixes
 # ---------------------------------------------------------------------------
 
@@ -226,11 +312,34 @@ def test_workspace_marker_does_not_match_mid_segment() -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize("bad_ref", ["src/a.py:0", "src/a.py:0-5", "src/a.py:10-5"])
-def test_zero_or_reversed_line_ranges_are_rejected(bad_ref: str) -> None:
-    """S4.3.6 F03: zero or reversed line numbers/ranges resolve as invalid_line_range."""
+def test_zero_or_reversed_line_ranges_keep_file_reference(bad_ref: str) -> None:
+    """S4.3.6 F03: zero or reversed line numbers keep the file, flag invalid_line_range."""
     loc = parse_code_ref(bad_ref)[0]
-    assert loc.resolution_status == "unresolved"
+    assert loc.resolution_status == "resolved"
     assert loc.unresolved_reason == "invalid_line_range"
+    assert loc.line_start is None
+    assert loc.line_end is None
+    assert loc.path == "src/a.py"
+    assert loc.kind == "file"
+
+
+@pytest.mark.unit
+def test_invalid_line_range_does_not_override_escape_rejection() -> None:
+    """An invalid line suffix must not resurrect a path that escapes the root."""
+    loc = parse_code_ref("../a.py:0")[0]
+    assert loc.resolution_status == "unresolved"
+    assert loc.unresolved_reason == "path_escapes_root"
+
+
+@pytest.mark.unit
+def test_invalid_line_range_does_not_override_project_conflict() -> None:
+    """A project conflict still wins over an invalid line suffix."""
+    loc = parse_code_ref(
+        "projects/archolith/menhir/src/a.py:0",
+        structure_project="yawn.market",
+    )[0]
+    assert loc.resolution_status == "unresolved"
+    assert loc.unresolved_reason == "project_conflict"
 
 
 @pytest.mark.unit

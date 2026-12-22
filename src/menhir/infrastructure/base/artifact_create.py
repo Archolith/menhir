@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, SupportsFloat
 from uuid import uuid4
 
 from menhir.domain.artifacts import (
@@ -17,7 +17,9 @@ from menhir.domain.artifacts import (
 from menhir.domain.secret_scrub import ensure_scrubbed
 
 
-def _clamp_unit(value: Any, *, default: float) -> float:
+def _clamp_unit(value: str | SupportsFloat | None, *, default: float) -> float:
+    if value is None:
+        return default
     try:
         num = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -40,7 +42,7 @@ def artifact_evidence_rows(evidence: list[dict[str, Any]] | None) -> list[dict[s
             "uuid": str(uuid4()),
             "kind": scrubbed_kind,
             "ref": str(ensure_scrubbed(ref)),
-            "directness": _clamp_unit(item.get("directness", 1.0), default=1.0),
+            "directness": _clamp_unit(item["directness"], default=0.0) if "directness" in item else 1.0,
             "note": ensure_scrubbed(item.get("note")),
             "is_structural": scrubbed_kind.strip().lower() in STRUCTURAL_EVIDENCE,
         })

@@ -17,6 +17,9 @@ from menhir.infrastructure.candidate_repository import (
     _MAX_NOTE_LEN,
     _cap_notes,
 )
+from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
+    FalkorCandidateRepository,
+)
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 
@@ -183,3 +186,30 @@ def test_adapter_delegates_candidate_methods() -> None:
     )
     assert out["scope"] == "CANDIDATE"
     assert any("MERGE (n:Entity" in c["query"] for c in neo4j.calls)
+
+
+@dataclass
+class _MemoryTypeStub:
+    """Stub graph backend that records the query and echoes a memory_type row."""
+
+    calls: list[dict[str, object]] = field(default_factory=list)
+
+    def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
+        self.calls.append({"query": query, "params": params or {}})
+        return [{"uuid": "c1", "memory_type": "DECISION"}]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "repository_cls",
+    [CandidateRepository, FalkorCandidateRepository],
+)
+def test_fetch_candidate_returns_memory_type(repository_cls: type) -> None:
+    stub = _MemoryTypeStub()
+    repo = repository_cls(stub)
+
+    result = repo.fetch_candidate("c1")
+
+    assert "n.type AS memory_type" in stub.calls[0]["query"]
+    assert result is not None
+    assert result["memory_type"] == "DECISION"

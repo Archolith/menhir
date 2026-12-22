@@ -170,3 +170,24 @@ def test_close_stale_todos_bulk_close_preserves_namespace_filter() -> None:
     close_query = stub.calls[1][0]
     assert "OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {type: 'TEMPORAL'})" in close_query
     assert "SET r.status = 'completed', r.last_accessed = $now" in close_query
+
+
+def test_create_todo_location_query_preserves_invalid_line_range_marker() -> None:
+    """The HAS_LOCATION CASE keeps row.unresolved_reason for a resolved row.
+
+    A resolved location may still carry ``invalid_line_range`` (zero/reversed line
+    numbers keep the file reference). The CASE must fall through to
+    ``row.unresolved_reason`` when exactly one candidate matches, so the marker
+    survives; ``file_not_found`` and ``ambiguous_file`` still win.
+    """
+    repo, stub = _falkor()
+
+    repo.create_todo(content="Fix handler", code_ref="src/api/routes.py:0")
+
+    location_query, _ = stub.calls[-1]
+    # The CASE must keep row.unresolved_reason when exactly one candidate matches,
+    # so a resolved location's invalid_line_range marker survives; file_not_found
+    # and ambiguous_file still win above it.
+    assert "WHEN candidate_count = 0 THEN 'file_not_found'" in location_query
+    assert "WHEN candidate_count > 1 THEN 'ambiguous_file'" in location_query
+    assert "ELSE row.unresolved_reason END" in location_query

@@ -100,11 +100,15 @@ class AddTodoTool(BaseTextTool):
                 label = f"{project}/{linked['path']}" if project else linked["path"]
                 parts.append(f"  → linked file: {label}")
         for location in todo.get("locations") or []:
-            if location.get("resolution_status") != "unresolved":
-                continue
+            status = location.get("resolution_status")
             reason = location.get("unresolved_reason") or "unknown"
             declared = location.get("raw_segment") or location.get("path") or "?"
-            parts.append(f"  → file link unresolved for {declared}: {reason}")
+            if status == "unresolved":
+                parts.append(f"  → file link unresolved for {declared}: {reason}")
+            elif status == "resolved" and reason == "invalid_line_range":
+                parts.append(
+                    f"  → file link kept for {declared}: line numbers were invalid and ignored"
+                )
         if todo.get("episode_uuid"):
             parts.append(f"  → provenance: episode {todo['episode_uuid']}")
         if todo.get("reminder_uuid"):

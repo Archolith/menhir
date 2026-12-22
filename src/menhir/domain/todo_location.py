@@ -23,7 +23,7 @@ from menhir.domain.namespace import DEFAULT_NAMESPACE
 
 #: Bumped when the normalization rules change, so a re-run can tell already
 #: migrated locations from ones produced by older rules.
-LOCATION_SCHEMA_VERSION = 1
+LOCATION_SCHEMA_VERSION = 2
 
 #: Shared todo silo. Lives here rather than in the repository so consumers that
 #: read todos structurally (blast radius) can apply the same visibility rule
@@ -162,8 +162,39 @@ def _split_trailing(segment: str) -> tuple[str, int | None, int | None, str | No
     return segment, None, None, None
 
 
+def _workspace_name_is_project_root(
+    name: str,
+    *,
+    trailing_slash: bool,
+    has_suffix: bool,
+    known_projects: frozenset[str] | None,
+    explicit_project: str | None,
+) -> bool:
+    """True when ``projects/<org>/<name>`` with nothing after ``name`` names a project root.
+
+    A two-segment ``projects/<org>/<name>`` ref is a project root only when the
+    author made it unambiguous: the original segment ended with a slash or
+    backslash, ``name`` is a known project, or ``name`` equals the explicit
+    ``structure_project``. A ref carrying a line, range, or symbol suffix is never
+    a project root, and an unknown bare name is never guessed from its extension
+    (real projects are named ``archolith.dev``, ``yawn.bot``).
+    """
+    if has_suffix:
+        return False
+    if trailing_slash:
+        return True
+    if known_projects and name in known_projects:
+        return True
+    return bool(explicit_project) and name == explicit_project
+
+
 def _strip_project(
-    path: str, known_projects: frozenset[str] | None
+    path: str,
+    known_projects: frozenset[str] | None,
+    *,
+    explicit_project: str | None = None,
+    trailing_slash: bool = False,
+    has_suffix: bool = False,
 ) -> tuple[str | None, str]:
     """Split a leading project identifier off a path, if one is present.
 
@@ -171,10 +202,26 @@ def _strip_project(
     bare form (``<project>/<path>``) when the leading segment is a project the
     structure graph actually knows about. Guessing is deliberately avoided: an
     unrecognized leading segment is left as part of the path.
+
+    A two-segment ``projects/<org>/<name>`` ref names a project root only when
+    ``_workspace_name_is_project_root`` accepts it; otherwise the whole path is
+    left as is (no parsed project) and the bare ``<project>/<path>`` logic may
+    then run on it as before. A ref with a path after the project
+    (``projects/<org>/<project>/<path>``) is always split.
     """
     m = _WORKSPACE_PREFIX.match(path)
     if m:
-        return m.group(1), m.group(2) or "."
+        group2 = m.group(2)
+        if group2:
+            return m.group(1), group2
+        if _workspace_name_is_project_root(
+            m.group(1),
+            trailing_slash=trailing_slash,
+            has_suffix=has_suffix,
+            known_projects=known_projects,
+            explicit_project=explicit_project,
+        ):
+            return m.group(1), "."
     if known_projects:
         head, _, rest = path.partition("/")
         if rest and head in known_projects:
@@ -217,10 +264,22 @@ def _parse_segment(
 
     path_part, line_start, line_end, symbol = _split_trailing(text)
 
-    if (line_start is not None and line_start < 1) or (
-        line_end is not None and (line_end < 1 or (line_start is not None and line_end < line_start))
-    ):
-        return ParsedLocation(ordinal, raw_segment, unresolved_reason="invalid_line_range")
+    # A line/range/symbol suffix means the ref points at a file, never a bare
+    # project root. Compute this from _split_trailing's result BEFORE any invalid
+    # line values are cleared, so ``projects/archolith/menhir:0`` with ``menhir``
+    # known is not treated as a project root.
+    has_suffix = line_start is not None or line_end is not None or symbol is not None
+
+    # Zero or reversed line numbers keep the file reference: resolve normally but
+    # drop the unusable line values and flag why. This is not an early rejection,
+    # so escape/absolute/conflict/prose reasons still win.
+    invalid_line_range = (
+        (line_start is not None and line_start < 1)
+        or (line_end is not None and (line_end < 1 or (line_start is not None and line_end < line_start)))
+    )
+    if invalid_line_range:
+        line_start = None
+        line_end = None
 
     if _escapes_root(path_part):
         return ParsedLocation(ordinal, raw_segment, unresolved_reason="path_escapes_root")
@@ -229,7 +288,14 @@ def _parse_segment(
     if not path_part:
         return ParsedLocation(ordinal, raw_segment, unresolved_reason="empty_after_normalization")
 
-    parsed_project, path = _strip_project(path_part, known_projects)
+    trailing_slash = segment.endswith("/") or segment.endswith("\\")
+    parsed_project, path = _strip_project(
+        path_part,
+        known_projects,
+        explicit_project=explicit_project,
+        trailing_slash=trailing_slash,
+        has_suffix=has_suffix,
+    )
 
     # A3 precedence: explicit structure_project wins; a conflict is unresolved,
     # never silently normalized to one side.
@@ -243,7 +309,6 @@ def _parse_segment(
         )
     project = explicit_project or parsed_project
 
-    trailing_slash = segment.endswith("/") or segment.endswith("\\")
     if symbol:
         kind = "symbol"
     elif trailing_slash or not _HAS_EXTENSION.search(path):
@@ -261,7 +326,7 @@ def _parse_segment(
         line_end=line_end,
         symbol=symbol,
         resolution_status="resolved",
-        unresolved_reason=None,
+        unresolved_reason="invalid_line_range" if invalid_line_range else None,
     )
 
 

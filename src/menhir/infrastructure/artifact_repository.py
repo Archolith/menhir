@@ -24,6 +24,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from menhir.domain.artifacts import PROMOTABLE_EVIDENCE
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params,
@@ -141,7 +142,8 @@ class ArtifactRepository:
             MATCH (a:Entity {artifact_id: $artifact_id})
             WHERE a.scope = 'CANDIDATE'
               AND a.artifact_status = 'candidate'
-              AND EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence) WHERE e.kind <> 'agent_inference' }
+              AND EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence)
+                            WHERE toLower(trim(e.kind)) IN $promotable_kinds }
             SET a.scope = 'PERSISTENT',
                 a.artifact_status = 'trusted',
                 a.freshness = 'ACTIVE',
@@ -150,7 +152,12 @@ class ArtifactRepository:
                 a.last_accessed = datetime($now)
             RETURN count(a) AS promoted
             """,
-            {"artifact_id": artifact_id, "now": now, "trusted_confidence": float(trusted_confidence)},
+            {
+                "artifact_id": artifact_id,
+                "now": now,
+                "trusted_confidence": float(trusted_confidence),
+                "promotable_kinds": sorted(PROMOTABLE_EVIDENCE),
+            },
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
