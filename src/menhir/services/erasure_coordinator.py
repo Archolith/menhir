@@ -769,8 +769,9 @@ class ErasureCoordinator:
         # found to delete.
         incomplete_reasons.extend(_derived_reason_codes(derived))
         # The checks below cover the whole sidecar, so they must not turn a true no-op into
-        # incomplete. A replay finishes an erase that had begun, so its flags still count.
-        if release_fence or reason in (ERASED, GRAPH_ALREADY_ABSENT):
+        # incomplete. A replay finishes an erase that had begun, so its flags still count, and an
+        # erase that is already incomplete lists them too.
+        if release_fence or incomplete_reasons or reason in (ERASED, GRAPH_ALREADY_ABSENT):
             incomplete_reasons.extend(
                 _verification_reasons(
                     stranded, stranded_known, wal_checkpoint_complete, observations_dropped

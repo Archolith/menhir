@@ -59,6 +59,51 @@ def test_pending_sweep_clears_only_after_success(success: str) -> None:
     adapter.clear_erasure_compensation.assert_called_once_with("queue")
 
 
+_MARKER = "MARKER-ERASED-CONTENT"
+
+
+def test_compensation_keeps_only_the_exception_type(caplog) -> None:
+    adapter = Mock()
+    coordinator = Mock()
+    coordinator.erase_memory.side_effect = RuntimeError(_MARKER)
+
+    result = compensate_erased_enrichment(
+        adapter, "queue-1", "twin", coordinator_factory=lambda _: coordinator
+    )
+
+    assert result == {"error": "RuntimeError"}
+    assert "episode_id=queue-1 error=RuntimeError" in caplog.text
+    assert _MARKER not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("failing", "logged"),
+    [
+        ("list_erased_twin_compensations", "Listing erasure compensations failed: RuntimeError"),
+        (
+            "list_unlinked_erased_queue_nodes",
+            "Listing unlinked erased queue nodes failed: RuntimeError",
+        ),
+        (None, "retry failed episode_id=queue-2 error=RuntimeError"),
+        ("find_unlinked_erased_twin", "backstop failed episode_id=queue-3 error=RuntimeError"),
+    ],
+)
+def test_sweep_logs_only_the_exception_type(caplog, failing: str | None, logged: str) -> None:
+    adapter = Mock()
+    adapter.list_erased_twin_compensations.return_value = [{"uuid": "queue-2"}]
+    adapter.list_unlinked_erased_queue_nodes.return_value = ["queue-3"]
+    adapter.find_unlinked_erased_twin.return_value = {}
+    if failing:
+        getattr(adapter, failing).side_effect = RuntimeError(_MARKER)
+    coordinator = Mock()
+    coordinator.erase_memory.side_effect = RuntimeError(_MARKER)
+
+    sweep_erased_twin_compensations(adapter, coordinator_factory=lambda _: coordinator)
+
+    assert logged in caplog.text
+    assert _MARKER not in caplog.text  # includes formatted tracebacks
+
+
 def test_backstop_does_not_mark_failed_twin_checked() -> None:
     adapter = Mock()
     adapter.list_erased_twin_compensations.return_value = []

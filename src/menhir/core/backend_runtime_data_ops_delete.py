@@ -164,7 +164,8 @@ class NamespaceDeleteMixin:
             ),
             "unaddressable": sorted(unaddressable),
             "not_covered": sorted(not_covered),
-            # Why the erase is incomplete, as fixed codes; empty when it is not.
+            # Fixed codes for why the erase is incomplete. ``complete`` is the field to check: an
+            # empty list does not prove the erase was complete.
             "incomplete_reasons": list(outcome.get("incomplete_reasons") or []),
         }
 

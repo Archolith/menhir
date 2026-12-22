@@ -118,10 +118,12 @@ class DeleteMemoriesTool(BaseJsonTool):
                     results.append(self._preview(target, node))
                     continue
                 outcome = dict(await backend.erase_memory(target, namespace=ns) or {})
+                codes = outcome.get("incomplete_reasons")
                 results.append({
                     "id": target,
                     "reason": outcome.get("reason"),
                     "message": describe_erase(target, outcome),
+                    **({"incomplete_reasons": list(codes)} if codes else {}),
                 })
             except Exception as exc:  # one id's failure must not hide the others' results
                 results.append({
