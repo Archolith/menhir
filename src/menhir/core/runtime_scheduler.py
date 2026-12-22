@@ -67,12 +67,19 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     if verifier_sync_enabled and backend is not None:
         from menhir.services.verifier_sync import VerifierContext, seed_default_verifiers
 
-        verifier_repo = backend.verifiers()
-        verifier_context = VerifierContext(settings=settings)
         try:
-            seed_default_verifiers(verifier_repo)
+            verifier_repo = backend.verifiers()
+            verifier_context = VerifierContext(settings=settings)
         except Exception:
-            logger.exception("Verifier seeding failed; sync job will run against existing verifiers")
+            logger.exception("Verifier repository unavailable; verifier sync job disabled")
+            verifier_sync_enabled = False
+            verifier_repo = None
+            verifier_context = None
+        else:
+            try:
+                seed_default_verifiers(verifier_repo)
+            except Exception:
+                logger.exception("Verifier seeding failed; sync job will run against existing verifiers")
 
     # Toggle the (behavior-neutral) audit trails from settings. Global switches, so they are set once
     # here rather than threaded through the scheduler / recall service.
