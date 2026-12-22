@@ -430,7 +430,8 @@ def _seal_lock_and_bump(
     _check_owns(_require_attempt(attempt_id, owns))
     if _read_epochs(tx, sorted(keys)) != cas_epochs:
         raise _Retry()
-    return _take_locked(tx, keys, op_id, attempt_id, cas_epochs, dialect=dialect)
+    epochs = _take_locked(tx, keys, op_id, attempt_id, cas_epochs, dialect=dialect)
+    return max(epochs.values(), default=0)
 
 
 def _seal_memory_body(
@@ -763,8 +764,8 @@ def seal_namespace(
 
     With ``attempt_id`` set, the epoch bump and attempt entry are taken compare-and-set (see
     :func:`take_attempt`): a seal from a REPLACED attempt writes no fence entry.
-    ``namespace_keys`` is only the sealed namespace, even when another fence that already listed
-    the op was re-claimed with it.
+    ``namespace_keys`` and ``sealed_epoch`` describe only the sealed namespace, even when another
+    fence that already listed the op was re-claimed with it.
     """
     warn_if_on_event_loop("seal_namespace")
     owner = _seal_owner(attempt_id, owns)
