@@ -19,7 +19,11 @@ from openai import AsyncOpenAI
 from menhir.config import MemorySettings
 from menhir.infrastructure.dns_cache import CachingDNSTransport
 from menhir.infrastructure.finish_in_thread import finish_in_thread
-from menhir.infrastructure.graphiti_replay_serving import replay_context_bound, trip_network
+from menhir.infrastructure.graphiti_replay_serving import (
+    attach_received_answer,
+    replay_context_bound,
+    trip_network,
+)
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     find_quota_exhaustion,
@@ -559,9 +563,13 @@ async def astart_llm_usage_call(
 
 
 async def acomplete_llm_usage_call(handle: LLMCallHandle, *, result: object = None) -> None:
-    """``complete_llm_usage_call`` for async callers, finished even when the caller is cancelled."""
+    """``complete_llm_usage_call`` for async callers, finished even when the caller is cancelled.
+
+    A cancel that arrives during the write carries ``result``, so a paid answer can still be kept.
+    """
     _, cancelled = await finish_in_thread(complete_llm_usage_call, handle, result=result)
     if cancelled is not None:
+        attach_received_answer(cancelled, result)
         raise cancelled
 
 

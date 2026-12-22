@@ -25,6 +25,7 @@ pays only for what the snapshot cannot answer:
 
 from __future__ import annotations
 
+import asyncio
 import struct
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -44,9 +45,11 @@ __all__ = [
     "ReplayDiverged",
     "ReplayMiss",
     "active_replay_context",
+    "attach_received_answer",
     "begin_chat",
     "charge_embedding_request",
     "charge_embedding_texts",
+    "received_answer",
     "release_paid_chat",
     "serve_embeddings_partial",
     "settle_paid_chat",
@@ -318,6 +321,7 @@ class PaidChat:
 
 
 _ACTIVE: ContextVar[ReplayContext | None] = ContextVar("menhir_graphiti_replay", default=None)
+_RECEIVED_ANSWER = "_menhir_received_answer"
 
 
 @contextmanager
@@ -408,6 +412,19 @@ def _usage(response: Any) -> Any:
     if isinstance(response, Mapping):
         return response.get("usage")
     return getattr(response, "usage", None)
+
+
+def attach_received_answer(cancelled: asyncio.CancelledError, response: object) -> None:
+    """Mark a cancel that arrived after the provider had answered.
+
+    An attribute, not a subclass: ``asyncio.timeout`` converts only an exact ``CancelledError``.
+    """
+    setattr(cancelled, _RECEIVED_ANSWER, response)
+
+
+def received_answer(error: BaseException) -> object | None:
+    """The answer ``attach_received_answer`` left on ``error``, or None."""
+    return getattr(error, _RECEIVED_ANSWER, None)
 
 
 def settle_paid_chat(paid: PaidChat | None, response: Any) -> None:

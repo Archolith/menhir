@@ -1,7 +1,7 @@
 """Ordered off-loop writer for append-only observability telemetry (#527).
 
-A telemetry write called on an event-loop thread is handed to one FIFO writer thread instead
-of opening SQLite on the loop. Readers drain the queue first (``McpTelemetryStore._connect``),
+A telemetry write called on an event-loop thread, or on a worker thread a coroutine waits for, is
+handed to one FIFO writer thread instead of opening SQLite while the caller waits. Readers drain the queue first (``McpTelemetryStore._connect``),
 and erasure drains strictly before it purges, so neither can miss a write submitted earlier.
 A full queue makes the caller write synchronously: back-pressure, never a dropped event.
 """
@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from menhir.infrastructure.finish_in_thread import loop_caller_waits
 from menhir.infrastructure.telemetry.helpers import _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -28,8 +29,10 @@ class TelemetryDrainTimeout(RuntimeError):
     """Earlier telemetry writes were still queued when a strict drain gave up."""
 
 
-def on_event_loop_thread() -> bool:
-    """True when the calling thread is currently running an asyncio event loop."""
+def event_loop_caller_waits() -> bool:
+    """True on an event-loop thread, or on a worker thread that ``finish_in_thread`` waits for."""
+    if loop_caller_waits():
+        return True
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -129,7 +132,7 @@ class OffLoopObservabilityWritesMixin:
     """
 
     def _offloaded(self, label: str, write: Callable[[], object]) -> bool:
-        return on_event_loop_thread() and TELEMETRY_WRITER.submit(label, write)
+        return event_loop_caller_waits() and TELEMETRY_WRITER.submit(label, write)
 
     def record(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         parent = super().record  # type: ignore[misc]
@@ -157,7 +160,7 @@ class OffLoopObservabilityWritesMixin:
 
     def record_lifecycle_action(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         parent = super().record_lifecycle_action  # type: ignore[misc]
-        if on_event_loop_thread():
+        if event_loop_caller_waits():
             queued_kwargs = {**kwargs, "recorded_at": kwargs.get("recorded_at") or _utc_now_iso()}
             if TELEMETRY_WRITER.submit("lifecycle_action", lambda: parent(*args, **queued_kwargs)):
                 return None
@@ -171,7 +174,7 @@ class OffLoopObservabilityWritesMixin:
 
     def record_recall_query(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         parent = super().record_recall_query  # type: ignore[misc]
-        if on_event_loop_thread():
+        if event_loop_caller_waits():
             queued_kwargs = {**kwargs, "created_at": kwargs.get("created_at") or _utc_now_iso()}
             if TELEMETRY_WRITER.submit("recall_query", lambda: parent(*args, **queued_kwargs)):
                 return None
@@ -180,7 +183,7 @@ class OffLoopObservabilityWritesMixin:
     # rate_recall reads receipts back, through ``_connect``, which drains this queue first.
     def record_recall_receipt(self, *args, **kwargs):  # type: ignore[no-untyped-def]
         parent = super().record_recall_receipt  # type: ignore[misc]
-        if on_event_loop_thread():
+        if event_loop_caller_waits():
             queued_kwargs = {**kwargs, "created_at": kwargs.get("created_at") or _utc_now_iso()}
             if TELEMETRY_WRITER.submit("recall_receipt", lambda: parent(*args, **queued_kwargs)):
                 return None
@@ -202,5 +205,5 @@ __all__ = [
     "TELEMETRY_WRITER",
     "TelemetryDrainTimeout",
     "TelemetryWriter",
-    "on_event_loop_thread",
+    "event_loop_caller_waits",
 ]

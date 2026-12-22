@@ -12,6 +12,20 @@ import anyio
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
 
+_LOOP_CALLER_WAITS: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "menhir_loop_caller_waits", default=False
+)
+
+
+def loop_caller_waits() -> bool:
+    """True inside ``finish_in_thread``: a coroutine is waiting for this thread's work."""
+    return _LOOP_CALLER_WAITS.get()
+
+
+def _run_for_loop_caller(func: Callable[[], _T]) -> _T:
+    _LOOP_CALLER_WAITS.set(True)  # in the copied context only
+    return func()
+
 
 async def finish_in_thread(
     func: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs
@@ -25,7 +39,8 @@ async def finish_in_thread(
 
     ``func`` must be bounded: the caller, and so shutdown, waits for as long as it runs.
     """
-    call = functools.partial(contextvars.copy_context().run, func, *args, **kwargs)
+    work = functools.partial(func, *args, **kwargs)
+    call = functools.partial(contextvars.copy_context().run, _run_for_loop_caller, work)
     # A bare executor future, not a task: ``asyncio.run`` cancels every task as it closes.
     future = asyncio.get_running_loop().run_in_executor(None, call)
     cancelled: asyncio.CancelledError | None = None

@@ -22,6 +22,7 @@ from menhir.infrastructure.graphiti_request_log import note_sent_request, note_s
 from menhir.infrastructure.graphiti_replay_serving import (
     begin_chat,
     charge_embedding_request,
+    received_answer,
     release_paid_chat,
     settle_paid_chat,
     trip_network,
@@ -78,7 +79,11 @@ async def acreate_chat_completion(
             lambda: create(**kwargs), label=label, sleep=sleep
         )
     except BaseException as exc:
-        release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
+        answer = received_answer(exc)
+        if answer is not None:  # cancelled after the answer arrived: keep what was paid for
+            settle_paid_chat(paid, answer)
+        else:
+            release_paid_chat(paid, exc)  # migrate only: free the reservation, note the failure
         raise
     settle_paid_chat(paid, response)  # migrate only: settle the cost, persist the answer
     note_sent_response(response)  # the raw completion, kept only by a retaining log

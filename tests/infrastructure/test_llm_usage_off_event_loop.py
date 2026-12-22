@@ -3,12 +3,22 @@
 import asyncio
 from threading import Event, get_ident
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from menhir.config import MemorySettings
 from menhir.infrastructure import observability as obs
+from menhir.infrastructure.graphiti_replay_serving import (
+    MODE_MIGRATE,
+    MigrationBudget,
+    ReplayContext,
+    bound_replay_context,
+)
+from menhir.infrastructure.openai_calls import acreate_chat_completion
 from menhir.infrastructure.providers import ProviderRuntimeDependencies, build_chat_backend
+from menhir.infrastructure.telemetry import McpTelemetryStore, record_llm_usage_event
+from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
 from menhir.services.ingest_worker import IngestWorkerMixin, LlmBudgetExceeded
 
 pytestmark = pytest.mark.asyncio
@@ -138,6 +148,60 @@ async def test_cancel_during_the_completed_write_keeps_the_usage_row(bind, seam:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert callback.phases == ["started", "completed"]
+
+
+async def test_cancel_during_the_completed_write_keeps_a_paid_answer(bind) -> None:
+    callback = _Callback(block_on="completed")
+    bind(callback)
+    response = SimpleNamespace(
+        model="gpt-6-luna",
+        usage={"prompt_tokens": 1_000_000, "completion_tokens": 0},
+        service_tier=None,
+        model_dump=lambda **_k: {"model": "gpt-6-luna"},
+    )
+    provider = SimpleNamespace(create=AsyncMock(return_value=response))
+    kept: list[float] = []
+    context = ReplayContext(
+        mode=MODE_MIGRATE,
+        budget=MigrationBudget(100.0),
+        paid_sink=lambda _digest, _ordinal, _body, cost: kept.append(cost),
+        spend_sink=lambda *_a: None,
+    )
+    endpoint = obs._InstrumentedEndpoint(provider, event_type="chat", endpoint="chat.completions.create")
+
+    async def call() -> None:
+        async with asyncio.timeout(0.2):
+            await acreate_chat_completion(
+                endpoint.create,
+                {"model": "gpt-6-luna", "messages": [], "max_tokens": 10},
+                base_url=None,
+                label="fixture",
+            )
+
+    with bound_replay_context(context):
+        task = asyncio.create_task(call())
+        assert await asyncio.to_thread(callback.blocked.wait, 5)
+        await asyncio.sleep(0.4)  # the timeout expires during the write
+        callback.release.set()
+        with pytest.raises(TimeoutError):
+            await task
+    assert provider.create.await_count == 1
+    assert kept == [pytest.approx(0.10)]
+    assert context.paid_failure is None
+
+
+async def test_telemetry_from_a_usage_callback_does_not_delay_the_call(bind, tmp_path) -> None:
+    """The callback runs on a worker thread, and its SQLite write must still be queued."""
+    store = McpTelemetryStore(tmp_path / "telemetry.db")
+    release = Event()
+    assert TELEMETRY_WRITER.submit("blocker", lambda: release.wait(5))
+    try:
+        bind(lambda event: record_llm_usage_event(event=event, store=store))
+        await asyncio.wait_for(_call("endpoint", _Provider()), 2)
+        assert TELEMETRY_WRITER.pending() == 2  # the blocker and the usage row
+    finally:
+        release.set()
+        TELEMETRY_WRITER.drain(5)
 
 
 @seams
