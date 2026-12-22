@@ -34,7 +34,10 @@ class SchemaNamespaceMixin:
     @staticmethod
     def _namespace_doomed_prefix() -> str:
         from menhir.domain.namespace import silo_key_cypher
-        from menhir.infrastructure.memory_queries import namespace_erase_predicate
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_SUBORDINATES_CALL_NATIVE,
+            namespace_erase_predicate,
+        )
 
         predicate = namespace_erase_predicate(
             "AND any(ns IN _ev_ns WHERE ns = $namespace_key) "
@@ -47,22 +50,8 @@ class SchemaNamespaceMixin:
             WITH n, collect(CASE WHEN ev IS NULL THEN null ELSE {ev_silo} END) AS _ev_ns
             WHERE {predicate}
             WITH collect(DISTINCT n) AS direct
-            CALL {{
-                WITH direct
-                UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
-                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
-                OPTIONAL MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
-                WITH direct, d, s, collect(DISTINCT o) AS owners
-                RETURN collect(DISTINCT CASE WHEN s IS NOT NULL AND (
-                        (d:Todo AND s:TodoLocation)
-                        OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
-                                                OR s:OpenQuestion OR s:ArtifactDeclaration))
-                      )
-                  AND NOT (s IN direct)
-                  AND NOT any(o IN owners WHERE NOT (o IN direct))
-                THEN s ELSE null END) AS raw_subs
-            }}
-            WITH direct, [x IN raw_subs WHERE x IS NOT NULL] AS subs
+            {NAMESPACE_SUBORDINATES_CALL_NATIVE}
+            WITH direct, subs
         """
 
     def count_namespace(self, group_id: str, *, namespace: str | None = None) -> int:

@@ -59,7 +59,7 @@ _NAMESPACE_SUBORDINATES_CALL_NATIVE = """
                 WITH direct
                 UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
                 OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
-                WITH direct, collect(DISTINCT CASE WHEN (
+                RETURN collect(DISTINCT CASE WHEN (
                         (d:Todo AND s:TodoLocation)
                         OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
                                                 OR s:OpenQuestion OR s:ArtifactDeclaration))
@@ -67,7 +67,6 @@ _NAMESPACE_SUBORDINATES_CALL_NATIVE = """
                   AND NOT (s IN direct)
                   AND NOT any(o IN [(o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s) | o] WHERE NOT (o IN direct))
                 THEN s ELSE null END) AS subs
-                RETURN subs
             }
 """
 
@@ -94,16 +93,18 @@ def doomed_selection_cypher(
                       WHERE evidence IN doomed
                   }"""
     )
-    return f"""OPTIONAL MATCH (n)
-            {f'WITH {carry}collect(DISTINCT CASE WHEN' if native else 'WHERE'} {predicate}
-            {'THEN n ELSE null END) AS direct' if native else f'WITH {carry}collect(DISTINCT n) AS direct'}
+    # FalkorDB hashes the whole list for every row when a list is a grouping key, which makes an
+    # erase quadratic. So on that engine each collect runs alone inside a CALL block.
+    return f"""{'CALL { ' if native else ''}OPTIONAL MATCH (n)
+            {'RETURN collect(DISTINCT CASE WHEN' if native else 'WHERE'} {predicate}
+            {'THEN n ELSE null END) AS direct }' if native else f'WITH {carry}collect(DISTINCT n) AS direct'}
             {_NAMESPACE_SUBORDINATES_CALL_NATIVE if native else NAMESPACE_SUBORDINATES_CALL}
             WITH {carry}direct + subs AS doomed
             WITH {carry}doomed,
                  [n IN doomed WHERE coalesce(n.uuid, n.turn_id) IS NOT NULL |
                     coalesce(n.uuid, n.turn_id)] AS doomed_uuids
-            OPTIONAL MATCH (v:Entity)
-            {f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
+            {'CALL { WITH doomed, doomed_uuids ' if native else ''}OPTIONAL MATCH (v:Entity)
+            {'RETURN collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
                    OR coalesce(v.is_quantstate, false)
                    OR v.view_kind IS NOT NULL)
               AND NOT v IN doomed
@@ -112,7 +113,7 @@ def doomed_selection_cypher(
                   OR v.turn_evidence_uuid IN doomed_uuids
                   OR {doomed_mentions_view}
               )
-            {'THEN v ELSE null END) AS dependent_views' if native else f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
+            {'THEN v ELSE null END) AS dependent_views }' if native else f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
             WITH {carry}doomed, doomed_uuids, dependent_views,
                  [v IN dependent_views
                   WHERE coalesce(v.view_current, v.qs_current, true)
@@ -331,6 +332,15 @@ class NamespaceEraseMixin(MemoryQueryBase):
                              WHERE NOT source IN doomed
                          }"""
         )
+        # Own CALL block on FalkorDB: see doomed_selection_cypher (no list as a grouping key).
+        view_repairs_open = (
+            """CALL {
+                WITH doomed, current_views
+                UNWIND CASE WHEN size(current_views)=0 THEN [null] ELSE current_views END AS v
+                RETURN"""
+            if native else """WITH f, repairs, doomed, doomed_uuids, dependent_views, current_views,
+                 dependent_namespaces,"""
+        )
         members = attempt is not None and attempt.members is not None
         scalar_repair_foreach = f"""FOREACH (repair IN repairs |
                 MERGE (rr:ScalarProjectionRepair {{
@@ -393,9 +403,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 REMOVE v.ss_view_key_current
             )
             {'WITH f, repairs, doomed, doomed_uuids, dependent_views, current_views, dependent_namespaces' if native else ''}
-            {'UNWIND CASE WHEN size(current_views)=0 THEN [null] ELSE current_views END AS v' if native else ''}
-            WITH f, repairs, doomed, doomed_uuids, dependent_views, current_views,
-                 dependent_namespaces,
+            {view_repairs_open}
                  {'collect(CASE WHEN v IS NULL THEN null ELSE' if native else '[v IN current_views |'} {{
                      view: v,
                      source_family: CASE
@@ -412,7 +420,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
                          THEN true
                          ELSE false
                      END
-                 }} {'END)' if native else ']'} AS view_repairs
+                 }} {'END) AS view_repairs }' if native else '] AS view_repairs'}
             FOREACH (repair IN view_repairs |
                 MERGE (rr:ViewProjectionRepair {{
                     repair_key: $operation_id + '\u001f' + repair.view.uuid

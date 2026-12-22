@@ -258,6 +258,69 @@ def test_listing_and_deletes_share_the_selection_text() -> None:
     assert purge_selection_cypher("", "$namespace_key") in purge_members_select_cypher()
 
 
+_LIST_KEY = re.compile(
+    r"(?:repairs|direct|subs|doomed|doomed_uuids|dependent_views|current_views|dependent_namespaces|owners)\b|\["
+)
+_CLAUSE = re.compile(
+    r"\b(?:WITH|RETURN|CALL|MATCH|OPTIONAL|UNWIND|WHERE|FOREACH|ORDER|SET|MERGE|DETACH)\b"
+)
+
+
+def _stages_grouped_by_a_list(query: str) -> list[str]:
+    """Every ``WITH``/``RETURN`` that aggregates, or is ``DISTINCT``, with a node list as a key."""
+    text = " ".join(query.split())
+    found = []
+    for start in re.finditer(r"(?<!STARTS )(?<!ENDS )\b(?:WITH|RETURN)\b", text):
+        items, depth, begin, pos = [], 0, start.end(), start.end()
+        while pos < len(text):
+            char = text[pos]
+            if depth == 0 and (char in ")]}" or _CLAUSE.match(text, pos)):
+                break
+            depth += (char in "([{") - (char in ")]}")
+            if char == "," and depth == 0:
+                items.append(text[begin:pos].strip())
+                begin = pos + 1
+            pos += 1
+        items.append(text[begin:pos].strip())
+        groups = items[0].startswith("DISTINCT ") or any(
+            re.match(r"(?:collect|count|sum|min|max)\(", item) for item in items
+        )
+        if groups and any(_LIST_KEY.match(item.removeprefix("DISTINCT ")) for item in items):
+            found.append(text[start.start():pos])
+    return found
+
+
+def test_falkor_namespace_erase_never_groups_by_a_node_list() -> None:
+    """FalkorDB hashes a list used as a grouping key once per row, so such a stage is quadratic."""
+    from menhir.infrastructure.falkor_backend.schema_namespaces import SchemaNamespaceMixin
+    from tests.infrastructure.test_pattern_comprehension_lambda_guard import _RecordingFalkor
+
+    plain: Any = _RecordingFalkor()
+    _namespace_delete(plain, None)
+    checked = _FalkorMemberStore([_row("uuid|a")])
+    _list_op(checked, "ns", attempt="A")
+    _namespace_delete(checked, _attempt(_members("uuid|a")))
+    assert plain.queries and checked.delete_queries
+    for query in (
+        *plain.queries, *checked.delete_queries, doomed_members_select_cypher(True),
+        SchemaNamespaceMixin._namespace_doomed_prefix(),
+    ):
+        assert _stages_grouped_by_a_list(query) == []
+
+
+@pytest.mark.parametrize("stage", [
+    "WITH doomed, collect(v) AS vs",
+    "WITH direct, d, s, collect(DISTINCT o) AS owners",
+    "CALL { WITH doomed RETURN doomed AS d2, collect(1) AS c }",
+    "WITH doomed AS dl, collect(v) AS vs",
+    "WITH doomed, count(v) AS vc, collect(v) AS vs",
+    "WITH DISTINCT doomed, v",
+    "WITH dependent_namespaces, collect(v) AS vs",
+])
+def test_the_grouping_check_sees_each_form(stage: str) -> None:
+    assert len(_stages_grouped_by_a_list(f"MATCH (v) {stage} RETURN 1 AS one")) == 1
+
+
 # ---------------------------------------------------------------------------------------------
 # M5: both deletes, Neo4j-shaped (T2, T3, T4, T5)
 # ---------------------------------------------------------------------------------------------
