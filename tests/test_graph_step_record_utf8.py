@@ -204,3 +204,14 @@ def test_replay_pass_quarantines_the_damaged_row_and_handles_the_other(tmp_path)
     # The pass goes on: the other row is still readable and PREPARED.
     assert coord.journal.get(other)["state"] == "PREPARED"
     assert other in {r["op_id"] for r in coord.journal.iter_by_state("PREPARED")}
+
+
+def test_list_by_batch_marks_the_record_damaged_too(journal):
+    _prep(journal, "bad")
+    _set_text_bytes(journal, "bad", _VALID_WITH_BAD_BYTE)
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute("UPDATE graph_operations SET batch_id = 'b-1' WHERE op_id = 'bad'")
+        conn.commit()
+
+    (row,) = journal.list_by_batch("b-1")
+    assert row["erasure_graph_step"] == "undecodable-utf8"

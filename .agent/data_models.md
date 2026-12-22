@@ -851,13 +851,13 @@ the source of truth for "done". `op_id` and `request_json` are immutable once PR
 | `resolved_by_token` | The claim (or `operator:<name>`) that made the last transition (#406 FR-3). |
 | `commit_graph_work` | `1` when the committer itself mutated the graph, `0` when it only observed the after-state, `NULL` for rows committed by an older binary. Decides whether a refused writer commit is one application or a possible double apply (#404). |
 | `erasure_attempt_ended_token` | `EXPLICIT_ERASURE` only. The owner token that reported its attempt ended (`record_erasure_attempt_ended`); `NULL` = the current owner has not reported that (it is also `NULL` after a retry claim, a takeover or a reopen, when earlier attempts may already be counted). Only a mark equal to the current `owner_token` lets `claim_ended_erasure` take the row, and a token with a mark cannot renew its lease. Cleared by a retry claim, a takeover and a reopen. |
-| `erasure_retry_count` | Ended attempts of this erase: one per owner's mark, plus one per takeover (`claim_abandoned_operation`) of an owner that did not mark (a crashed attempt; a marked one is not counted twice). Kept by a retry claim; cleared by an operator reopen. An unreadable stored value (text, blob, infinity, negative) counts as 0. |
-| `erasure_next_retry_at` | ISO time before which no retry claim is taken: mark time plus 60 s doubling per failure, capped at 3600 s. `NULL`, unreadable, or later than now + 3600 s (a clock that was ahead) reads as due. A takeover ignores it. |
+| `erasure_retry_count` | Ended attempts of this erase: one per owner's mark, plus one per takeover (`claim_abandoned_operation`) of an owner that did not mark (a crashed attempt; a marked one is not counted twice). Kept by a retry claim; cleared by an operator reopen. An unreadable stored value (text, blob, invalid UTF-8, infinity, negative) counts as 0. |
+| `erasure_next_retry_at` | ISO time before which no retry claim is taken: mark time plus 60 s doubling per failure, capped at 3600 s. `NULL`, unreadable, or later than now + 7200 s (a clock that was ahead) reads as due. A takeover ignores it. |
 
 ### Table: `graph_operation_claims`
 
 Every token that has held a claim on an op: `(op_id, claim_token, claim_kind, claimed_at)`, primary
-key `(op_id, claim_token)`, `claim_kind` `prepare`, `takeover`, `retry`, `recorded_owner` (the outgoing owner, written when a retry claim or an erase takeover installs a new one, so an owner from before this table counts as held) or `operator:<name>`. A writer whose commit was refused
+key `(op_id, claim_token)`, `claim_kind` `prepare`, `takeover`, `retry`, `recorded_owner` (the outgoing owner, or the token that quarantined the row, written when a retry claim, an erase takeover or a reopen installs a new one, so an owner from before this table counts as held) or `operator:<name>`. A writer whose commit was refused
 may escalate its row back to `NEEDS_REVIEW` only if its token is listed here for that op.
 
 ### Lossless snapshot envelope (`domain/merge_snapshot.py`)

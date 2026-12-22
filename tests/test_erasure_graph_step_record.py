@@ -47,8 +47,18 @@ from tests.test_saga_complete_erasure import (
 
 pytestmark = [pytest.mark.unit]
 
-#: The frozen purge-boundary block every record now carries.
-BOUNDS = {"ids": {}, "sealed_epoch": 0}
+#: The frozen purge-boundary block every record now carries: one entry per integer-key table, as the
+#: capture writes it (a record that omits a table reports ``bounds_incomplete``).
+BOUNDS = {
+    "ids": {
+        "merge_audit": 0,
+        "mcp_events": 0,
+        "recall_lab_runs": 0,
+        "recall_query_log": 0,
+        "extraction_lab_runs": 0,
+    },
+    "sealed_epoch": 0,
+}
 
 
 def _seed_revision(db, node_uuid: str, content: str = "secret") -> None:

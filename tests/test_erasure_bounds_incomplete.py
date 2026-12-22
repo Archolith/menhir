@@ -23,6 +23,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import BOUNDS_INCOMPLETE, ERASED, ERASED_INCOMPLETE, _bounds_to_dict
+from menhir.services.saga_reconcile_outcomes import SKIPPED
 from tests.test_erasure_graph_step_record import _fence, _graph_step
 from tests.test_erasure_namespace_bounds import (
     NS,
@@ -34,6 +35,7 @@ from tests.test_erasure_namespace_bounds import (
 from tests.test_saga_complete_erasure import (
     FakeAdapter,
     _memory_erasure_prepared,
+    _namespace_erasure_prepared,
     _real_coordinator,
 )
 
@@ -99,14 +101,16 @@ def test_the_purge_deletes_nothing_beyond_a_bound_it_does_not_have(tmp_path):
         )
 
 
-def _replay(tmp_path, bounds_ids):
+def _replay(tmp_path, bounds_ids, *, memory=False, purged=False):
     db = tmp_path / "t.db"
     McpTelemetryStore(db_path=db)._ensure_ready()
     adapter = FakeAdapter()
     _fence(adapter)
     subjects = ErasureSubjectStore(db_path=db)
     coord = _real_coordinator(db, adapter, subjects)
-    op_id = _memory_erasure_prepared(db, subjects)
+    op_id = (
+        _memory_erasure_prepared(db, subjects) if memory else _namespace_erasure_prepared(db)
+    )
     assert coord.journal.record_graph_step_finished(
         op_id,
         owner_token=oo.process_owner_token(),
@@ -114,6 +118,9 @@ def _replay(tmp_path, bounds_ids):
         bounds={"ids": bounds_ids, "sealed_epoch": 0},
         incomplete_reasons=[],
     )
+    if purged:  # a crash after the purge committed and before the row did
+        subjects.mark_purged(op_id)
+        assert subjects.count_unpurged(op_id) == 0
     outcome, diag = coord.replay_prepared_row(
         coord.journal.get(op_id), owner_token=oo.process_owner_token()
     )
@@ -139,3 +146,30 @@ def test_a_record_with_every_bound_reports_the_erase_complete(tmp_path):
 
     assert diag["reason"] == ERASED
     assert "incomplete_reasons" not in diag
+
+
+def test_a_replay_that_skips_a_finished_purge_still_reports_the_missing_bound(tmp_path):
+    coord, op_id, outcome, diag = _replay(tmp_path, {"merge_audit": 0}, purged=True)
+
+    assert outcome == SKIPPED
+    assert coord.journal.get(op_id)["state"] == "COMMITTED"
+    assert BOUNDS_INCOMPLETE in diag["incomplete_reasons"]
+
+
+@pytest.mark.parametrize("purged", [False, True], ids=["purges", "skips-the-purge"])
+def test_a_memory_erase_has_no_bounded_matches_and_never_gets_the_reason(tmp_path, purged):
+    _coord, _op_id, _outcome, diag = _replay(
+        tmp_path, {"merge_audit": 0}, memory=True, purged=purged
+    )
+
+    assert "incomplete_reasons" not in diag
+
+
+def test_a_table_without_an_integer_key_is_not_reported(tmp_path):
+    db = _db(tmp_path)
+    with connect_telemetry_db(db) as conn:
+        conn.execute("DROP TABLE mcp_events")
+        conn.execute("CREATE TABLE mcp_events (id TEXT PRIMARY KEY)")
+        missing = namespace_bounds_missing_tables(conn, NamespaceBounds({}, SEALED_EPOCH))
+
+    assert "mcp_events" not in missing and "merge_audit" in missing
