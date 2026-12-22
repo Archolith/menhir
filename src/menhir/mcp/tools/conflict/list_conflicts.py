@@ -92,7 +92,7 @@ class ListConflictsTool(BaseJsonTool):
                 group_id = str(row.get("group_id") or "")
                 members = _coerce_conflict_members(row)
                 group_payload: dict[str, object] = {
-                    "status": str(status_filter or "all"),
+                    "status": str(row.get("status") or status_filter or "unknown"),
                     "group_id": group_id or None,
                     "detected_at": _coerce_iso(row.get("created_at")),
                     "member_count": len(members),

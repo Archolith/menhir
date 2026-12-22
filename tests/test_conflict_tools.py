@@ -93,6 +93,8 @@ def test_list_conflicts_status_all() -> None:
     data = json.loads(raw)
 
     assert data["count"] == 2
+    assert data["groups"][0]["status"] == "unresolved"
+    assert data["groups"][1]["status"] == "resolved"
     # When status=all, the filter should be None
     call_kwargs = backend.list_conflict_groups.call_args.kwargs
     assert call_kwargs["status"] is None
@@ -172,3 +174,28 @@ def test_run_llm_review_zero_pending() -> None:
     data = json.loads(raw)
 
     assert data["processed"] == 0
+
+
+@pytest.mark.unit
+def test_single_member_group_not_counted_cleared_when_resolve_updates_zero() -> None:
+    """S4.2.1 F02: single-member group only counts as cleared when resolve actually updated rows."""
+    from types import SimpleNamespace
+
+    from menhir.services.lifecycle_conflicts import LifecycleConflictMixin
+
+    class _Svc(LifecycleConflictMixin):
+        def __init__(self, resolved_count: int) -> None:
+            self.graph_adapter = SimpleNamespace(
+                list_conflict_groups=lambda **_k: [
+                    {"group_id": "g-solo", "members": [{"uuid": "u1", "name": "solo"}]}
+                ],
+                resolve_conflict_group=lambda *_a, **_k: {"resolved": resolved_count},
+            )
+            self.llm = object()
+            self.graphiti_client = None
+
+    no_op = asyncio.run(_Svc(resolved_count=0).confirm_pending_conflicts(limit=5))
+    assert no_op["cleared"] == 0
+
+    did_clear = asyncio.run(_Svc(resolved_count=1).confirm_pending_conflicts(limit=5))
+    assert did_clear["cleared"] == 1
