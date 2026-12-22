@@ -69,17 +69,27 @@ def lenient_text(conn: sqlite3.Connection) -> Iterator[None]:
         conn.text_factory = previous
 
 
+#: Erase retry bookkeeping. Each already has a safe meaning for NULL (not ended, no failures, due).
+_RETRY_COLUMNS = frozenset(
+    {"erasure_attempt_ended_token", "erasure_retry_count", "erasure_next_retry_at"}
+)
+
+
 def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
     """Turn a row read under :func:`lenient_text_factory` into a plain dict.
 
     An undecodable ``erasure_graph_step`` becomes :data:`UNDECODABLE_RECORD_TEXT`, which every
-    reader treats as a damaged record. Any other column still fails, as the driver did, but with a
+    reader treats as a damaged record. An undecodable retry column reads as None, which is how the
+    retry methods treat it. Any other column still fails, as the driver did, but with a
     message that names the column and carries none of the value.
     """
     out: dict[str, object] = {}
     for key in row.keys():  # noqa: SIM118 - sqlite3.Row has no items()
         value = row[key]
         if isinstance(value, _UndecodableText):
+            if key in _RETRY_COLUMNS:
+                out[key] = None
+                continue
             if key != "erasure_graph_step":
                 raise GraphOperationError(
                     f"column {key!r} of graph_operations is not valid UTF-8"

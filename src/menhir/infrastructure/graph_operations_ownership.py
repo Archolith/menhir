@@ -36,6 +36,9 @@ from menhir.clock import utc_now_iso as _utc_now_iso
 
 ERASURE_RETRY_BASE_SECONDS = 60
 ERASURE_RETRY_MAX_SECONDS = 3600
+#: A stored retry time further ahead than this was written by a clock that was ahead. It is twice
+#: the longest delay, so an ordinary clock difference between processes never voids a full delay.
+_RETRY_TIME_PLAUSIBLE_SECONDS = 2 * ERASURE_RETRY_MAX_SECONDS
 
 
 def erasure_retry_delay_seconds(failures: int) -> int:
@@ -69,19 +72,36 @@ def _readable_retry_count(value: object) -> int:
 def _retry_time_is_due(raw: object, now_dt: datetime) -> bool:
     """Whether a stored retry time allows a claim now.
 
-    NULL or unreadable is due. A time later than now + ``ERASURE_RETRY_MAX_SECONDS`` is a clock
-    that was ahead when the mark was written (no schedule produces it), so it is due too.
+    NULL or unreadable is due. So is a time later than now + ``_RETRY_TIME_PLAUSIBLE_SECONDS``: no
+    schedule produces it, so the clock was ahead when the mark was written.
     """
     due_at = _parse_iso(raw)
     if due_at is None:
         return True
-    if due_at > now_dt + timedelta(seconds=ERASURE_RETRY_MAX_SECONDS):
+    if due_at > now_dt + timedelta(seconds=_RETRY_TIME_PLAUSIBLE_SECONDS):
         return True
     return due_at <= now_dt
 
 
-def _refuse_reused_erasure_token(conn, op_id: str, token: str, current_owner: str | None) -> None:
-    """Raise when ``token`` is the current owner or already holds a claims row for ``op_id``.
+def _read_retry_columns(conn, op_id: str) -> tuple[object, object, object]:
+    """The ended token, retry count and next retry time of ``op_id``, as stored.
+
+    Text that is not valid UTF-8 comes back as bytes, which every reader here treats as unreadable;
+    the default text factory would raise with the stored text in the message.
+    """
+    with lenient_text(conn):
+        row = conn.execute(
+            "SELECT erasure_attempt_ended_token, erasure_retry_count, erasure_next_retry_at "
+            "FROM graph_operations WHERE op_id = ?",
+            (op_id,),
+        ).fetchone()
+    return (None, None, None) if row is None else (row[0], row[1], row[2])
+
+
+def _refuse_reused_erasure_token(conn, op_id: str, token: str, *owners: str | None) -> None:
+    """Raise when ``token`` is one of ``owners`` or already holds a claims row for ``op_id``.
+
+    ``owners`` are the owners the row itself names (current, or the one that quarantined it).
 
     A mark identifies an attempt only by its token. A token that came back would make an old mark
     valid again for its new attempt, so an erase never hands out one token twice. The caller owns
@@ -91,7 +111,7 @@ def _refuse_reused_erasure_token(conn, op_id: str, token: str, current_owner: st
         "SELECT 1 FROM graph_operation_claims WHERE op_id = ? AND claim_token = ?",
         (op_id, token),
     ).fetchone()
-    if token == current_owner or held is not None:
+    if token in owners or held is not None:
         conn.rollback()
         raise GraphOperationError(
             f"claim token for {op_id!r} already held this operation; "
@@ -273,9 +293,9 @@ class _GraphOperationsOwnershipMixin:
         """
         self._ensure_ready()
         token = owner_token or oo.process_owner_token()
-        now = _utc_now_iso()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = _utc_now_iso()  # after the lock: waiting for it must not make the time stale
             # Derive the new expiry from the ROW's own kind, inside the same transaction that reads
             # it. A claimant that stamped the single-statement default onto a two-statement
             # operation would hand itself a claim shorter than the work it is about to do.
@@ -292,7 +312,7 @@ class _GraphOperationsOwnershipMixin:
             # reintroduce exactly the unproven premise it exists to remove.
             row = conn.execute(
                 "SELECT owner_token, owner_lease_expires_at, owner_death_attested_by, state, "
-                "owner_death_attested_for_token, erasure_attempt_ended_token, erasure_retry_count "
+                "owner_death_attested_for_token "
                 "FROM graph_operations WHERE op_id = ?",
                 (op_id,),
             ).fetchone()
@@ -319,11 +339,12 @@ class _GraphOperationsOwnershipMixin:
             count_params: tuple[int, ...] = ()
             if is_erase:
                 _refuse_reused_erasure_token(conn, op_id, token, outgoing)
-                if row[5] != outgoing:
+                ended_token, stored_count, _ = _read_retry_columns(conn, op_id)
+                if ended_token != outgoing:
                     # The outgoing attempt ended without marking itself, so nobody counted it yet.
                     # A marked one was counted by its mark: counting again would double it.
                     count_sql = ", erasure_retry_count = ?"
-                    count_params = (_readable_retry_count(row[6]) + 1,)
+                    count_params = (_readable_retry_count(stored_count) + 1,)
 
             cursor = conn.execute(
                 "UPDATE graph_operations "
@@ -373,7 +394,9 @@ class _GraphOperationsOwnershipMixin:
         Call it only after the attempt's last graph call; the caller must not write to the graph
         under this token afterwards. A graph call that timed out at the client may still run on the
         server: this mark does not stop it. The fence's attempt id is what stops such a late call;
-        do not rely on the mark for it. After the mark the token can no longer renew its lease
+        do not rely on the mark for it. The mark does not refuse the token's journal writes either
+        (commit, quarantine, record), and an ``owned_mutation`` already open notices only at its
+        next heartbeat, so mark after leaving it. After the mark the token can no longer renew its lease
         (``renew_owner_heartbeat`` returns False), so a running heartbeat reports the claim lost
         and an ``owned_mutation`` entry check refuses the token. Under one ``BEGIN IMMEDIATE`` it marks a PREPARED
         ``EXPLICIT_ERASURE`` row still carrying ``owner_token``: the ended token is set to that
@@ -387,12 +410,11 @@ class _GraphOperationsOwnershipMixin:
         """
         token = _require_token(owner_token, method="record_erasure_attempt_ended")
         self._ensure_ready()
-        now = _utc_now_iso()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = _utc_now_iso()  # after the lock, so the delay starts when the mark is written
             row = conn.execute(
-                "SELECT state, operation_kind, owner_token, erasure_attempt_ended_token, "
-                "erasure_retry_count FROM graph_operations WHERE op_id = ?",
+                "SELECT state, operation_kind, owner_token FROM graph_operations WHERE op_id = ?",
                 (op_id,),
             ).fetchone()
             if (
@@ -403,10 +425,11 @@ class _GraphOperationsOwnershipMixin:
             ):
                 conn.rollback()
                 return False
-            if row[3] == token:
+            ended_token, stored_count, _ = _read_retry_columns(conn, op_id)
+            if ended_token == token:
                 conn.rollback()
                 return True
-            new_count = _readable_retry_count(row[4]) + 1
+            new_count = _readable_retry_count(stored_count) + 1
             now_dt = _parse_iso(now)
             next_retry = (
                 now_dt + timedelta(seconds=erasure_retry_delay_seconds(new_count))
@@ -437,7 +460,7 @@ class _GraphOperationsOwnershipMixin:
         Under one ``BEGIN IMMEDIATE`` it refuses (False, nothing changed) unless the row is a
         PREPARED ``EXPLICIT_ERASURE`` with an owner, whose ended token equals that current owner
         (a mark about one owner is never evidence about another) and whose retry time is due (NULL
-        or unreadable counts as due, and so does a time later than now plus
+        or unreadable counts as due, and so does a time later than now plus twice
         ``ERASURE_RETRY_MAX_SECONDS``, which is a clock that was ahead). Those checks run first,
         so an unmarked or not-yet-due row returns False even for a reused token; a caller cannot
         use the exception to detect reuse. Only when they pass does it raise
@@ -451,25 +474,26 @@ class _GraphOperationsOwnershipMixin:
         """
         token = _require_token(owner_token, method="claim_ended_erasure")
         self._ensure_ready()
-        now = _utc_now_iso()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            # After the lock: a mark committed while this call waited would otherwise look further
+            # ahead than it is.
+            now = _utc_now_iso()
             row = conn.execute(
-                "SELECT state, operation_kind, owner_token, erasure_attempt_ended_token, "
-                "erasure_next_retry_at FROM graph_operations WHERE op_id = ?",
+                "SELECT state, operation_kind, owner_token FROM graph_operations WHERE op_id = ?",
                 (op_id,),
             ).fetchone()
+            ended_token, _, next_retry_at = _read_retry_columns(conn, op_id)
             if (
                 row is None
                 or row[0] != "PREPARED"
                 or row[1] != "EXPLICIT_ERASURE"
                 or row[2] is None
-                or row[3] is None
-                or row[3] != row[2]
+                or ended_token != row[2]
             ):
                 conn.rollback()
                 return False
-            if not _retry_time_is_due(row[4], _parse_iso(now)):
+            if not _retry_time_is_due(next_retry_at, _parse_iso(now)):
                 conn.rollback()
                 return False
             _refuse_reused_erasure_token(conn, op_id, token, row[2])
@@ -489,7 +513,7 @@ class _GraphOperationsOwnershipMixin:
                     now,
                     op_id,
                     row[2],
-                    row[3],
+                    row[2],
                 ),
             )
             if cursor.rowcount == 1:
@@ -544,9 +568,13 @@ class _GraphOperationsOwnershipMixin:
           starts the count again;
         * the claim is recorded in ``graph_operation_claims`` with ``claim_kind = 'operator:<name>'``
           so a later transition that retires the live claim still names the person;
-        * a token that is the row's current owner or already has a claims row for this op raises
+        * a token that is the row's current owner, the token that quarantined it
+          (``resolved_by_token``; quarantine clears the owner) or already has a claims row for this op
+          raises
           :class:`GraphOperationError` (after the state, kind and participant-lock checks, which
-          return False first); nothing is written and lock rows inserted so far are rolled back.
+          return False first); nothing is written and lock rows inserted so far are rolled back;
+        * the token that quarantined the row is recorded as a ``recorded_owner`` claim, because
+          ``resolved_by_token`` is cleared here and an owner from before the claims table has no row.
 
         The claim is written in the SAME statement/transaction that sets PREPARED, so the row is
         never observable as PREPARED without an owner (#406 F-7). This does NOT relax
@@ -565,11 +593,11 @@ class _GraphOperationsOwnershipMixin:
                 "attributed"
             )
         self._ensure_ready()
-        now = _utc_now_iso()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = _utc_now_iso()
             row = conn.execute(
-                "SELECT state, operation_kind, request_json, owner_token "
+                "SELECT state, operation_kind, request_json, owner_token, resolved_by_token "
                 "FROM graph_operations WHERE op_id = ?",
                 (op_id,),
             ).fetchone()
@@ -595,7 +623,7 @@ class _GraphOperationsOwnershipMixin:
                         "(entity_uuid, op_id, operation_kind, created_at) VALUES (?, ?, ?, ?)",
                         (entity_uuid, op_id, kind, now),
                     )
-            _refuse_reused_erasure_token(conn, op_id, token, row[3])
+            _refuse_reused_erasure_token(conn, op_id, token, row[3], row[4])
             claim_seconds = oo.lease_seconds_for_kind(kind)
             cursor = conn.execute(
                 "UPDATE graph_operations "
@@ -615,6 +643,13 @@ class _GraphOperationsOwnershipMixin:
                 ),
             )
             if cursor.rowcount == 1:
+                if row[4]:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO graph_operation_claims "
+                        "(op_id, claim_token, claim_kind, claimed_at) "
+                        "VALUES (?, ?, 'recorded_owner', ?)",
+                        (op_id, row[4], now),
+                    )
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_claims "
                     "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, ?, ?)",
