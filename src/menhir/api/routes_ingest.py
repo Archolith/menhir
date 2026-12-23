@@ -20,16 +20,14 @@ from .routes_support import (
 )
 from menhir.api.routes_core import router
 
-def _check_write_input(
-    request: Request, namespace: str | None, occurred_at: str | None
-) -> str | None:
-    """Resolve the write's namespace and validate its occurred_at, returning the namespace.
+def _check_write_input(resolved_namespace: str | None, occurred_at: str | None) -> None:
+    """Refuse a write with a bad namespace or occurred_at before anything is queued.
 
-    Both checks reject the write before anything is queued: a namespace that cannot carry a
-    group id, and an occurred_at that is neither blank nor an ISO-8601 timestamp.
+    Takes the namespace the route already resolved, so the pin has been applied. Refused: a
+    namespace that cannot carry a group id, and an occurred_at that is neither blank nor an
+    ISO-8601 timestamp.
     """
 
-    resolved_namespace = _resolve_namespace(request, namespace)
     namespace_error = namespace_group_id_error(resolved_namespace)
     if namespace_error is not None:
         raise HTTPException(status_code=400, detail=namespace_error)
@@ -44,7 +42,6 @@ def _check_write_input(
                     "(for example 2026-03-04T09:30:00Z)."
                 ),
             ) from exc
-    return resolved_namespace
 
 
 @router.post("/memory", response_model=MemoryResponse)
@@ -81,7 +78,8 @@ async def ingest_memory(
         ingest_kwargs["idempotency_key"] = body.idempotency_key
     if body.store_only:
         ingest_kwargs["store_only"] = True
-    namespace = _check_write_input(request, body.namespace, body.occurred_at)
+    resolved_namespace = _resolve_namespace(request, body.namespace)
+    _check_write_input(resolved_namespace, body.occurred_at)
     try:
         result = await backend.queue_episode(
             body.episode,
@@ -89,7 +87,7 @@ async def ingest_memory(
             session_id=session.session_id,
             source=body.source,
             diff=body.diff,
-            namespace=namespace,
+            namespace=resolved_namespace,
             occurred_at=body.occurred_at,
             turn_evidence_uuid=body.turn_evidence_uuid,
             **ingest_kwargs,
