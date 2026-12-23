@@ -61,6 +61,14 @@ def test_authority_query_intent(q, expected):
     "What is my day off, then and now?",
     "What are my previous rent and my current rent?",
     "List my old rent and my current rent",
+    "Is my rent now higher than 2023?",           # a year or a span of time is an earlier value
+    "Is my current weight lower than 30 days back?",
+    "Has my rent gone up now?",
+    "Have I gained weight now?",
+    "What is my rent between March and today?",
+    "What are my current rent and my March rent?",
+    "What are my current rent and my first rent?",
+    "Do I have as many coins now as a year back?",
 ])
 def test_now_versus_then_keeps_the_older_fact(q):
     """A current cue does not make a comparison a current-state question (#1252)."""
@@ -75,6 +83,11 @@ def test_now_versus_then_keeps_the_older_fact(q):
     "Do I currently own a car?",
     "Do I currently own more than 20 coins?",     # measured against a number, not the past
     "Is my rent now higher than $900?",
+    "Is my current rent higher than \u00a3900?",
+    "Do I now own more than twenty coins?",
+    "I was wondering what my current rent is",
+    "What did I say my current rent is?",
+    "Where does my younger brother live now?",
     "What is my current day off, and what will it be next month?",
     "my current day off",
     "How old is my dog now?",

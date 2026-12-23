@@ -41,33 +41,51 @@ _MONTH = (
     r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
     r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
 )
+_YEAR = r"(?:19|20)\d\d\b"
+
+#: "than 20", "than $900": measured against a number, not an earlier value. A year ("than 2023") or a
+#: span of time ("than 3 months back") is an earlier value. Possessive, so "30 days" cannot pass as "3".
+_THAN_A_NUMBER = (
+    r"\s+than\s+(?!" + _YEAR + r")(?:[$\u00a3\u20ac]\s?|(?:usd|eur|gbp)\s)?"
+    r"(?:\d[\d,.]*+|(?:a\s+)?(?:one|two|three|four|five|six|seven|eight|nine|ten|dozen|twenty|thirty|"
+    r"forty|fifty|hundred|thousand)\b)(?!\s*(?:day|week|month|year)s?\b)"
+)
+
+#: Phrases that hold a past-tense verb but ask for the current value.
+_FRAMING = re.compile(r"\bi\s+was\s+(?:just\s+)?wondering\b|\bdid\s+i\s+(?:say|mention|tell\s+you)\b")
 
 #: Signs that a query with a current cue is not only about the current value. Authority-only: the
-#: recall lens (`temporal_intent`) and the text classifier must not pick these up.
+#: recall lens (`temporal_intent`) and the text classifier must not pick these up. This is a word
+#: list, so it is not complete; when a phrase is in doubt, prefer the side that keeps the older fact.
 _OTHER_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p in (
-    # Comparison and change. "more than 20" measures against a number, not an earlier value.
-    r"\b(?:same|versus|vs|unlike|still|any\s?more|equal|identical|match(?:es)?)\b",
-    r"\bthan\b(?!\s+\$?\d)",
+    # Comparison.
+    r"\b(?:same|versus|vs|unlike|still|any\s?more|equal|identical)\b",
     r"\b(?:differ|compar|increas|decreas)\w*",
-    r"\bchang(?:e|ed|es|ing)\b",
+    r"(?!" + _THAN_A_NUMBER + r")\s+than\b",
     r"\b(?:more|less|fewer|better|worse|higher|lower|bigger|smaller|larger|greater|longer|shorter|"
-    r"older|younger|newer|heavier|lighter|faster|slower|cheaper|later|stronger|weaker)\b"
-    r"(?!\s+than\s+\$?\d)",
+    r"heavier|lighter|faster|slower|cheaper|stronger|weaker)\b(?!" + _THAN_A_NUMBER + r")",
+    # Change.
+    r"\bchang(?:e|ed|es|ing)\b",
+    r"\b(?:gone|went|go|going|got)\s+(?:up|down)\b",
+    r"\b(?:risen|rose|dropped|fallen|fell|gained|grown|grew|shrunk|shrank|evolved|improved|worsened)\b",
     # The past, by tense or by time.
     r"\b(?:was|were|did|had)(?:n't)?\b",
     r"\b(?:ago|yesterday|since|original|initial|initially|prior|previous|back\s+then|"
     r"then\s+and\s+now|over\s+time)\b",
     r"(?<!how\s)\bold\b",
+    r"\b(?:my|our|the)\s+first\b",
     r"\b(?:last|past)\s+(?:\w+\s+)?(?:night|week|weekend|month|quarter|year|decade|time|"
     r"spring|summer|fall|autumn|winter|" + _MONTH + r")s?\b",
-    r"\b(?:in|since|from|during)\s+(?:early\s+|mid\s+|late\s+)?(?:" + _MONTH + r"|(?:19|20)\d\d)\b",
+    r"\b(?:day|week|month|year)s?\s+(?:back|earlier)\b",
+    r"\b(?:in|since|from|during|between|by|than)\s+(?:early\s+|mid\s+|late\s+)?(?:" + _MONTH + r"\b|" + _YEAR + r")",
+    r"\b(?:my|our)\s+" + _MONTH + r"\b",
     r"\b(?:until|till|up\s+to)\s+now\b",
 ))
 
 
 def _reaches_for_another_value(query_text: str) -> bool:
     """True when the query compares, asks about change, or names an earlier time (#1252)."""
-    text = query_text.lower().replace("\u2019", "'")
+    text = _FRAMING.sub(" ", query_text.lower().replace("\u2019", "'"))
     return any(pattern.search(text) for pattern in _OTHER_VALUE_PATTERNS)
 
 
