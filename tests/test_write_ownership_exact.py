@@ -272,10 +272,18 @@ class _Session:
     session_id = "sess-941"
 
 
+#: Every write the exact guard protects. In remote mode the tools' lookup goes through the route
+#: and is re-pinned to the widened read, so these must stay namespace-less for the route to keep
+#: refusing them to a pinned client (`foreign_object_write_refusal`'s docstring).
+GUARDED_WRITES = [
+    "supersede_artifact", "link_artifacts", "relocate_artifact_source",
+    "close_todo", "delete_todo", "supersede_todo", "resolve_todo", "reopen_todo",
+    "link_memory_to_todo",
+]
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "operation", ["supersede_artifact", "link_artifacts", "relocate_artifact_source"]
-)
+@pytest.mark.parametrize("operation", GUARDED_WRITES)
 async def test_dispatch_refuses_a_pinned_client_these_writes(pinned, operation: str) -> None:
     """`_refuse_restricted_client` refuses a pinned client every operation without a `namespace`
     parameter, which covers these three. If that rule is relaxed, the backend methods' own check

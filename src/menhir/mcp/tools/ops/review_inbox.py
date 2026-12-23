@@ -223,8 +223,9 @@ class ReviewInboxTool(BaseTextTool):
         hint = "  Act with: resolve_todo, close_todo, supersede_todo"
         if shared_shown:
             hint += (
-                " (your own namespace's TODOs only; a shared one can be changed only by a "
-                "client in the default namespace or one not pinned to a namespace)"
+                " (your own namespace's TODOs only; a shared one can be changed by a client "
+                "in the default namespace, or by a call with no namespace from a client that "
+                "is not pinned)"
             )
         items.append(hint)
         if page_full:
