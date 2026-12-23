@@ -415,19 +415,19 @@ def test_writing_approvals_refuses_to_pass_the_size_cap(tmp_path: Path) -> None:
     assert not (tmp_path / ".menhir-sync").exists()
 
 
-@pytest.mark.parametrize("line", ["deploy\\*.json", "./deploy/./x.json"])
-def test_patterns_with_backslashes_or_dot_segments_are_rejected(line: str) -> None:
+@pytest.mark.parametrize("line", ["./deploy/./x.json", "deploy/../x.json"])
+def test_patterns_with_dot_segments_are_rejected(line: str) -> None:
     from menhir.snapshot.sync_scope import SyncListError, parse_sync_list
 
     with pytest.raises(SyncListError):
         parse_sync_list(line + "\n")
 
 
-def test_a_leading_dot_slash_is_dropped() -> None:
-    from menhir.snapshot.sync_scope import SyncScope, parse_sync_list
+def test_a_leading_dot_slash_anchors_the_pattern_at_the_root() -> None:
+    from menhir.snapshot.sync_scope import parse_sync_list
 
-    patterns, _ = parse_sync_list("./deploy/*.json\n")
-    assert SyncScope(patterns=patterns).includes("deploy/app.json")
+    patterns, _ = parse_sync_list("./config.yaml\n")
+    assert patterns == ("/config.yaml",)
 
 
 @pytest.mark.parametrize(
@@ -515,15 +515,43 @@ def test_an_encoded_certificate_alone_is_not_flagged() -> None:
     assert secret_content_label(b"ca.crt: " + base64.b64encode(_CERT.encode()) + b"\n") is None
 
 
-def test_many_double_star_segments_match_quickly() -> None:
+def test_many_double_star_segments_match_quickly(tmp_path: Path) -> None:
     import time
 
-    from menhir.snapshot.sync_scope import SyncScope
-
-    scope = SyncScope(patterns=("**/" * 40 + "nomatch", "a/" + "*/**/" * 20 + "z"))
+    deep = "a/" + "/".join(["d"] * 30) + "/x.yaml"
     started = time.monotonic()
-    assert not scope.includes("a/" + "/".join(["d"] * 30) + "/x.yaml")
-    assert time.monotonic() - started < 1
+    assert not _selected_by(tmp_path, "**/" * 40 + "nomatch\na/" + "*/**/" * 8 + "z", deep)
+    assert time.monotonic() - started < 10
+
+
+def test_an_over_limit_file_a_name_rule_matches_is_omitted_not_refused(repo: Path) -> None:
+    _commit(repo, ".menhir-sync", b"id_rsa_work\n")
+
+    plan = build_plan(repo, policy=SelectionPolicy(max_file_bytes=4))
+
+    assert "id_rsa_work" in {o.path for o in plan.manifest.omissions if o.reason == "oversize"}
+    assert "id_rsa_work" not in {r.path for r in plan.refusals}
+
+
+def test_approve_does_not_hash_a_different_file_under_the_tracked_name(repo: Path) -> None:
+    import sys
+
+    from menhir.snapshot.bundler import BundlerError, approve_secret_paths
+
+    if sys.platform in {"darwin", "win32"}:
+        pytest.skip("needs a case-sensitive filesystem")
+    _commit(repo, "keys/foo.pem", PEM_KEY)
+    _write(repo, "keys/Foo.pem", PEM_KEY + b"other\n")
+    with pytest.raises(BundlerError, match="not tracked"):
+        approve_secret_paths([str(repo / "keys/Foo.pem")])
+
+
+def test_repeated_double_stars_are_collapsed_and_capped() -> None:
+    from menhir.snapshot.sync_scope import SyncListError, parse_sync_list
+
+    assert parse_sync_list("a/**/**/**/b\n")[0] == ("a/**/b",)
+    with pytest.raises(SyncListError, match="segments"):
+        parse_sync_list("a/" + "**/x/" * 9 + "z\n")
 
 
 @pytest.mark.parametrize("path", ["app/models/user.rb", "src/test/groovy/FooSpec.groovy", "db/schema.sql"])
@@ -580,12 +608,27 @@ def test_an_approval_takes_gits_spelling_of_the_path(tmp_path: Path) -> None:
         ("docs", "docs/a.md", True),
         ("/docs", "src/docs/a.md", False),
         ("/docs", "docs/a.md", True),
+        ("./config.yaml", "config.yaml", True),
+        ("./config.yaml", "services/payments/config.yaml", False),
+        ("deploy/**", "deploy", False),
+        ("deploy/**", "deploy/run", True),
     ],
 )
-def test_sync_list_patterns(pattern: str, path: str, expected: bool) -> None:
-    from menhir.snapshot.sync_scope import SyncScope
+def test_sync_list_patterns(tmp_path: Path, pattern: str, path: str, expected: bool) -> None:
+    """Matched by git itself, so these pin git's `.gitignore` semantics as Menhir uses them."""
+    assert _selected_by(tmp_path, pattern, path) is expected
 
-    assert SyncScope(patterns=(pattern,)).includes(path) is expected
+
+def _selected_by(tmp_path: Path, sync_list: str, path: str) -> bool:
+    """Whether a sync of a repository holding only *path* sends it under *sync_list*."""
+    root = tmp_path / "patterns"
+    root.mkdir()
+    _git(root, "init", "--quiet")
+    _write(root, path, b"value: 1\n")
+    _write(root, ".menhir-sync", (sync_list + "\n").encode())
+    _git(root, "add", "-f", path, ".menhir-sync")
+    plan = build_plan(root)
+    return path in {f.path for f in plan.manifest.files}
 
 
 @pytest.mark.parametrize(

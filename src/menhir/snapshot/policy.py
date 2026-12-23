@@ -184,9 +184,9 @@ _PRIVATE_KEY_BLOCK = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----" + _PEM_SEPARATOR + rb"{0,40}?"
     rb"[A-Za-z0-9+/=]{40,}"
 )
-#: A whole armored key that was base64-encoded again, as a Kubernetes Secret's `tls.key` or a
-#: kubeconfig's `client-key-data` holds it. `LS0tLS1CRUdJTi` is `-----BEGIN ` encoded; the run is
-#: decoded to confirm that a private key, not a certificate, follows.
+#: An armored key that was base64-encoded again, as a Kubernetes Secret's `tls.key` or a
+#: kubeconfig's `client-key-data` holds it. Nothing is decoded: the file, with line breaks
+#: removed, is searched for the base64 forms of `PRIVATE KEY` at each of the three byte offsets.
 def _base64_forms(needle: bytes) -> tuple[bytes, ...]:
     """The base64 characters *needle* always produces, at each of the three byte offsets.
 

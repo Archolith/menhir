@@ -232,7 +232,7 @@ def _displayable(path: str) -> str:
     return path.encode("utf-8", "replace").decode("utf-8")
 
 
-def _list_index(run: GitRunner) -> list[_IndexEntry]:
+def _list_index(run: GitRunner, select: Sequence[str] = ()) -> list[_IndexEntry]:
     """Parse ``git ls-files -s -z --full-name``: ``<mode> <object> <stage>\\t<path>\\0``.
 
     ``--full-name`` makes every path relative to the repository root rather than to whatever
@@ -241,10 +241,13 @@ def _list_index(run: GitRunner) -> list[_IndexEntry]:
     to a subdirectory would be joined onto the root, every file would miss, and the snapshot would
     arrive looking like a repository whose entire contents had just been deleted.
 
+    With *select* (``--exclude=`` arguments), only the tracked paths those patterns match are
+    listed, which is how `.menhir-sync` is matched by git's own `.gitignore` rules.
+
     A non-zero stage means an unmerged path. Bundling one would upload a conflicted half-state and
     make the graph describe a tree that never existed, so it stops the sync.
     """
-    raw = run(["ls-files", "-s", "-z", "--full-name"])
+    raw = run(["ls-files", "-s", "-z", "--full-name", *(["-c", "-i", *select] if select else [])])
     entries: list[_IndexEntry] = []
     unmerged: list[str] = []
     for record in raw.split(b"\0"):
@@ -322,6 +325,15 @@ def _read_contained(root_resolved: Path, absolute: Path) -> bytes:
         os.close(fd)
 
 
+def _with_listed(scope: SyncScope, run: GitRunner) -> SyncScope:
+    """*scope* with the tracked paths its patterns select, as git matches them."""
+    if not scope.patterns or scope.listed:
+        return scope
+    return scope.with_listed(
+        frozenset(entry.path for entry in _list_index(run, scope.git_exclude_args()))
+    )
+
+
 def _approval_targets(
     paths: Sequence[str | os.PathLike[str]], base: Path, runner: GitRunner | None
 ) -> list[tuple[str | os.PathLike[str], Path]]:
@@ -370,6 +382,13 @@ def _tracked_spelling(raw: str | os.PathLike[str], path: str, ctx: _ApprovalCont
     )
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def _approval_for(
     raw: str | os.PathLike[str], absolute: Path, ctx: _ApprovalContext
 ) -> ApprovalResult:
@@ -382,6 +401,13 @@ def _approval_for(
             f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
         ) from exc
     path = _tracked_spelling(raw, typed, ctx)
+    if path != typed and not _same_file(absolute, ctx.root_resolved / path):
+        # On a case-sensitive filesystem `Foo.pem` and `foo.pem` are two files; only the
+        # tracked one may be hashed under the tracked name.
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not tracked by git, so a sync never sends it; nothing approved.",
+        )
     if size > ctx.policy.max_file_bytes:
         raise BundlerError(
             ERR_APPROVE_PATH,
@@ -438,7 +464,9 @@ def approve_secret_paths(
         scope = SyncScope.load(repo_root)
     except SyncListError as exc:
         raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
-    tracked = {entry.path: entry for entry in _list_index(runner or _default_runner(str(repo_root)))}
+    run = runner or _default_runner(str(repo_root))
+    scope = _with_listed(scope, run)
+    tracked = {entry.path: entry for entry in _list_index(run)}
     folded: dict[str, list[str]] = {}
     for tracked_path in tracked:
         folded.setdefault(tracked_path.casefold(), []).append(tracked_path)
@@ -491,6 +519,7 @@ def build_plan(
             scope = SyncScope.load(repo_root)
         except SyncListError as exc:
             raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
+    scope = _with_listed(scope, run)
     overridden: list[str] = []
 
     records: list[FileRecord] = []
@@ -547,12 +576,14 @@ def build_plan(
         # covers is read and hashed before it is decided (#814, owner decision Dec 23, 2026).
         approved_digest = scope.approvals.get(path)
         if verdict.decision is Decision.REFUSE:
+            if stat_result.st_size > active_policy.max_file_bytes:
+                # Never sent whatever it holds, so it is an omission, not a refusal nobody could
+                # clear: `--approve` rightly refuses a file a sync never sends (round 8). Checked
+                # from the stat size, before any read (invariant 6).
+                omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
+                continue
             if approved_digest is None:
                 refusals.append(Refusal(path=path, label=verdict.explanation))
-                continue
-            if stat_result.st_size > active_policy.max_file_bytes:
-                # `classify` refused before its size check; keep invariant 6 for approved files.
-                omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
                 continue
 
         # Counted only for files that would be bundled, so excluded, oversized and name-refused

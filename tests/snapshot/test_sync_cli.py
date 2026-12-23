@@ -181,6 +181,8 @@ def test_approve_refuses_a_path_outside_the_repository(repo: Path, tmp_path: Pat
 def test_approve_is_used_alone(repo: Path) -> None:
     result = runner.invoke(app, ["sync", str(repo), "--check", "--approve", ".env"])
     assert result.exit_code == 2
+    result = runner.invoke(app, ["sync", "--approve", ".env", "--host-label", "ci"])
+    assert result.exit_code == 2
 
 
 def test_name_override_is_used(repo: Path) -> None:

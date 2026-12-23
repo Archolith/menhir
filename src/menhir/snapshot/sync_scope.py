@@ -14,16 +14,12 @@ manifest as ``not_selected``, which a snapshot treats as an omission, never as a
 snapshot's graph therefore lists fewer file rows than a local scan of the same checkout; its
 symbols, imports, stack and test runners are the same.
 
-**The project adds to it with `.menhir-sync`.** One pattern per line at the repository root,
-matched one path segment at a time as `.gitignore` does:
-
-* ``*.yaml`` or ``docs`` (no ``/``) matches a file or directory of that name at any depth, and a
-  matched directory brings everything under it;
-* ``config/app.yaml`` or ``deploy/*.json`` (with ``/``) matches from the root, and ``*`` never
-  crosses a ``/`` (``deploy/*.json`` does not match ``deploy/a/b.json``);
-* ``**`` matches any number of directories (``**/*.yaml``, ``deploy/**``);
-* a trailing ``/`` (``docs/``) matches only a directory, and a leading ``/`` (``/docs``) anchors a
-  name to the root.
+**The project adds to it with `.menhir-sync`.** One pattern per line at the repository root, in
+`.gitignore` syntax, and matched by git itself (`git ls-files --cached --ignored --exclude=...`),
+so the semantics are git's own rather than a reimplementation: ``*.yaml`` at any depth,
+``deploy/*.json`` from the root, ``deploy/**``, ``docs/`` for a directory, ``/docs`` anchored. Four
+review rounds each found a bug in the hand-written matcher this replaced, which is why it is
+gone (#814 round 8). A leading ``./`` is read as the anchoring ``/`` it means.
 
 Blank lines and lines starting with ``#`` are ignored. A listed file is still checked for secret
 names and contents and refused like any other; listing it widens what may be sent, never what may
@@ -41,13 +37,11 @@ the committed file, so a reviewer sees each one.
 
 from __future__ import annotations
 
-import fnmatch
-import functools
 import os
 import posixpath
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from menhir.infrastructure.polyglot_treesitter_core import EXT_TO_LANG
@@ -69,6 +63,7 @@ SYNC_LIST_NAME = ".menhir-sync"
 #: Bounds on the list, so a hostile or generated file cannot make every path check expensive.
 MAX_SYNC_LIST_BYTES = 64 * 1024
 MAX_SYNC_LIST_PATTERNS = 1000
+MAX_DOUBLE_STARS = 8
 
 #: Files the scanner parses for symbols, imports and routes, the extensions it maps to a test-runner
 #: family, and other code it keeps as file rows. Config, data and shell scripts (deploy scripts
@@ -116,60 +111,26 @@ def scanner_reads(path: str) -> bool:
     return suffix in _SOURCE_SUFFIXES
 
 
-def _match_segments(pattern: list[str], parts: list[str]) -> bool:
-    """`fnmatch` per segment, with `**` standing for zero or more whole segments.
-
-    Memoised on (pattern index, path index), so a list of many `**` segments costs
-    pattern length x path depth steps rather than growing exponentially (#814 review round 7).
-    """
-
-    @functools.cache
-    def match(i: int, j: int) -> bool:
-        if i == len(pattern):
-            return j == len(parts)
-        if pattern[i] == "**":
-            return match(i + 1, j) or (j < len(parts) and match(i, j + 1))
-        return j < len(parts) and fnmatch.fnmatchcase(parts[j], pattern[i]) and match(i + 1, j + 1)
-
-    return match(0, 0)
-
-
-def _matches(pattern: str, path: str) -> bool:
-    """`.gitignore`-style: does *pattern* select the file at *path* or a directory above it?"""
-    directory_only = pattern.endswith("/")
-    anchored = "/" in pattern.rstrip("/")
-    segments = [s for s in pattern.rstrip("/").split("/") if s]
-    # `a/**/**/b` means `a/**/b`.
-    segments = [s for k, s in enumerate(segments) if not (s == "**" and k and segments[k - 1] == "**")]
-    parts = path.split("/")
-    if not anchored:
-        # No slash: the name may sit at any depth, as a file or as one of the directories.
-        candidates = parts[:-1] if directory_only else parts
-        return any(fnmatch.fnmatchcase(part, segments[0]) for part in candidates)
-    # Anchored at the root. A match on a leading run of directories selects what is under them.
-    last = len(parts) - 1 if directory_only else len(parts)
-    return any(_match_segments(segments, parts[:end]) for end in range(1, last + 1))
-
-
 @dataclass(frozen=True)
 class SyncScope:
-    """The default set plus the project's listed patterns."""
+    """The default set plus the project's listed patterns and approvals."""
 
     patterns: tuple[str, ...] = ()
     #: Path -> the sha256 its bytes must have for a secret match to be sent anyway.
     approvals: Mapping[str, str] = field(default_factory=dict)
-    _cache: dict[str, bool] = field(default_factory=dict, compare=False, repr=False)
+    #: The tracked paths git says *patterns* select. The bundler fills it (``with_listed``) by
+    #: asking git, so a scope with patterns and no answer yet selects nothing extra.
+    listed: frozenset[str] = frozenset()
 
     def includes(self, path: str) -> bool:
-        cached = self._cache.get(path)
-        if cached is None:
-            cached = (
-                scanner_reads(path)
-                or path in self.approvals
-                or any(_matches(p, path) for p in self.patterns)
-            )
-            self._cache[path] = cached
-        return cached
+        return scanner_reads(path) or path in self.approvals or path in self.listed
+
+    def with_listed(self, listed: frozenset[str]) -> SyncScope:
+        return replace(self, listed=listed)
+
+    def git_exclude_args(self) -> list[str]:
+        """``--exclude=`` arguments that make ``git ls-files -c -i`` list what *patterns* select."""
+        return [f"--exclude={pattern}" for pattern in self.patterns]
 
     @classmethod
     def load(cls, repo_root: Path) -> SyncScope:
@@ -222,14 +183,19 @@ def parse_sync_list(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
             raise SyncListError(
                 f"{SYNC_LIST_NAME} only adds files; use .gitignore to leave one out"
             )
-        if "\\" in line:
-            # `.gitignore` reads a backslash as an escape, so treating it as a separator would
-            # change what a copied pattern means. Refuse it rather than guess.
-            raise SyncListError(f"{SYNC_LIST_NAME} patterns separate directories with /, not \\")
-        pattern = line[2:] if line.startswith("./") else line
+        # `./config.yaml` means the root file; in `.gitignore` syntax that is `/config.yaml`.
+        pattern = "/" + line[2:] if line.startswith("./") else line
         segments = [segment for segment in pattern.split("/") if segment]
         if not segments or ".." in segments or "." in segments:
             raise SyncListError(f"{SYNC_LIST_NAME} has a pattern outside the repository")
+        # git's matcher is exponential in consecutive `**` segments, which mean the same as one,
+        # so they are collapsed; a cap on the rest keeps a hostile list from stalling a sync.
+        while "/**/**" in pattern or pattern.startswith("**/**"):
+            pattern = pattern.replace("/**/**", "/**").replace("**/**", "**", 1)
+        if pattern.split("/").count("**") > MAX_DOUBLE_STARS:
+            raise SyncListError(
+                f"{SYNC_LIST_NAME} has a pattern with more than {MAX_DOUBLE_STARS} `**` segments"
+            )
         patterns.append(pattern)
     if len(patterns) + len(approvals) > MAX_SYNC_LIST_PATTERNS:
         raise SyncListError(f"{SYNC_LIST_NAME} has more than {MAX_SYNC_LIST_PATTERNS} lines")

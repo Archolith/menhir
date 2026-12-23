@@ -7,6 +7,7 @@ contain sensitive project names. Keep both out of server telemetry.
 from __future__ import annotations
 
 import os
+import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -115,7 +116,7 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
             echo(f"  menhir sync --approve {_shell_path(plan.root / refusal.path)}")
         echo("An approval covers those exact bytes; any edit voids it. To send a file on one")
         echo("run without recording anything, add --allow-path with its path from the")
-        echo(f"repository root instead, such as --allow-path {plan.refusals[0].path}")
+        echo(f"repository root instead, such as --allow-path {shlex.quote(plan.refusals[0].path)}")
 
 
 def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
@@ -283,8 +284,6 @@ def _observation(
 
 def _shell_path(absolute: Path) -> str:
     """*absolute* as the user would type it from here, quoted if the shell would split it."""
-    import shlex
-
     try:
         shown = os.path.relpath(absolute)
     except ValueError:  # another drive on Windows
@@ -371,7 +370,15 @@ def sync(
     to inspect the source archive plan. Plain sync uploads selected source files.
     """
     if approve:
-        if path or check or observation or send_observation is not None or allow_path or name:
+        if (
+            path
+            or check
+            or observation
+            or send_observation is not None
+            or allow_path
+            or name
+            or host_label is not None
+        ):
             typer.echo("Use --approve on its own. Nothing approved, no files sent.", err=True)
             raise typer.Exit(code=2)
         return _approve(approve, Path.cwd())

@@ -42,7 +42,9 @@ so the denylist could not be the boundary. The owner chose a redesign with three
 - **Allowlist scope for the archive.** By default `menhir sync` sends only what the scanner reads:
   source files, dependency and build manifests, READMEs, `CLAUDE.md`/`AGENTS.md` and `.gitignore`.
   Other tracked files stay local as `not_selected` omissions. A repository `.menhir-sync` adds
-  patterns; it cannot remove defaults (`.gitignore` does that). `--allow-path` stays one-run.
+  patterns; it cannot remove defaults (`.gitignore` does that). Git matches the patterns
+  (`ls-files -c -i --exclude=`): a hand-written matcher had a new bug in each of four review
+  rounds, so the semantics are git's own. `--allow-path` stays one-run.
 - **Free text in observations is redacted.** Signatures, docstring lines, descriptions, routes,
   dependency names and reference evidence pass through the policy's text patterns before
   encoding, and the server refuses an observation that still matches (`observation.secret`).
