@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import logger, _projection_complete
 
 class ScalarRepairMixin:
@@ -20,6 +21,8 @@ class ScalarRepairMixin:
         namespaces: list[str] | None = None,
         limit: int = 200,
         as_of: datetime | None = None,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
     ) -> dict[str, Any]:
         """Finish delete-triggered scalar reprojection from durable pending receipts (G20).
 
@@ -27,8 +30,13 @@ class ScalarRepairMixin:
         failed rebuild leaves it pending for the next immediate retry or scheduler pass.  All rows in
         one pass share one concrete evaluation timestamp so future assertions cannot activate early.
         """
+        selection: dict[str, Any] = {}
+        if erase_op_id is not None:
+            selection["erase_op_id"] = erase_op_id
+        if operation_kinds is not None:
+            selection["operation_kinds"] = operation_kinds
         work = self._assertions.pending_projection_repairs(
-            operation_id=operation_id, namespaces=namespaces, limit=limit)
+            operation_id=operation_id, namespaces=namespaces, limit=limit, **selection)
         evaluation_time = as_of or datetime.now(timezone.utc)
         repaired: list[str] = []
         failed: list[dict[str, str]] = []
@@ -59,8 +67,12 @@ class ScalarRepairMixin:
                     continue
                 if self._assertions.mark_projection_repair_complete(repair_key):
                     repaired.append(repair_key)
+            except SagaOwnershipRevoked:
+                raise  # a revoked owner stops here; the receipt stays pending
             except Exception as exc:  # noqa: BLE001 - receipt deliberately remains pending
-                logger.exception("scalar deletion repair failed for %s", repair_key)
+                # Type only: the text can quote content an erase is removing.
+                logger.warning(
+                    "scalar deletion repair failed for %s: %s", repair_key, type(exc).__name__)
                 failed.append({"repair_key": repair_key, "error": f"{type(exc).__name__}: {exc}"})
         return {"repaired": repaired, "failed": failed, "examined": len(work)}
 

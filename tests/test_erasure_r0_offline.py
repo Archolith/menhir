@@ -20,6 +20,8 @@ from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services import MaintenanceScheduler
 from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.scheduler_lease import SchedulerLeaseStore, enrichment_allowed
+from menhir.services.scheduler_protocols import JOB_FAILED_KEY
+from menhir.services.scheduler_tasks_telemetry import erasure_fence_orphans
 
 pytestmark = [pytest.mark.unit]
 
@@ -234,3 +236,53 @@ async def test_a_lease_renewal_store_error_does_not_kill_the_run_loop(tmp_path) 
         store.fail_renew = False
         await sched.stop()
     assert not sched.is_running()
+
+
+# ------------------------------------------------------------------ the sweep's view rebuild
+class _SweepCoordinator:
+    def __init__(self, **_: object) -> None:
+        pass
+
+    def release_orphaned_erasing_ops(self) -> list[str]:
+        return ["op-x"]
+
+
+async def _sweep(monkeypatch: pytest.MonkeyPatch, adapter: object) -> dict[str, object]:
+    monkeypatch.setattr(
+        "menhir.services.erasure_coordinator.ErasureCoordinator", _SweepCoordinator
+    )
+    return await erasure_fence_orphans(adapter)
+
+
+async def test_fence_orphan_job_rebuilds_the_views_of_every_erase(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _Adapter:
+        def repair_erased_projections(self, **kwargs: object) -> dict[str, int]:
+            calls.append(kwargs)
+            return {"repaired": 2, "failed": 1}
+
+    result = await _sweep(monkeypatch, _Adapter())
+
+    assert result == {"released": ["op-x"], "views_repaired": 2, "views_failed": 1}
+    assert calls == [{}]
+
+
+async def test_fence_orphan_job_keeps_the_released_list_when_the_rebuild_raises(
+    monkeypatch, caplog
+) -> None:
+    class _Adapter:
+        def repair_erased_projections(self) -> dict[str, int]:
+            raise RuntimeError("SECRET-DETAIL")
+
+    result = await _sweep(monkeypatch, _Adapter())
+
+    assert result["released"] == ["op-x"]
+    assert result[JOB_FAILED_KEY] is True and result["error_type"] == "RuntimeError"
+    assert "SECRET-DETAIL" not in caplog.text and "SECRET-DETAIL" not in str(result)
+
+
+async def test_fence_orphan_job_without_the_rebuild_method_reports_zero(monkeypatch) -> None:
+    result = await _sweep(monkeypatch, _Graph())
+
+    assert result == {"released": ["op-x"], "views_repaired": 0, "views_failed": 0}

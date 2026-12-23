@@ -745,3 +745,112 @@ def test_without_members_the_delete_text_and_parameter_names_are_pinned(case: st
 # ---------------------------------------------------------------------------------------------
 def test_graph_member_is_not_a_closure_subject() -> None:
     assert "GRAPH_MEMBER" not in CLOSURE_SUBJECT_TYPES
+
+
+# ---------------------------------------------------------------------------------------------
+# The view rebuild runs after the fence opens: ids, the in-delete repair and the later one
+# ---------------------------------------------------------------------------------------------
+def _repair_adapter(passes: list[tuple[int, int, int]]) -> tuple[Any, list[dict[str, Any]], list[str]]:
+    """An adapter whose scalar repair answers ``passes`` as (repaired, failed, examined)."""
+    from menhir.infrastructure.memory_graph_adapter_memory_queries import MemoryQueryMixin
+
+    calls: list[dict[str, Any]] = []
+    ids: list[str] = []
+
+    class _Queries:
+        def delete_memory_with_scalar_cascade(self, uuid, *, operation_id, **kw):
+            ids.append(operation_id)
+            return {"touched": True}
+
+        def delete_namespace_with_scalar_cascade(self, group_id, ns, *, operation_id, **kw):
+            ids.append(operation_id)
+            return {"deleted": 0}
+
+    class _Scalar:
+        def repair_pending_deletions(self, **kw):
+            calls.append(kw)
+            repaired, failed, examined = passes.pop(0) if passes else (0, 0, 0)
+            return {"repaired": ["r"] * repaired, "failed": [{}] * failed, "examined": examined}
+
+    class _Adapter(MemoryQueryMixin):
+        _memory_queries = _Queries()
+
+        def scalar_state_service(self):
+            return _Scalar()
+
+    return _Adapter(), calls, ids
+
+
+def test_memory_delete_ids_carry_the_op_id_only_with_an_attempt() -> None:
+    adapter, calls, ids = _repair_adapter([])
+    adapter.delete_memory_detailed("m", attempt=_attempt(None))
+    adapter.delete_memory_detailed("m", attempt=_attempt(None))
+    assert calls == []
+    adapter.delete_memory_detailed("m")
+
+    assert ids[0].startswith(f"{OP}:") and ids[1].startswith(f"{OP}:") and ids[0] != ids[1]
+    assert ":" not in ids[2]
+    assert [c["operation_id"] for c in calls] == [ids[2]]
+
+
+def test_deletes_do_not_repair_under_an_attempt_and_still_do_without() -> None:
+    adapter, calls, ids = _repair_adapter([])
+    adapter.delete_namespace("g", attempt=_attempt(None))
+    assert calls == []
+    adapter.delete_namespace("g")
+    assert [c["operation_id"] for c in calls] == [ids[1]]
+
+
+def test_erased_repair_selects_one_erase_or_every_erase_but_no_activation() -> None:
+    adapter, calls, _ = _repair_adapter([])
+    assert adapter.repair_erased_projections(op_id=OP) == {"repaired": 0, "failed": 0}
+    adapter.repair_erased_projections()
+
+    one, every = calls
+    assert one["erase_op_id"] == OP and "operation_kinds" not in one
+    assert every["operation_kinds"] == ["MEMORY_DELETE", "NAMESPACE_DELETE"]
+    assert "erase_op_id" not in every
+
+
+def test_erased_repair_goes_on_after_a_full_page_that_repaired_something(caplog) -> None:
+    adapter, calls, _ = _repair_adapter([(199, 1, 200), (3, 1, 4)])
+
+    assert adapter.repair_erased_projections() == {"repaired": 202, "failed": 1}
+    assert len(calls) == 2 and calls[0]["as_of"] == calls[1]["as_of"]
+    assert "202 repaired, 1 still pending" in caplog.text
+
+
+def test_erased_repair_stops_on_a_full_page_that_repaired_nothing() -> None:
+    adapter, calls, _ = _repair_adapter([(0, 200, 200), (5, 0, 5)])
+
+    assert adapter.repair_erased_projections() == {"repaired": 0, "failed": 200}
+    assert len(calls) == 1
+
+
+def test_erased_repair_finds_every_receipt_of_the_erase_whatever_its_suffix() -> None:
+    """A replayed erase asks by op id, so receipts written by an earlier attempt are found."""
+    from menhir.infrastructure.memory_graph_adapter_memory_queries import MemoryQueryMixin
+    from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+    receipts = [{"repair_key": k, "operation_id": k} for k in (f"{OP}:aaa", f"{OP}:bbb", f"{OP}x:ccc")]
+    repaired: list[str] = []
+
+    class _Store:
+        def execute(self, query, params=None):
+            assert "rr.operation_id STARTS WITH $erase_op_prefix" in query
+            return [r for r in receipts if r["operation_id"].startswith(params["erase_op_prefix"])]
+
+    class _Scalar:
+        def repair_pending_deletions(self, *, limit, as_of, erase_op_id):
+            found = TypedAssertionRepository(_Store()).pending_projection_repairs(
+                erase_op_id=erase_op_id, limit=limit)
+            keys = [r["repair_key"] for r in found]
+            repaired.extend(keys)
+            return {"repaired": keys, "failed": [], "examined": len(found)}
+
+    class _Adapter(MemoryQueryMixin):
+        def scalar_state_service(self):
+            return _Scalar()
+
+    assert _Adapter().repair_erased_projections(op_id=OP) == {"repaired": 2, "failed": 0}
+    assert repaired == [f"{OP}:aaa", f"{OP}:bbb"]

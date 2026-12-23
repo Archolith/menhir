@@ -328,6 +328,8 @@ class TypedAssertionWriteMixin:
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Return durable delete->View repair work in stable FIFO order.
 
@@ -336,12 +338,23 @@ class TypedAssertionWriteMixin:
         Scoped calls canonicalize both the allowlist and returned namespaces; a TIME_ACTIVATION
         receipt with no namespace is resolved from its assertion, and is skipped when that assertion
         is missing or ambiguous.
+
+        ``erase_op_id`` selects the receipts of one erase: its deletes write ``<op_id>:<suffix>``
+        operation ids, one suffix per delete.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
         if operation_id is not None:
             preds.append("rr.operation_id = $operation_id")
             params["operation_id"] = operation_id
+        if erase_op_id is not None:
+            if not erase_op_id:
+                raise ValueError("erase_op_id must be non-blank")
+            preds.append("rr.operation_id STARTS WITH $erase_op_prefix")
+            params["erase_op_prefix"] = f"{erase_op_id}:"
+        if operation_kinds is not None:
+            preds.append("rr.operation_kind IN $operation_kinds")
+            params["operation_kinds"] = list(operation_kinds)
         namespace_projection = "rr.namespace"
         scope_query = ""
         if namespaces is not None:

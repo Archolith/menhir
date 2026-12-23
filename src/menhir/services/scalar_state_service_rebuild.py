@@ -11,6 +11,7 @@ from typing import Any
 from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
 from menhir.domain.scalar_history import build_history
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import (
     logger, _slot_of_view, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
 )
@@ -117,9 +118,12 @@ class ScalarRebuildMixin:
                             list(state.superseded_anchor_ids)
                             + list(getattr(state, "absorbed_occurrence_ids", ()) or ())),
                     )
-                except Exception:  # noqa: BLE001 - provenance edges are advisory; never fail a rebuild
-                    logger.exception(
-                        "scalar_state provenance-edge draw failed for view %s (non-fatal)", view_uuid)
+                except SagaOwnershipRevoked:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - provenance edges are advisory; never fail a rebuild
+                    logger.warning(
+                        "scalar_state provenance-edge draw failed for view %s (non-fatal): %s",
+                        view_uuid, type(exc).__name__)
 
         # Reconcile: retire current scalar Views whose slot is no longer desired. This covers a
         # vanished slot, an abstaining slot (its fold produced no state), a semantic correction that
@@ -198,8 +202,11 @@ class ScalarRebuildMixin:
                         and not is_counting_occurrence(r.get("operation"))]
             result = build_history(rows, as_of=_evaluation_time(as_of), max_entries=max_entries,
                                    **({"count_match": True} if self._count_match else {}))
+        except SagaOwnershipRevoked:
+            raise
         except Exception as exc:  # noqa: BLE001 - durable marker must remain retryable
-            logger.exception("scalar_history source/build failed for %s", subject_uuid)
+            logger.warning(
+                "scalar_history source/build failed for %s: %s", subject_uuid, type(exc).__name__)
             return {
                 "subject_uuid": subject_uuid, "complete": False, "error": True,
                 "reason": f"{type(exc).__name__}: {exc}", "written": 0, "retired": 0,
@@ -252,8 +259,13 @@ class ScalarRebuildMixin:
                         f"scalar_history contributor count mismatch: expected "
                         f"{proj.total_entry_count}, drew {drawn}"
                     )
+            except SagaOwnershipRevoked:
+                raise
             except Exception as exc:  # noqa: BLE001 - preserve retryability and receipt markers
-                logger.exception("scalar_history projection incomplete for slot %s", slot)
+                # No slot in the log: its scope can be user text.
+                logger.warning(
+                    "scalar_history projection incomplete for %s: %s",
+                    subject_uuid, type(exc).__name__)
                 failed_slots.append({
                     "slot_key": list(proj.slot_key),
                     "error": f"{type(exc).__name__}: {exc}",
@@ -314,7 +326,10 @@ class ScalarRebuildMixin:
             "history_rebuild", "done" if complete else "incomplete",
             namespace=namespace, subject_uuid=subject_uuid,
             details={"written": len(written), "retired": len(retired),
-                     "abstained": len(result.abstentions), "failed_slots": failed_slots},
+                     "abstained": len(result.abstentions),
+                     # Type only: the audit is stored, and the text can quote erased content.
+                     "failed_slots": [
+                         {**slot, "error": slot["error"].split(":", 1)[0]} for slot in failed_slots]},
         )
 
         return {
@@ -355,10 +370,12 @@ class ScalarRebuildMixin:
             try:
                 history_result = self.rebuild_scalar_history(
                     subject_uuid, namespace=namespace, source="scalar-history", as_of=as_of)
-            except Exception:  # noqa: BLE001 - history is advisory; never fail a state rebuild
-                logger.exception(
-                    "scalar_history rebuild failed for %s (non-fatal; state projection succeeded)",
-                    subject_uuid)
+            except SagaOwnershipRevoked:
+                raise
+            except Exception as exc:  # noqa: BLE001 - history is advisory; never fail a state rebuild
+                logger.warning(
+                    "scalar_history rebuild failed for %s (non-fatal; state projection succeeded): %s",
+                    subject_uuid, type(exc).__name__)
                 history_result = {
                     "subject_uuid": subject_uuid, "error": True, "complete": False,
                     "reason": "unexpected history rebuild exception",

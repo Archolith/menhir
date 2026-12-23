@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service import ScalarStateService
 from menhir.domain.scalar_history import HistoryEntry
 from menhir.infrastructure.view_repository import ViewRepository
@@ -789,3 +790,63 @@ def test_delete_repair_receipt_stays_pending_after_history_failure_then_converge
     second = svc.repair_pending_deletions(namespaces=["test"], limit=10)
     assert second["repaired"] == ["delete-retry"]
     assert source._pending_repairs == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("write", [
+    "draw_scalar_state_provenance_edges", "draw_scalar_history_entries",
+])
+def test_delete_repair_stops_when_the_saga_owner_is_revoked(write):
+    """The state and history rebuilds do not swallow a revoked owner; the receipt stays pending."""
+    svc, sink, source = _make_lifecycle_service(
+        rows=[_assertion(assertion_id="a1", subject_uuid="ent-postcards",
+                         operation="absolute", value=37,
+                         valid_at="2026-07-01T00:00:00+00:00")],
+        pending_repairs=[{
+            "repair_key": "rk-revoked", "subject_uuid": "ent-postcards", "namespace": "test",
+        }],
+        scalar_history_enabled=True,
+    )
+    reached: list[str] = []
+
+    def revoked(**_kwargs):
+        reached.append(write)
+        raise SagaOwnershipRevoked("revoked")
+
+    setattr(sink, write, revoked)
+
+    with pytest.raises(SagaOwnershipRevoked):
+        svc.repair_pending_deletions(namespaces=["test"], limit=10)
+
+    assert reached == [write]
+    assert [r["repair_key"] for r in source._pending_repairs] == ["rk-revoked"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("write,completes", [
+    # Provenance edges are advisory, so the receipt completes; a history failure keeps it pending.
+    ("draw_scalar_state_provenance_edges", True),
+    ("draw_scalar_history_entries", False),
+])
+def test_delete_repair_logs_the_error_type_and_never_its_text(caplog, write, completes):
+    svc, sink, source = _make_lifecycle_service(
+        rows=[_assertion(assertion_id="a1", subject_uuid="ent-postcards",
+                         operation="absolute", value=37,
+                         valid_at="2026-07-01T00:00:00+00:00")],
+        pending_repairs=[{
+            "repair_key": "rk-secret", "subject_uuid": "ent-postcards", "namespace": "test",
+        }],
+        scalar_history_enabled=True,
+    )
+
+    def fail(**_kwargs):
+        raise RuntimeError("SECRET-DETAIL")
+
+    setattr(sink, write, fail)
+
+    result = svc.repair_pending_deletions(namespaces=["test"], limit=10)
+
+    assert "RuntimeError" in caplog.text
+    assert "SECRET-DETAIL" not in caplog.text
+    assert result["repaired"] == (["rk-secret"] if completes else [])
+    assert bool(source._pending_repairs) is not completes

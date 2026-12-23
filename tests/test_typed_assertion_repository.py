@@ -971,3 +971,38 @@ def test_restore_rearms_moved_rows_and_cross_subject_repeats():
     q, _ = fake.executed[-1]
     assert "count_target_id: m.assertion_id" in q
     assert "t.count_attempts = 0" in q
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_select_one_erase_by_exact_op_id_prefix() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(erase_op_id="abc")
+
+    query, params = fake.executed[0]
+    assert "rr.operation_id STARTS WITH $erase_op_prefix" in query
+    assert params == {"limit": 200, "erase_op_prefix": "abc:"}
+    # The colon keeps op ``abc`` from matching the receipts of op ``abcd``.
+    assert "abc:ffff".startswith(params["erase_op_prefix"])
+    assert not "abcd:ffff".startswith(params["erase_op_prefix"])
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_refuse_an_empty_erase_op_id() -> None:
+    fake = FakeNeo4j()
+
+    with pytest.raises(ValueError):
+        TypedAssertionRepository(fake).pending_projection_repairs(erase_op_id="")
+    assert fake.executed == []
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_filter_by_operation_kind() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(
+        operation_kinds=["MEMORY_DELETE", "NAMESPACE_DELETE"])
+
+    query, params = fake.executed[0]
+    assert "rr.operation_kind IN $operation_kinds" in query
+    assert params == {"limit": 200, "operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}

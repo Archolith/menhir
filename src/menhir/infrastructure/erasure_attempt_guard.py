@@ -9,8 +9,9 @@ whose attempt was replaced by a retry changes nothing.
 The primitives (``_listing_keys``, ``_scan_held``, ``_lock_fences``, ``_Retry``, ``MAX_ATTEMPTS`` and
 the two error types) are reused from ``erasure_fence_attempts``; the guard never copies them.
 
-Exempt: ``repair_pending_deletions`` runs after the delete without the attempt. It rebuilds views
-only from episodes that are still live, so a replaced attempt cannot restore erased text with it.
+Exempt: the View rebuild runs after the attempt's release, without the attempt
+(``repair_erased_projections``). It finds its receipts by the erase's op id and reads only surviving
+rows, so it cannot restore erased text.
 """
 
 from __future__ import annotations
