@@ -64,11 +64,12 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("mcp/tools/ops/close_todo.py", "close_todo"):
         "foreign_object_refusal ownership guard on the todo uuid runs first",
     ("mcp/tools/ops/link_artifacts.py", "link_artifacts"):
-        "foreign_object_refusal ownership guard on BOTH uuids runs first",
+        "foreign_object_write_refusal on the source and foreign_object_refusal on the target "
+        "run first",
     ("mcp/tools/ops/relocate_artifact_source.py", "relocate_artifact_source"):
-        "foreign_object_refusal ownership guard on artifact_uuid runs first",
+        "foreign_object_write_refusal ownership guard on artifact_uuid runs first",
     ("mcp/tools/ops/supersede_artifact.py", "supersede_artifact"):
-        "foreign_object_refusal ownership guard on BOTH uuids runs first",
+        "foreign_object_write_refusal ownership guard on BOTH uuids runs first",
     ("mcp/tools/ops/delete_namespace.py", "delete_namespace"):
         "the namespace IS the target; the backend refuses a pinned caller naming another silo",
     ("api/routes_mutations.py", "delete_namespace"):
@@ -165,7 +166,8 @@ def test_every_allowlisted_tool_actually_guards_before_the_call() -> None:
     )
 
     for (rel, _callee), reason in ALLOWED.items():
-        if "foreign_object_refusal" not in reason:
+        # Either guard name; "foreign_object_write_refusal" does not contain the other.
+        if not any(m in reason for m in ("foreign_object_refusal", "foreign_object_write_refusal")):
             continue
         source = (SRC / rel).read_text(encoding="utf-8")
         assert any(m in source for m in GUARD_MARKERS), (

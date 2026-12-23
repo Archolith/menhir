@@ -20,6 +20,10 @@ async def supersede_artifact(new_uuid: str, old_uuid: str, namespace: str = "") 
         new_uuid: The replacing artifact. Must not be superseded or deferred.
         old_uuid: The artifact being replaced. Must be the same type and not
                   already terminal.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), every artifact this call
+                   changes must be in exactly that namespace; a shared
+                   default-namespace artifact is refused, though you can read it.
 
     Returns:
         Confirmation, or the reason it was refused.

@@ -7,10 +7,11 @@ supersede two shared artifacts and move the old one to SUPERSEDED for every clie
 artifact repository already states for `transition_status` -- scoped exactly, not
 requested-plus-default -- now holds for these writes too.
 
-The tools are the only ownership check on these writes, so the last test records why the generic
-dispatch at `/api/internal/backend/{operation}` does not need one: it refuses a pinned client
-every operation that takes no namespace. It binds a real request session pinned by
-`MENHIR_CLIENT_NAMESPACES`, as tests/test_namespace_target_pin_refusal.py does.
+Three layers are covered: the MCP tools; the generic dispatch at `/api/internal/backend`, which
+refuses a pinned client these namespace-less writes outright; and the backend methods, which
+check again with a direct lookup so neither of the others is load-bearing alone. The dispatch and
+backend tests bind a real request session pinned by `MENHIR_CLIENT_NAMESPACES`, as
+tests/test_namespace_target_pin_refusal.py does.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
@@ -25,6 +27,7 @@ import pytest
 from fastapi import HTTPException
 
 from menhir.api.routes_handlers import backend_invoke_impl
+from menhir.core.backend_runtime_admin_ops import RuntimeProviderAdminOpsMixin
 from menhir.core.request_context import bind_request_session, reset_request_session
 from menhir.core.tenancy import foreign_object_write_refusal
 from menhir.domain.session import new_session
@@ -83,12 +86,16 @@ def test_shared_artifact_is_refused_for_a_write() -> None:
     assert refusal is not None
     assert "shared default namespace" in refusal
     assert "Nothing was changed" in refusal
+    assert "ask an operator" in refusal
 
 
 def test_another_silos_artifact_is_refused_with_the_existing_wording() -> None:
-    assert _write_refusal("theirs-1") == (
-        f"Refused: artifact theirs-1 exists but is outside namespace {MINE}."
+    refusal = _write_refusal("theirs-1")
+    assert refusal is not None
+    assert refusal.startswith(
+        f"Refused: artifact theirs-1 exists but is outside namespace {MINE}. Nothing was changed."
     )
+    assert f"client in namespace {THEIRS}" in refusal
 
 
 def test_absent_everywhere_proceeds() -> None:
@@ -267,11 +274,9 @@ class _Session:
     "operation", ["supersede_artifact", "link_artifacts", "relocate_artifact_source"]
 )
 async def test_dispatch_refuses_a_pinned_client_these_writes(pinned, operation: str) -> None:
-    """The tool checks above are the only ownership checks on these writes: the backend methods
-    take no namespace and check nothing. That is sound only while `/api/internal/backend` keeps
-    refusing a pinned client every operation without a `namespace` parameter
-    (`_refuse_restricted_client`). If that rule is relaxed, these writes need a backend guard
-    first, or a pinned client reaches every silo's artifacts there."""
+    """`_refuse_restricted_client` refuses a pinned client every operation without a `namespace`
+    parameter, which covers these three. If that rule is relaxed, the backend methods' own check
+    (below) is what remains."""
     from menhir.core.backend_impl import RuntimeProvider
 
     # Autospec, not `MagicMock(spec=...)`: the route decides by reading the method's signature,
@@ -296,3 +301,102 @@ async def test_dispatch_refuses_a_pinned_client_these_writes(pinned, operation: 
     assert caught.value.status_code == 403
     assert "pinned" in str(caught.value.detail)
     assert backend.method_calls == []
+
+
+# ---------------------------------------------------------------------------
+# The backend methods: checked again, with a lookup no route can re-pin
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def unpinned(monkeypatch):
+    monkeypatch.setenv("MENHIR_CLIENT_NAMESPACES", "")
+    session = new_session(user_id="u", session_id="s", client_id=CLIENT, client_name=CLIENT)
+    token = bind_request_session(session)
+    try:
+        yield
+    finally:
+        reset_request_session(token)
+
+
+class _Adapter:
+    def __init__(self) -> None:
+        self.lookups: list[tuple[str, str | None]] = []
+        self.writes: list[str] = []
+
+    def get_artifact(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
+        self.lookups.append((uuid, namespace))
+        return _widened_get_artifact(uuid, namespace=namespace)
+
+    def supersede_artifact(self, new_uuid: str, old_uuid: str) -> dict[str, Any]:
+        self.writes.append("supersede_artifact")
+        return {"applied": True}
+
+    def link_artifacts(self, source_uuid: str, target_uuid: str, relation: str) -> dict[str, Any]:
+        self.writes.append("link_artifacts")
+        return {"linked": True}
+
+    def relocate_artifact_source(self, **_kwargs: Any) -> dict[str, Any]:
+        self.writes.append("relocate_artifact_source")
+        return {"applied": True}
+
+
+class _Runtime(RuntimeProviderAdminOpsMixin):
+    def __init__(self, adapter: _Adapter) -> None:
+        self.built = SimpleNamespace(graph_adapter=adapter)
+
+    async def _off_loop(self, fn, *args: object, **kwargs: object) -> object:
+        return fn(*args, **kwargs)
+
+
+_RELOCATE = {"old_path": "a.md", "new_path": "b.md"}
+
+_REFUSED = [
+    ("supersede_artifact", {"new_uuid": "shared-1", "old_uuid": "shared-2"}),
+    ("supersede_artifact", {"new_uuid": "mine-1", "old_uuid": "shared-1"}),
+    ("supersede_artifact", {"new_uuid": "mine-1", "old_uuid": "theirs-1"}),
+    ("link_artifacts", {"source_uuid": "shared-1", "target_uuid": "mine-1",
+                        "relation": "informs"}),
+    ("link_artifacts", {"source_uuid": "mine-1", "target_uuid": "theirs-1",
+                        "relation": "informs"}),
+    ("relocate_artifact_source", {"artifact_uuid": "shared-1", **_RELOCATE}),
+    ("relocate_artifact_source", {"artifact_uuid": "theirs-1", **_RELOCATE}),
+]
+
+_ALLOWED = [
+    ("supersede_artifact", {"new_uuid": "mine-1", "old_uuid": "mine-2"}),
+    ("link_artifacts", {"source_uuid": "mine-1", "target_uuid": "shared-1",
+                        "relation": "informs"}),
+    ("relocate_artifact_source", {"artifact_uuid": "mine-1", **_RELOCATE}),
+]
+
+
+def _case_ids(cases):
+    return [f"{op}-{'-'.join(v for k, v in body.items() if k.endswith('uuid'))}"
+            for op, body in cases]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("operation", "body"), _REFUSED, ids=_case_ids(_REFUSED))
+async def test_backend_refuses_a_pinned_write_it_does_not_own(pinned, operation, body) -> None:
+    adapter = _Adapter()
+    with pytest.raises(PermissionError, match="Refused: artifact"):
+        await getattr(_Runtime(adapter), operation)(**body)
+    assert adapter.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("operation", "body"), _ALLOWED, ids=_case_ids(_ALLOWED))
+async def test_backend_runs_a_pinned_callers_own_write(pinned, operation, body) -> None:
+    adapter = _Adapter()
+    await getattr(_Runtime(adapter), operation)(**body)
+    assert adapter.writes == [operation]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("operation", "body"), _REFUSED, ids=_case_ids(_REFUSED))
+async def test_backend_leaves_an_unpinned_caller_alone(unpinned, operation, body) -> None:
+    adapter = _Adapter()
+    await getattr(_Runtime(adapter), operation)(**body)
+    assert adapter.writes == [operation]
+    assert adapter.lookups == [], "an unpinned call performed a lookup it never used to perform"

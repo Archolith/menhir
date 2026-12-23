@@ -36,6 +36,7 @@ object's namespace could change between them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Awaitable, Callable
 
 from menhir.config import MemorySettings
@@ -147,7 +148,8 @@ async def foreign_object_write_refusal(
     back as the widened read. A shared object is still found and refused; another silo's object
     reads as absent and passes this guard. It does not reach the write: the same route refuses a
     pinned caller every operation without a ``namespace`` parameter, which includes each write
-    this guard protects (``tests/test_artifact_write_ownership.py`` records that).
+    this guard protects, and the backend methods behind those writes check again with a lookup
+    that no route re-pins (``require_own_object(exact=True)``).
 
     ``None`` means proceed: the caller is unscoped, the object is exactly theirs, or it does not
     exist anywhere (absent is not an ownership violation, as above).
@@ -159,13 +161,14 @@ async def foreign_object_write_refusal(
     if found is None:
         return None
     stored = (
-        found.get("namespace") if isinstance(found, dict) else getattr(found, "namespace", None)
+        found.get("namespace") if isinstance(found, Mapping)
+        else getattr(found, "namespace", None)
     )
     mine = normalize_namespace(ns)
     if not str(stored if stored is not None else "").strip():
         return (
             f"Refused: {label} {uuid} has no recorded namespace, so a caller scoped to "
-            f"namespace {mine} cannot change it. Nothing was changed."
+            f"namespace {mine} cannot change it. Nothing was changed. {_UNSCOPED_NEXT_STEP}"
         )
     owner = normalize_namespace(stored)
     if owner == mine:
@@ -173,9 +176,20 @@ async def foreign_object_write_refusal(
     if owner == DEFAULT_NAMESPACE:
         return (
             f"Refused: {label} {uuid} is in the shared default namespace. A caller scoped to "
-            f"namespace {mine} can read it but not change it. Nothing was changed."
+            f"namespace {mine} can read it but not change it. Nothing was changed. "
+            f"{_UNSCOPED_NEXT_STEP}"
         )
-    return f"Refused: {label} {uuid} exists but is outside namespace {mine}."
+    return (
+        f"Refused: {label} {uuid} exists but is outside namespace {mine}. Nothing was changed. "
+        f"Change it from a client in namespace {owner}."
+    )
+
+
+#: The next step for a write refused only because the caller is scoped (docs/usability Must).
+_UNSCOPED_NEXT_STEP = (
+    "To change it, call without a namespace from a client that is not pinned to one, or ask an "
+    "operator."
+)
 
 
 async def require_own_object(
@@ -184,6 +198,7 @@ async def require_own_object(
     lookup: Callable[..., Awaitable[Any]],
     label: str = "object",
     settings: MemorySettings | None = None,
+    exact: bool = False,
 ) -> None:
     """Raise ``PermissionError`` when the PINNED caller named another silo's object.
 
@@ -196,11 +211,17 @@ async def require_own_object(
 
     An unpinned deployment resolves to "" and this returns immediately, so behaviour is
     unchanged for anyone not using per-client namespaces.
+
+    ``exact`` selects :func:`foreign_object_write_refusal`, the rule for a write: the object must
+    be in the pinned namespace itself, not the shared default silo the family's reads widen to
+    (#941). Artifact writes use it. Todo writes do not yet; they still admit a shared todo, which
+    ``tests/core/test_todo_close_delete_ownership.py`` pins as intended.
     """
     ns = pinned_namespace(settings)
     if not ns:
         return
-    refusal = await foreign_object_refusal(
+    guard = foreign_object_write_refusal if exact else foreign_object_refusal
+    refusal = await guard(
         uuid=uuid, namespace=ns, lookup=lookup, label=label
     )
     if refusal:

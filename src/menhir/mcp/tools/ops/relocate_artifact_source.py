@@ -32,6 +32,10 @@ async def relocate_artifact_source(
         artifact_uuid: The artifact you believe currently lives at ``old_path``.
         old_path: Repository-relative path recorded on the source today.
         new_path: Repository-relative path the document now lives at.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the artifact must be in
+                   exactly that namespace; a shared default-namespace artifact
+                   is refused, though you can read it.
         repository: Repository name recorded on the source. Required in
                     practice -- locators are repository-scoped, so omitting it
                     cannot match anything.

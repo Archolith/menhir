@@ -19,6 +19,10 @@ async def link_artifacts(
         relation: reviews | implements | informs. Legality is checked against
                   both artifacts' stored types, so a review can review a plan
                   but a plan cannot review anything.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the source must be in
+                   exactly that namespace, and the target in it or the shared
+                   default namespace.
 
     Returns:
         Confirmation, or the reason the declaration was refused.

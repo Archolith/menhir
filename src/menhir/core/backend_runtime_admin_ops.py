@@ -685,9 +685,33 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
+    async def _require_own_artifact(self, artifact_uuid: str, *, exact: bool = True) -> None:
+        """Refuse a pinned caller that named an artifact it may not change (#941).
+
+        The MCP tools check first, and `/api/internal/backend` refuses a pinned caller these
+        namespace-less operations outright. This is the check that does not depend on either:
+        it holds if that route rule is ever relaxed, and its lookup is a direct call that no
+        route can re-pin to the caller's widened read, which a remote-mode tool lookup can be.
+        The same layering as `_require_own_todo`.
+
+        ``exact`` is the write rule: the artifact must be in the pinned namespace itself, not the
+        shared default silo that `get_artifact` widens a scoped read to. ``exact=False`` is the
+        read rule, for an artifact the write only reaches (a link's target).
+        """
+        await require_own_object(
+            uuid=artifact_uuid,
+            lookup=lambda uuid, **kw: self.get_artifact(uuid, **kw),
+            label="artifact",
+            exact=exact,
+        )
+
     async def link_artifacts(
         self, source_uuid: str, target_uuid: str, relation: str
     ) -> dict[str, Any]:
+        # The declaration is written on the source, so it is the caller's exactly; the target is
+        # only reached, and may be shared (`namespaces_are_compatible`, CF-48).
+        await self._require_own_artifact(source_uuid)
+        await self._require_own_artifact(target_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.link_artifacts, source_uuid, target_uuid, relation
@@ -695,6 +719,9 @@ class RuntimeProviderAdminOpsMixin:
         )
 
     async def supersede_artifact(self, new_uuid: str, old_uuid: str) -> dict[str, Any]:
+        # Both are written: the old one's status moves, the new one's revision bumps.
+        await self._require_own_artifact(new_uuid)
+        await self._require_own_artifact(old_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_artifact, new_uuid, old_uuid
@@ -753,6 +780,7 @@ class RuntimeProviderAdminOpsMixin:
         expected_old_integrity: str = "",
         observed_integrity: str = "",
     ) -> dict[str, Any]:
+        await self._require_own_artifact(artifact_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.relocate_artifact_source,
