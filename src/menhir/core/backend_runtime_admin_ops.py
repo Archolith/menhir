@@ -692,7 +692,9 @@ class RuntimeProviderAdminOpsMixin:
         namespace-less operations outright. This is the check that does not depend on either:
         it holds if that route rule is ever relaxed, and its lookup is a direct call that no
         route can re-pin to the caller's widened read, which a remote-mode tool lookup can be.
-        The same layering as `_require_own_todo`.
+        The same layering as `_require_own_todo`, and the same cost: in-process, a pinned call
+        looks each artifact up in the tool and again here. That is accepted as defense in depth;
+        an unpinned call does neither lookup.
 
         ``exact`` is the write rule: the artifact must be in the pinned namespace itself, not the
         shared default silo that `get_artifact` widens a scoped read to. ``exact=False`` is the

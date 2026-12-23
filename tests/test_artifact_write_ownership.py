@@ -95,7 +95,8 @@ def test_another_silos_artifact_is_refused_with_the_existing_wording() -> None:
     assert refusal.startswith(
         f"Refused: artifact theirs-1 exists but is outside namespace {MINE}. Nothing was changed."
     )
-    assert f"client in namespace {THEIRS}" in refusal
+    # The uuid contains "theirs"; the owner's NAME must not appear as a namespace.
+    assert f"namespace {THEIRS}" not in refusal, "the refusal named another client's namespace"
 
 
 def test_absent_everywhere_proceeds() -> None:

@@ -21,9 +21,16 @@ from `mcp` or `api`, so a guard placed here cannot be bypassed by choosing a dif
 REST handlers, the internal backend dispatch, and MCP tools all funnel into the same backend
 methods, and the check runs there.
 
-**Two lookups, and the second one is the point.** Refusing whenever an object is not found IN
-the caller's namespace would also refuse when it is not in the graph AT ALL -- and absent is not
-an ownership violation. `delete_memory` proves it has to work that way: `graph_already_absent`
+**Two guards: one for reads, one for writes.** `foreign_object_refusal` asks whether the caller
+may SEE an object, and is what the next two paragraphs describe. `foreign_object_write_refusal`
+asks whether the caller may CHANGE it: one unscoped lookup, and the stored namespace must be
+exactly the caller's, so it also refuses shared default-silo objects and rows with no recorded
+namespace (#941). Artifact and todo reads widen to the shared silo, so the read guard admits
+every shared object; a write must not.
+
+**Two lookups, and the second one is the point** (the read guard). Refusing whenever an object
+is not found IN the caller's namespace would also refuse when it is not in the graph AT ALL --
+and absent is not an ownership violation. `delete_memory` proves it has to work that way: `graph_already_absent`
 is how a merge leaves the node it absorbed, whose stored content must still be erasable. So
 absent-everywhere proceeds, and only an object that demonstrably belongs to another silo is
 refused.
@@ -31,7 +38,7 @@ refused.
 **What this does not claim.** `group_id` remains the load-bearing isolation boundary at the
 engine layer; this is defense-in-depth at the service boundary, the same standing as the
 `namespace` node property it reads. It is also two round trips, leaving a narrow window where an
-object's namespace could change between them.
+object's namespace could change between them (the read guard; the write guard has one lookup).
 """
 
 from __future__ import annotations
@@ -135,8 +142,10 @@ async def foreign_object_write_refusal(
     ``transition_status``: scoped exactly, not requested-plus-default.
 
     So this does one UNSCOPED lookup and compares the stored namespace itself, rather than trusting
-    a scoped lookup whose widening it cannot see. One round trip also closes the window between
-    the two that `foreign_object_refusal` documents.
+    a scoped lookup whose widening it cannot see. One round trip removes the gap between
+    `foreign_object_refusal`'s two lookups, but not the gap between this check and the write it
+    guards: the artifact writes do not re-check the namespace in their own query, so a namespace
+    change between the two is not caught (``transition_status`` does match it in the query).
 
     The lookup must return the object's ``namespace``. A result without one, or with a blank one
     (a legacy row from before namespaces were normalized), is refused for every scoped caller,
@@ -179,9 +188,11 @@ async def foreign_object_write_refusal(
             f"namespace {mine} can read it but not change it. Nothing was changed. "
             f"{_UNSCOPED_NEXT_STEP}"
         )
+    # The owner is deliberately not named: a pinned client must not learn another silo's name
+    # by probing uuids, and the read guard's refusal never named it either.
     return (
         f"Refused: {label} {uuid} exists but is outside namespace {mine}. Nothing was changed. "
-        f"Change it from a client in namespace {owner}."
+        "Change it from a client in the namespace that owns it, or ask an operator."
     )
 
 
