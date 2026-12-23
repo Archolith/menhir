@@ -16,8 +16,9 @@ import re
 import sqlite3
 import uuid as uuidlib
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import (
@@ -488,17 +489,67 @@ class ErasureCoordinator:
             op_id,
             owner_token=token,
             before_mark=partial(self._note_unfinished, attempt_fence, op_id),
-        ), owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=token):
+        ), owned_mutation(
+            self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=token
+        ), self._closing_refused_seal(seal, attempt_fence, op_id, token) as first_seal:
             return self._erase_and_verify(
                 op_id=op_id,
                 owner_token=token,
                 purge=purge,
                 delete_graph=delete_graph,
                 derived=derived,
-                seal=seal,
+                seal=first_seal,
                 attempt_fence=attempt_fence,
                 relist=relist,
             )
+
+    @contextlib.contextmanager
+    def _closing_refused_seal(
+        self,
+        seal: Callable[..., object] | None,
+        fence: ErasureFenceRepository | None,
+        op_id: str,
+        owner_token: str,
+    ) -> Iterator[Callable[..., object] | None]:
+        """For a first attempt: close the row as FAILED when the seal itself refused it.
+
+        No replay could ever finish that row. Yields the seal to run; the refusal propagates
+        unchanged.
+        """
+        if seal is None:
+            yield None
+            return
+        refused: list[PermissionError] = []
+
+        def sealing(*args: object, **kwargs: object) -> object:
+            try:
+                return seal(*args, **kwargs)
+            except PermissionError as exc:
+                refused.append(exc)
+                raise
+
+        try:
+            yield sealing
+        except PermissionError as exc:
+            if any(exc is refusal for refusal in refused):
+                self._close_unsealed(fence, op_id, owner_token)
+            raise
+
+    def _close_unsealed(
+        self, fence: ErasureFenceRepository | None, op_id: str, owner_token: str
+    ) -> None:
+        """FAILED only when a real fence provably does not list the op; else leave it PREPARED."""
+        if fence is None:
+            return
+        try:
+            if fence.lists_op(op_id) is False:
+                # No error text on a closed row: the census would count it as content no erase
+                # can reach, and every later erase would report itself incomplete.
+                with contextlib.closing(self._connect()) as conn, conn:
+                    _clear_own_error(conn, op_id, owner_token)
+                self.journal.mark_failed(op_id, owner_token=owner_token)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("erasure %s: refused erase not closed: %s", op_id, type(exc).__name__)
 
     def _note_unfinished(
         self, fence: ErasureFenceRepository | None, op_id: str, exc: Exception
@@ -632,7 +683,7 @@ class ErasureCoordinator:
         """
         if members is None:
             raise MembershipCaptureFailedError(
-                "namespace membership could not be read after the seal; nothing was deleted"
+                "namespace membership could not be read after the seal"
             )
         self._record_owned(op_id, owner_token, _member_subjects(members))
 
@@ -1493,6 +1544,49 @@ class ErasureCoordinator:
                 if str(u) not in recorded_members and member_hash(f"uuid|{u}") not in hashes
             }
         )
+
+    def namespace_newer_members(self, op_id: str) -> int | None:
+        """Current members that an operator's ``--include-newer`` run added to an unfinished erase.
+
+        A member counts when its earliest recorded row (uuid or identity hash) is no older than
+        the first operator claim. ``0`` without such a claim, for a memory erase or a recorded
+        graph step; ``None`` when membership cannot be read.
+        """
+        row = self.journal.get(op_id)
+        if row is None or _has_valid_record(row):
+            return 0
+        claimed = self._first_operator_claim(op_id)
+        if claimed is None:
+            return 0
+        rows = self.subjects.fetch_subjects(op_id)
+        namespaces = {str(r["subject_value"]) for r in rows if r["subject_type"] == "NAMESPACE"}
+        group, scope = _replay_namespace_scope(row, namespaces)
+        if group is None:
+            return 0
+        members = self._capture_namespace_uuids(group, scope)
+        if members is None:
+            return None
+        first: dict[str, datetime] = {}
+        for r in rows:
+            if r["subject_type"] in ("NODE_UUID", "GRAPH_MEMBER"):
+                value = str(r["subject_value"])
+                recorded_at = datetime.fromisoformat(r["recorded_at"])
+                first[value] = min(recorded_at, first.get(value, recorded_at))
+        newer = 0
+        for uuid in {str(u) for u in members}:
+            times = [first[k] for k in (uuid, member_hash(f"uuid|{uuid}")) if k in first]
+            newer += bool(times) and min(times) >= claimed
+        return newer
+
+    def _first_operator_claim(self, op_id: str) -> datetime | None:
+        """When an operator first claimed the row, or None."""
+        with contextlib.closing(self._connect()) as conn, conn:
+            claims = conn.execute(
+                "SELECT claimed_at FROM graph_operation_claims "
+                "WHERE op_id = ? AND claim_kind LIKE 'operator:%'",
+                (op_id,),
+            ).fetchall()
+        return min((datetime.fromisoformat(c[0]) for c in claims), default=None)
 
     def is_namespace_erase_without_record(self, op_id: str) -> bool:
         """True when ``op_id`` is a namespace erase whose graph step is not durably recorded.

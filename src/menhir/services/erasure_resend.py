@@ -65,7 +65,8 @@ _MESSAGES = {
     ),
     ERASE_NEEDS_OPERATOR: (
         "An operator must finish erase {op_id}: `menhir saga complete-erasure {op_id} --by NAME` "
-        "shows the plan, and `--apply` runs it."
+        "shows the plan, and `--apply` runs it. Writes in the namespace may stay blocked until "
+        "then. `--apply` may need `--include-newer`; the plan says so."
     ),
     ERASE_IN_PROGRESS: "Erase {op_id} is in progress. Send the request again later.",
 }

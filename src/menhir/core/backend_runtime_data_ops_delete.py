@@ -104,8 +104,8 @@ class NamespaceDeleteMixin:
         # An abstain must not reduce to ``deleted: 0``. That is the same "failed read reads as
         # an empty set" conflation the coordinator now refuses, one layer up: the response shape
         # below cannot express "did not run", so an operator would see a namespace reported as
-        # empty when in fact nothing was attempted. Raise instead -- the erasure touched nothing,
-        # so retrying once the graph is reachable is safe.
+        # empty when in fact this erase abstained. Raise instead; retrying once the graph is
+        # reachable is safe.
         from menhir.services.erasure_coordinator import (
             ERASED,
             GRAPH_ALREADY_ABSENT,
@@ -120,7 +120,7 @@ class NamespaceDeleteMixin:
         if reason == MEMBERSHIP_CAPTURE_FAILED:
             raise RuntimeError(
                 f"erasure of namespace {namespace!r} abstained: its membership could not be "
-                f"enumerated, so nothing was deleted. Retry when the graph is reachable."
+                f"enumerated. Retry when the graph is reachable."
             )
         if reason == RESIDUAL_CONTENT:
             # The purge did not cover what it claimed and the saga is quarantined for review.
