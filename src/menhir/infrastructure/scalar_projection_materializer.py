@@ -20,6 +20,7 @@ from menhir.domain.projection_lifecycle import (
     ProjectionLifecycleCorruptionError,
     ProjectionWorkToken,
 )
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.realization_coverage_repository import (
     ScalarStateProjectionHashSource,
 )
@@ -116,6 +117,11 @@ class ScalarStateProjectionMaterializer:
                 SCALAR_STATE_PROJECTION, token.target
             )
         else:
+            # ADR 0028: the fence is read before the rows, in this transaction, under the normalized
+            # key. token.target.namespace itself stays as it is: the projection hashes use it.
+            gate = views.read_gate_fence(token.target.namespace)
+            if gate.erasing_ops:
+                raise CopyFenced("erasing_ops")
             assertions = TypedAssertionRepository(tx).materializable_assertions_for_entity(
                 token.target.subject_id,
                 namespace=token.target.namespace,
@@ -129,7 +135,7 @@ class ScalarStateProjectionMaterializer:
             outcome = SCALAR_STATE_PROJECTION.fold(token.target, slot_rows, evaluation_time)
             if isinstance(outcome, ProjectionMaterialization):
                 state = outcome.payload
-                episode_uuids = self._materialize_state(views, state, token)
+                episode_uuids = self._materialize_state(views, state, token, gate.epoch)
                 if len(_current_view_keys(tx, token)) != 1:
                     raise ProjectionLifecycleCorruptionError(
                         "scalar materialization did not leave exactly one current View"
@@ -172,14 +178,22 @@ class ScalarStateProjectionMaterializer:
         if _current_view_keys(tx, token):
             raise ProjectionLifecycleCorruptionError("scalar retirement left a current View installed")
 
-    def _materialize_state(self, views: ViewRepository, state: Any, token: ProjectionWorkToken) -> tuple[str, ...]:
+    def _materialize_state(
+        self, views: ViewRepository, state: Any, token: ProjectionWorkToken, read_epoch: int,
+    ) -> tuple[str, ...]:
         # The fold names source episodes; the View writer may resolve those to grounding turns.
         # Certify the independently resolved anchors supplied to the writer, rather than comparing
         # the installed View against a hash of the pre-normalization aliases.
-        episode_uuids = views._resolve_evidence_anchors(
-            list(state.episode_uuids),
-            namespace=token.target.namespace,
-        )
+        try:
+            episode_uuids = views._resolve_evidence_anchors(
+                list(state.episode_uuids),
+                namespace=token.target.namespace,
+            )
+        except ValueError:
+            # An erase completed since the rows were read removes the evidence.
+            if views.read_gate_fence(token.target.namespace).epoch != read_epoch:
+                raise CopyFenced("epoch_moved") from None
+            raise
         audit = {
             "scalar_contributors": list(state.contributor_ids),
             "scalar_effective_tier": state.effective_tier,
@@ -200,6 +214,7 @@ class ScalarStateProjectionMaterializer:
             source=self._source,
             audit=audit,
             episode_uuids=episode_uuids,
+            read_epoch=read_epoch,
         )
         if result.get("stale_skipped"):
             raise ProjectionLifecycleCorruptionError(

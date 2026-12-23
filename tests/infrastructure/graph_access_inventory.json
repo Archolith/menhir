@@ -963,7 +963,7 @@
     "query": 7
   },
   "src/menhir/infrastructure/view_query_repository.py": {
-    "driver": 7,
+    "driver": 10,
     "query": 7
   },
   "src/menhir/infrastructure/view_write_repository.py": {
@@ -971,18 +971,19 @@
     "query": 5
   },
   "src/menhir/infrastructure/view_write_repository_anchors.py": {
-    "driver": 2,
+    "driver": 3,
     "query": 2
   },
   "src/menhir/infrastructure/view_write_repository_fact_provenance.py": {
-    "query": 3
+    "driver": 2,
+    "query": 4
   },
   "src/menhir/infrastructure/view_write_repository_provenance.py": {
     "driver": 1,
     "query": 2
   },
   "src/menhir/infrastructure/view_write_repository_write.py": {
-    "driver": 3
+    "driver": 6
   },
   "src/menhir/infrastructure/work_artifact_repository.py": {
     "driver": 9,

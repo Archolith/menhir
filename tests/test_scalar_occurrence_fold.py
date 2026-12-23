@@ -26,6 +26,7 @@ from menhir.infrastructure.typed_assertion_repair_repository import (
 )
 from menhir.services.scalar_state_service import ScalarStateService
 from menhir.services.typed_scalar_rules import parse_scalar_row
+from tests._erasure_fence_fakes import OpenGate
 
 
 def _row(**over):
@@ -237,7 +238,7 @@ class _Assertions:
         return [r for r in self._rows if r["subject_uuid"] == subject_uuid]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.calls = []
 

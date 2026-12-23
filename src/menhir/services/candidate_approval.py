@@ -134,6 +134,11 @@ async def _project(
             service.rebuild_scalar_state, subject_uuid, namespace=namespace
         )
         await asyncio.to_thread(adapter.mark_projection_complete, ids)
+    except CopyFenced as exc:  # an erase is running: the rows stay marked pending
+        logger.info(
+            "Scalar projection refused after candidate approval subject=%s namespace=%s: %s",
+            subject_uuid, normalize_namespace(namespace), exc.reason,
+        )
     except Exception:  # best-effort: the rows are durable and still marked pending
         logger.warning(
             "Scalar projection failed after candidate approval subject=%s", subject_uuid,

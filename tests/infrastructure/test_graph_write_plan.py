@@ -20,6 +20,7 @@ from menhir.infrastructure.falkor_atomic import (
     compose_atomic_write,
 )
 from menhir.infrastructure.graph_write_plan import GraphWritePlan, Neo4jWritePlan
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 pytestmark = pytest.mark.unit
 
@@ -292,7 +293,7 @@ def test_view_repository_fails_closed_for_unsupported_falkor_write_plan_paths() 
             source="test",
             source_confidence=0.8,
             episode_uuids=["ep-1"],
-            name_embedding=None,
+            name_embedding=None, read_epoch=NEW_TEXT,
         )
     with pytest.raises(FalkorAtomicWriteUnsupported, match="scalar_state"):
         views._write_version(
@@ -308,7 +309,7 @@ def test_view_repository_fails_closed_for_unsupported_falkor_write_plan_paths() 
             source="test",
             source_confidence=0.8,
             episode_uuids=[],
-            name_embedding=None,
+            name_embedding=None, read_epoch=NEW_TEXT,
         )
     assert plan.steps == []
     assert store.calls == []

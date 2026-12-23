@@ -23,6 +23,7 @@ from menhir.services.counting_consolidation import (
 from menhir.services.projection_coverage_service import ProjectionCoverageService
 from menhir.services.scalar_state_service import ScalarStateService
 from menhir.services.typed_scalar_persistence import repair_pending_bindings
+from tests._erasure_fence_fakes import OpenGate
 
 pytestmark = pytest.mark.unit
 
@@ -402,7 +403,7 @@ class _Assertions:
         return [dict(r) for r in self.rows]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.written: list[dict] = []
 

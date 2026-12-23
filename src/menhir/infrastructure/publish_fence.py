@@ -522,7 +522,11 @@ def publish_guard_params(
 
 def read_gate_fence(neo4j: Any, namespace_key: str) -> GateFence:
     """The namespace's ``erasure_epoch`` and open-erase count (both 0 when it has no fence yet)."""
-    rows = neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key})
+    return gate_from_rows(neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key}))
+
+
+def gate_from_rows(rows: Sequence[Mapping[str, Any]]) -> GateFence:
+    """The answer of ``GATE_CYPHER``."""
     row = dict(rows[0]) if rows else {}
     return GateFence(
         epoch=int(row.get("epoch") or 0), erasing_ops=int(row.get("erasing_ops") or 0)

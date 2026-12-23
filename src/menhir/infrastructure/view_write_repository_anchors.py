@@ -10,6 +10,8 @@ from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.view_models import (
     ViewClass, _checked_template, _label_for, _normalize_episode_uuids, _now,
 )
+from menhir.infrastructure.publish_fence import NewText
+from menhir.infrastructure.view_write_repository_core import raise_if_copy_fenced, read_epoch_param
 
 class ViewWriteAnchorsMixin:
     """Evidence-anchor resolution and version recording entry."""
@@ -107,7 +109,8 @@ class ViewWriteAnchorsMixin:
         seen: set[str] = set()
         return [u for u in resolved if not (u in seen or seen.add(u))]
 
-    def record(self, kind_name: str, *, subject: str, subject_uuid: str | None = None,
+    def record(self, kind_name: str, *, subject: str, read_epoch: int | NewText,
+               subject_uuid: str | None = None,
                namespace: str | None = None,
                source: str = "consolidation", source_confidence: float = 0.6,
                name_embedding: list[float] | None = None,
@@ -124,7 +127,11 @@ class ViewWriteAnchorsMixin:
 
         `audit_props` are provenance-only node properties (e.g. the perception gate's agreement/k/
         reason) — stamped onto the node but kept OUT of the signature (never trigger supersession)
-        and OUT of the embedding/surface (never rank). A receipt, not a confidence signal."""
+        and OUT of the embedding/surface (never rank). A receipt, not a confidence signal.
+
+        `read_epoch` (ADR 0028) has no default: the namespace epoch read before the payload was
+        read from memory, or `NEW_TEXT`. Raises `CopyFenced` when an erase forbids the write."""
+        epoch = read_epoch_param(read_epoch)
         kind = self.KINDS[kind_name]
         key = self._kind_key(kind, namespace, subject, payload, subject_uuid=subject_uuid)
         # Normalize provenance ONCE, before the surface is rendered, so the supporting-event count
@@ -136,9 +143,14 @@ class ViewWriteAnchorsMixin:
         # every contributor-declaring writer crosses. record_scalar_state resolved its own
         # anchors while record_counter and record_scalar_history did not, which made those two
         # paths' writes unsatisfiable -- see _resolve_evidence_anchors.
-        eps = _normalize_episode_uuids(
-            self._resolve_evidence_anchors(
-                list(kind.episode_uuids(payload) or []), namespace=namespace))
+        try:
+            anchors = self._resolve_evidence_anchors(
+                list(kind.episode_uuids(payload) or []), namespace=namespace)
+        except ValueError:
+            # An erase removes the evidence, so this can fail before the write statement runs.
+            raise_if_copy_fenced(self.neo4j, normalize_namespace(namespace), epoch)
+            raise
+        eps = _normalize_episode_uuids(anchors)
         payload["episode_uuids"] = eps
         name, summary = kind.surface(subject, payload)
         props = kind.write_props(subject, key, payload)
@@ -178,7 +190,7 @@ class ViewWriteAnchorsMixin:
             replace_provenance=authoritative,
             summary_template=_checked_template(kind, subject, payload, summary, len(eps)),
             lifecycle_props=kind.view_stamps(payload),
-            guarded_turn_evidence_uuid=guarded_turn,
+            guarded_turn_evidence_uuid=guarded_turn, read_epoch=read_epoch,
         )
         res["view_value"] = props.get("view_value")
         return res

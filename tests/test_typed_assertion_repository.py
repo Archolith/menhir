@@ -82,7 +82,7 @@ def test_pending_projection_repairs_are_bounded_and_scoped() -> None:
 
 
 @pytest.mark.unit
-def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_no_resolution() -> None:
+def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_resolves_activations() -> None:
     fake = FakeNeo4j(default=[{
         "repair_key": "r1", "operation_id": "op1", "operation_kind": "MEMORY_DELETE",
         "subject_uuid": "ent-1", "namespace": "", "started_at": "2026-07-22T00:00:00Z",
@@ -92,9 +92,13 @@ def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_no_resoluti
 
     assert rows[0]["namespace"] == ""
     query, params = fake.executed[0]
-    assert "rr.namespace AS namespace" in query
-    assert "OPTIONAL MATCH" not in query
-    assert "namespace_key" not in query
+    # A TIME_ACTIVATION receipt with no namespace takes its assertion's, or is left out; every
+    # other receipt keeps the stored value, blank included.
+    assert "WHEN rr.namespace IS NOT NULL THEN rr.namespace" in query
+    assert f"WHEN claim IS NOT NULL THEN {silo_key_cypher('claim')}" in query
+    assert "coalesce(rr.operation_kind, '') <> 'TIME_ACTIVATION'" in query
+    assert "size(claims) = 1" in query
+    assert "$namespaces" not in query
     assert params == {"limit": 200}
 
 

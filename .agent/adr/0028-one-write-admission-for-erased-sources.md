@@ -32,7 +32,7 @@ Three gaps remain. They were found by reading the code at `06218335`; the races 
   `execute_copy_fenced` with the epoch read before its source. The subject is not checked for a
   marker: the self entity is recreated under its old uuid, whose marker is permanent.)
   (Also step 3, 2026-12-23: an erase now rebuilds scalar Views after it opens its fence. View
-  writers do not check the fence yet.)
+  writers now check the fence epoch and the list of open erases in the statement that writes.)
 - **An erase forgets the retry keys it deleted.** `write_turn_evidence` merges on `turn_key`. After
   an erase, no node or marker carries that key, so a late client retry stores the text again
   (#1345). `add_memory` has the same shape: the erase removes `ingest_key` from the tombstone, so

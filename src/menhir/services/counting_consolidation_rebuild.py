@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.counting_consolidation_core import logger, CountingConsolidationGraph
 
 if TYPE_CHECKING:
@@ -84,6 +85,9 @@ def _rebuild_subjects(
                 done.add(s)
             else:
                 logger.warning("counting: owed rebuild incomplete for %s in %s", s, namespace)
+        except CopyFenced as exc:
+            logger.info("counting: owed rebuild refused for %s in %s (%s); still owed",
+                        s, namespace, exc.reason)
         except Exception:
             logger.exception("counting: owed rebuild failed for %s in %s", s, namespace)
     return done
@@ -117,6 +121,9 @@ def _rebuild_page(
             rebuilt.add(subject)
             if new_ids.get(subject):
                 graph.mark_projection_complete(new_ids[subject])
+        except CopyFenced as exc:
+            logger.info("counting: page rebuild refused for %s in %s (%s); left for a later pass",
+                        subject, namespace, exc.reason)
         except Exception:
             logger.exception("counting: page rebuild failed for %s in %s; "
                              "left for a later pass", subject, namespace)
@@ -157,6 +164,46 @@ def _rebuild_owed_namespaces(
             logger.exception("counting: owed rebuilds for %s failed", namespace)
 
 
+def _sweep_subjects(
+    graph_adapter: CountingConsolidationGraph,
+    svc: object,
+    namespace: str,
+    *,
+    history: bool,
+    subject_limit: int,
+    unrebuilt: set[tuple[str, str]],
+    totals: dict[str, int],
+) -> tuple[int, int]:
+    """Rebuild every subject of one namespace, page by page; return (failed, refused)."""
+    after = ""
+    failed = refused = 0
+    while True:
+        subjects = graph_adapter.counting_sweep_subjects(
+            namespace, limit=subject_limit, after=after)
+        for subject in subjects:
+            unrebuilt.add((namespace, subject))
+            try:
+                result = _rebuild_subject(svc, subject, namespace, history=history)
+            except CopyFenced as exc:
+                logger.info("counting: flag sweep rebuild refused for %s in %s (%s)",
+                            subject, namespace, exc.reason)
+                refused += 1
+                continue
+            except Exception:
+                logger.exception("counting: flag sweep rebuild failed for %s in %s",
+                                 subject, namespace)
+                failed += 1
+                continue
+            if _rebuild_incomplete(result):
+                failed += 1
+            else:
+                unrebuilt.discard((namespace, subject))
+                totals["rebuilt"] += 1
+        if len(subjects) < subject_limit:
+            return failed, refused
+        after = subjects[-1]
+
+
 def sweep_counting_flag_state(
     graph_adapter: CountingConsolidationGraph,
     *,
@@ -175,8 +222,9 @@ def sweep_counting_flag_state(
     `rebuilds_failed` is kept as in `_rebuild_subjects`; a namespace that stopped before all its
     subjects were tried is one more entry, with an empty subject."""
     swept = 0
-    rebuilt = 0
+    totals = {"rebuilt": 0}
     failed = 0
+    refused = 0
     unrebuilt = set() if rebuilds_failed is None else rebuilds_failed
     match = bool(match and enabled)
     match_kwargs: dict[str, Any] = {"match": True} if match else {}
@@ -188,29 +236,9 @@ def sweep_counting_flag_state(
             svc = graph_adapter.scalar_state_service(
                 scalar_history_enabled=scalar_history_enabled, counting_enabled=enabled,
                 **({"count_match": True} if match else {}))
-            after = ""
-            ns_failed = 0
-            while True:
-                subjects = graph_adapter.counting_sweep_subjects(
-                    namespace, limit=subject_limit, after=after)
-                for subject in subjects:
-                    unrebuilt.add((namespace, subject))
-                    try:
-                        result = _rebuild_subject(
-                            svc, subject, namespace, history=scalar_history_enabled)
-                    except Exception:
-                        logger.exception("counting: flag sweep rebuild failed for %s in %s",
-                                         subject, namespace)
-                        ns_failed += 1
-                        continue
-                    if _rebuild_incomplete(result):
-                        ns_failed += 1
-                    else:
-                        unrebuilt.discard((namespace, subject))
-                        rebuilt += 1
-                if len(subjects) < subject_limit:
-                    break
-                after = subjects[-1]
+            ns_failed, ns_refused = _sweep_subjects(
+                graph_adapter, svc, namespace, history=scalar_history_enabled,
+                subject_limit=subject_limit, unrebuilt=unrebuilt, totals=totals)
             unrebuilt.discard((namespace, ""))
             if ns_failed:
                 # A View built under the old flag may remain: leave the marker so the next pass retries.
@@ -219,6 +247,10 @@ def sweep_counting_flag_state(
                     "counting: flag sweep for %s left unmarked; %d subject rebuild(s) incomplete",
                     namespace, ns_failed)
                 continue
+            if ns_refused:
+                # Same reason: no marker, so the next pass sweeps this namespace again.
+                refused += 1
+                continue
             graph_adapter.mark_counting_flag_state(
                 namespace, enabled=enabled, at=datetime.now(timezone.utc).isoformat(),
                 **match_kwargs)
@@ -226,8 +258,11 @@ def sweep_counting_flag_state(
         except Exception:
             failed += 1
             logger.exception("counting: flag sweep failed for %s", namespace)
-    return {
+    counts = {
         "counting_sweep_namespaces": swept,
-        "counting_sweep_subjects_rebuilt": rebuilt,
+        "counting_sweep_subjects_rebuilt": totals["rebuilt"],
         "counting_sweep_failed": failed,
     }
+    if refused:  # namespaces left unmarked because an erase refused a rebuild
+        counts["counting_sweep_refused"] = refused
+    return counts

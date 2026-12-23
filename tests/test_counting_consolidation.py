@@ -34,6 +34,7 @@ from menhir.services.typed_scalar_perception import (
     TypedScalarProposal,
     extract_typed_scalars_once,
 )
+from tests._erasure_fence_fakes import OpenGate
 
 _COUNTING_METHODS = (
     "list_counting_dirty_namespaces", "load_next_counting_batch",
@@ -478,7 +479,7 @@ class _Assertions:
         return [r for r in self._rows if r["subject_uuid"] == subject_uuid]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.edges: list[dict] = []
 
