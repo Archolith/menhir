@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         PublicationIntent,
         PublicationTransition,
     )
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
     from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 __all__ = [
@@ -938,7 +939,13 @@ class ConsolidationRepositoryContract(Protocol):
     ) -> bool: ...
     def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> list[str]: ...
     def sync_edge_counts(self) -> int: ...
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int: ...
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int: ...
     def update_sharpness(self, node_uuid: str, sharpness: float) -> bool: ...
 
 

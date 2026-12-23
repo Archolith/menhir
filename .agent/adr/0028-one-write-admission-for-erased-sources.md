@@ -70,7 +70,8 @@ The invariant does not cover:
    - A shared item that an erase flagged `rederive_pending` has no marker. The admission also
      refuses a flagged item as a source or target, except for the re-derive job. The refusal is
      `source_rederive_pending`, and it can last long: the flag stays until the re-derive job has
-     rebuilt the text. The flag check covers `:Entity` nodes; relationship facts come in step 3.
+     rebuilt the text. The flag check covers `:Entity` nodes. The relationship-fact
+     writer runs under the claim fence and skips a flagged fact in its own statement.
    - A writer names the items whose text it reads or writes apart from the anchors it only links to.
      A text item is refused by a marker or by the flag; an anchor only by a marker. An approval's
      subject is an anchor although its name is copied into the assertion: the name is read after the
