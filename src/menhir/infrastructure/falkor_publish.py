@@ -37,6 +37,7 @@ from menhir.infrastructure.falkor_atomic import (
     FalkorCommandTooLarge,
     is_postcondition_abort,
 )
+from menhir.infrastructure.own_thread import on_own_thread
 
 logger = logging.getLogger(__name__)
 
@@ -240,8 +241,11 @@ async def settle_outcome(dispatch: PublishDispatch) -> str:
         "dispatch_id": dispatch.dispatch_id,
     }
     try:
+        # Its own thread: the publish still holds the namespace fence lock, and the writers
+        # waiting for that lock can fill the default pool.
+        settling = on_own_thread("menhir-publish-settle", dispatch.settle, SETTLE_CYPHER, params)
         rows = await asyncio.wait_for(
-            asyncio.shield(asyncio.to_thread(dispatch.settle, SETTLE_CYPHER, params)),
+            asyncio.shield(asyncio.wrap_future(settling)),
             timeout=SETTLE_TIMEOUT_S,
         )
     except (Exception, asyncio.CancelledError):

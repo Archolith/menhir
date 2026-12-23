@@ -203,6 +203,30 @@ async def test_settle_waits_no_longer_than_its_bound(monkeypatch: pytest.MonkeyP
         release.set()
 
 
+async def test_an_outcome_is_settled_while_waiting_writers_fill_the_default_pool() -> None:
+    """The publish holds the namespace fence lock; every pool worker can be waiting for it."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+    fence = threading.Lock()
+
+    def waiting_writer() -> None:
+        with fence:
+            pass
+
+    fence.acquire()
+    writers = [asyncio.create_task(asyncio.to_thread(waiting_writer)) for _ in range(4)]
+    await asyncio.sleep(0)
+    try:
+        settling = fp.settle_outcome(_dispatch(_broken, _settled(True)))
+        assert await asyncio.wait_for(settling, timeout=5) == fp.SETTLED_COMMITTED
+    finally:
+        fence.release()
+        await asyncio.gather(*writers)
+
+
 async def test_repeated_uuids_fold_in_waves_and_stay_under_the_step_limit() -> None:
     capture = fp.PublishCapture(object(), dict)
     save = "UNWIND $nodes AS node MERGE (n:Entity {uuid: node.uuid}) SET n:LABEL SET n = node"

@@ -12,6 +12,7 @@ from typing import Any, Callable
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
 from menhir.infrastructure.structure_write_fence import StructureNameConflict
@@ -372,6 +373,23 @@ def _pin_backend_invoke_namespace(
     return call_kwargs
 
 
+def _log_invoke_failure(logger: logging.Logger, operation: str, body: object) -> None:
+    """Log a crashed dispatch from inside its ``except`` block, so the traceback is kept."""
+    # NEVER log the body. It carries caller content -- raw episode text via
+    # queue_episode, and whatever else a client submits -- and this path runs at
+    # ERROR under the default INFO threshold, so it persists to server.log with no
+    # debug mode and no redaction (privacy.py does not sit on this boundary).
+    # Argument NAMES are not caller content; values always are.
+    keys = sorted(body) if isinstance(body, dict) else []
+    logger.exception(
+        "backend_invoke failed: operation=%s body_type=%s body_keys=%d %r",
+        operation,
+        type(body).__name__,
+        len(keys),
+        keys,
+    )
+
+
 async def backend_invoke_impl(
     request: Request,
     operation: str,
@@ -454,20 +472,11 @@ async def backend_invoke_impl(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErasedWriteRefusedError:
+        # A refusal, not a crash: the app's handler answers 410 or 503, with no traceback.
+        raise
     except Exception:
-        # NEVER log the body. It carries caller content -- raw episode text via
-        # queue_episode, and whatever else a client submits -- and this path runs at
-        # ERROR under the default INFO threshold, so it persists to server.log with no
-        # debug mode and no redaction (privacy.py does not sit on this boundary).
-        # Argument NAMES are not caller content; values always are.
-        keys = sorted(body) if isinstance(body, dict) else []
-        logger.exception(
-            "backend_invoke failed: operation=%s body_type=%s body_keys=%d %r",
-            operation,
-            type(body).__name__,
-            len(keys),
-            keys,
-        )
+        _log_invoke_failure(logger, operation, body)
         raise
     warnings = drain_background_errors(caller_session.session_id)
     if not warnings:

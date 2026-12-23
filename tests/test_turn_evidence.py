@@ -37,6 +37,9 @@ class FakeNeo4j:
                 return rows
         return self.default
 
+    def execute_write(self, work):
+        return work(self)
+
 
 def _load_hook():
     path = Path(__file__).resolve().parents[1] / "scripts" / "hooks" / "menhir_turn_evidence.py"

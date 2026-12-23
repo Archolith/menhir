@@ -76,7 +76,7 @@ The invariant does not cover:
      subject is an anchor although its name is copied into the assertion: the name is read after the
      claim's epoch, a flagged or erased subject is hidden from that read, and an erase keeps entity
      names. Any other text of an anchor must not be copied.
-   - `create_pending_episode` and `write_turn_evidence` move onto the admission. Today
+   - `write_turn_evidence` is on the admission; `create_pending_episode` moves onto it next. Today
      `create_pending_episode` is admitted only when it copies an approved candidate (`G_COPY` in the
      registry); its first write of new text is not checked yet. The key check and the create happen
      in one admitted write. The lookup before it is only a shortcut.
@@ -106,7 +106,7 @@ The invariant does not cover:
    - **Known gap until the write admission of decision 1:** the first attempt of a namespace erase
      is not held to a member list, so a turn or episode written between the recording and the delete
      is deleted without a record. The admission closes it by refusing those writers while an erase
-     runs.
+     runs. It is closed for turns and still open for episodes.
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
@@ -115,10 +115,15 @@ The invariant does not cover:
      that is not listed. Otherwise a newer memory could survive while its own retry key is refused
      permanently.
 3. **Erased-key records do not expire.** They hold digests, never text.
-4. **A refused retry is a permanent error.** Today `POST /api/turn-evidence` answers 503 with
-   `Retry-After` both for a running erase and for an erased turn. It will answer 410 with an `erased`
-   reason for the erased turn or key and keep 503 for a running erase. `add_memory` reports the same
-   two outcomes over REST and MCP. Clients must not retry a 410.
+4. **A refused retry is a permanent error.** `POST /api/turn-evidence` answers 410 with the code
+   `erased` for an erased turn or key, and 503 with `Retry-After` and the code `erase_in_progress`
+   while an erase runs. `add_memory` will report the same two outcomes over REST and MCP. Clients
+   must not retry a 410.
+   - **Limitation:** a turn stored before 2026-08-20 can carry a key without the namespace in it. A
+     retry computes today's scoped key, which does not match that record, so the retry is accepted.
+   - **Limitation:** a turn key hashes the namespace as the caller wrote it. The identical call is
+     refused, but a retry that spells the same namespace differently (`default` instead of none, or
+     with spaces around it) computes another key and is accepted.
 5. **Reset is not erase.** The reset paths (`reset_namespace` and the phase 3 reset route) run
    through the backend's `delete_namespace` today. They will use an internal mode that records no
    retry keys, so the same data can be loaded again. The mode is not an argument of

@@ -3,9 +3,13 @@
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher, marker_native_match_cypher
+from menhir.domain.erased_keys import TURN_KEY
+from menhir.domain.erased_write import erased_write_refusal
+from menhir.infrastructure.erasure_fence_cypher import marker_native_match_cypher
+from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, execute_copy_fenced
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_fence_attempts import FenceExecutor, FenceStore
     from menhir.infrastructure.graph_backend import GraphBackend
 
 
@@ -45,26 +49,29 @@ def write_edge_facts(
 
 
 def write_turn_evidence(
-    execute: Callable[..., list[dict[str, Any]]],
+    store: "FenceStore",
     *,
     now_expression: str,
     turn_id_expression: str,
     occurred_at_expression: str,
     params: dict[str, Any],
+    stamp: Callable[[], dict[str, Any]] = dict,
 ) -> list[dict[str, Any]]:
-    """Write one TurnEvidence node, refusing (zero rows) while an erase is in flight on the
-    namespace fence or when an ErasureMarker exists for the turn already stored under this key.
+    """Write one TurnEvidence node under the write admission (ADR 0028 decision 1).
 
-    Not refused: a retry with the same turn_key AFTER an erase finished. The erased turn node is
-    gone and erasing_ops is empty, so nothing is left to match; the turn is recreated. The erase
-    records the key (``ErasedRetryKey``, ADR 0028), but this write does not check it yet."""
-    return execute(
-        f"""
+    ``stamp`` returns the parameters that must be read while the fence lock is held.
+
+    Refused with ``ErasedWriteRefusedError``, writing no turn, while an erase is listed on the
+    namespace fence (retryable), and for good when an erase recorded ``params["turn_key"]`` (the
+    stored key, also after that erase finished) or an ErasureMarker exists for the turn already
+    stored under it."""
+    # One statement: FalkorDB has no rollback. The fence MERGE stays because the FalkorDB
+    # admission never creates the fence and evidence_generation is read from it.
+    query = f"""
         MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
         ON CREATE SET f.generation = 0, f.created_at = {now_expression}
         SET f.lock_nonce = $operation_id, f.locked_at = {now_expression}
         WITH f
-        WHERE {fence_idle_cypher("f")}
         OPTIONAL MATCH (t0:TurnEvidence {{turn_key: $turn_key}})
         WITH f, t0
         {marker_native_match_cypher("t0", "_em", id_prop="turn_id")}
@@ -104,9 +111,32 @@ def write_turn_evidence(
         RETURN t.turn_id AS turn_id, coalesce(t._created, false) AS created,
                toString(t.recorded_at) AS recorded_at,
                toString(t.occurred_at) AS occurred_at
-        """,
-        params=params,
-    )
+        """
+
+    def work(tx: "FenceExecutor") -> list[dict[str, Any]]:
+        # The clock is read under the lock: consolidation moves a (recorded_at, turn_id) cursor, so
+        # a turn stamped before a wait could commit behind it and never be read.
+        rows = tx.execute(query, {**params, **stamp()})
+        if not rows:
+            # The admission passed, so only the marker check can have filtered the row. It reads
+            # the stored turn's id, which is only trustworthy under this lock.
+            raise CopyFenced("source_marked")
+        return rows
+
+    try:
+        return execute_copy_fenced(
+            store,
+            params["namespace_key"],
+            NEW_TEXT,
+            (),
+            work,
+            retry_keys=[(TURN_KEY, params["turn_key"])],
+        )
+    except CopyFenced as fenced:
+        refusal = erased_write_refusal(fenced.reason)
+        if refusal is None:
+            raise
+        raise refusal from None
 
 
 def write_replay_loose_turns(

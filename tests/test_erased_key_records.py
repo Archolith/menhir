@@ -413,6 +413,52 @@ def test_an_unsealed_attempt_records_nothing_for_a_present_node() -> None:
     assert store.records == {}
 
 
+class _UnorderedKeyStore(_KeyStore):
+    """Returns the newest node first unless the selection asks for key order."""
+
+    def _select(self, query: str, params: dict[str, Any]) -> list[dict]:
+        rows = super()._select(query, {**params, "limit": len(self.nodes)})
+        if "ORDER BY key" not in query:
+            rows.reverse()
+        return rows[: params["limit"]]
+
+
+def test_batches_page_in_key_order(monkeypatch) -> None:
+    monkeypatch.setattr(erased_key_records, "BATCH_SIZE", 2)
+    store = _UnorderedKeyStore()
+    store.nodes = [_node("Episodic", f"e-{i}") for i in range(5)]
+    store.fence(KEY).erasing_ops = ["op"]
+    store.fence(KEY).erasing_attempts = [attempt_entry("op", "a")]
+
+    ErasureFenceRepository(store).record_namespace_keys(ErasureAttempt("op", "a"), KEY, KEY)
+
+    assert len(store.records) == 5
+
+
+def test_an_unsealed_namespace_attempt_records_nothing() -> None:
+    store = _KeyStore()
+    store.nodes = [_node("Episodic", "root")]
+    with pytest.raises(ErasureUnsealedTargetError):
+        ErasureFenceRepository(store).record_namespace_keys(
+            ErasureAttempt("op", "a", sealed=False), KEY, KEY
+        )
+    assert store.records == {}
+
+
+def test_recording_also_locks_the_namespace_fence() -> None:
+    """The op is listed on another fence only, so the namespace lock comes from the caller."""
+    store = _KeyStore()
+    store.nodes = [_node("Episodic", "root")]
+    store.fence("elsewhere").erasing_ops = ["op"]
+    store.fence("elsewhere").erasing_attempts = [attempt_entry("op", "a")]
+    store.fence(KEY)  # exists and lists no op
+
+    ErasureFenceRepository(store).record_namespace_keys(ErasureAttempt("op", "a"), KEY, KEY)
+
+    assert len(store.records) == 1
+    assert store.fence(KEY).lock_nonce is not None
+
+
 def test_a_memory_replay_keeps_the_record_of_an_already_deleted_target(tmp_path) -> None:
     rig = _KeyRig(tmp_path)
     rig.fences.closure = ["second"]

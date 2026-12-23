@@ -11,6 +11,11 @@ import httpx
 from menhir.config import MemorySettings
 from menhir.core.backend_config import resolve_backend_auth_key
 from menhir.core.backend_protocol import MemoryBackend
+from menhir.domain.erased_write import (
+    ERASE_IN_PROGRESS_CODE,
+    ERASED_CODE,
+    erased_write_refusal_from_code,
+)
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.domain.session import MemorySession
 
@@ -43,8 +48,26 @@ def client_user_agent() -> str:
     return f"menhir/{__version__}"
 
 
+def _raise_erased_write_refusal(response: httpx.Response) -> None:
+    """Restore a write an erase forbids from a 410 or 503 carrying its code; else do nothing."""
+    expected = {410: ERASED_CODE, 503: ERASE_IN_PROGRESS_CODE}.get(response.status_code)
+    if expected is None:
+        return
+    try:
+        body = response.json()
+        code, reason = body.get("code"), body.get("reason")
+    except Exception:
+        return
+    if code != expected:
+        return
+    refusal = erased_write_refusal_from_code(code, str(reason or ""))
+    if refusal is not None:
+        raise refusal
+
+
 def _raise_backend_refusal(response: httpx.Response) -> None:
     """Re-raise a backend refusal as the exception type the in-process backend raised."""
+    _raise_erased_write_refusal(response)
     if response.status_code not in (400, 403, 409, 422, 500):
         return
     try:
