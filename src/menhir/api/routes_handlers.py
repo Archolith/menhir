@@ -257,24 +257,23 @@ async def phase3_reset_impl(
     require_phase3_adapter: Callable[[Request], tuple[Any, Any]],
     get_backend: Callable[[Request], Any],
 ) -> Phase3ResetResponse:
-    # CF-9: operator, not agent. This calls `backend.delete_namespace` -- the same operation the
+    # CF-9: operator, not agent. `backend.reset_namespace` is the namespace delete that the
     # MCP `delete_namespace` tool exposes at `required_tier = "operator"`, and a strictly wider
     # blast radius than `DELETE /memory/{uuid}`, which is already operator-only for a single
     # node. The transport was the only thing deciding how much authority destroying an entire
     # tenant required.
     require_tier("operator")
     try_record_destructive_op_rest("phase3_reset")
-    _, adapter = require_phase3_adapter(request)
+    require_phase3_adapter(request)
     backend = get_backend(request)
     try:
-        deleted = await backend.delete_namespace(namespace)
+        result = await backend.reset_namespace(namespace)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    turn_evidence_deleted = await asyncio.to_thread(adapter.purge_turn_evidence, namespace)
     return Phase3ResetResponse(
         namespace=namespace,
-        nodes_deleted=int(deleted.get("deleted", 0) or 0),
-        turn_evidence_deleted=int(turn_evidence_deleted),
+        nodes_deleted=result["nodes_deleted"],
+        turn_evidence_deleted=result["turn_evidence_deleted"],
     )
 
 

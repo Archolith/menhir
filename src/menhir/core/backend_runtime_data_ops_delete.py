@@ -32,6 +32,22 @@ class NamespaceDeleteMixin:
         `force`. This is a blast-radius guard, not a backup -- deletion is still
         irreversible once it proceeds.
         """
+        # No mode parameter here: backend dispatch forwards a caller's arguments, so this method
+        # always erases and only ``reset_namespace`` reaches the reset mode (ADR 0028 decision 5).
+        return await self._delete_namespace(
+            namespace, max_nodes=max_nodes, force=force, dry_run=dry_run, reset=False
+        )
+
+    async def _delete_namespace(
+        self,
+        namespace: str,
+        *,
+        max_nodes: int = 200,
+        force: bool = False,
+        dry_run: bool = False,
+        reset: bool,
+    ) -> dict[str, Any]:
+        """The body of ``delete_namespace``; ``reset`` sets the mode the erase is journaled with."""
         # Permanent (#476): the default silo shares graphiti group '' with the structure graph and
         # artifacts, so it is removed by id instead. Stripped first so ' default ' is refused too.
         if not namespace or not namespace.strip() or namespace.strip() == DEFAULT_NAMESPACE:
@@ -99,7 +115,10 @@ class NamespaceDeleteMixin:
 
         with reporting_unfinished():
             outcome = await self._off_loop(
-                self._erasure().erase_namespace, group_id, namespace=namespace
+                self._erasure().erase_namespace,
+                group_id,
+                namespace=namespace,
+                reset=reset,
             )
         # An abstain must not reduce to ``deleted: 0``. That is the same "failed read reads as
         # an empty set" conflation the coordinator now refuses, one layer up: the response shape

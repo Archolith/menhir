@@ -61,9 +61,12 @@ class NamespaceMemoryAdminMixin:
 
     async def reset_namespace(self, namespace: str, *, force: bool = False) -> dict[str, Any]:
         ns = self._require_build_namespace(namespace, "reset_namespace")
-        # Mirrors phase3_reset_impl: delete_namespace (default refusal, pin check, max_nodes gate
-        # unless force), then the :TurnEvidence purge it does not cover.
-        deleted = await self.delete_namespace(namespace=ns, force=force)
+        # The namespace delete (default refusal, pin check, max_nodes gate unless force), journaled
+        # as a reset, then the :TurnEvidence purge it does not cover. ``_delete_namespace`` lives on
+        # NamespaceDeleteMixin (same composed provider).
+        deleted = await self._delete_namespace(  # type: ignore[attr-defined]
+            ns, force=force, reset=True
+        )
         turn_evidence_deleted = await self._off_loop(
             self.built.graph_adapter.purge_turn_evidence, ns
         )

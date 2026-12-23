@@ -105,13 +105,13 @@ def _provider(adapter: _Adapter) -> RuntimeProvider:
     provider = RuntimeProvider(SimpleNamespace(graph_adapter=adapter), process_session=None)
 
     async def _delete(namespace: str, **k: Any) -> dict[str, Any]:
-        # The real delete_namespace (erasure coordinator, default refusal) is covered elsewhere.
+        # The real namespace delete (erasure coordinator, default refusal) is covered elsewhere.
         if namespace.strip() == "default":
             raise ValueError("refusing to delete the default/shared namespace")
         adapter.delete_namespace(namespace, force=k.get("force", False))
         return {"deleted": 5}
 
-    provider.delete_namespace = _delete  # type: ignore[method-assign]
+    provider._delete_namespace = _delete  # type: ignore[method-assign]
     return provider
 
 
