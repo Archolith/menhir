@@ -312,6 +312,7 @@ def repair_pending_bindings(
         if aid:
             scanned_ids.append(aid)
         row_ns = row.get("namespace")
+        rebuilding = ""
         # fail-closed targeting: never repair/rebuild a row outside an explicit allowlist.
         if allowed_namespaces is not None and row_ns not in allowed_namespaces:
             results.append({"source_key": row.get("source_key"), "repaired": False,
@@ -368,7 +369,9 @@ def repair_pending_bindings(
                 episode_uuid=str(row.get("episode_uuid") or "") or None,
                 details={"source_key": row.get("source_key"), "assertion_id": aid},
             )
+            rebuilding = subject_uuid
             rebuild = rebuild_scalar_state(subject_uuid, row_ns)
+            rebuilding = ""
             if not _rebuild_succeeded(rebuild):
                 errored += 1
                 results.append({"source_key": row.get("source_key"), "repaired": False,
@@ -384,6 +387,10 @@ def repair_pending_bindings(
                             "subject_uuid": subject_uuid, "namespace": row_ns, "rebuild": rebuild})
         except Exception:  # noqa: BLE001 - one bad row must not abort the batch or block fairness
             errored += 1
+            if rebuilding:
+                results.append({"source_key": row.get("source_key"), "repaired": False,
+                                "subject_uuid": rebuilding, "namespace": row_ns,
+                                "reason": "rebuild raised", "rebuild": None})
             logger.exception(
                 "pending-binding repair errored on source_key=%s; leaving for retry",
                 row.get("source_key"))

@@ -117,7 +117,9 @@ class _State:
         return {"repaired": [], "unresolved": []}
 
 
-def _scalar_run(monkeypatch, graph, perception: dict, *, pv: str = _NEW) -> dict:
+def _scalar_run(
+    monkeypatch, graph, perception: dict, *, pv: str = _NEW, repair: list | None = None,
+) -> dict:
     import menhir.services.typed_scalar_perception as tsp
 
     calls: list[dict] = []
@@ -134,7 +136,7 @@ def _scalar_run(monkeypatch, graph, perception: dict, *, pv: str = _NEW) -> dict
             return dict(perception)
 
         def repair_pending_bindings(self, **_):
-            return {"repaired": 0, "still_pending": 0}
+            return {"repaired": 0, "still_pending": 0, "results": repair or []}
 
     monkeypatch.setattr(tsp, "TypedScalarPerceptionService", _Service)
 
@@ -214,6 +216,97 @@ def test_scalar_a_failed_rebuild_of_a_retired_subject_holds_the_cursor(monkeypat
     again = _ScalarGraph(prior=[], owed=["s-old"])
     _scalar_run(monkeypatch, again, {"results": []})
     assert again.state.rebuilt == ["s-old"] and again.advances == ["t1"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("raises", [True, False])
+def test_scalar_a_failed_rebuild_of_a_new_row_is_reported(monkeypatch, raises):
+    # The cursor moves on (the row keeps projection_pending), so only the count shows the failure.
+    from menhir.services.lane_outcomes import failed_lanes
+
+    def rebuild(subject, namespace=None, **_):
+        if raises:
+            raise RuntimeError("database error")
+        return {"complete": False}
+
+    graph = _ScalarGraph(prior=[_prior()], stored=[
+        {"assertion_id": "new-1", "episode_uuid": "t1", "span_start": 0, "span_end": 5}],
+        retired_subjects=[])
+    graph.state.rebuild_scalar_state = rebuild
+    out = _scalar_run(monkeypatch, graph, {
+        "results": [{"bound": True, "assertion_id": "new-1", "subject_uuid": "s-new"}],
+        "spans": {"clean_turns": ["t1"], "proposed": [("t1", 0, 5)], "committed": []}})
+    assert graph.advances == ["t1"] and graph.marked == []
+    assert out["scalar_rebuilds_failed"] == 1 and out["scalar_namespaces_failed"] == 0
+    assert failed_lanes(out, ["ns"]) == [
+        {"lane": "scalar", "namespaces": ["ns"], "failed": 0, "rebuilds_failed": 1}]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("page, repair, count", [
+    (False, None, 1),    # a first read, no older reading to retire
+    (False, True, 0),    # the repair step of the same pass rebuilt it
+    (True, False, 1),    # the latest attempt decides
+    (None, False, 1),    # a row left by an earlier pass fails again
+])
+def test_scalar_the_latest_rebuild_of_a_subject_decides_the_count(
+    monkeypatch, caplog, page, repair, count,
+):
+    results = [] if page is None else [
+        {"bound": True, "assertion_id": "n1", "subject_uuid": "s1", "rebuild": {"complete": page}}]
+    repaired = [] if repair is None else [
+        {"subject_uuid": "s1", "namespace": "ns", "rebuild": {"complete": repair}}]
+    out = _scalar_run(
+        monkeypatch, _ScalarGraph(prior=[]), {"results": results}, repair=repaired)
+    assert out["scalar_rebuilds_failed"] == count
+    assert caplog.text.count("rebuild incomplete for s1 in ns") == [page, repair].count(False)
+
+
+@pytest.mark.unit
+def test_scalar_a_repair_rebuild_that_raised_is_counted(monkeypatch, caplog):
+    # The repair step reports a raise as `rebuild: None` and logged it itself.
+    out = _scalar_run(monkeypatch, _ScalarGraph(prior=[]), {"results": []}, repair=[
+        {"subject_uuid": "s1", "namespace": "ns", "rebuild": None}])
+    assert out["scalar_rebuilds_failed"] == 1
+    assert "rebuild incomplete" not in caplog.text
+
+
+@pytest.mark.unit
+def test_scalar_a_deferred_rebuild_is_not_an_attempt():
+    from menhir.services.scalar_consolidation import _note_rebuilds
+
+    failed = {("ns", "s1")}
+    _note_rebuilds(failed, [
+        {"subject_uuid": s, "rebuild": {"complete": False, "deferred": True}}
+        for s in ("s1", "s2")], "ns")
+    assert failed == {("ns", "s1")}     # neither added nor cleared
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("fails_at, complete, reported", [
+    ("rebuild", True, [("s1", "ns", None)]),
+    ("", False, [("s1", "ns", {"complete": False})]),
+    ("mark", True, []),
+])
+def test_the_repair_step_reports_a_failed_rebuild(fails_at, complete, reported):
+    # Clearing the marker after a completed rebuild is not a failed rebuild.
+    from menhir.services.typed_scalar_persistence import repair_pending_bindings
+
+    def step(name, result):
+        def call(*_):
+            if name == fails_at:
+                raise RuntimeError("database error")
+            return result
+        return call
+
+    out = repair_pending_bindings(
+        [{"assertion_id": "a1", "source_key": "k1", "subject_uuid": "s1", "namespace": "ns",
+          "binding_pending": False, "projection_pending": True}],
+        linked_entities_for_episode=lambda e: [], record_assertion=lambda a: {},
+        rebuild_scalar_state=step("rebuild", {"complete": complete}),
+        mark_projection_complete=step("mark", None))
+    assert out["errored"] == 1 and out["repaired"] == 0
+    assert [(r["subject_uuid"], r["namespace"], r["rebuild"]) for r in out["results"]] == reported
 
 
 @pytest.mark.unit

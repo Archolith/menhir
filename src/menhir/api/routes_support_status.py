@@ -85,6 +85,7 @@ class Phase3RunResponse(BaseModel):
     scalar_states_written: int = 0
     scalar_advisory: int = 0
     scalar_repair_pending: int = 0
+    scalar_rebuilds_failed: int = 0
     event_history_enabled: bool = False
     counting_enabled: bool = False
     counting_namespaces_processed: int = 0
@@ -95,6 +96,7 @@ class Phase3RunResponse(BaseModel):
     counting_namespaces_failed: int = 0
     counting_namespaces_busy: int = 0
     counting_namespaces_fenced: int = 0
+    counting_rebuilds_failed: int = 0
     counting_dirty_after: bool | None = None
     # 4R match only (None otherwise): decide outcomes and rows the k samples did not agree on.
     counting_decided_counted: int | None = None
@@ -114,7 +116,8 @@ class Phase3RunResponse(BaseModel):
     event_llm_calls: int = 0
     # Per-lane stage counts and no_output/stalled flags (#170 item 4); None when the scalar lane did not run.
     lane_outcomes: dict[str, dict[str, Any]] | None = None
-    # False when any lane failed closed for the namespace; failed_lanes then names each one.
+    # False when any lane failed closed for the namespace or left a subject's Views unrebuilt;
+    # failed_lanes then names each one.
     ok: bool = True
     failed_lanes: list[dict[str, Any]] = Field(default_factory=list)
 

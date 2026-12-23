@@ -189,6 +189,9 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
+    #: (namespace, subject) whose latest page or pending-repair rebuild did not complete. The
+    #: deletion, merge and orphan repairs below report their own counts.
+    rebuilds_failed: set[tuple[str, str]] = set()
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
     try:
@@ -275,11 +278,13 @@ def run_scalar_consolidation(
                     scalar_persisted += int(perception.get("persisted", 0) or 0)
                     scalar_mismatched += int(perception.get("mismatched", 0) or 0)
                     scalar_views_rebuilt += int(perception.get("rebuilt", 0) or 0)
+                    _note_rebuilds(rebuilds_failed, perception.get("results"), namespace)
                     if rank > 0:
                         reversion = _retire_prior_scalar_version(
                             graph_adapter, scalar_state_service, namespace, turn_ids,
                             rank=rank, config=config, prior=prior, owed=owed,
-                            perception=perception if prior else None)
+                            perception=perception if prior else None,
+                            failed=rebuilds_failed)
                         scalar_carried += reversion["carried"]
                         scalar_retired += reversion["retired"]
                         scalar_views_rebuilt += reversion["rebuilt"]
@@ -367,6 +372,8 @@ def run_scalar_consolidation(
         )
         scalar_repaired = int(binding_repair.get("repaired", 0))
         scalar_repair_pending = int(binding_repair.get("still_pending", 0))
+        # The repair may have just rebuilt a subject that failed on its page.
+        _note_rebuilds(rebuilds_failed, binding_repair.get("results"))
 
         # Finish durable deletion receipts only after an as-of-now rebuild/retirement succeeds.
         projection_repair = scalar_state_service.activate_due_assertions(
@@ -423,6 +430,7 @@ def run_scalar_consolidation(
         "scalar_namespaces_dirty": len(scalar_targets),
         "scalar_namespaces_processed": scalar_processed,
         "scalar_namespaces_failed": scalar_namespaces_failed,
+        "scalar_rebuilds_failed": len(rebuilds_failed),
         "scalar_batches": scalar_batches,
         "scalar_states_written": scalar_states_written,
         "scalar_advisory": scalar_advisory,
@@ -444,6 +452,27 @@ def run_scalar_consolidation(
         "scalar_orphans_repaired": scalar_orphans_repaired,
         "scalar_orphans_unresolved": scalar_orphans_unresolved,
     }
+
+
+def _note_rebuilds(
+    failed: set[tuple[str, str]], results: list[dict[str, Any]] | None, namespace: str = "",
+) -> None:
+    """Update `failed` from result entries that attempted a rebuild; the latest attempt decides.
+    A deferred rebuild is no attempt: the retire step that runs it reports the outcome. Logs an
+    incomplete rebuild; one that raised (None) was logged where it was caught."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    for entry in results or []:
+        if "rebuild" not in entry or (entry["rebuild"] or {}).get("deferred"):
+            continue
+        key = (str(entry.get("namespace") or namespace), str(entry.get("subject_uuid") or ""))
+        if _rebuild_succeeded(entry["rebuild"]):
+            failed.discard(key)
+        else:
+            failed.add(key)
+            if entry["rebuild"] is not None:
+                logger.warning("scalar: rebuild incomplete for %s in %s; "
+                               "left for a later pass", key[1], key[0])
 
 
 def _turn_key(row: dict[str, Any]) -> tuple[str, str]:
@@ -485,6 +514,7 @@ def _retire_prior_scalar_version(
     prior: list[dict[str, Any]],
     owed: set[str],
     perception: dict[str, Any] | None,
+    failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """#170 D1, counting's rule B for the scalar lane, after a page is stored at this version.
 
@@ -492,7 +522,8 @@ def _retire_prior_scalar_version(
     gate veto, or a sample that could not read the turn); retires the rest, and every lower-rank
     reading written on these turns since `prior` was read. Then rebuilds each touched subject once.
     `perception` is the deferred persist result (None when nothing was deferred). Returns
-    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed."""
+    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed.
+    `failed` also holds the subjects with new rows only, which do not hold the cursor."""
     from menhir.services.counting_consolidation import _rebuild_page, reversion_carried
 
     page_rows: list[dict[str, Any]] = []
@@ -514,7 +545,7 @@ def _retire_prior_scalar_version(
         keep_ids=carry)
     due = set(retired.get("subjects") or []) | set(owed)
     rebuilt = _rebuild_page(graph_adapter, state_service, namespace, due, page_rows,
-                            history=config.scalar_history_enabled)
+                            history=config.scalar_history_enabled, failed=failed)
     return {"carried": len(carry), "retired": int(retired.get("retired") or 0),
             "rebuilt": len(rebuilt), "owed": due - rebuilt - {""}}
 
