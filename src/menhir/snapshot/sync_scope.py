@@ -5,16 +5,23 @@ was only as safe as the list of secret names was complete, and every review of t
 another way a credential is stored. The default is now an allowlist instead.
 
 **The default is what the structure scanner reads.** The server builds the structure graph from
-source files, dependency and build manifests and README-style descriptions. Other files -- config,
-data, fixtures, docs -- add file rows to that graph and nothing else, and they are where most
-credentials live. So by default they stay on the machine and are declared in the manifest as
-``not_selected``, which a snapshot treats as an omission, never as a deletion.
+source files, dependency and build manifests and README-style descriptions, and checks whether a
+few build files exist (`gradlew`). Other files -- config, data, fixtures, other docs -- appear in
+that graph as file rows only, and they are where most credentials live. So by default they stay
+on the machine and are declared in the manifest as ``not_selected``, which a snapshot treats as an
+omission, never as a deletion. A snapshot's graph therefore lists fewer files than a local scan of
+the same checkout; its symbols, imports, stack and test runners are the same.
 
-**The project adds to it with `.menhir-sync`.** One pattern per line at the repository root:
+**The project adds to it with `.menhir-sync`.** One pattern per line at the repository root,
+matched one path segment at a time as `.gitignore` does:
 
-* ``*.yaml`` (no ``/``) matches that name in any directory;
-* ``config/app.yaml`` or ``deploy/*.json`` (with ``/``) matches the path from the root;
-* ``docs/`` (a trailing ``/``) matches everything under that directory.
+* ``*.yaml`` or ``docs`` (no ``/``) matches a file or directory of that name at any depth, and a
+  matched directory brings everything under it;
+* ``config/app.yaml`` or ``deploy/*.json`` (with ``/``) matches from the root, and ``*`` never
+  crosses a ``/`` (``deploy/*.json`` does not match ``deploy/a/b.json``);
+* ``**`` matches any number of directories (``**/*.yaml``, ``deploy/**``);
+* a trailing ``/`` (``docs/``) matches only a directory, and a leading ``/`` (``/docs``) anchors a
+  name to the root.
 
 Blank lines and lines starting with ``#`` are ignored. A listed file is still checked for secret
 names and contents and refused like any other; listing it widens what may be sent, never what may
@@ -55,7 +62,10 @@ _MANIFEST_NAMES = frozenset(
 )
 #: Where the scanner reads a project's description, and the ignore files its walk mode reads.
 _DESCRIPTION_NAMES = frozenset({"claude.md", "agents.md"})
-_ALWAYS_NAMES = frozenset({".gitignore", SYNC_LIST_NAME})
+#: README with a documentation extension, or none. `readme_secrets.json` is data, not a README.
+_README_SUFFIXES = frozenset({"", ".md", ".rst", ".txt", ".adoc"})
+#: `gradlew`'s presence picks `./gradlew test` over `gradle test`.
+_ALWAYS_NAMES = frozenset({".gitignore", "gradlew", SYNC_LIST_NAME})
 
 
 class SyncListError(ValueError):
@@ -70,17 +80,35 @@ def scanner_reads(path: str) -> bool:
         return True
     if _MANIFEST_PATTERN.match(basename):
         return True
-    if lowered.startswith("readme") or lowered in _DESCRIPTION_NAMES:
+    stem, suffix = posixpath.splitext(lowered)
+    if (stem == "readme" and suffix in _README_SUFFIXES) or lowered in _DESCRIPTION_NAMES:
         return True
-    return posixpath.splitext(lowered)[1] in _SOURCE_SUFFIXES
+    return suffix in _SOURCE_SUFFIXES
+
+
+def _match_segments(pattern: list[str], parts: list[str]) -> bool:
+    """`fnmatch` per segment, with `**` standing for zero or more whole segments."""
+    if not pattern:
+        return not parts
+    head, rest = pattern[0], pattern[1:]
+    if head == "**":
+        return any(_match_segments(rest, parts[i:]) for i in range(len(parts) + 1))
+    return bool(parts) and fnmatch.fnmatchcase(parts[0], head) and _match_segments(rest, parts[1:])
 
 
 def _matches(pattern: str, path: str) -> bool:
-    if pattern.endswith("/"):
-        return path.startswith(pattern)
-    if "/" in pattern:
-        return fnmatch.fnmatchcase(path, pattern)
-    return fnmatch.fnmatchcase(posixpath.basename(path), pattern)
+    """`.gitignore`-style: does *pattern* select the file at *path* or a directory above it?"""
+    directory_only = pattern.endswith("/")
+    anchored = "/" in pattern.rstrip("/")
+    segments = [s for s in pattern.rstrip("/").split("/") if s]
+    parts = path.split("/")
+    if not anchored:
+        # No slash: the name may sit at any depth, as a file or as one of the directories.
+        candidates = parts[:-1] if directory_only else parts
+        return any(fnmatch.fnmatchcase(part, segments[0]) for part in candidates)
+    # Anchored at the root. A match on a leading run of directories selects what is under them.
+    last = len(parts) - 1 if directory_only else len(parts)
+    return any(_match_segments(segments, parts[:end]) for end in range(1, last + 1))
 
 
 @dataclass(frozen=True)
@@ -132,8 +160,9 @@ def parse_sync_list(text: str) -> tuple[str, ...]:
             raise SyncListError(
                 f"{SYNC_LIST_NAME} only adds files; use .gitignore to leave one out"
             )
-        pattern = line.replace("\\", "/").lstrip("/")
-        if not pattern or pattern in {".", "./"} or ".." in pattern.split("/"):
+        pattern = line.replace("\\", "/")
+        segments = [segment for segment in pattern.split("/") if segment]
+        if not segments or ".." in segments or segments == ["."]:
             raise SyncListError(f"{SYNC_LIST_NAME} has a pattern outside the repository")
         patterns.append(pattern)
     if len(patterns) > MAX_SYNC_LIST_PATTERNS:

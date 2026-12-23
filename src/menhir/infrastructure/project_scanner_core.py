@@ -266,8 +266,9 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-# v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`, `.config/gcloud/`
-# and others) are omitted, also from local ingest. v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
+# v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
+# `.config/gcloud/` and others) are omitted, also from local ingest.
+# v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
 SCANNER_SCHEMA_VERSION = 15

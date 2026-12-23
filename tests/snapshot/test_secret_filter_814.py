@@ -333,8 +333,16 @@ def test_an_invalid_sync_list_stops_the_sync_with_a_clear_error(repo: Path) -> N
         ("*.yaml", "deep/dir/app.yaml", True),
         ("config/*.json", "config/a.json", True),
         ("config/*.json", "other/config/a.json", False),
+        ("deploy/*.json", "deploy/secrets/prod.json", False),
+        ("deploy/**", "deploy/secrets/prod.json", True),
+        ("**/*.yaml", "app.yaml", True),
+        ("**/*.yaml", "a/b/app.yaml", True),
         ("docs/", "docs/a/b.md", True),
-        ("docs/", "src/docs/a.md", False),
+        ("docs/", "src/docs/a.md", True),
+        ("docs/", "docs", False),
+        ("docs", "docs/a.md", True),
+        ("/docs", "src/docs/a.md", False),
+        ("/docs", "docs/a.md", True),
     ],
 )
 def test_sync_list_patterns(pattern: str, path: str, expected: bool) -> None:
@@ -346,7 +354,8 @@ def test_sync_list_patterns(pattern: str, path: str, expected: bool) -> None:
 @pytest.mark.parametrize(
     "path",
     ["src/a.py", "web/app.tsx", "go.mod", "Cargo.toml", "requirements-dev.txt", "poetry.lock",
-     "docs/README.rst", "CLAUDE.md", ".agent/README.md", ".gitignore", "pkg/package.json"],
+     "docs/README.rst", "README", "CLAUDE.md", ".agent/README.md", ".gitignore", "pkg/package.json",
+     "gradlew"],
 )
 def test_the_default_scope_covers_what_the_scanner_reads(path: str) -> None:
     from menhir.snapshot.sync_scope import scanner_reads
@@ -355,7 +364,9 @@ def test_the_default_scope_covers_what_the_scanner_reads(path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["config.yaml", "docs/guide.md", "data/rows.csv", "deploy.sh", ".env", "notes.txt"]
+    "path",
+    ["config.yaml", "docs/guide.md", "data/rows.csv", "deploy.sh", ".env", "notes.txt",
+     "fixtures/readme_secrets.json", "README.env"],
 )
 def test_the_default_scope_leaves_out_config_data_and_docs(path: str) -> None:
     from menhir.snapshot.sync_scope import scanner_reads
@@ -403,6 +414,15 @@ def test_the_server_refuses_an_observation_that_still_holds_a_secret(tmp_path: P
 
     with pytest.raises(ObservationError, match="observation.secret"):
         decode_observation(_canonical(data))
+
+
+def test_redaction_cannot_leave_a_match_behind() -> None:
+    """Replacing one token can put the marker next to another; one pass over every pattern at
+    once, repeated until stable, leaves nothing for the server to refuse."""
+    from menhir.snapshot.policy import redact_secret_text, secret_text_found
+
+    text = "AIza" + "B" * 35 + "ghp_" + "c" * 36
+    assert not secret_text_found(redact_secret_text(text))
 
 
 @pytest.mark.parametrize(

@@ -216,6 +216,9 @@ _TEXT_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,}"),
     re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"),
 )
+_TEXT_SECRET_PATTERN = re.compile(
+    "|".join(f"(?:{pattern.pattern})" for pattern in _TEXT_SECRET_PATTERNS), re.DOTALL
+)
 REDACTED_SECRET = "[redacted secret]"
 
 
@@ -309,15 +312,22 @@ def _holds_encoded_private_key(data: bytes) -> bool:
 
 
 def redact_secret_text(text: str) -> str:
-    """*text* with every credential the text patterns recognise replaced by a marker."""
-    for pattern in _TEXT_SECRET_PATTERNS:
-        text = pattern.sub(REDACTED_SECRET, text)
-    return text
+    """*text* with every credential the text patterns recognise replaced by a marker.
+
+    One pass over all patterns at once, so a replacement cannot create a new match for a pattern
+    that already ran (the marker sits next to the following text). Repeated until stable as well,
+    in case two matches overlap.
+    """
+    while True:
+        redacted = _TEXT_SECRET_PATTERN.sub(REDACTED_SECRET, text)
+        if redacted == text:
+            return text
+        text = redacted
 
 
 def secret_text_found(text: str) -> bool:
     """True when *text* still holds something the text patterns recognise."""
-    return any(pattern.search(text) for pattern in _TEXT_SECRET_PATTERNS)
+    return _TEXT_SECRET_PATTERN.search(text) is not None
 
 
 def secret_content_label(data: bytes) -> str | None:

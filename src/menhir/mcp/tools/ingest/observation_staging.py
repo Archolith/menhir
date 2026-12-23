@@ -638,12 +638,12 @@ class ApplyProjectObservationTool(_ObservationTool):
         except ObservationError as exc:
             await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal, scope)
             if str(exc) == "observation.secret":
-                # #814. A current scanner removes these before sending, so this sender is older
-                # or not Menhir's scanner.
+                # #814. Menhir's scanner removes these before sending, and begin already refused
+                # older scanner and policy versions, so this sender did not redact.
                 raise McpToolRefusal(
-                    "Observation contains text that looks like a credential. Upgrade the "
-                    "scanner (update menhir or archolith-menhir-scanner), which removes it before "
-                    "sending; no graph changed.",
+                    "Observation contains text that looks like a credential, so it was not "
+                    "accepted and no graph changed. Remove it from the source, or send with "
+                    "Menhir's scanner, which replaces such text before sending.",
                     code="observation.secret",
                 ) from None
             raise McpToolRefusal(
