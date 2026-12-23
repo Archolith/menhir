@@ -79,8 +79,10 @@ class WorkArtifactsMixin:
             artifact_uuid=artifact_uuid, status=status, namespace=namespace, limit=limit
         )
 
-    def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
-        return self._work_artifacts.artifact_relationships(artifact_uuid)
+    def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self._work_artifacts.artifact_relationships(artifact_uuid, namespace=namespace)
 
     def link_artifacts(
         self, source_uuid: str, target_uuid: str, relation: str
