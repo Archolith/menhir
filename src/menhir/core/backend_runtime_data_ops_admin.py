@@ -203,7 +203,10 @@ class NamespaceMemoryAdminMixin:
             return {"reason": INVALID_TARGET, "purged": {}}
         await self._require_own_memory(target)
         scope = pinned_namespace() or (normalize_namespace(namespace) if namespace is not None else None)
-        outcome = await self._off_loop(
-            self._erasure().erase_memory, target, caller_namespace=scope
-        )
+        from menhir.services.erasure_ended_mark import reporting_unfinished
+
+        with reporting_unfinished():
+            outcome = await self._off_loop(
+                self._erasure().erase_memory, target, caller_namespace=scope
+            )
         return dict(outcome or {})

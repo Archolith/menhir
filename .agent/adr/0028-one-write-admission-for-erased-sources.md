@@ -142,7 +142,8 @@ The invariant does not cover:
      fails, the fence stays closed. A later replay of a namespace erase then never deletes from the
      graph again. Without that record, a replay would delete the whole namespace again, including
      memories stored after the erase. A replay without the record first lists the current members,
-     so that their sidecar text is purged too.
+     so that their sidecar text is purged too. A replay of a recorded memory erase never closes an
+     open fence, and repeats its deletes by id only while a fence still lists the erase.
    - **The sidecar purge has a durable boundary.** Several sidecar tables are purged by namespace
      name: lab runs, the recall query log, MCP events, merge snapshots and retained observations.
      Every purge by that name, including the first, covers only rows up to the boundary: the

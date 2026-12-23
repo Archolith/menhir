@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository, SealResult
+from menhir.infrastructure.namespace_erase_members import NamespaceMembers
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_model import GraphOperationError
@@ -61,7 +62,7 @@ class FakeHandler:
             return self._classify(row)
         return ops.REPLAYED, {}
 
-    def replay_prepared_row(self, row, *, owner_token):
+    def replay_prepared_row(self, row, *, owner_token, include_newer=False):
         self.replay_calls += 1
         return self._replay(row, owner_token) if self._replay is not None else (ops.REPLAYED, {})
 
@@ -87,7 +88,7 @@ class BareHandler:
     def classify_prepared_row(self, row):
         return ops.REPLAYED, {}
 
-    def replay_prepared_row(self, row, *, owner_token):
+    def replay_prepared_row(self, row, *, owner_token, include_newer=False):
         self.replay_calls += 1
         return self._replay(row, owner_token) if self._replay is not None else (ops.REPLAYED, {})
 
@@ -489,6 +490,12 @@ def test_cli_lists_complete_erasure():
 # ------------------------------------------------------------------ real coordinator, fake graph
 
 
+def _attempt_surface(fence) -> None:
+    from tests.test_erasure_graph_step_record import _attempt_surface as surface
+
+    surface(fence)
+
+
 class FakeAdapter:
     """Minimal graph stand-in for the real coordinator. Records what erasure asked it to destroy."""
 
@@ -509,7 +516,10 @@ class FakeAdapter:
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
         return list(self.members)
 
-    def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+    def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
+        return NamespaceMembers(frozenset(self.members), frozenset(), 0)
+
+    def delete_namespace(self, group_id: str, *, namespace: str | None = None, attempt=None) -> int:
         self.events.append(f"delete_namespace:{group_id}")
         self.deleted_namespaces.append(group_id)
         return len(self.members)
@@ -586,6 +596,7 @@ def test_real_coordinator_namespace_erasure_completes_and_frees_the_fence(tmp_pa
     adapter.backend = Mock()
     fence = Mock(spec=ErasureFenceRepository)
     adapter.backend.erasure_fence.return_value = fence
+    _attempt_surface(fence)
     fence.sealed_closure_uuids.return_value = set()
     fence.rederive_flagged_uuids.return_value = set()
     fence.seal_namespace.return_value = SealResult(namespace_keys=["ns-1"], sealed_epoch=5)
@@ -604,7 +615,7 @@ def test_real_coordinator_namespace_erasure_completes_and_frees_the_fence(tmp_pa
     # Record the order of graph delete vs fence release in ONE list.
     events: list[str] = []
 
-    def record_delete(group_id, *, namespace=None):
+    def record_delete(group_id, *, namespace=None, attempt=None):
         events.append(f"delete_namespace:{group_id}")
         adapter.deleted_namespaces.append(group_id)
         return 1
@@ -642,6 +653,7 @@ def test_real_coordinator_memory_erasure_completes(tmp_path):
     adapter.backend = Mock()
     fence = Mock(spec=ErasureFenceRepository)
     adapter.backend.erasure_fence.return_value = fence
+    _attempt_surface(fence)
     fence.sealed_closure_uuids.return_value = set()
     fence.rederive_flagged_uuids.return_value = set()
     fence.read_purge_receipt.return_value = (set(), set())

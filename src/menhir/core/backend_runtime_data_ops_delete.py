@@ -95,9 +95,12 @@ class NamespaceDeleteMixin:
         # Erasure, not a bare graph delete: the namespace's members are captured before the
         # partition is destroyed, then their sidecar content is purged too. The blast-radius gate
         # above is unchanged and still runs first.
-        outcome = await self._off_loop(
-            self._erasure().erase_namespace, group_id, namespace=namespace
-        )
+        from menhir.services.erasure_ended_mark import reporting_unfinished
+
+        with reporting_unfinished():
+            outcome = await self._off_loop(
+                self._erasure().erase_namespace, group_id, namespace=namespace
+            )
         # An abstain must not reduce to ``deleted: 0``. That is the same "failed read reads as
         # an empty set" conflation the coordinator now refuses, one layer up: the response shape
         # below cannot express "did not run", so an operator would see a namespace reported as

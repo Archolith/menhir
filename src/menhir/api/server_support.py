@@ -43,6 +43,7 @@ from menhir.config.settings import is_loopback_host
 from menhir.core.bootstrap import build_graph_adapter
 from menhir.core.runtime import RuntimeContext, start_runtime, stop_runtime
 from menhir.extensions import RuntimeExtensions
+from menhir.services.erasure_ended_mark import ErasureUnfinishedError
 from menhir.explorer.integration import mount_explorer
 from menhir.services.candidate_service import CandidateService
 from menhir.services.lifecycle_service import LifecycleService
@@ -275,6 +276,27 @@ def register_exception_handlers(app: FastAPI) -> None:
             error="Forbidden",
             detail=str(exc) or "Forbidden",
             code="forbidden",
+            request_id=request_id,
+        )
+
+    @app.exception_handler(ErasureUnfinishedError)
+    async def _erasure_unfinished_handler(
+        request: Request, exc: ErasureUnfinishedError
+    ) -> JSONResponse:
+        """A failed erase answers 500 with its notice, which holds no exception text."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase unfinished: %s %s request_id=%s -- %s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc,
+        )
+        return error_response(
+            status_code=500,
+            error="ErasureUnfinished",
+            detail=str(exc),
+            code="erasure_unfinished",
             request_id=request_id,
         )
 

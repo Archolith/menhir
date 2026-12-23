@@ -41,6 +41,7 @@ from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-ex
     _Retry,
     _check_owns,
     _entry_prefix,
+    _listing_keys,
     _read_epochs,
     _require_attempt,
     _take_locked,
@@ -51,6 +52,7 @@ from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-ex
     take_attempt_for_memory_replay,
     take_attempt_for_namespace_replay,
 )
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor_instant import decode_instant
 
@@ -115,6 +117,25 @@ class ErasureFenceRepository:
     def clear_purge_receipt(self, op_id: str) -> None:
         from menhir.infrastructure.erasure_receipts import clear_receipt
         clear_receipt(self._store, op_id)
+
+    def lists_op(self, op_id: str) -> bool:
+        """True when some fence still lists ``op_id``, under any attempt or none."""
+        return bool(_listing_keys(self._store, op_id))
+
+    def read_purge_receipt_nodes(self, op_id: str) -> list[tuple[str, list[str], list[str]]]:
+        from menhir.infrastructure.erasure_receipts import read_receipt_nodes
+        return read_receipt_nodes(self._store, op_id)
+
+    def clear_purge_receipt_nodes(
+        self, attempt: ErasureAttempt, nodes: list[tuple[str, list[str], list[str]]]
+    ) -> None:
+        """Clear the receipts read, only while ``attempt`` still owns the op's fence."""
+        from menhir.infrastructure.erasure_receipts import clear_receipt
+
+        warn_if_on_event_loop("clear_purge_receipt_nodes")
+        run_checked(
+            self._store, attempt, lambda tx: clear_receipt(tx, attempt.op_id, nodes)
+        )
 
     def release_orphans(self, journal: GraphOperationsJournal) -> list[str]:
         return release_orphaned_erasing_ops(self._store, journal)

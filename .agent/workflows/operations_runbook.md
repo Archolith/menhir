@@ -96,7 +96,31 @@ token, then `resolve`. On a single-PID-namespace host, `MENHIR_HOST_PID_NAMESPAC
 a dead PID prove this without an attestation. `resolve` takes the reconciliation gate (briefly
 pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure: a
 quarantined erasure is finished with `complete-erasure` (below), and a `PREPARED` erasure is
-finished by live replay. Rows with no owner token need direct repair.
+finished by live replay (see "An erase that did not finish"). Rows with no owner token need direct
+repair.
+
+### An erase that did not finish
+
+The caller sees `Erase OP_ID did not finish.`, with `Writes in that namespace stay blocked until it
+does.` when the write fence still lists the op. `OP_ID` is the row for `menhir saga show`. The row
+stays `PREPARED`, and its `last_error` and the server log name the failure by exception type only.
+A failure while the graph is deleted leaves writes blocked. A failure in the sidecar purge happens
+after the fence has opened, and a fence that was never sealed blocks nothing.
+
+The message says Menhir retries automatically. The scheduled retry job is not in the build yet, so
+today the retry is live replay at the next start: set `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`
+(the default, `observe`, replays nothing) and attest the old claim token if the host cannot prove
+the old process is gone.
+
+A retry of an erase whose graph delete was not recorded deletes only the members the erase listed
+when it started. If the namespace holds anything else (for example a memory written while a fence
+that was never sealed left it open), the row moves to `NEEDS_REVIEW` with writes blocked and nothing
+further is deleted.
+
+This also applies to rows from before the upgrade, which have no member list. The first replay of a
+namespace erase left unfinished by an older version, with its graph delete not recorded and memories
+still in the namespace, moves it to `NEEDS_REVIEW` and blocks that namespace's derived writes until an
+operator finishes it with `--include-newer`.
 
 ### Finish a quarantined erasure
 
@@ -115,8 +139,10 @@ Fix the cause named by `show` first. If the fence is still held, writes that der
 memories in that namespace are blocked until the erase finishes. If the command reports residue in
 a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first.
 
-For a namespace erase, what the command deletes depends on what the original erase recorded (a
-memory erase always deletes its recorded memories by id again). When that erase recorded that its
+What the command deletes depends on what the original erase recorded. A memory erase deletes its
+recorded memories by id again, except when it recorded that its graph delete finished and its fence
+is already open: then neither this command nor live replay deletes from the graph or closes the
+fence again. When a namespace erase recorded that its
 graph delete finished, `complete-erasure` does not delete from the graph again: it removes
 sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the
 erase's recorded boundary are left alone. When the graph delete was not recorded (an erase made by
@@ -147,7 +173,8 @@ then restart the server with `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
 
 An erase that fails between its graph delete and the record of it stays `PREPARED` with writes
 blocked, and `complete-erasure` refuses it. Recover it with a `live` restart as above. That replay
-has no record, so it deletes everything now in the namespace.
+has no record, so it repeats the graph delete, held to the stored member list: a memory the erase
+never listed moves the row to `NEEDS_REVIEW` instead of being deleted.
 
 `clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
 `COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to

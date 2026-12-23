@@ -155,8 +155,8 @@ def resolve(
     kind = str(row.get("operation_kind"))
     if kind == ERASURE_KIND:
         return _refuse(
-            "a partial erasure must be completed, not abandoned: use live replay "
-            "(MENHIR_SAGA_RECONCILE_STARTUP_MODE=live) instead of resolve",
+            "a partial erasure must be completed, not abandoned: use live replay at the next "
+            "Menhir start (MENHIR_SAGA_RECONCILE_STARTUP_MODE=live) instead of resolve",
             kind=kind,
         )
     handler = handlers.get(kind)
@@ -250,8 +250,10 @@ def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
         reason = f"row is kind {kind!r}, not {ERASURE_KIND}; complete-erasure is erasure-only"
     elif state == "PREPARED":
         reason = (
-            "row is PREPARED, not quarantined: it is finished by live replay "
-            "(MENHIR_SAGA_RECONCILE_STARTUP_MODE=live), not complete-erasure"
+            "row is PREPARED, not quarantined: it is finished by live replay at the next Menhir "
+            "start after its owner is gone (MENHIR_SAGA_RECONCILE_STARTUP_MODE=live), not "
+            "complete-erasure; if that replay meets a memory the erase never listed, the row "
+            "moves to NEEDS_REVIEW"
         )
     elif state != "NEEDS_REVIEW":
         reason = f"row is {state}, not NEEDS_REVIEW; only a quarantined erasure can be completed"
@@ -297,6 +299,8 @@ def _count_recorded_subjects(handler: ErasureCoordinator, op_id: str) -> tuple[i
         recorded = handler.subjects.fetch_subjects(op_id)
     except Exception as exc:  # noqa: BLE001
         return 0, f"subject inventory unreadable: {type(exc).__name__}"
+    # GRAPH_MEMBER rows are the member list, not something a finish can erase from.
+    recorded = [r for r in recorded if r["subject_type"] != "GRAPH_MEMBER"]
     if not recorded:
         return 0, (
             "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
@@ -405,6 +409,7 @@ def complete_erasure(
             op_id,
             by=by,
             replace_invalid_record=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+            include_newer=include_newer,
         )
     try:
         outcome, diag = handler.classify_prepared_row(row)
@@ -470,6 +475,7 @@ def _apply_complete_erasure(
     *,
     by: str,
     replace_invalid_record: bool = False,
+    include_newer: bool = False,
 ) -> dict[str, Any]:
     """Claim the quarantined row, replay it, and quarantine it again if the replay raises."""
     token = oo.new_claim_token()
@@ -479,6 +485,8 @@ def _apply_complete_erasure(
         return refusal
     context["claim_token"] = token
     options = {"replace_invalid_record": True} if replace_invalid_record else {}
+    if include_newer:
+        options["include_newer"] = True
     try:
         outcome, diag = handler.replay_prepared_row(
             journal.get(op_id) or {}, owner_token=token, **options
