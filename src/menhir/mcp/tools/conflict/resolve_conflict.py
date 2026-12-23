@@ -294,10 +294,13 @@ class ResolveConflictTool(BaseJsonTool):
         except ValueError as exc:
             # A refused resolve carries its reason and changed nothing; it is never a success.
             if str(exc).startswith("Conflict resolve refused"):
-                raise McpToolRefusal(
-                    str(exc), code="refused",
-                    hint="Nothing was changed; retry the resolve once the cause clears.",
-                ) from exc
+                hint = "Nothing was changed; retry the resolve once the cause clears."
+                if "source_rederive_pending" in str(exc):
+                    hint = (
+                        "Nothing was changed. The rebuild may never finish, so do not keep "
+                        "retrying; keep_both resolves the group now."
+                    )
+                raise McpToolRefusal(str(exc), code="refused", hint=hint) from exc
             raise McpToolRefusal(str(exc), code="invalid_argument") from exc
 
 

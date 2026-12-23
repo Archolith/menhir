@@ -130,7 +130,9 @@ def write_approved_candidate(
 
     Runs under :func:`execute_copy_fenced` (fence lock, epoch vs ``read_epoch``, no ErasureMarker on
     the candidate, the subject or the evidence turn, and no ``rederive_pending`` on the candidate or
-    the extra sources; the subject is only linked to, so its flag does not refuse). Returns
+    the extra sources). The subject is an anchor, so its flag does not refuse. Its name is copied
+    into ``subject_display``: that is safe because the name is read after the claim's epoch, a
+    flagged or erased subject is hidden from that read, and an erase keeps entity names. Returns
     ``{"status": "written", "assertion_ids": [...]}``, ``{"status": "not_written"}`` when there is
     no stored epoch or the statement matched nothing (a retry after success, a wrong token, a
     non-``binding`` state, or a merged-away subject), or

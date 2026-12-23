@@ -282,6 +282,17 @@ def test_a_resolve_is_refused_for_a_flagged_text_member_but_keep_both_works(rig,
     assert {g for _, g in rig.members().values()} == {None}
 
 
+def test_a_resolve_is_refused_for_a_marked_bystander(rig) -> None:
+    keep, removed, bystander = _group(rig)
+    rig.mark(bystander)
+    before = rig.members()
+
+    with pytest.raises(ValueError, match="erasure_fence.*source_marked"):
+        rig.resolve("replace", keep_uuid=keep, remove_uuid=removed)
+
+    assert rig.members() == before
+
+
 def test_a_resolve_allows_a_flagged_bystander(rig) -> None:
     keep, removed, bystander = _group(rig)
     rig.flag(bystander)
