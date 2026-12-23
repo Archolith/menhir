@@ -644,6 +644,19 @@ class TestDeleteAndFlag:
         assert resp.status_code == 200
         assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": reason}
 
+    def test_delete_memory_reports_why_an_erase_was_incomplete(self, client, fake_backend):
+        # A refused foreign id reports the generic `erased_incomplete`; only this list names why.
+        fake_backend.erase_memory = AsyncMock(return_value={
+            "reason": "erased_incomplete", "incomplete_reasons": ["foreign_target"]})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "uuid": "some-uuid",
+            "deleted": False,
+            "reason": "erased_incomplete",
+            "incomplete_reasons": ["foreign_target"],
+        }
+
     def test_delete_memory_without_reason_is_not_deleted(self, client, fake_backend):
         fake_backend.erase_memory = AsyncMock(return_value={})
         resp = client.delete("/api/memory/some-uuid")

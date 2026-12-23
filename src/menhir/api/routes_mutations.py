@@ -27,10 +27,12 @@ async def delete_memory(request: Request, uuid: str) -> dict:
     outcome = await backend.erase_memory(uuid)
     if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
         raise_if_refused(outcome)
+    codes = outcome.get("incomplete_reasons")
     return {
         "uuid": uuid,
         "deleted": outcome.get("reason") in DELETION_SUCCEEDED_REASONS,
         "reason": outcome.get("reason"),
+        **({"incomplete_reasons": list(codes)} if codes else {}),
     }
 
 
