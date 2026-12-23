@@ -344,6 +344,67 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
     assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
 
 
+@pytest.mark.parametrize("finished", [False, True], ids=["open", "finished"])
+def test_an_erase_during_an_extension_fold_rolls_the_commit_back(
+    falkor_repo: FalkorLiteRepository, finished: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from datetime import date
+
+    from examples.decision_timeline import (
+        DEFINITION, EXTENSION, VIEW_KIND, Decision, DecisionTimeline,
+    )
+    from menhir.domain.projection_lifecycle import StaleProjectionWorkError
+    from menhir import extensions as extension_module
+    from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.publish_fence import CopyFenced
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    timeline = DecisionTimeline(  # type: ignore[arg-type]
+        falkor_repo, ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND}))
+    timeline.initialize()
+    timeline.put(
+        namespace="tenant-a", project="proj",
+        decision=Decision("d1", date(2026, 12, 4), "Erased", "adr-1"),
+    )
+    lifecycle = FalkorProjectionLifecycleRepository(falkor_repo)
+    (token,) = lifecycle.pending(definition_id=DEFINITION.definition_id, definition_version=1)
+    erase = {"on": True}
+
+    def fence(ops: list[str]) -> None:
+        falkor_repo.execute(
+            "MERGE (f:EvidenceNamespaceFence {namespace_key: 'tenant-a'}) "
+            "SET f.erasing_ops = $ops, f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1",
+            params={"ops": ops},
+        )
+
+    def materialize(views: Any, tok: Any) -> str:
+        digest = EXTENSION.materialize(views, tok)
+        if erase["on"]:
+            fence(["op-1"])
+            if finished:
+                fence([])
+        return digest
+
+    monkeypatch.setattr(extension_module, "_process_registry", extension_module._UNBOUND)
+    registry = RuntimeExtensions((replace(EXTENSION, materialize=materialize),))
+    (worker,) = registry.projection_workers()
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.commit(token, derivation_id="d1", materialize=worker.materializer)
+    assert timeline.current(namespace="tenant-a", project="proj") is None
+    assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
+
+    erase["on"] = False
+    if not finished:
+        with pytest.raises(CopyFenced):
+            lifecycle.commit(token, derivation_id="d2", materialize=worker.materializer)
+        fence([])
+    assert lifecycle.pending(
+        definition_id=DEFINITION.definition_id, definition_version=1) == (token,)
+    lifecycle.commit(token, derivation_id="d3", materialize=worker.materializer)
+    assert timeline.current(namespace="tenant-a", project="proj") is not None
+
+
 def test_falkor_corrupt_generation_does_not_starve_valid_work(falkor_repo: FalkorLiteRepository) -> None:
     lifecycle = _published(falkor_repo)
     definition = _definition()

@@ -963,7 +963,7 @@
     "query": 7
   },
   "src/menhir/infrastructure/view_query_repository.py": {
-    "driver": 8,
+    "driver": 10,
     "query": 7
   },
   "src/menhir/infrastructure/view_write_repository.py": {

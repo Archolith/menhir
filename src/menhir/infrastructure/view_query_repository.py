@@ -14,7 +14,13 @@ from uuid import uuid4
 
 from menhir.domain.namespace import namespace_group_id_error, normalize_namespace, tenant_scope_params
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
-from menhir.infrastructure.publish_fence import GateFence, NewText, read_gate_fence
+from menhir.infrastructure.publish_fence import (
+    GATE_CYPHER,
+    GateFence,
+    NewText,
+    gate_from_rows,
+    read_gate_fence,
+)
 from menhir.infrastructure.cypher_dialect import dialect_for
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
@@ -68,7 +74,15 @@ class ViewQueryRepositoryMixin:
     def read_gate_fence(self, namespace: str | None) -> GateFence:
         """The erase epoch and open-erase count of ``namespace``'s fence (ADR 0028). Read it
         before loading the text a View will copy, and pass the epoch to that write."""
-        return read_gate_fence(self.neo4j, normalize_namespace(namespace))
+        from menhir.infrastructure.graph_write_plan import GraphWritePlan
+
+        key = normalize_namespace(namespace)
+        if isinstance(self.neo4j, GraphWritePlan):
+            # A plan refuses writes after an undeclared read; a declared one is checked again
+            # inside the command, so an erase in between rolls the whole commit back.
+            return gate_from_rows(self.neo4j.snapshot(
+                GATE_CYPHER, {"namespace_key": key}, order_by=("epoch",)))
+        return read_gate_fence(self.neo4j, key)
 
     def _preflight_scalar_view_identity(
         self, *, trusted_namespace: str, candidate_view_keys: tuple[str, ...],
