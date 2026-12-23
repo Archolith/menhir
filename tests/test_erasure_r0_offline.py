@@ -286,3 +286,21 @@ async def test_fence_orphan_job_without_the_rebuild_method_reports_zero(monkeypa
     result = await _sweep(monkeypatch, _Graph())
 
     assert result == {"released": ["op-x"], "views_repaired": 0, "views_failed": 0}
+
+
+async def test_fence_orphan_job_rebuilds_views_when_the_release_raises(monkeypatch) -> None:
+    """One unreadable journal row must not keep every pending View missing."""
+    calls: list[str] = []
+
+    def unreadable(self: object) -> list[str]:
+        raise RuntimeError("damaged row")
+
+    class _Adapter:
+        def repair_erased_projections(self) -> dict[str, int]:
+            calls.append("repair")
+            return {"repaired": 1, "failed": 0}
+
+    monkeypatch.setattr(_SweepCoordinator, "release_orphaned_erasing_ops", unreadable)
+    with pytest.raises(RuntimeError, match="damaged row"):
+        await _sweep(monkeypatch, _Adapter())
+    assert calls == ["repair"]

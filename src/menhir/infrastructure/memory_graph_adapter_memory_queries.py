@@ -193,17 +193,20 @@ class MemoryQueryMixin:
         With ``op_id``, that erase's receipts; without it, the pending receipts of every erase
         (never ``TIME_ACTIVATION``, which belongs to the scalar job). A full page that repaired
         something is followed by another; ``failed`` is the last pass's count.
+
+        A namespace that lists an erase is skipped: a View written there is not on that erase's
+        member list, so its retry would stop for an operator. The scheduled job repairs it later.
         """
         selection: dict[str, Any] = (
             {"operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}
             if op_id is None else {"erase_op_id": op_id}
         )
         service = self.scalar_state_service()
-        as_of = datetime.now(timezone.utc)
         limit = 200
         repaired = 0
         while True:
-            result = service.repair_pending_deletions(limit=limit, as_of=as_of, **selection)
+            result = service.repair_pending_deletions(
+                limit=limit, skip_erasing=True, **selection)
             done = len(result["repaired"])
             repaired += done
             if result["examined"] < limit or not done:

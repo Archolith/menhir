@@ -1006,3 +1006,15 @@ def test_pending_projection_repairs_filter_by_operation_kind() -> None:
     query, params = fake.executed[0]
     assert "rr.operation_kind IN $operation_kinds" in query
     assert params == {"limit": 200, "operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_skip_erasing_namespaces_before_the_limit() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(namespaces=["n"], skip_erasing=True)
+    TypedAssertionRepository(fake).pending_projection_repairs(namespaces=["n"])
+
+    skipping, plain = (query for query, _ in fake.executed)
+    assert skipping.index("pre.erasing_ops") < skipping.index("LIMIT $limit")
+    assert "erasing_ops" not in plain

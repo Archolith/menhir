@@ -716,3 +716,70 @@ def test_live_fold_and_rebuild_agree_by_construction():
     rebuilt = views.calls[0]
     assert rebuilt["value"] == live.value
     assert rebuilt["audit"]["scalar_contributors"] == live.contributor_ids
+
+
+# --------------------------------------------------------------------- repair while writers run
+def _coin_row(assertion_id: str, value: int, valid_at: str) -> dict:
+    return _row(assertion_id=assertion_id, value=value, valid_at=valid_at, namespace="ns",
+                episode_uuid=f"ep-{assertion_id}")
+
+
+def _coin_receipt() -> dict:
+    return {"repair_key": "rk", "operation_id": "op:1", "subject_uuid": "ent-coins", "namespace": "ns"}
+
+
+@pytest.mark.unit
+def test_repair_does_not_put_an_older_value_over_one_stored_meanwhile():
+    """A writer stores 50 and rebuilds between the repair's fold (37) and its View write."""
+    rows = [_coin_row("old", 37, "2026-07-01T00:00:00+00:00")]
+    source = _FakeAssertions(rows, repairs=[_coin_receipt()])
+
+    class _Racing(_FakeViews):
+        def record_scalar_state(self, **kwargs):
+            if len(rows) == 1:
+                # Stored now, after the pass began: it must not count as a future value either.
+                rows.append(_coin_row("new", 50, datetime.now(timezone.utc).isoformat()))
+                self.calls.append({"value": 50, "by": "writer"})
+            return super().record_scalar_state(**kwargs)
+
+    views = _Racing()
+    out = ScalarStateService(source, views).repair_pending_deletions()
+
+    assert [c["value"] for c in views.calls] == [50, 37, 50]
+    assert out["repaired"] == ["rk"] and out["failed"] == []
+
+
+@pytest.mark.unit
+def test_repair_leaves_the_receipt_pending_when_assertions_keep_changing():
+    rows = [_coin_row("a0", 1, "2026-07-01T00:00:00+00:00")]
+    source = _FakeAssertions(rows, repairs=[_coin_receipt()])
+
+    class _Busy(_FakeViews):
+        def record_scalar_state(self, **kwargs):
+            n = len(rows)
+            rows.append(_coin_row(f"a{n}", n, f"2026-07-{n + 1:02d}T00:00:00+00:00"))
+            return super().record_scalar_state(**kwargs)
+
+    views = _Busy()
+    out = ScalarStateService(source, views).repair_pending_deletions()
+
+    assert len(views.calls) == 3
+    assert out["repaired"] == [] and out["failed"][0]["repair_key"] == "rk"
+    assert source.completed_repairs == []
+
+
+@pytest.mark.unit
+def test_repair_passes_its_receipt_selection_on():
+    seen: list[dict] = []
+
+    class _Source(_FakeAssertions):
+        def pending_projection_repairs(self, **kwargs):
+            seen.append(kwargs)
+            return []
+
+    service = ScalarStateService(_Source([]), _FakeViews())
+    service.repair_pending_deletions(erase_op_id="op", skip_erasing=True)
+    service.repair_pending_deletions(operation_kinds=["MEMORY_DELETE"])
+
+    assert seen[0]["erase_op_id"] == "op" and seen[0]["skip_erasing"] is True
+    assert seen[1]["operation_kinds"] == ["MEMORY_DELETE"] and "skip_erasing" not in seen[1]

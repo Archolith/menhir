@@ -390,7 +390,8 @@ def test_an_attempt_lost_before_the_release_is_repaired_by_the_replay(case, monk
     assert _pending_receipts(case) == []
 
 
-def test_a_second_erase_holding_the_fence_does_not_stop_the_first(case) -> None:
+def test_a_second_erase_postpones_the_rebuild_of_the_first(case) -> None:
+    """A View written while the second erase runs would not be on that erase's member list."""
     subject, erased, _ = _two_sources(case)
     fence = ErasureFenceRepository(case.store)
     original = case.adapter.repair_erased_projections
@@ -405,7 +406,12 @@ def test_a_second_erase_holding_the_fence_does_not_stop_the_first(case) -> None:
     try:
         assert case.eraser.erase_memory(erased)["reason"] == ERASED
         assert closed == [1]
-        assert _view_values(case, subject) == [37]
-        assert _pending_receipts(case) == []
+        assert _view_values(case, subject) == []
+        assert _pending_receipts(case) != []
+        assert original() == {"repaired": 0, "failed": 0}  # the scheduled job waits as well
     finally:
         fence.release("op-second")
+
+    assert original()["repaired"] >= 1
+    assert _view_values(case, subject) == [37]
+    assert _pending_receipts(case) == []

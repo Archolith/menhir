@@ -676,7 +676,7 @@ Concept id: `model.scalar_projection_repair`
 | Field | Type | Notes |
 |-------|------|-------|
 | `repair_key` | string | Unique idempotency key for one operation/subject/namespace repair |
-| `operation_id` | string | Correlates all partitions affected by one destructive or activation operation |
+| `operation_id` | string | Correlates all partitions affected by one destructive or activation operation; an erase writes `<erase op id>:<suffix>` |
 | `subject_uuid` | string | Scalar subject whose projection must be rebuilt |
 | `namespace` | string | Authority partition; repairs never cross namespaces |
 | `operation_kind` | string | `MEMORY_DELETE`, `NAMESPACE_DELETE`, or `TIME_ACTIVATION` |
@@ -684,8 +684,10 @@ Concept id: `model.scalar_projection_repair`
 | `started_at`, `completed_at` | datetime | Receipt lifecycle timestamps |
 
 Memory/episode/namespace deletion creates the receipt in the same Neo4j transaction as assertion
-removal. The scheduler rebuilds the affected projection at one concrete `as_of` time and only then
-marks the receipt complete. A process crash therefore leaves pending repair work instead of a
+removal. The scheduler rebuilds the affected projection and only then marks the receipt complete. If
+the subject's assertions changed during the rebuild, it rebuilds again. An erase rebuilds its own
+receipts after it opens its fence, and `erasure_fence_orphans` repeats any left pending, skipping
+namespaces that list an erase. A process crash therefore leaves pending repair work instead of a
 silently stale view.
 
 The internal Falkor backend uses `fn1:` repair identities: operation id, operation kind,

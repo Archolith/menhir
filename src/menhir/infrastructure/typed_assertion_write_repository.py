@@ -330,6 +330,7 @@ class TypedAssertionWriteMixin:
         limit: int = 200,
         erase_op_id: str | None = None,
         operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         """Return durable delete->View repair work in stable FIFO order.
 
@@ -341,6 +342,9 @@ class TypedAssertionWriteMixin:
 
         ``erase_op_id`` selects the receipts of one erase: its deletes write ``<op_id>:<suffix>``
         operation ids, one suffix per delete.
+
+        ``skip_erasing`` leaves out receipts whose own namespace lists an erase, before the LIMIT,
+        so they cannot crowd out the others.  It is a check at read time, not a lock.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
@@ -355,6 +359,12 @@ class TypedAssertionWriteMixin:
         if operation_kinds is not None:
             preds.append("rr.operation_kind IN $operation_kinds")
             params["operation_kinds"] = list(operation_kinds)
+        idle_query = ""
+        if skip_erasing:
+            idle_query = f"""
+            {fence_idle_match_cypher("rr", fence_var="pre")}
+            WITH rr, pre WHERE {fence_idle_cypher("pre")}
+            """
         namespace_projection = "rr.namespace"
         scope_query = ""
         if namespaces is not None:
@@ -376,7 +386,7 @@ class TypedAssertionWriteMixin:
             f"""
             MATCH (rr:ScalarProjectionRepair)
             WHERE {' AND '.join(preds)}
-            {scope_query}
+            {idle_query}{scope_query}
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
                    {namespace_projection} AS namespace, toString(rr.started_at) AS started_at
