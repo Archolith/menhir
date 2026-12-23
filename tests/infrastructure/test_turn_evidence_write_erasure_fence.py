@@ -56,19 +56,32 @@ class _FakeExecute:
         self.erasing = erasing
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
-    def execute(
-        self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
-    ) -> list[dict[str, Any]]:
+    def execute(self, query: str, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        raise AssertionError(f"sent outside the admission's transaction: {query}")
+
+    def answer(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         self.calls.append((query, params or {}))
         if _WRITE in query:
             return list(self.rows)
         return [{"erasing_ops": self.erasing}] if "erasing_ops" in query else []
 
     def execute_write(self, work: Any) -> Any:
-        return work(self)
+        return work(_FakeTransaction(self))
 
     def writes(self) -> list[str]:
         return [query for query, _ in self.calls if _WRITE in query]
+
+
+class _FakeTransaction:
+    """The admission's transaction, an object of its own as on Neo4j."""
+
+    def __init__(self, store: _FakeExecute) -> None:
+        self._store = store
+
+    def execute(
+        self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
+    ) -> list[dict[str, Any]]:
+        return self._store.answer(query, params)
 
 
 def _call_write(fake: _FakeExecute, rows: list[dict[str, Any]] | None = None) -> _FakeExecute:
@@ -131,6 +144,20 @@ def test_admission_checks_the_stored_turn_key_against_erased_records() -> None:
     _call_write(fake)
     [looked_up] = [p["record_keys"] for _, p in fake.calls if "record_keys" in p]
     assert looked_up == [erased_record_key(TURN_KEY, _BASE_PARAMS["turn_key"])]
+
+
+@pytest.mark.parametrize(
+    ("namespace", "locked"),
+    [(None, "default"), ("", "default"), ("  ", "default"), ("default", "default"), (" proj ", "proj")],
+)
+def test_the_admission_locks_the_namespace_the_turn_is_written_to(
+    namespace: str | None, locked: str
+) -> None:
+    fake = _FakeExecute([{"turn_id": "t", "created": True}])
+    TurnEvidenceRepository(fake).record_turn_evidence(text="I own three lenses", namespace=namespace)
+    keys = [params["namespace_key"] for _, params in fake.calls if "namespace_key" in params]
+    assert len(keys) == 3  # the fence lock, the recheck and the write
+    assert set(keys) == {locked}
 
 
 def test_a_write_that_returns_no_row_is_a_permanent_refusal() -> None:
