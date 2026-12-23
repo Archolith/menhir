@@ -635,8 +635,17 @@ class ApplyProjectObservationTool(_ObservationTool):
         blob = begin["blob"]
         try:
             observation = await asyncio.to_thread(decode_observation, blob)
-        except ObservationError:
+        except ObservationError as exc:
             await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal, scope)
+            if str(exc) == "observation.secret":
+                # #814. A current scanner removes these before sending, so this sender is older
+                # or not Menhir's scanner.
+                raise McpToolRefusal(
+                    "Observation contains text that looks like a credential. Upgrade the "
+                    "scanner (update menhir or archolith-menhir-scanner), which removes it before "
+                    "sending; no graph changed.",
+                    code="observation.secret",
+                ) from None
             raise McpToolRefusal(
                 "Observation is invalid. "
                 "Re-scan with a compatible scanner; no graph changed.",

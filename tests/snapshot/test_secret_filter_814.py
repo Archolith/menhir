@@ -173,6 +173,28 @@ def test_other_ways_of_writing_a_key_are_detected(build) -> None:
     assert secret_content_label(build(PEM_KEY)) is not None
 
 
+def test_a_base64_encoded_key_in_a_kubernetes_secret_is_detected() -> None:
+    import base64
+
+    encoded = base64.b64encode(PEM_KEY)
+    assert secret_content_label(b"data:\n  tls.key: " + encoded + b"\n") is not None
+    certificate = PEM_KEY.replace(b"OPENSSH PRIVATE KEY", b"CERTIFICATE")
+    assert secret_content_label(b"tls.crt: " + base64.b64encode(certificate) + b"\n") is None
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda block: block.replace(b"\n", b"\nCharset: UTF-8\n", 1),
+        lambda block: b'<key>' + block.replace(b"\n", b"&#10;") + b"</key>",
+        lambda block: b'{"k": "' + block.replace(b"\n", b"\\u000a") + b'"}',
+    ],
+    ids=["any-armor-header", "xml-character-reference", "json-unicode-escape"],
+)
+def test_more_line_break_spellings_are_detected(build) -> None:
+    assert secret_content_label(build(PEM_KEY)) is not None
+
+
 def test_a_long_run_of_spaces_after_a_header_does_not_hang() -> None:
     assert secret_content_label(_PEM_HEADER.encode() + b" " * 200_000 + b"!") is None
 
@@ -225,42 +247,250 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "core.autocrlf", "false")
     _write(root, "src/main.py", b"print('hello')\n")
+    _write(root, "README.md", b"# proj\n")
+    _write(root, "pyproject.toml", b"[project]\nname = 'proj'\n")
     _write(root, "config/settings.yaml", b"signing_key: |\n" + _indented(PEM_KEY))
     _write(root, "deploy/aws.ini", b"aws_access_key_id = " + AWS_KEY_ID + b"\n")
     _write(root, ".git-credentials", b"https://user:token@example.invalid\n")
     _write(root, ".secrets/api.txt", b"token\n")
     _write(root, "id_rsa_work", b"not really\n")
     _write(root, "id_rsa.pub", b"ssh-ed25519 AAAA test\n")
+    _write(root, ".env", b"API_KEY=live\n")
     _write(root, ".env.example", b"API_KEY=\n")
-    _git(root, "add", "-A")
+    _git(root, "add", "-A", "-f")
     _git(root, "commit", "--quiet", "-m", "initial")
     return root
 
 
-def test_the_bundle_refuses_secret_files_and_keeps_the_rest(repo: Path) -> None:
+def _commit(repo: Path, rel: str, body: bytes) -> None:
+    _write(repo, rel, body)
+    _git(repo, "add", "-f", rel)
+    _git(repo, "commit", "--quiet", "-m", rel)
+
+
+def test_by_default_only_what_the_scanner_reads_is_sent(repo: Path) -> None:
+    """The user's choice for #814: config, data and secret files stay on the machine, declared
+    as omissions so the server does not read them as deleted, and nothing blocks the sync."""
     plan = build_plan(repo)
 
-    refused = {r.path for r in plan.refusals}
-    bundled = {f.path for f in plan.manifest.files}
-    assert refused == {
+    assert not plan.blocked
+    assert {f.path for f in plan.manifest.files} == {"src/main.py", "README.md", "pyproject.toml"}
+    kept = {o.path for o in plan.manifest.omissions if o.reason == "not_selected"}
+    assert kept == {
         "config/settings.yaml",
         "deploy/aws.ini",
         ".git-credentials",
-        ".secrets/api.txt",
         "id_rsa_work",
+        "id_rsa.pub",
+        ".env",
+        ".env.example",
+        ".secrets/api.txt",
     }
-    assert bundled == {"src/main.py", "id_rsa.pub", ".env.example"}
 
 
-def test_allow_path_still_overrides_a_content_refusal(repo: Path) -> None:
-    policy = SelectionPolicy(
-        max_file_bytes=1_000_000, allowed_secret_paths=frozenset({"config/settings.yaml"})
-    )
+def test_a_key_in_a_source_file_still_refuses_the_sync(repo: Path) -> None:
+    _commit(repo, "src/aws.py", b'KEY_ID = "' + AWS_KEY_ID + b'"\n')
+
+    plan = build_plan(repo)
+
+    assert {r.path for r in plan.refusals} == {"src/aws.py"}
+
+
+def test_a_listed_file_is_sent_and_still_checked(repo: Path) -> None:
+    _commit(repo, ".menhir-sync", b"# send config too\nconfig/\n*.ini\n.env.example\n")
+    _commit(repo, "config/app.yaml", b"port: 8080\n")
+
+    plan = build_plan(repo)
+
+    bundled = {f.path for f in plan.manifest.files}
+    assert {"config/app.yaml", ".env.example", ".menhir-sync"} <= bundled
+    assert {r.path for r in plan.refusals} == {"config/settings.yaml", "deploy/aws.ini"}
+
+
+def test_allow_path_sends_one_secret_and_says_so_in_the_manifest(repo: Path) -> None:
+    _commit(repo, "src/aws.py", b'KEY_ID = "' + AWS_KEY_ID + b'"\n')
+    policy = SelectionPolicy(max_file_bytes=1_000_000, allowed_secret_paths=frozenset({"src/aws.py"}))
 
     plan = build_plan(repo, policy=policy)
 
-    assert "config/settings.yaml" in {f.path for f in plan.manifest.files}
-    assert "config/settings.yaml" not in {r.path for r in plan.refusals}
+    assert "src/aws.py" in {f.path for f in plan.manifest.files}
+    assert plan.refusals == ()
+    assert plan.manifest.allowed_secret_paths == ("src/aws.py",)
+
+
+def test_an_invalid_sync_list_stops_the_sync_with_a_clear_error(repo: Path) -> None:
+    from menhir.snapshot.bundler import BundlerError
+
+    _write(repo, ".menhir-sync", b"!src/\n")
+
+    with pytest.raises(BundlerError, match="only adds files"):
+        build_plan(repo)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "expected"),
+    [
+        ("*.yaml", "deep/dir/app.yaml", True),
+        ("config/*.json", "config/a.json", True),
+        ("config/*.json", "other/config/a.json", False),
+        ("docs/", "docs/a/b.md", True),
+        ("docs/", "src/docs/a.md", False),
+    ],
+)
+def test_sync_list_patterns(pattern: str, path: str, expected: bool) -> None:
+    from menhir.snapshot.sync_scope import SyncScope
+
+    assert SyncScope(patterns=(pattern,)).includes(path) is expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["src/a.py", "web/app.tsx", "go.mod", "Cargo.toml", "requirements-dev.txt", "poetry.lock",
+     "docs/README.rst", "CLAUDE.md", ".agent/README.md", ".gitignore", "pkg/package.json"],
+)
+def test_the_default_scope_covers_what_the_scanner_reads(path: str) -> None:
+    from menhir.snapshot.sync_scope import scanner_reads
+
+    assert scanner_reads(path)
+
+
+@pytest.mark.parametrize(
+    "path", ["config.yaml", "docs/guide.md", "data/rows.csv", "deploy.sh", ".env", "notes.txt"]
+)
+def test_the_default_scope_leaves_out_config_data_and_docs(path: str) -> None:
+    from menhir.snapshot.sync_scope import scanner_reads
+
+    assert not scanner_reads(path)
+
+
+# --- observations: free text is redacted before it leaves, and refused if it did not ---------------
+
+
+def _observation_of(tmp_path: Path, source: bytes) -> bytes:
+    from menhir.infrastructure.project_scanner import ProjectScanner
+    from menhir.snapshot.observation import encode_observation
+
+    _write(tmp_path, "src/creds.py", source)
+    return encode_observation(ProjectScanner().scan(tmp_path))
+
+
+def test_a_key_in_a_signature_default_never_reaches_the_observation(tmp_path: Path) -> None:
+    source = b'def connect(key_id="' + AWS_KEY_ID + b'"):\n    """Uses ' + AWS_KEY_ID + b'."""\n'
+
+    payload = _observation_of(tmp_path, source)
+
+    assert AWS_KEY_ID not in payload
+    assert b"[redacted secret]" in payload
+    assert b"connect" in payload
+
+
+def test_the_server_refuses_an_observation_that_still_holds_a_secret(tmp_path: Path) -> None:
+    import hashlib
+    import json
+
+    from menhir.snapshot.observation import (
+        ObservationError,
+        _canonical,
+        decode_observation,
+    )
+
+    payload = _observation_of(tmp_path, b"def connect(key_id=None):\n    pass\n")
+    data = json.loads(payload)
+    data.pop("digest")
+    row = next(row for row in data["symbols"] if row[1] == "connect")
+    row[5] = row[5].replace("None", '"' + AWS_KEY_ID.decode() + '"')
+    data["digest"] = hashlib.sha256(_canonical(data)).hexdigest()
+
+    with pytest.raises(ObservationError, match="observation.secret"):
+        decode_observation(_canonical(data))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ghp_" + "a" * 36,
+        "github_pat_" + "b" * 40,
+        "glpat-" + "c" * 20,
+        "xoxb-1234567890-abcdef",
+        "sk_live_" + "d" * 24,
+        "sk-ant-" + "e" * 40,
+        "AIza" + "f" * 35,
+        # An encoded key header, built here so this file holds no encoded key itself.
+        __import__("base64").b64encode(_PEM_HEADER.encode()).decode(),
+    ],
+)
+def test_text_redaction_covers_common_tokens(text: str) -> None:
+    from menhir.snapshot.policy import redact_secret_text, secret_text_found
+
+    redacted = redact_secret_text(f"value={text} end")
+    assert text not in redacted
+    assert not secret_text_found(redacted)
+
+
+# --- the server's archive check ---------------------------------------------------------------
+
+
+def _bundle(entries: list[tuple[str, bytes]]) -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("snapshot.json", b"{}")
+        for name, body in entries:
+            archive.writestr("content/" + name, body)
+    return buffer.getvalue()
+
+
+def _materialize(tmp_path: Path, blob: bytes, **kwargs):
+    from menhir.snapshot.archive_plan import plan_archive
+    from menhir.snapshot.extraction_lease import LeaseStore
+    from menhir.snapshot.extraction_writer import materialize
+
+    leases = LeaseStore(tmp_path / "leases", ttl_s=60.0)
+    lease = leases.acquire(project_key="proj", upload_id="snap-1", owner="worker-a")
+    root = tmp_path / "roots" / "snap-1"
+    return root, materialize(blob, plan_archive(blob), root, lease=lease, leases=leases, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [(".env", b"K=1\n"), ("src/aws.py", b'K = "' + AWS_KEY_ID + b'"\n'), ("k.yaml", PEM_KEY)],
+)
+def test_the_server_refuses_a_snapshot_holding_a_secret(tmp_path: Path, name: str, body: bytes) -> None:
+    """An old or careless client: the server checks names and contents again (#814)."""
+    from menhir.snapshot.extraction_writer import ERR_SECRET_RISK, ExtractionError
+
+    with pytest.raises(ExtractionError) as caught:
+        _materialize(tmp_path, _bundle([("src/main.py", b"x = 1\n"), (name, body)]))
+
+    assert caught.value.code == ERR_SECRET_RISK
+    assert not (tmp_path / "roots" / "snap-1").exists()
+
+
+def test_the_server_honours_the_manifests_allowed_paths(tmp_path: Path) -> None:
+    blob = _bundle([("src/aws.py", b'K = "' + AWS_KEY_ID + b'"\n')])
+
+    root, result = _materialize(tmp_path, blob, allowed_secret_paths=frozenset({"src/aws.py"}))
+
+    assert (root / "content" / "src" / "aws.py").exists()
+    assert result.file_count == 2
+
+
+def test_allowed_paths_round_trip_through_the_manifest() -> None:
+    from menhir.snapshot.protocol import FileRecord, SnapshotManifest
+
+    record = FileRecord(path="src/aws.py", size=1, sha256="0" * 64)
+    manifest = SnapshotManifest.build(
+        display_name="p", files=[record], allowed_secret_paths=["src/aws.py", "not/bundled.py"]
+    )
+    parsed = SnapshotManifest.from_mapping(manifest.as_json())
+
+    assert manifest.allowed_secret_paths == ("src/aws.py",)
+    assert parsed.allowed_secret_paths == ("src/aws.py",)
+    # Without overrides the manifest is byte-identical to one written before the field existed.
+    plain = SnapshotManifest.build(display_name="p", files=[record])
+    assert "allowed_secret_paths" not in plain.as_json()
 
 
 def test_the_policy_version_records_the_new_rules() -> None:
@@ -280,66 +510,3 @@ def test_an_observation_listing_a_secret_directory_is_refused() -> None:
     _validate_paths({**base, "directories": [[".env", "other"]]})
 
 
-def test_the_observation_scan_leaves_out_a_file_holding_a_key(tmp_path: Path) -> None:
-    """An observation carries signatures and docstrings, so its scan applies the content rule,
-    or a key in source would reach the server through `--send-observation`."""
-    from menhir.infrastructure.project_scanner_selection import SelectionRules
-
-    _write(tmp_path, "src/aws.py", b'def connect(key_id="' + AWS_KEY_ID + b'"):\n    pass\n')
-    _write(tmp_path, "src/main.py", b"print('hello')\n")
-    rules = SelectionRules(tmp_path, None, check_secret_content=True)
-
-    assert not rules.file_selected(str(tmp_path / "src/aws.py"), "src/aws.py")
-    assert rules.file_selected(str(tmp_path / "src/main.py"), "src/main.py")
-
-
-def test_local_ingest_keeps_indexing_a_file_holding_a_fixture_key(tmp_path: Path) -> None:
-    """Nothing leaves the machine on local ingest, so a test file with a fixture key stays in
-    the structure graph."""
-    from menhir.infrastructure.project_scanner_selection import SelectionRules
-
-    _write(tmp_path, "tests/test_rsa.py", b'KEY = """' + PEM_KEY + b'"""\n')
-    rules = SelectionRules(tmp_path, None)
-
-    assert rules.file_selected(str(tmp_path / "tests/test_rsa.py"), "tests/test_rsa.py")
-
-
-def test_an_unreadable_file_fails_the_observation_scan(tmp_path: Path, monkeypatch) -> None:
-    """Absence must not authorize pruning: a file the content check cannot read stops the scan
-    instead of quietly dropping out of it."""
-    import builtins
-
-    from menhir.infrastructure.project_scanner_core import ScanReadError
-    from menhir.infrastructure.project_scanner_selection import SelectionRules
-
-    _write(tmp_path, "src/main.py", b"print('hello')\n")
-    rules = SelectionRules(tmp_path, None, check_secret_content=True)
-    real_open = builtins.open
-
-    def refuse(path, *args, **kwargs):
-        if str(path).endswith("main.py"):
-            raise PermissionError("locked")
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", refuse)
-    with pytest.raises(ScanReadError):
-        rules.file_selected(str(tmp_path / "src/main.py"), "src/main.py")
-
-
-def test_scan_observation_turns_the_content_check_on(tmp_path: Path, monkeypatch) -> None:
-    from menhir.snapshot import observation_scan
-
-    seen: list[bool] = []
-
-    class _Scanner:
-        def __init__(self, *, check_secret_content: bool = False) -> None:
-            seen.append(check_secret_content)
-
-        def scan(self, root):
-            raise ValueError("stop here")
-
-    monkeypatch.setattr(observation_scan, "ProjectScanner", _Scanner)
-    monkeypatch.setattr(observation_scan, "_checked_root", lambda path: path)
-    with pytest.raises(observation_scan.ObservationScanError):
-        observation_scan.scan_observation(tmp_path)
-    assert seen == [True]

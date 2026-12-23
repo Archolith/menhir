@@ -34,6 +34,25 @@ Planning and writing the same files to an in-memory ZIP took 0.20 s and peaked a
 80,172 bytes. Both paths selected all 20 files. This is a single fixture, excluding transport
 and server parsing. It demonstrates a bandwidth saving at a local CPU and memory cost.
 
+### Sync scope and secret checks (#814, owner decision December 23, 2026)
+
+Four review rounds of a name-and-pattern denylist each found another way a credential is stored,
+so the denylist could not be the boundary. The owner chose a redesign with three parts:
+
+- **Allowlist scope for the archive.** By default `menhir sync` sends only what the scanner reads:
+  source files, dependency and build manifests, READMEs, `CLAUDE.md`/`AGENTS.md` and `.gitignore`.
+  Other tracked files stay local as `not_selected` omissions. A repository `.menhir-sync` adds
+  patterns; it cannot remove defaults (`.gitignore` does that). `--allow-path` stays one-run.
+- **Free text in observations is redacted.** Signatures, docstring lines, descriptions, routes,
+  dependency names and reference evidence pass through the policy's text patterns before
+  encoding, and the server refuses an observation that still matches (`observation.secret`).
+- **The server checks again.** Extraction refuses a content path a secret name or content rule
+  matches unless the manifest's `allowed_secret_paths` approved it. This guards against an old or
+  careless client only; a sender can approve its own secrets.
+
+Out of scope here and still open: hash-bound approvals, a server-side scope check, and UTF-16 or
+otherwise re-encoded key material beyond base64.
+
 ## Why and scope
 
 Uploading a repository just to parse it remotely requires archive staging, extraction and a second

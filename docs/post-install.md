@@ -338,11 +338,19 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-Real `.env` files, private keys, cloud and Git credential files, Terraform state, and anything under
-`.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`, `.config/gcloud/` or `.config/gh/` block the
-preview rather than being quietly skipped. So does any other file that contains a private key or an
-AWS access key id. If one is genuinely safe
-to send, add `--allow-path <path>`; the override applies to that run only.
+By default a sync sends only what the structure scanner reads: source files, dependency and build
+manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files and the like),
+READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other docs, a tracked
+`.env` -- stay on your machine and are listed in the preview as kept. To send more, list them in a
+`.menhir-sync` file at the repository root, one pattern per line: `*.yaml` matches that name in
+any directory, `deploy/*.json` matches from the root, and `docs/` sends everything under `docs/`.
+
+Every file that would be sent is still checked. A private key, a cloud or Git credential file,
+Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,
+`.config/gcloud/` or `.config/gh/`, and any file that contains a private key or an AWS access key
+id blocks the sync rather than being sent. If one is genuinely safe to send, add
+`--allow-path <path>`; the override applies to that run only, and the server is told which paths
+you approved.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

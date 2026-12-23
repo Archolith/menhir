@@ -39,6 +39,8 @@ repositories most likely to have them.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -51,13 +53,16 @@ from menhir.infrastructure.project_scanner_core import (
 from menhir.snapshot.protocol import OmissionReason
 
 __all__ = [
+    "REDACTED_SECRET",
     "Decision",
     "PathVerdict",
     "SelectionPolicy",
     "excluded_dir_reason",
     "is_local_receipt",
+    "redact_secret_text",
     "secret_content_label",
     "secret_risk_label",
+    "secret_text_found",
 ]
 
 
@@ -165,25 +170,53 @@ _SECRET_DIR_PATHS = (".config/gcloud", ".config/gh")
 
 #: An armored private key with a body: the header, then base64 after only what can sit between
 #: them in a real file. That is runs of whitespace and line breaks of any length, line breaks
-#: written as escapes at any depth (`\n` in JSON, `\\n` in JSON inside JSON), a backslash
-#: line continuation, quotes and `+` from a key split across string literals, and the
-#: `Proc-Type:`, `DEK-Info:`, `Version:` and `Comment:` lines of an encrypted or PGP key. Nothing
-#: at all may sit between them either (a key with its line breaks removed). Source that only
-#: spells the header, or puts a placeholder after it (a test, a parser), does not match. The
-#: runs are possessive, so a long line of spaces cannot make the search backtrack.
+#: written as escapes at any depth (`\n` in JSON, `\\n` in JSON inside JSON, `\u000a`) or as XML
+#: character references (`&#10;`), a backslash line continuation, quotes and `+` from a key split
+#: across string literals, and armor header lines (`Proc-Type:`, `DEK-Info:`, `Version:` and the
+#: like) of an encrypted or PGP key. Nothing at all may sit between them either (a key with its
+#: line breaks removed). Source that only spells the header, or puts a placeholder after it (a
+#: test, a parser), does not match. The runs are possessive, so a long line of spaces cannot make
+#: the search backtrack.
 _PEM_SEPARATOR = (
-    rb"(?:[ \t\r\n\"'`+,;(]++|\\++[rn]|\\++(?=[\r\n])"
-    rb"|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\\"]*+)"
+    rb"(?:[ \t\r\n\"'`+,;(]++|\\++[rn]|\\++u000[aAdD]|\\++(?=[\r\n])"
+    rb"|&#(?:1[03]|[xX]0*[aAdD]);"
+    rb"|[A-Za-z][A-Za-z0-9-]{1,40}:[^\r\n\\\"&]*+)"
 )
 _PRIVATE_KEY_BLOCK = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----" + _PEM_SEPARATOR + rb"{0,40}?"
     rb"[A-Za-z0-9+/=]{40,}"
 )
+#: A whole armored key that was base64-encoded again, as a Kubernetes Secret's `tls.key` or a
+#: kubeconfig's `client-key-data` holds it. `LS0tLS1CRUdJTi` is `-----BEGIN ` encoded; the run is
+#: decoded to confirm that a private key, not a certificate, follows.
+_ENCODED_PEM = re.compile(rb"LS0tLS1CRUdJTi[A-Za-z0-9+/]{20,}")
 #: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
 #: Bounded by "not an id character" rather than `\b`, so `KEY_AKIA...` and `AKIA..._prod` match.
 _AWS_ACCESS_KEY_ID = re.compile(
     rb"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}(?![A-Z0-9])"
 )
+
+#: Credentials removed from the free text an observation carries (signatures, docstring lines,
+#: descriptions, routes, dependency names) before it leaves the machine, and refused by the server
+#: if one is still there. Wider than the file check above, because a false match here only blanks
+#: a few characters of a signature instead of blocking a sync.
+_TEXT_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?"
+        r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
+        re.DOTALL,
+    ),
+    re.compile(r"LS0tLS1CRUdJTi[A-Za-z0-9+/=]*"),
+    re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}(?![A-Z0-9])"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}"),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{30,}"),
+    re.compile(r"\b(?:glpat|gldt|glft|glsoat|glrt)-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,}"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"),
+)
+REDACTED_SECRET = "[redacted secret]"
 
 
 def is_local_receipt(path: str) -> bool:
@@ -262,9 +295,34 @@ def secret_risk_label(path: str) -> str | None:
     return None
 
 
+def _holds_encoded_private_key(data: bytes) -> bool:
+    for match in _ENCODED_PEM.finditer(data):
+        run = match.group(0)[:200]
+        run = run[: len(run) - len(run) % 4]
+        try:
+            decoded = base64.b64decode(run, validate=True)
+        except (ValueError, binascii.Error):
+            continue
+        if b"PRIVATE KEY" in decoded:
+            return True
+    return False
+
+
+def redact_secret_text(text: str) -> str:
+    """*text* with every credential the text patterns recognise replaced by a marker."""
+    for pattern in _TEXT_SECRET_PATTERNS:
+        text = pattern.sub(REDACTED_SECRET, text)
+    return text
+
+
+def secret_text_found(text: str) -> bool:
+    """True when *text* still holds something the text patterns recognise."""
+    return any(pattern.search(text) for pattern in _TEXT_SECRET_PATTERNS)
+
+
 def secret_content_label(data: bytes) -> str | None:
     """Return a short label when *data* holds a private key block or an AWS access key id."""
-    if _PRIVATE_KEY_BLOCK.search(data):
+    if _PRIVATE_KEY_BLOCK.search(data) or _holds_encoded_private_key(data):
         return "file contains a private key"
     for match in _AWS_ACCESS_KEY_ID.finditer(data):
         if not match.group(0).endswith(b"EXAMPLE"):

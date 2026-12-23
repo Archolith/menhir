@@ -53,9 +53,7 @@ def scan_observation(path: Path) -> ProjectScanResult:
     """Run the shared scanner directly without staging source or contacting a server."""
     try:
         root = _checked_root(path)
-        # The observation leaves the machine with signatures, defaults and docstring lines, so a
-        # file whose contents hold a key is left out of it, as the archive refuses it (#814).
-        scan = ProjectScanner(check_secret_content=True).scan(root)
+        scan = ProjectScanner().scan(root)
         _check_transfer_limits(root, scan)
         return scan
     except ObservationScanError:

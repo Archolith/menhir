@@ -71,9 +71,24 @@ def test_check_writes_no_archive(repo: Path, tmp_path: Path) -> None:
     assert {p for p in tmp_path.rglob("*")} == before
 
 
-def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
+def test_a_tracked_dotenv_stays_on_the_machine_by_default(repo: Path) -> None:
+    """#814: outside the sync scope, so it is left out and declared, not refused."""
     (repo / ".env").write_bytes(b"TOKEN=live\n")
     _git(repo, "add", "-f", ".env")
+    result = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert result.exit_code == 0, result.output
+    assert "REFUSED" not in result.output
+    assert "kept on this machine" in result.output
+
+
+def _list_dotenv(repo: Path) -> None:
+    (repo / ".env").write_bytes(b"TOKEN=live\n")
+    (repo / ".menhir-sync").write_text(".env\n")
+    _git(repo, "add", "-f", ".env", ".menhir-sync")
+
+
+def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
+    _list_dotenv(repo)
     result = runner.invoke(app, ["sync", str(repo), "--check"])
     assert result.exit_code == 1
     assert "REFUSED" in result.output
@@ -82,11 +97,11 @@ def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
 
 
 def test_explicit_override_clears_the_block(repo: Path) -> None:
-    (repo / ".env").write_bytes(b"TOKEN=live\n")
-    _git(repo, "add", "-f", ".env")
+    _list_dotenv(repo)
     result = runner.invoke(app, ["sync", str(repo), "--check", "--allow-path", ".env"])
     assert result.exit_code == 0, result.output
     assert "REFUSED" not in result.output
+    assert "sent on --allow-path" in result.output
 
 
 def test_name_override_is_used(repo: Path) -> None:
@@ -196,9 +211,8 @@ def test_a_secret_refusal_blocks_the_upload_before_any_network_call(
     """
     # `-f` because the file must be TRACKED to enter the plan at all -- an untracked .env is
     # never enumerated, so it can neither be refused nor sent, and a test that skipped this would
-    # pass while proving nothing.
-    (repo / ".env").write_bytes(b"TOKEN=live\n")
-    _git(repo, "add", "-f", ".env")
+    # pass while proving nothing. Listed in `.menhir-sync`, or it would stay local (#814).
+    _list_dotenv(repo)
     monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
     monkeypatch.setenv("MENHIR_OPERATOR_KEY", "an-operator-key")
 

@@ -20,6 +20,12 @@ the limit is enforced against what has actually been written.
 **The lease is re-checked as work proceeds.** An extraction can outrun its own authority; valid at
 the start says nothing about the entry being written a minute later.
 
+**Secret names and contents are checked again (#814).** The client refuses or leaves out such
+files before upload, but this side cannot assume the bundle came from a current client. A content
+path a secret rule matches is refused unless the manifest's `allowed_secret_paths` names it, which
+is how a user's one-run `--allow-path` reaches here. This stops an old or careless client, not a
+hostile one: a sender can declare anything allowed, and its own secrets are its own to send.
+
 **A failure leaves no root.** A half-written extraction that survives is indistinguishable from a
 complete one to whatever finds it next, which is how a partial snapshot becomes a believed one.
 """
@@ -35,7 +41,9 @@ from pathlib import Path
 
 from menhir.snapshot.archive_plan import PlannedEntry, _as_buffer
 from menhir.snapshot.extraction_lease import ExtractionLease, LeaseStore
+from menhir.snapshot.policy import secret_content_label, secret_risk_label
 from menhir.snapshot.protocol import (
+    CONTENT_PREFIX,
     ERR_LIMIT_FILE_BYTES,
     ERR_LIMIT_FILE_COUNT,
     ERR_LIMIT_TOTAL_BYTES,
@@ -47,6 +55,7 @@ __all__ = [
     "ERR_ENTRY_MISSING",
     "ERR_ROOT_ESCAPE",
     "ERR_ROOT_EXISTS",
+    "ERR_SECRET_RISK",
     "ExtractionError",
     "ExtractionResult",
     "materialize",
@@ -55,6 +64,14 @@ __all__ = [
 ERR_ROOT_ESCAPE = "snapshot.extract.root_escape"
 ERR_ROOT_EXISTS = "snapshot.extract.root_exists"
 ERR_ENTRY_MISSING = "snapshot.extract.entry_missing"
+ERR_SECRET_RISK = "snapshot.extract.secret_risk"
+
+
+def _content_path(entry_path: str) -> str | None:
+    """The repository path of a content entry, or None for the manifest and anything else."""
+    if entry_path.startswith(CONTENT_PREFIX):
+        return entry_path[len(CONTENT_PREFIX):]
+    return None
 
 #: Copy granularity. Small enough that the byte limit is enforced promptly on a lying header --
 #: a 1 MiB buffer would let a bomb overshoot by up to 1 MiB before anyone noticed.
@@ -108,6 +125,46 @@ def _safe_target(root: Path, relative: str) -> Path:
     return candidate
 
 
+def _copy_entry(
+    archive: zipfile.ZipFile,
+    entry: PlannedEntry,
+    target: Path,
+    total: int,
+    limits: SnapshotLimits,
+    *,
+    check_content: bool,
+) -> tuple[str, int]:
+    """Copy one entry to `target`, counting bytes; return its sha256 and the new running total."""
+    entry_bytes = 0
+    digest = hashlib.sha256()
+    # Held for the content check; bounded by the per-file limit counted below.
+    held = bytearray() if check_content else None
+    with archive.open(entry.raw_name) as reader, target.open("wb") as sink:
+        while True:
+            block = reader.read(_COPY_CHUNK)
+            if not block:
+                break
+            entry_bytes += len(block)
+            total += len(block)
+            # Counted, not believed. `declared_size` is the attacker's number; these are the bytes
+            # that have actually reached the disk.
+            if entry_bytes > limits.max_file_bytes:
+                raise ExtractionError(ERR_LIMIT_FILE_BYTES, "an entry exceeded the per-file limit")
+            if total > limits.max_total_bytes:
+                raise ExtractionError(
+                    ERR_LIMIT_TOTAL_BYTES, "the extraction exceeded the total limit"
+                )
+            digest.update(block)
+            sink.write(block)
+            if held is not None:
+                held.extend(block)
+    if held is not None and secret_content_label(bytes(held)):
+        raise ExtractionError(
+            ERR_SECRET_RISK, "the snapshot contains a file whose contents hold a secret"
+        )
+    return digest.hexdigest(), total
+
+
 def materialize(
     source: Path | bytes,
     plan: Sequence[PlannedEntry],
@@ -117,6 +174,7 @@ def materialize(
     leases: LeaseStore,
     limits: SnapshotLimits = PROVISIONAL_LIMITS,
     on_entry: Callable[[int], None] | None = None,
+    allowed_secret_paths: frozenset[str] = frozenset(),
 ) -> ExtractionResult:
     """Write `plan` into `root`, or raise having left nothing behind.
 
@@ -159,34 +217,18 @@ def materialize(
                         "the plan names an entry the archive does not contain",
                     )
 
+                repo_path = _content_path(entry.path)
+                checked = repo_path is not None and repo_path not in allowed_secret_paths
+                if checked and secret_risk_label(repo_path):
+                    raise ExtractionError(
+                        ERR_SECRET_RISK, "the snapshot contains a file a secret rule refuses"
+                    )
+
                 target = _safe_target(root, entry.path)
                 target.parent.mkdir(parents=True, exist_ok=True)
-
-                entry_bytes = 0
-                digest = hashlib.sha256()
-                with archive.open(entry.raw_name) as reader, target.open("wb") as sink:
-                    while True:
-                        block = reader.read(_COPY_CHUNK)
-                        if not block:
-                            break
-                        entry_bytes += len(block)
-                        total += len(block)
-                        # Counted, not believed. `declared_size` is the attacker's number; these
-                        # are the bytes that have actually reached the disk.
-                        if entry_bytes > limits.max_file_bytes:
-                            raise ExtractionError(
-                                ERR_LIMIT_FILE_BYTES,
-                                "an entry exceeded the per-file limit",
-                            )
-                        if total > limits.max_total_bytes:
-                            raise ExtractionError(
-                                ERR_LIMIT_TOTAL_BYTES,
-                                "the extraction exceeded the total limit",
-                            )
-                        digest.update(block)
-                        sink.write(block)
-
-                digests[entry.path] = digest.hexdigest()
+                digests[entry.path], total = _copy_entry(
+                    archive, entry, target, total, limits, check_content=checked
+                )
                 written += 1
 
                 if on_entry is not None:

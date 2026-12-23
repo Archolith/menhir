@@ -344,6 +344,9 @@ def _repo_with(tmp_path: Path, files: dict[str, bytes]) -> tuple[Path, object]:
     root.mkdir()
     for name, content in files.items():
         (root / name).write_bytes(content)
+    # Limits, not the sync scope (#814): a list admitting every name, which the scripted index
+    # below does not enumerate.
+    (root / ".menhir-sync").write_text("*\n")
 
     def runner(args):
         if args[0] == "rev-parse":

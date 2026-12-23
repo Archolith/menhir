@@ -38,6 +38,7 @@ _OMISSION_LABELS = {
     "excluded_dir": "inside directories the structure scanner skips",
     "local_receipt": "Menhir's own local receipts",
     "unreadable": "unreadable or unrepresentable",
+    "not_selected": "kept on this machine: not read by the scanner (list them in .menhir-sync to send)",
 }
 
 
@@ -88,6 +89,12 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
                 echo(f"    - {path}")
             if len(paths) > 5:
                 echo(f"    ... and {len(paths) - 5} more")
+
+    if manifest.allowed_secret_paths:
+        echo("")
+        echo(f"sent on --allow-path  {len(manifest.allowed_secret_paths)} path(s) a secret rule matched:")
+        for path in manifest.allowed_secret_paths:
+            echo(f"  - {path}")
 
     if plan.refusals:
         echo("")

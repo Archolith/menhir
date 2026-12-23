@@ -32,7 +32,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from menhir.snapshot.policy import Decision, SelectionPolicy
+from menhir.snapshot.policy import (
+    Decision,
+    SelectionPolicy,
+    secret_content_label,
+    secret_risk_label,
+)
+from menhir.snapshot.sync_scope import SyncListError, SyncScope
 from menhir.snapshot.protocol import (
     CONTENT_PREFIX,
     MANIFEST_NAME,
@@ -66,6 +72,7 @@ ERR_GIT_UNAVAILABLE = "snapshot.source.git_unavailable"
 ERR_GIT_FAILED = "snapshot.source.git_failed"
 ERR_UNMERGED = "snapshot.source.unmerged_paths"
 ERR_CONTENT_CHANGED = "snapshot.bundle.content_changed_during_write"
+ERR_SYNC_LIST = "snapshot.source.sync_list_invalid"
 ERR_LIMIT_FILE_COUNT = "snapshot.limit.file_count"
 ERR_LIMIT_TOTAL_BYTES = "snapshot.limit.total_bytes"
 
@@ -310,6 +317,7 @@ def build_plan(
     project_id: str | None = None,
     source_id: str | None = None,
     runner: GitRunner | None = None,
+    scope: SyncScope | None = None,
 ) -> BundlePlan:
     """Enumerate, classify, hash, and produce the manifest. Reads the repository; never writes it.
 
@@ -325,6 +333,14 @@ def build_plan(
         run = _default_runner(str(repo_root))
     root_resolved = repo_root.resolve()
     active_policy = policy or SelectionPolicy(max_file_bytes=limits.max_file_bytes)
+    if scope is None:
+        # What the scanner reads plus `.menhir-sync` (#814). Naming a path with `--allow-path`
+        # is asking to send it, so it is in scope too.
+        try:
+            scope = SyncScope.load(repo_root)
+        except SyncListError as exc:
+            raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
+    overridden: list[str] = []
 
     records: list[FileRecord] = []
     omissions: list[Omission] = []
@@ -368,11 +384,16 @@ def build_plan(
         # Classify on the stat size, BEFORE reading: invariant 6 wants the limit enforced ahead of
         # allocation, not after a 900 MB read has already happened.
         verdict = active_policy.classify(path, stat_result.st_size)
-        if verdict.decision is Decision.REFUSE:
-            refusals.append(Refusal(path=path, label=verdict.explanation))
-            continue
         if verdict.decision is Decision.OMIT:
             omissions.append(Omission(path=path, reason=verdict.reason))
+            continue
+        if not (scope.includes(path) or path in active_policy.allowed_secret_paths):
+            # Outside the sync scope, so it stays on this machine whatever it holds -- a real
+            # `.env` included -- and is declared so the server does not read it as deleted.
+            omissions.append(Omission(path=path, reason=OmissionReason.NOT_SELECTED))
+            continue
+        if verdict.decision is Decision.REFUSE:
+            refusals.append(Refusal(path=path, label=verdict.explanation))
             continue
 
         # Counted only for files that would be bundled, so excluded, oversized and name-refused
@@ -396,6 +417,12 @@ def build_plan(
         if content_verdict.decision is Decision.REFUSE:
             refusals.append(Refusal(path=path, label=content_verdict.explanation))
             continue
+        if path in active_policy.allowed_secret_paths and (
+            secret_risk_label(path) or secret_content_label(data)
+        ):
+            # Sent on the user's one-run override. The manifest says so, so the server's own
+            # check can tell an approved match from one that slipped past this client.
+            overridden.append(path)
 
         total_bytes += len(data)
         if total_bytes > limits.max_total_bytes:
@@ -435,6 +462,7 @@ def build_plan(
             source_id=source_id,
             provenance=_collect_provenance(run),
             deleted_count=len(deleted),
+            allowed_secret_paths=overridden,
         )
     except BundlePathError as exc:
         # Two tracked paths that collide on a case-insensitive or NFD filesystem.
