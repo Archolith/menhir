@@ -21,6 +21,7 @@ from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.services import erasure_coordinator, erasure_resend
 from menhir.services import saga_operator as ops
 from menhir.services.erasure_coordinator import ERASURE_KIND
+from menhir.services.erasure_retry import MAX_FAILURES
 from tests.test_erasure_attempt_wiring import KEY, SHAPES, _Rig
 from tests.test_erasure_ended_mark import _Backend
 from tests.test_saga_complete_erasure import (
@@ -319,6 +320,36 @@ def test_resolve_on_an_erase_names_the_automatic_retry(journal):
 
     assert result["refused"]
     assert "retries it automatically" in result["reason"]
+
+
+def test_the_messages_state_the_real_retry_schedule(journal):
+    op_id = _quarantined_erasure(journal)
+    assert journal.reopen_quarantined_erasure(op_id, owner_token="t-1", operator="me")
+
+    for reason in (
+        ops.resolve(journal, {}, Mock(), op_id, by="me")["reason"],
+        ops.complete_erasure(journal, {}, op_id, by="me")["reason"],
+    ):
+        assert "first after about a minute" in reason and "once an hour" in reason
+        assert f"after {MAX_FAILURES} failures the row moves to NEEDS_REVIEW" in reason
+
+
+@pytest.mark.parametrize("column", ["last_error", "request_json"])
+def test_clear_review_refuses_a_row_it_cannot_read(journal, column):
+    op_id = _quarantined_erasure(journal)
+    with contextlib.closing(sqlite3.connect(journal.db_path)) as conn, conn:
+        conn.execute(
+            f"UPDATE graph_operations SET {column} = CAST(X'FF41' AS TEXT) WHERE op_id = ?",
+            (op_id,),
+        )
+
+    result = ops.clear_review(journal, op_id, to_state="COMMITTED", by="me")
+
+    assert result["refused"] and not result["ok"]
+    assert column in result["reason"]
+    with contextlib.closing(sqlite3.connect(journal.db_path)) as conn:
+        state = conn.execute("SELECT state FROM graph_operations WHERE op_id = ?", (op_id,))
+        assert state.fetchone() == ("NEEDS_REVIEW",)
 
 
 def test_an_erase_that_needs_an_operator_says_writes_may_stay_blocked():

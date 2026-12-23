@@ -124,6 +124,12 @@ def _is_before_state(kind: str, row: Mapping[str, Any], outcome: str, diag: Mapp
     return False
 
 
+_RETRY_SCHEDULE = (
+    "(first after about a minute, then less and less often, down to once an hour; after "
+    "8 failures the row moves to NEEDS_REVIEW)"
+)
+
+
 def resolve(
     journal: Any,
     handlers: Mapping[str, Any],
@@ -156,7 +162,7 @@ def resolve(
     if kind == ERASURE_KIND:
         return _refuse(
             "a partial erasure must be completed, not abandoned, so resolve does not apply. Menhir "
-            "retries it automatically (about every minute) once the attempt has ended or its owner "
+            f"retries it automatically {_RETRY_SCHEDULE} once the attempt has ended or its owner "
             "is proven gone; after a killed process, attest its claim token (`menhir saga attest`)",
             kind=kind,
         )
@@ -236,8 +242,9 @@ def _planned_close(
 def clear_review(journal: Any, op_id: str, *, to_state: str, by: str) -> dict[str, Any]:
     if not (by or "").strip():
         return _refuse("--by is required")
-    kind = (journal.get(op_id) or {}).get("operation_kind")
     try:
+        # Inside the try: a row with an unreadable column is refused, not a crash.
+        kind = (journal.get(op_id) or {}).get("operation_kind")
         journal.clear_needs_review(op_id, to_state=to_state, operator=by)
     except (GraphOperationError, StaleTransitionError) as exc:
         return _refuse(str(exc), op_id=op_id, to_state=to_state)
@@ -262,7 +269,7 @@ def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
     elif state == "PREPARED":
         reason = (
             "row is PREPARED, not quarantined: complete-erasure does not apply. Menhir retries it "
-            "automatically (about every minute) once the attempt has ended or its owner is proven "
+            f"automatically {_RETRY_SCHEDULE} once the attempt has ended or its owner is proven "
             "gone; live replay at startup can also finish it. After a killed command, attest the "
             "claim token once it has exited (`menhir saga attest`); no restart is needed. If a "
             "retry meets a memory the erase never listed, the row moves to NEEDS_REVIEW"
