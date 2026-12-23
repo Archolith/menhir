@@ -314,9 +314,10 @@ COPIERS: tuple[CopierEntry, ...] = (
     # ------------------------------------------------------------------ exempt: fresh text
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
-        "new memory text from the ingest caller", Gate.EXEMPT,
-        "writes only text the caller supplies fresh under a new uuid4 (ingest_intake.py:130); no "
-        "erased source",
+        "new memory text from the ingest caller, or an approved candidate's quotes", Gate.G_COPY,
+        "with copy_source (candidate approval) the write runs under execute_copy_fenced: epoch from "
+        "the ingest claim, source = the candidate; without it the text is fresh from the caller "
+        "under a new uuid4 and has no erased source",
     ),
     CopierEntry(
         _I + "artifact_repository", "ArtifactRepository.create_artifact",

@@ -71,9 +71,12 @@ class MentionAdapter:
         default_factory=lambda: {
             "approval_state": "ingesting", "approval_token": "tok-1", "approval_tier": "user",
             "approval_started_at": STARTED_AT, "approval_attempts": 1,
-            "approval_subject_uuid": None, "namespace": "ns-b",
+            "approval_subject_uuid": None, "approval_erasure_epoch": 5, "namespace": "ns-b",
         }
     )
+    # find_episode_by_ingest_key: the episode an attempt committed whatever its enqueue reported.
+    committed_episode: str | None = None
+    write_raises: Exception | None = None
     episodes: dict[str, dict[str, Any] | None] = field(default_factory=dict)
     mention_rows: list[dict[str, Any]] = field(default_factory=list)
     bind_result: dict[str, Any] | None = field(
@@ -118,8 +121,15 @@ class MentionAdapter:
         current = (self.approval or {}).get("approval_state") or "pending"
         if self.claim_result is None or current not in kwargs.get("allowed_from", ("pending", "failed")):
             return None
-        self.approval = {**(self.approval or {}), **self.claim_result}
-        return self.claim_result
+        stored = (self.approval or {}).get("approval_episode_uuid")
+        kept = stored if stored and stored == kwargs.get("keep_episode_uuid") else None
+        claimed = {"approval_episode_uuid": kept, **self.claim_result}
+        self.approval = {**(self.approval or {}), **claimed}
+        return claimed
+
+    def find_episode_by_ingest_key(self, ingest_key: str) -> dict[str, Any] | None:
+        self._rec("find_episode_by_ingest_key", ingest_key=ingest_key)
+        return {"uuid": self.committed_episode} if self.committed_episode else None
 
     def set_candidate_episode(self, **kwargs: Any) -> bool:
         self._rec("set_candidate_episode", **kwargs)
@@ -155,6 +165,8 @@ class MentionAdapter:
 
     def write_approved_candidate(self, **kwargs: Any) -> dict[str, Any]:
         self._rec("write_approved_candidate", **kwargs)
+        if self.write_raises is not None:
+            raise self.write_raises
         return self.write_result
 
     def pending_candidate_assertion_ids(self, **kwargs: Any) -> list[str]:
@@ -214,7 +226,7 @@ class FakeIngest:
     """Records ``queue_episode_for_enrichment``; the same idempotency key replays the same episode."""
 
     def __init__(
-        self, *, enabled: bool = True, raises: bool = False, status: str = "queued",
+        self, *, enabled: bool = True, raises: bool | Exception = False, status: str = "queued",
         episode: str = EPISODE,
     ) -> None:
         self.enabled = enabled
@@ -231,6 +243,8 @@ class FakeIngest:
     async def queue_episode_for_enrichment(self, *args: Any, **kwargs: Any) -> Any:
         self.calls.append((args, kwargs))
         self.threads.append(threading.get_ident())
+        if isinstance(self.raises, Exception):
+            raise self.raises
         if self.raises:
             raise RuntimeError("enqueue down")
         key = str(kwargs.get("idempotency_key"))

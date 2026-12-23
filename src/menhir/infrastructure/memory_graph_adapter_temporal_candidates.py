@@ -197,6 +197,7 @@ class TemporalCandidateMixin:
         tier: str,
         started_at: str,
         allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         return self._backend.claim_candidate_ingest(
@@ -206,6 +207,7 @@ class TemporalCandidateMixin:
             tier=tier,
             started_at=started_at,
             allowed_from=allowed_from,
+            keep_episode_uuid=keep_episode_uuid,
         )
 
     def set_candidate_episode(

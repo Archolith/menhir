@@ -32,9 +32,10 @@ from typing import Any
 import pytest
 
 from menhir.domain.candidate_write import build_candidate_write
+from menhir.domain.ingest import CopySource
 from menhir.domain.structured_candidate import parse_structured_candidate
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
-from menhir.infrastructure.publish_fence import read_copy_epoch
+from menhir.infrastructure.publish_fence import CopyFenced, read_copy_epoch
 
 _T1 = "2023-01-01T00:00:00+00:00"
 _T2 = "2023-05-20T00:00:00+00:00"
@@ -1030,3 +1031,97 @@ def test_bind_candidate_subject_race_binds_once(
     state = _candidate_state(store, candidate)
     assert state["approval_state"] == "binding"
     assert state["approval_subject_uuid"] == subject
+
+
+@pytest.mark.online
+def test_claim_ingest_stamps_the_epoch_and_keeps_only_the_named_episode(
+    store: Any, mention_graph: dict[str, str]
+) -> None:
+    """Fails if a claim resumes an episode the caller did not vouch for, or a stale epoch."""
+
+    adapter = MemoryGraphAdapter(neo4j=store)
+    tag = mention_graph["tag"]
+    namespace = tag
+    _set_fence_epoch(store, namespace, 7)
+    store.execute(
+        "MATCH (f:EvidenceNamespaceFence {namespace_key: $ns}) SET f.test_tag = $t",
+        params={"ns": namespace, "t": tag},
+    )
+    for keep, expected in (("ep-old", "ep-old"), ("ep-other", None), (None, None)):
+        candidate = str(uuidlib.uuid4())
+        _seed_candidate(
+            store, tag, candidate_uuid=candidate, namespace=namespace, approval_token="",
+            approval_state="failed", approval_episode_uuid="ep-old",
+            structured_json=_structured_json(mention_graph["subject"]),
+        )
+        claimed = adapter.claim_candidate_ingest(
+            uuid=candidate, namespace=namespace, token=f"{tag}-{keep}", tier=_TIER,
+            started_at=_STARTED_AT, keep_episode_uuid=keep,
+        )
+        assert claimed is not None
+        assert claimed["approval_episode_uuid"] == expected
+        assert claimed["approval_erasure_epoch"] == 7
+
+
+@pytest.mark.online
+def test_an_episode_copied_from_a_candidate_is_refused_after_the_epoch_moves(
+    store: Any, mention_graph: dict[str, str]
+) -> None:
+    """Fails if an erase between the claim and the evidence copy does not refuse the copy."""
+
+    adapter = MemoryGraphAdapter(neo4j=store)
+    tag = mention_graph["tag"]
+    _set_fence_epoch(store, tag, 4)
+    store.execute(
+        "MATCH (f:EvidenceNamespaceFence {namespace_key: $ns}) SET f.test_tag = $t",
+        params={"ns": tag, "t": tag},
+    )
+
+    def create(epoch: int) -> str:
+        episode = str(uuidlib.uuid4())
+        adapter.create_pending_episode(
+            episode_uuid=episode, name="evidence", content=_QUOTE, session_id="s", user_id="u",
+            source="candidate-approval", source_confidence=0.5, namespace=tag,
+            copy_source=CopySource(
+                erasure_epoch=epoch, source_uuids=(mention_graph["candidate"],)
+            ),
+        )
+        return episode
+
+    count = "MATCH (e:Episodic {uuid: $u}) RETURN count(e) AS c"
+    try:
+        written = create(4)
+        assert _count(store, count, u=written) == 1
+        with pytest.raises(CopyFenced):
+            create(3)
+        assert _count(
+            store, "MATCH (e:Episodic {namespace: $ns}) RETURN count(e) AS c", ns=tag
+        ) == 1
+    finally:
+        store.execute(
+            "MATCH (e:Episodic {namespace: $ns}) DETACH DELETE e", params={"ns": tag}
+        )
+
+
+@pytest.mark.online
+def test_the_stuck_page_rotates_past_candidates_that_cannot_advance(
+    store: Any, mention_graph: dict[str, str]
+) -> None:
+    """Fails if the oldest waiting candidate is listed again before the others were checked."""
+
+    adapter = MemoryGraphAdapter(neo4j=store)
+    tag = mention_graph["tag"]
+    # Far older than anything another test seeds, so these two lead the shared page.
+    waiting = {}
+    for started_at in ("1990-01-01T00:00:00+00:00", "1990-01-02T00:00:00+00:00"):
+        waiting[started_at] = str(uuidlib.uuid4())
+        _seed_candidate(
+            store, tag, candidate_uuid=waiting[started_at], namespace=_NAMESPACE,
+            approval_token=f"{tag}-{started_at}", approval_state="ingesting",
+            approval_started_at=started_at,
+            structured_json=_structured_json(mention_graph["subject"]),
+        )
+    cutoff = "2023-03-01T00:00:00+00:00"
+    first = adapter.list_stuck_candidate_approvals(binding_older_than=cutoff, limit=1)
+    second = adapter.list_stuck_candidate_approvals(binding_older_than=cutoff, limit=1)
+    assert [row["uuid"] for row in first + second] == list(waiting.values())

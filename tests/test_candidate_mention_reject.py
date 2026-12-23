@@ -124,6 +124,23 @@ def test_a_graph_already_absent_erase_still_rejects() -> None:
     assert "reject_candidate" in adapter.calls
 
 
+def test_an_episode_already_erased_by_an_interrupted_reject_still_rejects() -> None:
+    from menhir.services.erasure_coordinator import NOTHING_TO_ERASE
+
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    outcome = _run(adapter, FakeErasure(NOTHING_TO_ERASE), namespace=NAMESPACE)
+    assert outcome["status"] == "rejected"
+
+
+def test_an_incomplete_erase_keeps_the_candidate() -> None:
+    from menhir.services.erasure_coordinator import ERASED_INCOMPLETE
+
+    adapter = MentionAdapter(approval=_failed(), begin_result=dict(BEGIN_RESULT))
+    outcome = _run(adapter, FakeErasure(ERASED_INCOMPLETE), namespace=NAMESPACE)
+    assert outcome["reason"] == f"reject_erase_failed:{ERASED_INCOMPLETE}"
+    assert "reject_candidate" not in adapter.calls
+
+
 # --------------------------------------------------------------------------- erase failure
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from menhir.domain.ingest import CopySource
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 
 
@@ -40,6 +41,7 @@ class EpisodeIntakeMixin:
         ingest_key: str | None = None,
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
+        copy_source: CopySource | None = None,
     ) -> str:
         ingest_kwargs: dict[str, Any] = {}
         if ingest_key is not None:
@@ -47,6 +49,8 @@ class EpisodeIntakeMixin:
             ingest_kwargs["ingest_request_sha256"] = ingest_request_sha256
         if extraction_mode is not None:
             ingest_kwargs["extraction_mode"] = extraction_mode
+        if copy_source is not None:
+            ingest_kwargs["copy_source"] = copy_source
         return self._episodes.create_pending_episode(
             episode_uuid=episode_uuid,
             name=name,

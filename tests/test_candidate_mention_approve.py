@@ -22,7 +22,9 @@ from typing import Any
 import pytest
 
 from menhir.domain.candidate_write import evidence_text_for
+from menhir.domain.ingest import CopySource, episode_ingest_key
 from menhir.domain.structured_candidate import parse_structured_candidate
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.candidate_approval import episode_enqueue_args
 from menhir.services.candidate_service import CandidateService
 from tests._candidate_mention_fakes import (
@@ -156,6 +158,8 @@ def test_pending_claim_enqueues_one_evidence_episode() -> None:
     assert kwargs == {
         "namespace": NAMESPACE,
         "idempotency_key": f"candidate-approval:{CANDIDATE}:1",
+        # The copy is fenced against the epoch the claim stamped, with the candidate as its source.
+        "copy_source": CopySource(erasure_epoch=5, source_uuids=(CANDIDATE,)),
     }
 
     stored = adapter.kw["set_candidate_episode"]
@@ -272,6 +276,8 @@ def test_fresh_claim_replaces_an_erased_stored_episode() -> None:
 
     assert len(ingest.calls) == 1
     assert ingest.calls[0][1]["idempotency_key"] == f"candidate-approval:{CANDIDATE}:2"
+    # Cleared by the claim itself, so a crash right after it cannot resume the erased episode.
+    assert adapter.kw["claim_candidate_ingest"][0]["keep_episode_uuid"] is None
     assert outcome == {
         "status": "approval_in_progress", "uuid": CANDIDATE, "phase": "ingesting",
     }
@@ -562,3 +568,59 @@ def test_entity_uuid_form_writes_without_extra_sources() -> None:
     assert "extra_source_uuids" not in _write_kwargs(adapter)
     assert outcome["status"] == "approved"
     assert outcome["subject_uuid"] == SUBJECT
+
+
+# --------------------------------------------------------------------------- 14. fenced evidence copy
+@pytest.mark.parametrize("reason", ["epoch_moved", "erasing_ops", "source_marked"])
+def test_a_fenced_evidence_copy_fails_the_candidate_and_stores_no_episode(reason: str) -> None:
+    adapter = MentionAdapter()
+    outcome = _run(adapter, FakeIngest(raises=CopyFenced(reason)))
+    assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": f"fenced:{reason}"}
+    assert adapter.kw["fail_candidate_approval"][0]["code"] == f"fenced:{reason}"
+    assert "set_candidate_episode" not in adapter.calls
+
+
+@pytest.mark.parametrize("ingest_kwargs", [{"raises": True}, {"status": "failed"}])
+def test_a_failed_enqueue_that_committed_its_episode_continues_with_it(
+    ingest_kwargs: dict[str, Any],
+) -> None:
+    # The episode holds the quotes: failing without recording it would hide it from a reject.
+    adapter = MentionAdapter(committed_episode=EPISODE, episodes={EPISODE: processing("PENDING")})
+    outcome = _run(adapter, FakeIngest(**ingest_kwargs))
+    assert outcome == {"status": "approval_in_progress", "uuid": CANDIDATE, "phase": "ingesting"}
+    assert adapter.kw["find_episode_by_ingest_key"][0]["ingest_key"] == episode_ingest_key(
+        f"candidate-approval:{CANDIDATE}:1", NAMESPACE
+    )
+    assert adapter.kw["set_candidate_episode"][0]["episode_uuid"] == EPISODE
+    assert "fail_candidate_approval" not in adapter.calls
+
+
+def test_a_timeout_records_the_attempts_committed_episode_before_failing() -> None:
+    started = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
+    adapter = MentionAdapter(
+        approval=_ingesting(approval_started_at=started, approval_episode_uuid=None),
+        committed_episode=EPISODE,
+    )
+    outcome = _run(adapter, None)
+    assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": "episode_timeout"}
+    assert adapter.kw["set_candidate_episode"][0]["episode_uuid"] == EPISODE
+    assert adapter.calls.index("set_candidate_episode") < adapter.calls.index(
+        "fail_candidate_approval"
+    )
+
+
+# --------------------------------------------------------------------------- 15. write errors
+def test_a_permanent_write_error_fails_the_claim() -> None:
+    adapter = MentionAdapter(approval=_binding(), write_raises=ValueError("bad row"))
+    outcome = _run(adapter, FakeIngest())
+    assert outcome == {"status": "failed", "uuid": CANDIDATE, "reason": "write_failed"}
+
+
+def test_a_transient_write_error_propagates_and_keeps_the_claim() -> None:
+    from neo4j.exceptions import SessionExpired
+
+    adapter = MentionAdapter(approval=_binding(), write_raises=SessionExpired("gone"))
+    with pytest.raises(SessionExpired):
+        _run(adapter, FakeIngest())
+    assert "fail_candidate_approval" not in adapter.calls
+    assert adapter.approval is not None and adapter.approval["approval_state"] == "binding"

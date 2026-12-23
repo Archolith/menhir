@@ -1,4 +1,4 @@
-"""The candidate-approval saga's three statements: read, claim and fail.
+"""The candidate-approval saga's statements: read, claim, advance, fail, reject and list.
 
 Spec ``spec-e3c1.md``. Approving a structured candidate is a saga: the approver *claims* the
 candidate (``pending``/``failed`` -> ``binding``) with a fresh ``approval_token``, the write path
@@ -189,7 +189,13 @@ _STRUCTURED = "n.candidate_structured IS NOT NULL"
 
 
 def _claim_ingest_cypher(dialect: CypherDialect) -> str:
-    """``pending``/``failed`` -> ``ingesting`` in ONE statement (spec E3c-2 step 1)."""
+    """``pending``/``failed`` -> ``ingesting`` in ONE statement (spec E3c-2 step 1).
+
+    The namespace erasure epoch is stamped here because the next step copies the candidate's quotes
+    into a new episode: that copy is refused if an erase touched the namespace after this claim.
+    Only ``$keep_episode_uuid`` survives as the current episode, so an unusable one cannot be
+    resumed after a crash; ``approval_episode_uuids`` still lists it for a later reject.
+    """
     guard, lock = _guarded_match(
         dialect,
         f"{_STRUCTURED} AND coalesce(n.approval_state, 'pending') IN $allowed_from",
@@ -197,7 +203,12 @@ def _claim_ingest_cypher(dialect: CypherDialect) -> str:
     return f"""
 MATCH (n:Entity {{uuid: $uuid}})
 {guard}
-{lock}SET n.approval_state = 'ingesting',
+{lock}OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+WITH n, coalesce(f.erasure_epoch, 0) AS epoch
+SET n.approval_state = 'ingesting',
+    n.approval_erasure_epoch = epoch,
+    n.approval_episode_uuid = CASE WHEN n.approval_episode_uuid = $keep_episode_uuid
+        THEN n.approval_episode_uuid ELSE null END,
     n.approval_token = $token,
     n.approval_tier = $tier,
     n.approval_started_at = $started_at,
@@ -224,7 +235,12 @@ RETURN count(n) AS updated
 
 
 def _bind_cypher(dialect: CypherDialect) -> str:
-    """``ingesting`` -> ``binding`` with the resolved subject, in ONE statement (step 4)."""
+    """``ingesting`` -> ``binding`` with the resolved subject, in ONE statement (step 4).
+
+    The epoch is read again rather than compared with the ingest claim's: any erase in the
+    namespace bumps it, and enrichment can take hours. An erased evidence episode is refused by
+    the write's source check, and a namespace erase deletes the candidate itself.
+    """
     guard, lock = _guarded_match(
         dialect, "n.approval_state = 'ingesting' AND n.approval_token = $token"
     )
@@ -286,7 +302,11 @@ RETURN count(n) AS aborted
 
 
 def _list_stuck_cypher() -> str:
-    """Structured candidates in ``ingesting``, or ``binding`` since before ``$binding_older_than``."""
+    """Structured candidates in ``ingesting``, or ``binding`` since before ``$binding_older_than``.
+
+    Each listed row is stamped ``approval_checked_at`` and the least recently checked come first,
+    so candidates that cannot advance yet never keep the others out of the page.
+    """
     return """
 MATCH (n:Entity)
 WHERE n.scope = 'CANDIDATE'
@@ -295,11 +315,11 @@ WHERE n.scope = 'CANDIDATE'
        OR (n.approval_state = 'binding' AND n.approval_started_at < $binding_older_than)
        OR (n.approval_state = 'rejecting'
            AND coalesce(n.approval_reject_started_at, '') < $binding_older_than))
+WITH n ORDER BY coalesce(n.approval_checked_at, n.approval_started_at) LIMIT $limit
+SET n.approval_checked_at = $now
 RETURN n.uuid AS uuid,
     coalesce(n.namespace, n.group_id) AS namespace,
     n.approval_state AS approval_state
-ORDER BY n.approval_started_at
-LIMIT $limit
 """
 
 
@@ -459,10 +479,12 @@ def claim_candidate_ingest(
     tier: str,
     started_at: str,
     allowed_from: tuple[str, ...] = ("pending", "failed"),
+    keep_episode_uuid: str | None = None,
 ) -> dict[str, Any] | None:
     """Claim a mention-form candidate: ``pending``/``failed`` -> ``ingesting`` (ONE statement).
 
-    Returns the approval fields plus ``approval_episode_uuid`` (kept, may be null) and the
+    ``keep_episode_uuid`` is the stored evidence episode the caller found usable; any other stored
+    one is cleared. Returns the approval fields (``approval_episode_uuid`` may be null) and the
     candidate's own ``namespace``, or None when nothing matched (a wrong state, a non-structured
     candidate or a missing one).
     """
@@ -474,6 +496,8 @@ def claim_candidate_ingest(
             "tier": tier,
             "started_at": started_at,
             "allowed_from": list(allowed_from),
+            "keep_episode_uuid": keep_episode_uuid,
+            "namespace_key": normalize_namespace(namespace),
             **tenant_scope_params(namespace),
         },
     )
@@ -564,14 +588,19 @@ def abort_candidate_reject(
 def list_stuck_candidate_approvals(
     neo4j: _CypherExecutor, *, binding_older_than: str, limit: int
 ) -> list[dict[str, Any]]:
-    """Structured candidates the scheduler should advance, across namespaces, oldest first.
+    """Structured candidates the scheduler should advance, across namespaces, least recently
+    checked first.
 
     ``ingesting`` candidates, plus ``binding`` ones whose ``approval_started_at`` is before
     ``binding_older_than`` (an ISO instant). No tenant filter; bounded to 1..100 rows.
     """
     rows = neo4j.execute(
         _list_stuck_cypher(),
-        {"binding_older_than": binding_older_than, "limit": max(1, min(int(limit), 100))},
+        {
+            "binding_older_than": binding_older_than,
+            "limit": max(1, min(int(limit), 100)),
+            "now": datetime.now(UTC).isoformat(),
+        },
     )
     return [dict(row) for row in rows]
 

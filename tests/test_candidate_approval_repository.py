@@ -265,7 +265,11 @@ def test_list_stuck_passes_the_stale_cutoff_and_a_bounded_limit() -> None:
     )
     query, params = neo4j.calls[0]
     assert "coalesce(n.approval_reject_started_at, '') < $binding_older_than" in query
+    assert params.pop("now")
     assert params == {"binding_older_than": "2026-01-01T00:00:00+00:00", "limit": 100}
+    # Least recently checked first, stamped as listed, so waiting rows cannot fill every page.
+    assert query.index("ORDER BY coalesce(n.approval_checked_at") < query.index("LIMIT $limit")
+    assert query.index("LIMIT $limit") < query.index("SET n.approval_checked_at = $now")
 
 
 @pytest.mark.parametrize("dialect", [NEO4J, FALKOR])

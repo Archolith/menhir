@@ -465,7 +465,9 @@ def test_a_lost_claim_that_rereads_binding_is_approval_in_progress() -> None:
     )
     result = _approve(adapter)
 
-    assert result == {"status": "approval_in_progress", "uuid": CANDIDATE_UUID}
+    assert result == {
+        "status": "approval_in_progress", "uuid": CANDIDATE_UUID, "phase": "binding",
+    }
     assert "write_approved_candidate" not in adapter.calls
     assert "fail_candidate_approval" not in adapter.calls
 
@@ -575,7 +577,9 @@ def test_a_not_written_write_that_rereads_another_token_is_approval_in_progress(
     )
     result = _approve(adapter)
 
-    assert result == {"status": "approval_in_progress", "uuid": CANDIDATE_UUID}
+    assert result == {
+        "status": "approval_in_progress", "uuid": CANDIDATE_UUID, "phase": "binding",
+    }
     assert "fail_candidate_approval" not in adapter.calls
 
 

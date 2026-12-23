@@ -33,10 +33,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.candidate_write import build_candidate_write, evidence_text_for
+from menhir.domain.ingest import CopySource, episode_ingest_key
 from menhir.domain.mention_subject import match_mention_subject
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.session import MemorySession, new_session
 from menhir.domain.structured_candidate import StructuredCandidate, parse_structured_candidate
 from menhir.infrastructure.candidate_approval_repository import MENTION_LIMIT
+from menhir.infrastructure.graph_backend import is_transient_graph_error
+from menhir.infrastructure.publish_fence import CopyFenced
 
 if TYPE_CHECKING:
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter as ApprovalAdapter
@@ -205,7 +209,7 @@ async def approve_structured_candidate(
             )
         state = {**state, **claimed}
     elif current != "binding":
-        return _outcome("approval_in_progress", uuid)
+        return _in_progress(uuid, current)
     return await _write_phase(
         adapter, uuid, state, structured, subject_uuid, namespace=namespace, extra_sources=()
     )
@@ -227,8 +231,8 @@ async def _lost_claim_outcome(
     latest_state = latest.get("approval_state") or "pending"
     if latest_state == "done":
         return await _already_approved(adapter, uuid, subject_uuid, namespace=namespace)
-    if latest_state == "binding":
-        return _outcome("approval_in_progress", uuid)
+    if latest_state in ("ingesting", "binding", "rejecting"):
+        return _in_progress(uuid, latest_state)
     if resume_only and latest_state in ("pending", "failed"):
         return _skipped(uuid)
     # Still pending/failed: the subject is missing or not an ordinary entity. The claim
@@ -309,16 +313,26 @@ async def _write_phase(
     write_kwargs: dict[str, Any] = {}
     if extra_sources:
         write_kwargs["extra_source_uuids"] = list(extra_sources)
-    result = await asyncio.to_thread(
-        adapter.write_approved_candidate,
-        candidate_uuid=uuid,
-        approval_token=token,
-        namespace=namespace,
-        subject_uuid=stored_subject,
-        write=write,
-        read_epoch=epoch,
-        **write_kwargs,
-    )
+    try:
+        result = await asyncio.to_thread(
+            adapter.write_approved_candidate,
+            candidate_uuid=uuid,
+            approval_token=token,
+            namespace=namespace,
+            subject_uuid=stored_subject,
+            write=write,
+            read_epoch=epoch,
+            **write_kwargs,
+        )
+    except Exception as exc:
+        if is_transient_graph_error(exc):
+            raise  # still 'binding' under this token: the scheduler resumes it
+        # The same rows would fail the same way on every resume, so the claim must not stay open.
+        logger.exception("Approved candidate %s could not be written", uuid)
+        return await _write_not_written_outcome(
+            adapter, uuid, stored_subject, token, namespace=namespace, fail=fail,
+            code="write_failed",
+        )
     status = result.get("status")
     if status == "written":
         ids = [str(value) for value in result.get("assertion_ids") or []]
@@ -339,8 +353,9 @@ async def _write_not_written_outcome(
     *,
     namespace: str | None,
     fail: Callable[[str], Awaitable[dict[str, Any]]],
+    code: str = "subject_unavailable",
 ) -> dict[str, Any]:
-    """``not_written``: find out why from the node itself."""
+    """Nothing was written: answer from the node itself, failing this claim with ``code``."""
     latest = await asyncio.to_thread(
         adapter.read_candidate_approval, uuid=uuid, namespace=namespace
     )
@@ -350,8 +365,8 @@ async def _write_not_written_outcome(
     if latest_state == "done":
         return await _already_approved(adapter, uuid, stored_subject, namespace=namespace)
     if latest_state == "binding" and latest.get("approval_token") == token:
-        return await fail("subject_unavailable")
-    return _outcome("approval_in_progress", uuid)
+        return await fail(code)
+    return _in_progress(uuid, latest_state)
 
 
 # ----------------------------------------------------------------------------- mention form
@@ -402,11 +417,16 @@ async def _approve_mention(
     if current == "rejecting":
         return _in_progress(uuid, "rejecting")
 
-    fresh_claim = False
     if current in ("pending", "failed"):
         # Availability BEFORE the claim, so an unavailable ingest leaves the state untouched.
         if not resume_only and not ingest_available(ingest_service):
             return _outcome("unsupported", uuid, reason="ingest_unavailable")
+        # R4.2: the claim keeps a stored episode only while it is usable, and clears it otherwise.
+        keep = str(state.get("approval_episode_uuid") or "") or None
+        if keep and not resume_only:
+            stored = await asyncio.to_thread(adapter.fetch_episode_processing, keep)
+            if _episode_unusable(stored):
+                keep = None
         claimed = await asyncio.to_thread(
             adapter.claim_candidate_ingest,
             uuid=uuid,
@@ -415,6 +435,7 @@ async def _approve_mention(
             tier=evidence_tier,
             started_at=datetime.now(UTC).isoformat(),
             allowed_from=_claim_allowed_from(resume_only),
+            keep_episode_uuid=keep,
         )
         if claimed is None:
             return await _claim_lost_outcome(
@@ -422,7 +443,6 @@ async def _approve_mention(
             )
         state = {**state, **claimed}
         current = "ingesting"
-        fresh_claim = True
 
     if current == "binding":
         episode = state.get("approval_episode_uuid")
@@ -434,10 +454,10 @@ async def _approve_mention(
             adapter, uuid, state, structured, "", namespace=namespace, extra_sources=sources
         )
     if current != "ingesting":
-        return _in_progress(uuid, "ingesting")
+        return _in_progress(uuid, current)
     return await _advance(
         adapter, uuid, state, structured,
-        namespace=namespace, ingest_service=ingest_service, fresh_claim=fresh_claim,
+        namespace=namespace, ingest_service=ingest_service,
     )
 
 
@@ -462,6 +482,26 @@ def _episode_timed_out(state: dict[str, Any]) -> bool:
     return started is not None and datetime.now(UTC) - started > EPISODE_TIMEOUT
 
 
+def _attempt_key(uuid: str, state: dict[str, Any]) -> str:
+    """The idempotency key of the evidence episode of the claim in ``state``."""
+    return f"{_EVIDENCE_SOURCE}:{uuid}:{int(state.get('approval_attempts') or 0)}"
+
+
+async def _find_attempt_episode(
+    adapter: ApprovalAdapter, uuid: str, state: dict[str, Any], *, namespace: str | None
+) -> str | None:
+    """The episode this attempt already committed, if any, whatever its enqueue reported.
+
+    A lookup error propagates: the claim stays ``ingesting`` and is resumed, because failing it
+    here could leave an episode no reject can find.
+    """
+    row = await asyncio.to_thread(
+        adapter.find_episode_by_ingest_key,
+        episode_ingest_key(_attempt_key(uuid, state), normalize_namespace(namespace)),
+    )
+    return str(row["uuid"]) if row and row.get("uuid") else None
+
+
 async def _enqueue_episode(
     adapter: ApprovalAdapter,
     uuid: str,
@@ -482,20 +522,32 @@ async def _enqueue_episode(
         uuid, parsed, namespace=namespace,
         attempts=int(state.get("approval_attempts") or 0), started_at=started,
     )
+    # The episode text is copied out of the candidate, so it is written under the erasure copy
+    # fence, against the epoch the ingest claim read.
+    copy_source = CopySource(
+        erasure_epoch=int(state.get("approval_erasure_epoch") or 0), source_uuids=(uuid,)
+    )
+    episode_uuid: str | None = None
     try:
-        result = await ingest_service.queue_episode_for_enrichment(*args, **kwargs)
+        result = await ingest_service.queue_episode_for_enrichment(
+            *args, **kwargs, copy_source=copy_source
+        )
+        status = getattr(result, "status", None)
+        if str(getattr(status, "value", status)).lower() != "failed":
+            episode_uuid = str(getattr(result, "episode_id", None) or "") or None
+    except CopyFenced as fenced:
+        return None, await _fail_candidate(
+            adapter, uuid, token, f"fenced:{fenced.reason}", namespace=namespace
+        )
     except Exception:
         logger.warning("Evidence episode enqueue failed for candidate=%s", uuid, exc_info=True)
+    if episode_uuid is None:
+        # A failed enqueue may still have committed the episode.
+        episode_uuid = await _find_attempt_episode(adapter, uuid, state, namespace=namespace)
+    if episode_uuid is None:
         return None, await _fail_candidate(
             adapter, uuid, token, "episode_enqueue_failed", namespace=namespace
         )
-    status = getattr(getattr(result, "status", None), "value", getattr(result, "status", None))
-    episode_id = getattr(result, "episode_id", None)
-    if str(status).lower() == "failed" or not episode_id:
-        return None, await _fail_candidate(
-            adapter, uuid, token, "episode_enqueue_failed", namespace=namespace
-        )
-    episode_uuid = str(episode_id)
     stored = await asyncio.to_thread(
         adapter.set_candidate_episode,
         uuid=uuid, namespace=namespace, token=token, episode_uuid=episode_uuid,
@@ -519,7 +571,6 @@ async def _ensure_episode(
     *,
     namespace: str | None,
     ingest_service: IngestQueue | None,
-    fresh_claim: bool,
 ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
     """Ensure the candidate owns a usable evidence episode (spec step 2).
 
@@ -527,13 +578,6 @@ async def _ensure_episode(
     instead of advancing.
     """
     episode_uuid = str(state.get("approval_episode_uuid") or "") or None
-    proc: dict[str, Any] | None = None
-    if episode_uuid and fresh_claim:
-        # R4.2: a claim from pending/failed keeps a stored episode only while it is still usable.
-        proc = await asyncio.to_thread(adapter.fetch_episode_processing, episode_uuid)
-        if _episode_unusable(proc):
-            episode_uuid, proc = None, None
-
     if episode_uuid is None:
         # Re-entrant episode step: also the replay of a crash between enqueue and the CAS (the key
         # carries the STORED attempts, so the replay returns the same episode).
@@ -541,6 +585,13 @@ async def _ensure_episode(
             # A resume in a process without the enrichment worker: leave the claim for one that has
             # it, unless the episode step has already run out of time (R4.5).
             if _episode_timed_out(state):
+                # Record an episode enqueued just before a crash, so a reject still erases it.
+                found = await _find_attempt_episode(adapter, uuid, state, namespace=namespace)
+                if found is not None:
+                    await asyncio.to_thread(
+                        adapter.set_candidate_episode,
+                        uuid=uuid, namespace=namespace, token=token, episode_uuid=found,
+                    )
                 return None, None, await _fail_candidate(
                     adapter, uuid, token, "episode_timeout", namespace=namespace
                 )
@@ -553,8 +604,7 @@ async def _ensure_episode(
         if outcome is not None:
             return None, None, outcome
 
-    if proc is None:
-        proc = await asyncio.to_thread(adapter.fetch_episode_processing, episode_uuid)
+    proc = await asyncio.to_thread(adapter.fetch_episode_processing, episode_uuid)
     if _episode_unusable(proc):
         return None, None, await _fail_candidate(
             adapter, uuid, token, "episode_failed", namespace=namespace
@@ -655,7 +705,6 @@ async def _advance(
     *,
     namespace: str | None,
     ingest_service: IngestQueue | None,
-    fresh_claim: bool,
 ) -> dict[str, Any]:
     """``ingesting``: ensure the evidence episode, then bind, fail or stay (spec steps 2-4)."""
     token = str(state.get("approval_token") or "")
@@ -670,7 +719,7 @@ async def _advance(
 
     episode_uuid, proc, outcome = await _ensure_episode(
         adapter, uuid, state, parsed, token,
-        namespace=namespace, ingest_service=ingest_service, fresh_claim=fresh_claim,
+        namespace=namespace, ingest_service=ingest_service,
     )
     if outcome is not None:
         return outcome
@@ -746,7 +795,7 @@ async def reject_structured_candidate(
     the caller falls through to the plain reject. ``state`` is the approval read; the data
     namespace is the candidate's own, as everywhere after the first read.
     """
-    from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+    from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS, NOTHING_TO_ERASE
 
     stored_ns = state.get("namespace")
     data_ns: str | None = str(stored_ns) if stored_ns else namespace
@@ -773,7 +822,8 @@ async def reject_structured_candidate(
             erasure_coordinator.erase_memory, episode, caller_namespace=data_ns
         )
         reason = (result or {}).get("reason")
-        if reason not in DELETION_SUCCEEDED_REASONS:
+        # Nothing left to erase is what an earlier, interrupted reject leaves behind.
+        if reason not in DELETION_SUCCEEDED_REASONS and reason != NOTHING_TO_ERASE:
             code = f"reject_erase_failed:{reason}"
             aborted = await asyncio.to_thread(
                 adapter.abort_candidate_reject,
@@ -792,5 +842,7 @@ async def reject_structured_candidate(
         adapter.reject_candidate, uuid, namespace=data_ns, reject_token=own
     )
     if not rejected:
-        return _outcome("not_found", uuid)
+        return _reject_lost_outcome(
+            uuid, await _reject_reread(adapter, uuid, namespace=data_ns)
+        )
     return _outcome("rejected", uuid)

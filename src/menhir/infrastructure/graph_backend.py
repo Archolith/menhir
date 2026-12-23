@@ -575,6 +575,7 @@ class GraphBackend(ABC):
         tier: str,
         started_at: str,
         allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         raise GraphOperationNotImplemented(self.name, "claim_candidate_ingest")
@@ -1139,6 +1140,19 @@ def is_graph_unavailable_error(exc: BaseException) -> bool:
         return isinstance(exc, ServiceUnavailable)
     except ImportError:
         return False
+
+
+def is_transient_graph_error(exc: BaseException) -> bool:
+    """Return True when retrying the same statement later may succeed."""
+    from menhir.infrastructure.falkor_atomic import is_statement_timeout
+
+    if is_statement_timeout(exc) or is_store_busy_error(exc) or is_graph_unavailable_error(exc):
+        return True
+    try:
+        from neo4j.exceptions import SessionExpired, TransientError
+    except ImportError:
+        return False
+    return isinstance(exc, (SessionExpired, TransientError))
 
 
 def revocation_scope(should_continue: Callable[[], bool] | None = None) -> Any:

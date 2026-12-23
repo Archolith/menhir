@@ -95,7 +95,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "approval_state", "approval_token", "approval_subject_uuid", "approval_erasure_epoch",
         "approval_tier", "approval_started_at", "approval_error", "approval_attempts",
         "approval_episode_uuid", "approval_episode_uuids", "approval_reject_token",
-        "approval_reject_started_at",
+        "approval_reject_started_at", "approval_checked_at",
         # Conflict and supersession links (uuids and enums).
         "conflict_group_id", "conflict_status", "conflict_created_at", "conflict_confirmed_at",
         "conflict_pending_since",

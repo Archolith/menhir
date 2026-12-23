@@ -476,8 +476,8 @@
     "query": 8
   },
   "src/menhir/infrastructure/episode_lifecycle_pending.py": {
-    "driver": 3,
-    "query": 7
+    "driver": 4,
+    "query": 8
   },
   "src/menhir/infrastructure/episode_lifecycle_processing.py": {
     "driver": 3,

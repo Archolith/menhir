@@ -288,6 +288,7 @@ class BackendReadsMixin:
         tier: str,
         started_at: str,
         allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
         from menhir.infrastructure.candidate_approval_repository import claim_candidate_ingest
@@ -300,6 +301,7 @@ class BackendReadsMixin:
             tier=tier,
             started_at=started_at,
             allowed_from=allowed_from,
+            keep_episode_uuid=keep_episode_uuid,
         )
 
     def set_candidate_episode(
