@@ -20,8 +20,6 @@ from pathlib import Path
 from typing import Any, Protocol, Sequence
 from uuid import uuid4
 
-logger = logging.getLogger(__name__)
-
 from menhir.domain.artifact_reconciliation import (
     ActionKind,
     ArtifactSourceSnapshot,
@@ -44,6 +42,8 @@ from menhir.infrastructure.artifact_corpus_scanner import (
     read_index_links,
     scan_corpus,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SourceRepository(Protocol):
@@ -390,19 +390,9 @@ class ArtifactReconciliationService:
                 continue
             if action.kind not in SAFE_ACTION_KINDS:
                 continue  # NOOP: nothing to do and nothing to report
-            try:
-                outcome = self._apply_one(
-                    action, observed_commit=report.observed_commit, now=now, run_id=run_id
-                )
-            except Exception as exc:
-                logger.warning(
-                    "artifact reconciliation _apply_one failed for %s (%s): %s",
-                    action.kind,
-                    action.path or action.old_path,
-                    type(exc).__name__,
-                    exc_info=True,
-                )
-                outcome = {"applied": False, "reason": f"apply_error:{type(exc).__name__}"}
+            outcome = self._apply_one_reporting_errors(
+                action, observed_commit=report.observed_commit, now=now, run_id=run_id
+            )
             record = {**action.as_dict(), "outcome": outcome}
             if outcome.get("applied"):
                 result.applied.append(record)
@@ -585,6 +575,29 @@ class ArtifactReconciliationService:
                 expected_last_reconciled_at=action.last_reconciled_at,
             )
         return {"applied": False, "reason": f"unsupported_action:{action.kind}"}
+
+    def _apply_one_reporting_errors(
+        self,
+        action: ReconciliationAction,
+        *,
+        observed_commit: str | None,
+        now: str,
+        run_id: str,
+    ) -> dict[str, Any]:
+        """Apply one action, turning a raised error into a skipped outcome."""
+        try:
+            return self._apply_one(
+                action, observed_commit=observed_commit, now=now, run_id=run_id
+            )
+        except Exception as exc:
+            logger.warning(
+                "artifact reconciliation _apply_one failed for %s (%s): %s",
+                action.kind,
+                action.path or action.old_path,
+                type(exc).__name__,
+                exc_info=True,
+            )
+            return {"applied": False, "reason": f"apply_error:{type(exc).__name__}"}
 
     def relocate_manually(
         self,
