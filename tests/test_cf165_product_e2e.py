@@ -55,6 +55,7 @@ from menhir.services.erasure_coordinator import (
     ERASED,
     ErasureCoordinator,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = [pytest.mark.online]
 
@@ -381,6 +382,7 @@ def test_a_crash_after_prepare_replays_to_the_same_zero_content_state(product_st
         journal=GraphOperationsJournal(db_path=db),
         subjects=ErasureSubjectStore(db_path=db),
     )
+    claim_for_retry(resumed.journal)
     prepared = list(resumed.journal.list_by_state("PREPARED", limit=50))
     assert prepared, "the crash left no PREPARED row, so there is nothing to replay"
     replayed = [resumed.replay_prepared_row(row, owner_token=row["owner_token"])[0] for row in prepared]

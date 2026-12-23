@@ -148,6 +148,11 @@ when it started. If the namespace holds anything else (for example a memory writ
 that was never sealed left it open), the row moves to `NEEDS_REVIEW` with writes blocked and nothing
 further is deleted.
 
+This also applies to rows from before the upgrade, which have no member list. The first replay of a
+namespace erase left unfinished by an older version, with its graph delete not recorded and memories
+still in the namespace, moves it to `NEEDS_REVIEW` and blocks that namespace's derived writes until an
+operator finishes it with `--include-newer`.
+
 ### Finish a quarantined erasure
 
 A quarantined erasure stays `NEEDS_REVIEW` until an operator finishes it, and keeps its write
@@ -165,8 +170,10 @@ Fix the cause named by `show` first. If the fence is still held, writes that der
 memories in that namespace are blocked until the erase finishes. If the command reports residue in
 a `graph_operations` column, resolve that other `NEEDS_REVIEW` row first.
 
-For a namespace erase, what the command deletes depends on what the original erase recorded (a
-memory erase always deletes its recorded memories by id again). When that erase recorded that its
+What the command deletes depends on what the original erase recorded. A memory erase deletes its
+recorded memories by id again, except when it recorded that its graph delete finished and its fence
+is already open: then neither this command nor live replay deletes from the graph or closes the
+fence again. When a namespace erase recorded that its
 graph delete finished, `complete-erasure` does not delete from the graph again: it removes
 sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the
 erase's recorded boundary are left alone. When the graph delete was not recorded (an erase made by

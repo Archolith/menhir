@@ -145,6 +145,13 @@ class ErasureSubjectStore:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     # ------------------------------------------------------------------ schema
+    def ensure_ready(self) -> None:
+        """Ready the tables now, for a caller about to open its own write transaction.
+
+        The first call writes on its own connection, which that transaction would block.
+        """
+        self._ensure_ready()
+
     def _ensure_ready(self) -> None:
         if self._initialized:
             return

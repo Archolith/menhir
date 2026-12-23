@@ -16,6 +16,7 @@ import pytest
 
 from menhir.core.backend_runtime_data_ops_delete import NamespaceDeleteMixin
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations_ownership import erasure_retry_delay_seconds
 from menhir.infrastructure.graph_operations_model import (
     RECONCILIATION_LEASE_NAME,
@@ -592,6 +593,36 @@ def test_a_lost_row_during_the_replay_is_in_progress_and_unmarked(tmp_path):
 
     assert (out["reason"], out["op_id"]) == (ERASE_IN_PROGRESS, op_id)
     assert rig.mark()[:2] == ("someone-else", None)
+
+
+def test_a_lost_fence_entry_on_an_owned_row_is_a_marked_failure(tmp_path):
+    rig = _Rig(tmp_path)
+    op_id = rig.crash("namespace")
+    rig.graph.hooks["before_delete"] = lambda: rig.fences.replace(op_id)
+
+    with pytest.raises(ErasureAttemptLostError) as caught:
+        rig.send()
+
+    assert op_id in caught.value.erasure_notice
+    owner, ended, count = rig.mark()
+    assert ended == owner and count == 1
+    assert rig.graph.events == []
+
+
+def test_a_lost_fence_entry_with_an_unreadable_row_is_in_progress_and_unmarked(
+    tmp_path, monkeypatch
+):
+    rig = _Rig(tmp_path)
+    op_id = rig.crash("namespace")
+
+    def lose_both() -> None:
+        rig.fences.replace(op_id)
+        monkeypatch.setattr(rig.coord.journal, "get", lambda wanted: _fail())
+
+    rig.graph.hooks["before_delete"] = lose_both
+
+    rig.assert_refused(rig.send(), ERASE_IN_PROGRESS, op_id)
+    assert rig.mark()[1] is None
 
 
 def test_a_read_failure_after_the_claim_leaves_the_row_marked(tmp_path, monkeypatch):

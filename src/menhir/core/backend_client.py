@@ -45,13 +45,21 @@ def client_user_agent() -> str:
 
 def _raise_backend_refusal(response: httpx.Response) -> None:
     """Re-raise a backend refusal as the exception type the in-process backend raised."""
-    if response.status_code not in (400, 403, 409, 422):
+    if response.status_code not in (400, 403, 409, 422, 500):
         return
     try:
-        detail = response.json().get("detail")
+        body = response.json()
+        detail, code = body.get("detail"), body.get("code")
     except Exception:
-        detail = None
+        detail = code = None
     if not isinstance(detail, str):
+        return
+    if response.status_code == 500:
+        # A failed erase: only this code is a known refusal, every other 500 stays an HTTP error.
+        if code == "erasure_unfinished":
+            from menhir.services.erasure_ended_mark import ErasureUnfinishedError
+
+            raise ErasureUnfinishedError(detail)
         return
     if response.status_code in (400, 403, 422) and detail.startswith("Invalid preset "):
         raise InvalidQueryPresetError(detail)

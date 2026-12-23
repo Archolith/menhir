@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations_graph_step import (
     InvalidGraphStepRecordError,
     parse_graph_step_record,
@@ -35,6 +36,7 @@ from menhir.services.erasure_ended_mark import (
     EraseRefusedError,
     flush_pending_ended_marks,
     marking_ended,
+    row_owned,
 )
 from menhir.services.saga_reconcile_outcomes import DRIFTED, REPLAYED, SKIPPED, STALE
 
@@ -202,7 +204,10 @@ def _replay_claimed(op_id: str, token: str, resend: Resend) -> dict[str, Any]:
             row = resend.journal.get(op_id) or {"op_id": op_id}
             recorded = _graph_step_recorded(row)
             outcome, diagnostics = resend.replay(row, owner_token=token, report=report)
-    except NO_MARK_ERRORS as exc:
+    except (*NO_MARK_ERRORS, ErasureAttemptLostError) as exc:
+        # A lost fence entry on a row this request still owns is an ordinary, marked failure.
+        if isinstance(exc, ErasureAttemptLostError) and row_owned(resend.journal, op_id, token):
+            raise
         logger.warning("erasure %s: re-send lost the row: %s", op_id, type(exc).__name__)
         return unfinished_reply(ERASE_IN_PROGRESS, op_id)
 
