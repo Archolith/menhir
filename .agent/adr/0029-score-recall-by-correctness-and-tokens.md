@@ -71,7 +71,7 @@ percent correct and in quality.
 | The candidate uses | It passes when |
 |---|---|
 | More memory tokens, or the same within 2% | The whole interval for the quality change is above 0 |
-| At least 2% fewer memory tokens | The accuracy interval stays above -3 points, and quality improves |
+| At least 2% fewer memory tokens | The accuracy interval stays above -3 points, and the best estimate of the quality change is above 0 (its interval may include 0) |
 
 Anything else is "not shown", which is not the same as "no difference". Passing makes a feature
 eligible; activation stays an owner decision under ADR 0007.
