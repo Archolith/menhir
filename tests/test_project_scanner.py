@@ -300,6 +300,20 @@ class TestPythonDependencies:
         _write(tmp_path, "requirements.txt", "requests>=2.31\n")
         assert self._deps(tmp_path, '[project]\ndependencies = ["httpx"\n') == ["requests"]
 
+    @pytest.mark.parametrize("project", [
+        '[project]\nname = "a"\nname = "b"\n',  # duplicate key: not valid TOML
+        '[project]\nname = "a"\ndynamic = ["dependencies"]\n',
+    ], ids=["invalid-toml", "dynamic"])
+    def test_optional_groups_do_not_hide_requirements(self, tmp_path, project):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        pyproject = project + '\n[project.optional-dependencies]\ndev = ["pytest"]\n'
+        assert self._deps(tmp_path, pyproject) == ["requests"]
+
+    @pytest.mark.parametrize("value", ["[" * 5000 + "]" * 5000, "9" * 5000], ids=["deep-nesting", "huge-integer"])
+    def test_unparseable_values_do_not_abort_the_scan(self, tmp_path, value):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        assert self._deps(tmp_path, f"[tool.x]\ny = {value}\n") == ["requests"]
+
 
 @pytest.mark.unit
 class TestImportParsing:
