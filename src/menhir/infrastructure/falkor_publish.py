@@ -52,10 +52,11 @@ PUBLISH_LIMITS = CommandLimits(max_steps=MAX_ATOMIC_WRITE_STEPS, max_bytes=MAX_P
 #: How long the settle barrier may wait for an in-flight publish before the outcome is unknown.
 SETTLE_TIMEOUT_S = 60.0
 
-#: Settles an interrupted dispatch. It is a write, so it runs only after any publish command the
-#: server already received; it then reads whether the claim links this twin. When the claim is not
-#: linked it leaves this dispatch's token on the queue node, and the dispatch guard refuses that
-#: command if it reaches the server later. Either way the answer cannot change afterwards.
+#: Settles an interrupted dispatch. It is a write, so it never overlaps the publish command; it
+#: reads whether the claim links this twin. It can run before a command the server has already
+#: received. When the claim is not linked it leaves this dispatch's token on the queue node, and
+#: the dispatch guard refuses that command when it runs. Either way the answer cannot change
+#: afterwards.
 SETTLE_CYPHER = (
     "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) "
     "WITH q, coalesce(q.resolved_episode_uuid = $episode_uuid, false) AS linked "
