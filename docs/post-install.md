@@ -338,8 +338,39 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-Real `.env` files and private keys block the preview rather than being quietly skipped. If one is
-genuinely safe to send, add `--allow-path <path>`; the override applies to that run only.
+By default a sync sends only what the structure scanner reads: code (but not shell scripts),
+dependency and build manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files
+and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other
+docs, a tracked `.env` -- stay on your machine and are listed in the preview as kept. Only files
+git tracks are ever sent; listing a tracked file in `.gitignore` does not keep it local, so to
+keep one of the default files out, stop tracking it with `git rm --cached`. To send more, list them in a
+`.menhir-sync` file at the repository root, one pattern per line in `.gitignore` syntax. Git
+itself matches them, so they mean exactly what they would in a `.gitignore`: `*.yaml` matches
+that name in any directory, `deploy/*.json` matches from the root without crossing into
+subdirectories, `deploy/**` takes everything under `deploy/`, `docs/` takes everything under any
+`docs/` directory, and `/config.yaml` (or `./config.yaml`) only the root file. A `!` line is
+refused, because the list only adds files, a pattern may hold at most eight `**`, and one file may
+have only one approval line.
+
+Every file that would be sent is still checked. A private key, a cloud or Git credential file,
+Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,
+`.config/gcloud/` or `.config/gh/`, and any file that contains a private key, an AWS access key
+id or a common access token (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI, Google) blocks the
+sync rather than being sent.
+
+If a matched file is genuinely safe to send, such as a test fixture, approve it:
+`menhir sync --approve <file>` prints a line `approve sha256:<digest> <path>` for you to add to
+`.menhir-sync`; Menhir does not edit that file itself. The approval covers those exact contents.
+Any edit to the file voids it, and the next sync refuses the file again until you look at it and
+approve it once more. An approval only lets a file past the secret checks: the file must also be
+one a sync sends, by default or through a pattern. Commit `.menhir-sync` so reviewers see every
+approval. To send a matched file once without recording anything, add
+`--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
+A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
+
+The content check is a backstop, not a guarantee: it recognises the common ways a key or token is
+written, but not every encoding. What you add to `.menhir-sync` is the real decision, so list
+config or data only when you know what is in it.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

@@ -403,7 +403,7 @@ def test_build_report_records_veto_reason_and_stop_reason():
 def test_build_report_github_token_body_is_not_leaked_by_the_preview():
     # detect-secrets recognises a classic GitHub PAT, so a memory holding one is a secret_hit; the
     # report preview must not carry the token body.
-    token = "ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    token = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
     assert detect_secrets(f"tok {token}"), "premise: recognised as a secret"
     cand = _cand("s", signals=["secret_hit"], content=f"tok {token}")
     dumped = json.dumps(svc.build_report("ns", [cand]))

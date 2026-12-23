@@ -6,6 +6,8 @@ contain sensitive project names. Keep both out of server telemetry.
 
 from __future__ import annotations
 
+import os
+import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -17,11 +19,13 @@ from menhir.config import MemorySettings
 from menhir.snapshot.bundler import (
     BundlePlan,
     BundlerError,
+    approve_secret_paths,
     build_plan,
     estimate_archive_upper_bound,
     write_bundle,
 )
 from menhir.snapshot.policy import SelectionPolicy
+from menhir.snapshot.sync_scope import approval_line, literal_pattern
 from menhir.snapshot.observation_envelope import (
     EnvelopeError,
     default_host_label,
@@ -38,6 +42,7 @@ _OMISSION_LABELS = {
     "excluded_dir": "inside directories the structure scanner skips",
     "local_receipt": "Menhir's own local receipts",
     "unreadable": "unreadable or unrepresentable",
+    "not_selected": "kept on this machine: not read by the scanner (list them in .menhir-sync to send)",
 }
 
 
@@ -89,6 +94,15 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
             if len(paths) > 5:
                 echo(f"    ... and {len(paths) - 5} more")
 
+    if manifest.allowed_secret_paths:
+        echo("")
+        echo(
+            f"sent anyway     {len(manifest.allowed_secret_paths)} path(s) a secret rule matched, "
+            "approved in .menhir-sync or on --allow-path:"
+        )
+        for path in manifest.allowed_secret_paths:
+            echo(f"  - {path}")
+
     if plan.refusals:
         echo("")
         echo(f"REFUSED         {len(plan.refusals)} path(s) look like secret material:")
@@ -96,10 +110,14 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
             echo(f"  - {refusal.path}  ({refusal.label})")
         echo("")
         echo("Nothing is uploaded while a refusal stands. Either remove the file from the")
-        echo("repository, or, if it is genuinely safe to send, re-run with:")
+        echo("repository, or, if it is genuinely safe to send (a test fixture, say), approve")
+        echo("its current contents in .menhir-sync with:")
         for refusal in plan.refusals[:3]:
-            echo(f"  --allow-path {refusal.path}")
-        echo("An override applies to the run you type it on; it is not remembered.")
+            # Relative to where the command is typed, which is how --approve reads it.
+            echo(f"  menhir sync --approve {_shell_path(plan.root / refusal.path)}")
+        echo("An approval covers those exact bytes; any edit voids it. To send a file on one")
+        echo("run without recording anything, add --allow-path with its path from the")
+        echo(f"repository root instead, such as --allow-path {_shell_quote(plan.refusals[0].path)}")
 
 
 def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
@@ -265,6 +283,58 @@ def _observation(
     )
 
 
+def _shell_path(absolute: Path) -> str:
+    """*absolute* as the user would type it from here, quoted if the shell would split it.
+
+    Written with `/`, which every shell Menhir runs in accepts. Windows shells do not read POSIX
+    single quotes, so a path that needs quoting there gets double quotes.
+    """
+    try:
+        shown = Path(os.path.relpath(absolute)).as_posix()
+    except ValueError:  # another drive on Windows
+        shown = absolute.as_posix()
+    return _shell_quote(shown)
+
+
+def _shell_quote(text: str) -> str:
+    """*text* as one argument for the shell the user is likely in.
+
+    POSIX shells get `shlex.quote`. Windows shells do not read single quotes, so there a word that
+    needs quoting gets double quotes. `%` (cmd) and `$` or a backtick (PowerShell) still expand
+    inside those, so such a path is shown with a note rather than as a command that would break.
+    """
+    if os.name != "nt":
+        return shlex.quote(text)
+    if any(ch in text for ch in '%$`"'):
+        return f"{text}  (type this path by hand: it holds a character your shell expands)"
+    return f'"{text}"' if any(ch in text for ch in " &|<>^()'") else text
+
+
+def _approve(paths: list[str], cwd: Path) -> None:
+    try:
+        results = approve_secret_paths(paths, cwd=cwd)
+    except BundlerError as exc:
+        typer.echo(f"{exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    lines: list[str] = []
+    for result in results:
+        if result.sha256 is not None:
+            lines.append(approval_line(result.path, result.sha256))
+        else:
+            typer.echo(f"{result.path}: no secret rule matches it, so it needs no approval.")
+        if not result.in_scope:
+            typer.echo(
+                f"{result.path}: a sync keeps it on this machine. To send it, also add this "
+                f"pattern line to .menhir-sync: {literal_pattern(result.path)}"
+            )
+    if lines:
+        typer.echo("")
+        typer.echo("Add these line(s) to .menhir-sync at the repository root and commit it:")
+        for line in lines:
+            typer.echo(f"  {line}")
+        typer.echo("Each covers the file's current contents; editing the file voids it.")
+
+
 def sync(
     path: Annotated[
         Path | None, typer.Argument(help="Project directory (default: current directory).")
@@ -300,12 +370,36 @@ def sync(
             help="Upload this secret-risk path anyway. Repeatable; applies to this run only.",
         ),
     ] = None,
+    approve: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--approve",
+            metavar="FILE",
+            help=(
+                "Print the .menhir-sync line that lets this file's current contents past the "
+                "secret checks. Repeatable. Any later edit voids it. Writes and sends nothing."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Preview structural metadata or send a source archive to a remote Menhir.
 
     Use --check --observation for an offline metadata preview. Use --check alone
     to inspect the source archive plan. Plain sync uploads selected source files.
     """
+    if approve:
+        if (
+            path
+            or check
+            or observation
+            or send_observation is not None
+            or allow_path
+            or name
+            or host_label is not None
+        ):
+            typer.echo("Use --approve on its own. Nothing approved, no files sent.", err=True)
+            raise typer.Exit(code=2)
+        return _approve(approve, Path.cwd())
     if observation or send_observation is not None:
         preview = observation and check and send_observation is None
         send = bool(send_observation) and not observation and not check

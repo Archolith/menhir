@@ -118,6 +118,8 @@ class CountingConsolidationGraph(Protocol):
         self, *, perceiver_version: str, scalar_perceiver_version: str, limit: int,
     ) -> list[str]: ...
 
+    def list_counting_owed_namespaces(self, *, limit: int) -> list[str]: ...
+
     def load_next_counting_batch(
         self, namespace: str, *, perceiver_version: str, scalar_perceiver_version: str,
         limit: int,

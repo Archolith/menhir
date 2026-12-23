@@ -176,6 +176,28 @@ def test_rebuild_list_is_returned_by_the_claim_and_cleared_only_by_its_owner(env
 
 
 @pytest.mark.online
+def test_a_namespace_is_listed_as_owed_until_its_rebuild_list_is_empty(env):
+    # Fails if a quiet namespace with an owed rebuild is not found, or is still found afterwards.
+    _, adapter, ns, _, claim = env
+
+    def listed():
+        return ns in adapter.list_counting_owed_namespaces(limit=100000)
+
+    assert not listed()
+    _record(adapter, _occ(ns, "t1", 0, 5, _OLD))
+    _record(adapter, _occ(ns, "t2", 0, 5, _OLD, subject="s2"))
+    _retire(adapter, ns, claim, ["t1", "t2"])
+    assert listed()
+    adapter.release_counting_claim(ns, run_id="run-a", incarnation=claim["incarnation"],
+                                   rebuilt_subjects=["s1"])
+    assert listed()
+    again = adapter.claim_counting_namespace(ns, run_id="run-c", lease_seconds=600, now=_NOW)
+    adapter.release_counting_claim(ns, run_id="run-c", incarnation=again["incarnation"],
+                                   rebuilt_subjects=["s2"])
+    assert not listed()
+
+
+@pytest.mark.online
 def test_stored_spans_are_bound_current_version_rows_or_the_included_ids(env):
     # Rule B's "what was stored" read. Fails if it misses a current row (from any run), returns a
     # non-current row it was not asked for, or returns another version.

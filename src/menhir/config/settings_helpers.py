@@ -211,7 +211,10 @@ def redact_uri_credentials(uri: str | None) -> str:
     A URI with no userinfo is returned byte-for-byte, so the common case never mangles the
     operator's exact string. Only when an ``@`` appears in the authority is the URI rebuilt, and
     a URI we cannot rebuild safely degrades to ``UNPARSEABLE_URI`` rather than passing through --
-    a value we cannot parse is a value we cannot prove is credential-free.
+    a value we cannot parse is a value we cannot prove is credential-free. The same holds for a
+    URI that carries an ``@`` outside the authority while its authority has an unreadable or empty port:
+    a delimiter in the password truncates the authority before the ``@``, so the credential is
+    not in ``netloc`` and cannot be stripped.
     """
     from urllib.parse import urlparse, urlunparse
 
@@ -223,8 +226,19 @@ def redact_uri_credentials(uri: str | None) -> str:
         return UNPARSEABLE_URI
 
     # `netloc` is the authority only, so an `@` in a path or query cannot be mistaken for
-    # userinfo. No `@` means there is nothing to strip and nothing to rebuild.
+    # userinfo. No `@` means there is nothing to strip and nothing to rebuild -- unless the URI
+    # carries an `@` elsewhere AND its authority has an unreadable port: a `/`, `?` or `#` in the
+    # password truncates the authority before the `@`, so `admin:pa/ss@host` parses as authority
+    # `admin:pa` and the credential would pass through verbatim.
     if "@" not in parsed.netloc:
+        if "@" in uri:
+            try:
+                _ = parsed.port  # urlparse validates the port only on access
+            except ValueError:
+                return UNPARSEABLE_URI
+            # `admin:/ss@host`: the password starts with the delimiter, so the port reads as empty.
+            if parsed.netloc.endswith(":"):
+                return UNPARSEABLE_URI
         return uri
 
     try:

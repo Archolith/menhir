@@ -93,6 +93,7 @@ def run_extraction(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     memory_limit_bytes: int = DEFAULT_MEMORY_LIMIT_BYTES,
     child_argv: list[str] | None = None,
+    allowed_secret_paths: frozenset[str] = frozenset(),
 ) -> WorkerOutcome:
     """Extract `archive_path` into `root` in a child process.
 
@@ -119,6 +120,8 @@ def run_extraction(
             "max_file_count": limits.max_file_count,
             "max_file_bytes": limits.max_file_bytes,
             "max_total_bytes": limits.max_total_bytes,
+            # The parsed manifest's `allowed_secret_paths` (#814); empty refuses every match.
+            "allowed_secret_paths": sorted(allowed_secret_paths),
         }
     )
     argv = child_argv or [sys.executable, "-m", "menhir.snapshot.extract_worker"]
@@ -223,6 +226,9 @@ def _main() -> int:
             lease=lease,
             leases=leases,
             limits=limits,
+            allowed_secret_paths=frozenset(
+                str(item) for item in job.get("allowed_secret_paths") or ()
+            ),
         )
     except Exception as exc:  # noqa: BLE001 -- every failure becomes a code, never a traceback
         code = getattr(exc, "code", None)
