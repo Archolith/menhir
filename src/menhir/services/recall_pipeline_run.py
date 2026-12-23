@@ -65,7 +65,6 @@ from menhir.domain.recall import (
     ScalarAuthorityContributor,
     NewerApproximateValue,
     ScalarAuthorityVerdict,
-    ScoredMemory,
     parse_verifier_evidence,
 )
 from menhir.domain.oracles import OracleResult, QueryContext
@@ -98,7 +97,11 @@ from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
     MIN_SIMILARITY_THRESHOLD,
 )
-from menhir.services.stale_labeling import label_stale_anchors
+from menhir.services.stale_labeling import (
+    label_stale_anchors,
+    newest_row_per_file,
+    with_verification,
+)
 
 
 from menhir.services.recall_policies import label_and_collapse_self_tiers
@@ -1956,6 +1959,7 @@ async def _run_recall(
     # after the memory was anchored. Best-effort: failure leaves items unlabeled
     # (stale_anchor_info=None) and never breaks recall.
     _t = perf_counter()
+    stale_rows: list[dict[str, Any]] = []
     try:
         stale_rows = await asyncio.to_thread(
             service.graph_adapter.stale_anchored_memories,
@@ -1978,46 +1982,36 @@ async def _run_recall(
     _t_phases["stale_labeling"] = int((perf_counter() - _t) * 1000)
 
     # --- Stale-anchor verification enrichment (POST-LABEL) ---
-    # For stale items, fetch the latest post-dirty verification receipt
-    # and attach it to stale_anchor_info. Best-effort: failure or absence
-    # leaves stale output unchanged and never breaks recall.
+    # Fetch the latest post-dirty receipts for every changed file of the stale
+    # items, then show the file that most needs attention. Best-effort: failure
+    # or absence leaves stale output unchanged and never breaks recall.
     _t = perf_counter()
     try:
-        stale_anchor_specs: list[dict[str, Any]] = []
-        for sm in top_results:
-            info = sm.stale_anchor_info
-            if info is not None and info.get("stale_anchor") is True:
-                stale_anchor_specs.append({
-                    "memory_uuid": sm.uuid,
-                    "path": str(info.get("path") or ""),
-                    "dirty_at": str(info.get("dirty_at") or ""),
-                })
+        rows_by_memory = newest_row_per_file(stale_rows)
+        stale_anchor_specs = [
+            {
+                "memory_uuid": sm.uuid,
+                "path": str(row.get("path") or ""),
+                "dirty_at": str(row.get("dirty_at") or ""),
+            }
+            for sm in top_results
+            if (sm.stale_anchor_info or {}).get("stale_anchor") is True
+            for row in rows_by_memory.get(sm.uuid, ())
+        ]
         if stale_anchor_specs:
             verifications = await asyncio.to_thread(
                 service.graph_adapter.latest_stale_anchor_verifications,
                 stale_anchors=stale_anchor_specs,
             )
             if verifications:
-                enriched: list[ScoredMemory] = []
-                for sm in top_results:
-                    info = sm.stale_anchor_info
-                    if info is not None and info.get("stale_anchor") is True:
-                        key = (sm.uuid, str(info.get("path") or ""))
-                        ver = verifications.get(key)
-                        if ver is not None:
-                            info = dict(info)
-                            info["stale_verification"] = {
-                                "outcome": ver.get("outcome"),
-                                "verified_at": ver.get("verified_at"),
-                                "verified_by": ver.get("verified_by"),
-                                "basis": ver.get("basis"),
-                            }
-                            enriched.append(replace(sm, stale_anchor_info=info))
-                        else:
-                            enriched.append(sm)
-                    else:
-                        enriched.append(sm)
-                top_results = enriched
+                stale_uuids = {spec["memory_uuid"] for spec in stale_anchor_specs}
+                top_results = [
+                    replace(sm, stale_anchor_info=with_verification(
+                        sm.stale_anchor_info or {}, rows_by_memory[sm.uuid], verifications,
+                    ))
+                    if sm.uuid in stale_uuids else sm
+                    for sm in top_results
+                ]
     except Exception:
         logger.exception(
             "Stale-anchor verification enrichment failed; continuing without verifications"
