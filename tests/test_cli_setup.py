@@ -448,6 +448,29 @@ def test_setup_outside_a_checkout_skips_git_hooks_and_generates_env(
     assert any("skipped Git hooks" in change for change in changes)
 
 
+def test_setup_check_outside_a_checkout_reports_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Installed package: the state directory is not a Git repository."""
+    from typer.testing import CliRunner
+
+    from menhir.cli import app
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.setenv("ENV_FILE", str(state / ".env"))
+    monkeypatch.chdir(tmp_path)
+
+    before = CliRunner().invoke(app, ["setup", "--check"])
+    assert before.exit_code == 1, before.output
+    assert "[MISSING] environment" in before.output
+    assert "[SKIPPED] git-hooks: no source checkout" in before.output
+
+    state.joinpath(".env").write_text("NEO4J_URI=bolt://localhost:7687\n", encoding="utf-8")
+    after = CliRunner().invoke(app, ["setup", "--check"])
+    assert after.exit_code == 0, after.output
+
+
 def test_explicit_repo_path_still_requires_a_checkout(tmp_path: Path) -> None:
     """--repo is a statement about where the checkout is; a wrong path must say so rather
     than silently configuring the state directory instead."""

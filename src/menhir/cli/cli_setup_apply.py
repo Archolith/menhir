@@ -43,7 +43,10 @@ def inspect_setup(
             )
         )
 
-    if check_git_hooks:
+    if check_git_hooks and not is_checkout(repo):
+        # An installed package has no repository to hook; apply_setup skips this too.
+        items.append(SetupItem("git-hooks", "skipped", "no source checkout", required=False))
+    elif check_git_hooks:
         pre_push = repo / ".githooks" / "pre-push"
         hooks_path = _git_hooks_path(repo)
         if not pre_push.is_file():
