@@ -583,5 +583,3 @@ def test_an_existing_install_without_the_index_is_not_ready(name: str) -> None:
 
     assert falkor_ready(list(falkor_schema.INDEXES))
     assert not falkor_ready([index for index in falkor_schema.INDEXES if index != name])
-
-

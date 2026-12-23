@@ -209,7 +209,7 @@ def test_a_foreign_node_is_refused_before_anything_is_written(rig) -> None:
     mine = rig.episode("mine", ns=rig.ns)
     foreign = rig.episode("foreign", ns=rig.other)
     fence = ErasureFenceRepository(rig.repo)
-    fence.seal_namespace("op-foreign", rig.ns, attempt_id="a")
+    fence.seal_namespace("op-foreign", rig.ns, attempt_id="a", owns=lambda: True)
 
     with pytest.raises(PermissionError):
         fence.record_memory_keys(
