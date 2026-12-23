@@ -61,9 +61,10 @@ loopback posture, not by in-app controls** (operator checklist:
   memory content in the clear. No code change for MVP; local posture is safe.
 - **Graph explorer (Finding B).** The explorer is off by default. `MENHIR_EXPLORER_ENABLED=true`
   mounts it into the main app at `/explorer` on the API port (default `127.0.0.1:8100`), sharing the runtime Neo4j pool. `BearerAuthMiddleware` now
-  gates `/explorer` and `/explorer/candidates/*` exactly like `/api/*`: on a loopback bind in
-  `AuthMode.NONE` it is open (unauthenticated localhost inspection, as before); on a non-loopback
-  bind it requires the same bearer/OAuth/client-token credential as the API. Only `/explorer/static/*`
+  gates `/explorer` and `/explorer/candidates/*`: a direct loopback request is open in every auth
+  mode and the server does not read client identity on it; a remote request needs the same
+  bearer/OAuth/client-token credential as the API. Unlike `/api/*`, the Explorer refuses a client
+  that has a tool allowlist or a namespace pin, because its reads span every namespace. Only `/explorer/static/*`
   (assets) is exempt. The standalone `menhir-explorer` process and port `8787` were removed. Keep the
   server on loopback for open access; a non-loopback bind is already auth-protected.
 - **Credentials in memory text (#577).** `MENHIR_SECRET_POLICY` is `redact` (default), `refuse` or

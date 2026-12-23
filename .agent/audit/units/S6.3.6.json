@@ -56,7 +56,8 @@
     "tests/test_explorer_app.py",
     "tests/test_high_wave5_explorer_domain.py",
     "tests/test_feature_taxonomy.py",
-    "tests/test_api_auth.py"
+    "tests/test_api_auth.py",
+    "tests/test_explorer_namespace_pin.py"
   ],
   "invariants": [
     {
@@ -77,7 +78,7 @@
     },
     {
       "id": "I5",
-      "text": "Backend delegation and access guards: src/menhir/explorer/explorer_app_helpers.py _explorer_backend wraps a GraphBackend or builds one and returns repo.explorer() (42-45); all read helpers delegate to that backend (48-100); _feature_report rolls telemetry up through feature_taxonomy.classify and parent_order (103-177); _reveal honors menhir_reveal=1 only on a loopback bind (180-196); _redact_detail/_redact_session/_redact_graph_elements mask content when reveal is false while preserving structural fields (199-237); _require_explorer_readonly reuses the API's _require_tier with the readonly tier and refuse_restricted_client for the explorer client (267-282); _require_explorer_agent requires agent tier (285-293)."
+      "text": "Backend delegation and access guards: src/menhir/explorer/explorer_app_helpers.py _explorer_backend wraps a GraphBackend or builds one and returns repo.explorer() (42-45); all read helpers delegate to that backend (48-100); _feature_report rolls telemetry up through feature_taxonomy.classify and parent_order (103-177); _reveal honors menhir_reveal=1 only on a loopback bind (180-196); _redact_detail/_redact_session/_redact_graph_elements mask content when reveal is false while preserving structural fields (199-237); _require_explorer_readonly reuses the API's _require_tier with the readonly tier, refuse_restricted_client for a client with a tool allowlist and refuse_pinned_client for a namespace-pinned client (267-285); _require_explorer_agent requires agent tier (288-296)."
     },
     {
       "id": "I6",
