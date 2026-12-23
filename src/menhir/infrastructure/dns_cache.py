@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-import contextvars
 import ipaddress
 import logging
 import socket
@@ -22,6 +21,8 @@ from typing import Any, Callable, Iterable
 
 import httpcore
 import httpx
+
+from menhir.infrastructure.own_thread import on_own_thread
 
 logger = logging.getLogger(__name__)
 
@@ -50,27 +51,6 @@ def _is_ip_literal(host: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def _resolve_on_own_thread(resolver: Resolver, host: str, port: int) -> concurrent.futures.Future[list[str]]:
-    """Run one lookup on a short-lived thread, so it never queues behind graph I/O on the
-    default executor. The thread runs in a copy of the caller's context, like asyncio.to_thread
-    (CF-79). Callers coalesce misses per (host, port), so there is at most one thread per key."""
-    future: concurrent.futures.Future[list[str]] = concurrent.futures.Future()
-    context = contextvars.copy_context()
-
-    def _run() -> None:
-        if not future.set_running_or_notify_cancel():
-            return
-        try:
-            result = context.run(resolver, host, port)
-        except BaseException as exc:  # noqa: BLE001 -- delivered to the awaiting caller
-            future.set_exception(exc)
-        else:
-            future.set_result(result)
-
-    threading.Thread(target=_run, name=f"menhir-dns-{host}", daemon=True).start()
-    return future
 
 
 class CachingResolverBackend(httpcore.AsyncNetworkBackend):
@@ -121,7 +101,7 @@ class CachingResolverBackend(httpcore.AsyncNetworkBackend):
                 if self._executor is not None:
                     future = self._executor.submit(self._resolver, host, port)
                 else:
-                    future = _resolve_on_own_thread(self._resolver, host, port)
+                    future = on_own_thread(f"menhir-dns-{host}", self._resolver, host, port)
                 self._inflight[key] = future
                 future.add_done_callback(lambda f, key=key: self._settle(key, f))
         # shield: one caller's timeout must not cancel the lookup other callers share.

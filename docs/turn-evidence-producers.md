@@ -147,7 +147,10 @@ The server can refuse a capture because of a privacy erase. The body carries a `
 | Status | `code` | What a producer does |
 |--------|--------|----------------------|
 | 410 | `erased` | Stop. The content was erased; do not retry it. |
-| 503 (`Retry-After: 5`) | `erase_in_progress` | An erase is running. Retry later. |
+| 503 (`Retry-After: 5`) | `erase_in_progress` | An erase is running. Nothing was stored; the same capture may be sent again later. |
+
+The hooks shipped with Menhir do not retry: a prompt captured while an erase is running is logged as
+a failure and not stored.
 
 A producer that sends neither `prompt_id` nor `turn_key` gets a key made from the text. After an
 erase, the same text repeated in the same session, source and directory is therefore refused.
