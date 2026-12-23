@@ -197,6 +197,8 @@ def _opt_text(value: object) -> str | None:
         return None
     text = str(value)
     return text if text else None
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 

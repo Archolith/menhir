@@ -34,9 +34,11 @@ from menhir.domain.recall_visibility import (
     memory_retired_cypher,
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
 from menhir.infrastructure.candidate_repository import _REVIEW_LOCK, _with_structured
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 __all__ = [
     "abort_candidate_reject",
@@ -311,11 +313,13 @@ def _mention_candidates_cypher(dialect: CypherDialect) -> str:
     native = dialect.native
     entity_predicate = (
         f"{non_derived_view_cypher('n')} "
-        f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
+        f"AND {entity_not_withheld_cypher('n')}"
     )
     retired_e = memory_retired_cypher("e", native=native, mentioning_episodes="[]")
     episode_predicate = (
-        f"n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> '' AND {tenant_scope_cypher('e')}"
+        f"n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> '' AND {tenant_scope_cypher('e')} "
+        f"AND {entity_not_withheld_cypher('e')}"
     )
     source = """
 MATCH (q:Episodic {uuid: $episode_uuid})
@@ -323,7 +327,8 @@ WITH q.uuid AS q_uuid, q.resolved_episode_uuid AS twin_uuid
 MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)
 """
     episode_match = "e.uuid IN [q_uuid, twin_uuid]"
-    returns = """RETURN n.uuid AS uuid, n.name AS name, labels(n) AS labels,
+    gates = row_erasure_gate_cypher("e", "e, m, n") + row_erasure_gate_cypher("n", "m, n")
+    returns = f"""{gates}RETURN n.uuid AS uuid, n.name AS name, labels(n) AS labels,
     n.entity_kind AS entity_kind, collect(m.surfaces) AS surface_lists
 ORDER BY uuid
 LIMIT $limit
@@ -337,7 +342,7 @@ LIMIT $limit
   AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'
   AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'
   AND {episode_predicate}
-WITH n, m, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active
+WITH e, m, n, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active
 WHERE _e_active AND _n_active
 {returns}"""
     visibility = default_recall_visibility_cypher(

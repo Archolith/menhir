@@ -432,7 +432,10 @@ class _StubSource:
         self._rows = rows
         self.calls = []
 
-    def materializable_assertions_for_entity(self, subject_uuid, *, namespace=None):
+    def materializable_assertions_for_entity(
+        self, subject_uuid, *, namespace=None, read_guarded=False,
+    ):
+        assert read_guarded  # the profile serves these rows to a caller
         self.calls.append((subject_uuid, namespace))
         return list(self._rows)
 

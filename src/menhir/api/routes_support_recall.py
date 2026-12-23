@@ -167,6 +167,7 @@ class SourceMemoryResponse(BaseModel):
 class CompactProfileRelationResponse(BaseModel):
     """One current relation in a compact entity profile (mirrors ``compact_payload``)."""
 
+    kind: str
     label: str
     other_name: str
     to_self: bool
@@ -180,6 +181,7 @@ class CompactProfileStateResponse(BaseModel):
     value: Any = None
     change_kind: str | None = None
     changed_at: str | None = None
+    previous_value: Any = None
 
 
 class CompactProfileFactResponse(BaseModel):
@@ -408,6 +410,24 @@ class EntityProfileIdentityResponse(BaseModel):
     proposed_merges: list[str] = Field(default_factory=list)
 
 
+class EntityProfileRelationResponse(BaseModel):
+    kind: str
+    role: str | None = None
+    label: str
+    holder_is_self_entity: bool
+    other_uuid: str
+    other_name: str
+    to_self: bool
+    current: bool
+    source: str
+    fact_uuid: str
+    raw: str
+    since: str | None = None
+    until: str | None = None
+    attribution: str | None = None
+    episodes: list[str] = Field(default_factory=list)
+
+
 class EntityProfileResponse(BaseModel):
     uuid: str
     name: str
@@ -420,6 +440,7 @@ class EntityProfileResponse(BaseModel):
     ended_values: list[EntityProfileEndedValueResponse] = Field(default_factory=list)
     disputed_facts: list[EntityProfileDisputeResponse] = Field(default_factory=list)
     disputed_values: list[EntityProfileDisputedValueResponse] = Field(default_factory=list)
+    relations: list[EntityProfileRelationResponse] = Field(default_factory=list)
     mention_count: int = 0
     first_seen: str | None = None
     last_seen: str | None = None

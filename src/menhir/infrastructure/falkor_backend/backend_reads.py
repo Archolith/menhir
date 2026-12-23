@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
+
 if TYPE_CHECKING:
-    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
     from menhir.domain.candidate_write import CandidateWrite
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
 
 class BackendReadsMixin:
     """Embedding health, symbol queries, and backend misc reads."""

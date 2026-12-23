@@ -20,9 +20,10 @@ relation it agrees with (same other entity, label and holder) as ``source="menti
 and keeps both when they disagree. ``order_and_cap`` sorts the combined list
 deterministically (mention-derived before fact-derived) and applies a cap.
 ``build_relations`` wires the four together.
-Pure and offline: no IO, no graph. Callers pass already-capped fact lists; this
-``episodes`` tuple to ``max_episodes``). ``episodes`` comes from the fact's own
-``episodes`` sequence (``r.episodes`` on the row), capped to ``max_episodes``.
+
+Pure and offline: no IO, no graph. Callers pass already-capped fact lists. ``episodes``
+comes from the fact's own ``episodes`` sequence (``r.episodes`` on the row), capped to
+``max_episodes``.
 """
 
 from __future__ import annotations

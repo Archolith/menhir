@@ -127,7 +127,7 @@ def test_profile_mentions_queries_have_limit_tenant_scope_and_no_write():
     surfaces_query = neo.calls[1][0]
     assert "m['surfaces']" in surfaces_query
     assert "e.uuid AS episode_uuid" in surfaces_query
-    assert "ORDER BY e.valid_at DESC" in surfaces_query
+    assert "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid" in surfaces_query
     assert "LIMIT $edge_limit" in surfaces_query
     assert neo.calls[1][1]["edge_limit"] == 6  # edge cap + 1 detects a sampled read
     _assert_read_only(neo)
@@ -171,15 +171,12 @@ def test_list_profile_entities_query_is_tenant_scoped_read_only_and_ordered():
     query, params = neo.calls[-1]
     assert "MATCH (n:Entity)" in query
     assert "n.entity_kind = $entity_kind" in query and params["entity_kind"] == "Person"
-    # The page query is the plain eligibility shape FalkorDB accepts: no WITH, no OPTIONAL MATCH;
-    # the sort key is projected and ORDER BY uses only the returned aliases.
+    # The sort key is projected and ORDER BY uses only the returned aliases.
     assert "toLower(coalesce(n.name, '')) AS sort_name" in query
     assert "ORDER BY sort_name, uuid" in query
     assert "LIMIT $limit" in query and params["limit"] == 10
-    # No clause-level WITH / OPTIONAL MATCH after the eligibility filter (FalkorDB cannot resolve
-    # the visibility predicate once either follows it); "STARTS WITH" in the predicate is not one.
-    assert "\nWITH " not in query
-    assert "OPTIONAL MATCH" not in query
+    # The erase guards filter before the page is ordered and cut.
+    assert query.index("_episode_marker IS NULL") < query.index("ORDER BY")
     _assert_read_only(neo)
     _assert_tenant_params(neo)
 
@@ -193,7 +190,7 @@ def test_list_profile_entities_counts_query_is_a_second_mention_read():
     page_query, _page_params = neo.calls[0]
     counts_query, counts_params = neo.calls[1]
     assert "MATCH (n:Entity)" in page_query and "count(DISTINCT" not in page_query
-    assert "MATCH (e:Episodic)-[:MENTIONS]->(n:Entity)" in counts_query
+    assert "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)" in counts_query
     assert "n.uuid IN $uuids" in counts_query
     assert "count(DISTINCT e) AS mention_count" in counts_query
     assert "toString(max(e.valid_at)) AS last_seen" in counts_query
@@ -214,8 +211,8 @@ def test_list_profile_entities_keyset_cursor_carries_only_the_uuid():
     anchor_query, params = neo.calls[0]
     assert params["after_uuid"] == "u1"
     assert "after_name" not in params
-    assert "MATCH (a:Entity {uuid: $after_uuid})" in anchor_query
-    assert "toLower(coalesce(a.name, '')) AS sort_name" in anchor_query
+    assert "n.uuid = $after_uuid" in anchor_query
+    assert "toLower(coalesce(n.name, '')) AS sort_name" in anchor_query
     # The page query keysets on the bound anchor sort key.
     page_query, page_params = neo.calls[1]
     assert page_params["anchor_sort"] == "ann"

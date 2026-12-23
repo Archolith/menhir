@@ -931,8 +931,55 @@ async def test_unknown_and_ambiguous_subject_messages():
     with pytest.raises(ValueError, match="^unknown subject$"):
         await profile(FakeAdapter(), subject="nobody")
     two = [{"uuid": "u1", "name": "Rachel"}, {"uuid": "u2", "name": None}]
+    entities = {row["uuid"]: row for row in two}
     with pytest.raises(ValueError, match=r"^ambiguous subject; candidates: Rachel \(u1\), u2 \(u2\)$"):
-        await profile(FakeAdapter(resolve=two), subject="Rachel")
+        await profile(FakeAdapter(entities=entities, resolve=two), subject="Rachel")
+
+
+async def test_only_servable_entities_make_a_name_ambiguous():
+    """The timeline resolver also returns retired entities; a profile must neither name them in
+    the error nor refuse the one entity it could serve."""
+    rows = [{"uuid": "ent-1", "name": "Rachel"}, {"uuid": "gone", "name": "Rachel Erased"}]
+    result = await profile(FakeAdapter(resolve=rows), subject="Rachel")
+    assert result.uuid == "ent-1"
+    with pytest.raises(ValueError, match="^unknown subject$"):
+        await profile(FakeAdapter(entities={}, resolve=rows), subject="Rachel")
+
+
+async def test_ambiguous_subject_message_is_scrubbed():
+    rows = {u: {"uuid": u, "name": f"Rachel {SECRET}"} for u in ("u1", "u2")}
+    with pytest.raises(ValueError, match="^ambiguous subject") as raised:
+        await profile(FakeAdapter(entities=rows, resolve=list(rows.values())), subject="Rachel")
+    assert SECRET not in str(raised.value)
+
+
+def test_rest_models_carry_every_payload_key():
+    """A key the response model lacks is silently dropped from the REST answer."""
+    from menhir.api import routes_support_recall as models
+    from menhir.domain import compact_profile as cp
+    from menhir.domain.profile_relations import Relation
+
+    pairs = [
+        (ep.EntityProfile, models.EntityProfileResponse),
+        (ep.Fact, models.EntityProfileFactResponse),
+        (ep.PastFact, models.EntityProfilePastFactResponse),
+        (ep.ValueView, models.EntityProfileValueResponse),
+        (ep.EndedValue, models.EntityProfileEndedValueResponse),
+        (ep.DisputedValue, models.EntityProfileDisputedValueResponse),
+        (ep.Dispute, models.EntityProfileDisputeResponse),
+        (ep.NameCount, models.EntityProfileNameCountResponse),
+        (ValueChange, models.EntityProfileValueChangeResponse),
+        (Relation, models.EntityProfileRelationResponse),
+        (cp.CompactProfile, models.CompactProfileResponse),
+        (cp.CompactRelation, models.CompactProfileRelationResponse),
+        (cp.CompactState, models.CompactProfileStateResponse),
+        (cp.CompactFact, models.CompactProfileFactResponse),
+    ]
+    for source, model in pairs:
+        missing = {f.name for f in dataclasses.fields(source)} - set(model.model_fields)
+        if source in (ep.Fact, ep.PastFact):
+            missing.discard("episodes")  # profile_payload never serializes it
+        assert not missing, (source.__name__, missing)
 
 
 async def test_entity_not_visible_is_unknown_subject():
@@ -1412,9 +1459,10 @@ async def test_recall_mode_unknown_and_ambiguous_subject_raise_like_the_full_pro
     with pytest.raises(ValueError, match="^unknown subject$"):
         await svc.run_entity_profile_recall(FakeAdapter(), subject="nobody", namespace=NS, now=NOW)
     two = [{"uuid": "u1", "name": "Rachel"}, {"uuid": "u2", "name": None}]
+    entities = {row["uuid"]: row for row in two}
     with pytest.raises(ValueError, match=r"^ambiguous subject; candidates: Rachel \(u1\), u2 \(u2\)$"):
         await svc.run_entity_profile_recall(
-            FakeAdapter(resolve=two), subject="Rachel", namespace=NS, now=NOW)
+            FakeAdapter(entities=entities, resolve=two), subject="Rachel", namespace=NS, now=NOW)
 
 
 async def test_recall_mode_output_is_scrubbed_like_the_full_profile():

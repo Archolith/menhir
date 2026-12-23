@@ -126,7 +126,8 @@ class ScalarStateService(
     ) -> EntityValues:
         """Pure read+fold+changes (no writes, no View access): one materializable read, then the
         same fold as `fold_entity` plus the per-slot change history over the SAME rows."""
-        rows = self._assertions.materializable_assertions_for_entity(subject_uuid, namespace=namespace)
+        rows = self._assertions.materializable_assertions_for_entity(
+            subject_uuid, namespace=namespace, read_guarded=True)
         result = fold_assertions(rows, as_of=as_of, include_occurrences=self._counting_enabled,
                                  count_match=self._count_match)
         changes = slot_changes(rows, as_of=as_of)

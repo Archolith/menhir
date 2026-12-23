@@ -46,6 +46,7 @@ class CompactState:
     changed_at: str | None
     previous_value: Any = None
 
+
 @dataclass(frozen=True)
 class CompactFact:
     """One current fact that replaced something: its text and the replaced text."""

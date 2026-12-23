@@ -631,7 +631,7 @@ Get what is currently known about one entity (a person, place, or thing): its cu
 - **`changes`** (str, optional): `latest` (default: newest change per value) or `all`.
 - Read-only: nothing is stored and no access is updated.
 - Dates: `since` / `changed_at` / `ended_at` are dates the change is stated to have happened; `since_said_at` / `said_at` / `ended_said_at` are only when it was mentioned (a date known only from when it was said is never shown as a change date). `state_incomplete` means the entity changed under the read — retry later.
-- REST: `POST /api/entities/profile`. Returns the profile as plain JSON (`uuid`, `name`, `kind`, `names[]`, `facts[]` with `replaces[]`, `past_facts[]`, `values[]`, `ended_values[]`, `disputed_facts[]`, `disputed_values[]`, `mention_count`, `first_seen`, `last_seen`, `state_incomplete`, `truncated[]`). A bad argument or an unknown or ambiguous subject is a client error.
+- REST: `POST /api/entities/profile`. Returns the profile as plain JSON (`uuid`, `name`, `kind`, `names[]`, `facts[]` with `replaces[]`, `past_facts[]`, `values[]`, `ended_values[]`, `disputed_facts[]`, `disputed_values[]`, `relations[]`, `mention_count`, `first_seen`, `last_seen`, `state_incomplete`, `truncated[]`). A bad argument or an unknown or ambiguous subject is a client error.
 
 ### `list_entities`
 Concept id: `mcp.tool.list_entities`

@@ -27,6 +27,7 @@ from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
     fence_idle_match_cypher,
     marker_native_match_cypher,
+    row_erasure_gate_cypher,
 )
 from menhir.infrastructure.cypher import (
     Cypher,
@@ -136,44 +137,70 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             node_uuid=node_uuid, namespace=namespace
         )
 
+    def _visible_entity_match(self, predicate: str) -> str:
+        """MATCH ``(n:Entity)`` rows a live lookup may serve; ends with only ``n`` bound.
+
+        One definition for every entity lookup here: an ordinary, unretired memory of the caller's
+        silo that is not withheld, not marked erased, and not in a silo an erase is running on.
+        """
+        base = (
+            f"MATCH (n:Entity)\nWHERE {predicate} AND {non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
+            f"AND {entity_not_withheld_cypher('n')} AND "
+        )
+        if self._dialect.native:
+            # FalkorDB cannot use the retired check (a pattern comprehension) inside WHERE.
+            visible = (
+                "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'\n"
+                f"WITH n, NOT {memory_retired_cypher('n', native=True)} AS _n_active\n"
+                "WHERE _n_active"
+            )
+        else:
+            visible = default_recall_visibility_cypher("n", include_retired=False, native=False)
+        return f"{base}{visible}\n{row_erasure_gate_cypher('n', 'n')}"
+
+    def _live_mentions_match(self, predicate: str) -> str:
+        """MATCH the MENTIONS edges whose episode a live lookup may serve; keeps ``e, m, n``."""
+        retired_e = memory_retired_cypher(
+            "e", protection_checked_by_caller=True, native=self._dialect.native,
+            mentioning_episodes="[]",
+        )
+        return (
+            "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
+            f"WHERE {predicate} AND NOT {retired_e} AND {tenant_scope_cypher('e')} "
+            f"AND {entity_not_withheld_cypher('e')}\n"
+            f"{row_erasure_gate_cypher('e', 'e, m, n')}"
+        )
+
+    def _newest_mention_edges(
+        self, predicate: str, *, params: dict[str, Any], limit: int,
+    ) -> list[tuple[str, list[str]]]:
+        """``(episode uuid, surfaces)`` of the newest ``limit`` live MENTIONS edges, one per edge."""
+        rows = self.neo4j.execute(
+            f"{self._live_mentions_match(predicate)}"
+            "RETURN e.uuid AS episode_uuid, m['surfaces'] AS surfaces\n"
+            "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid\n"
+            "LIMIT $edge_limit",
+            params={**params, "edge_limit": limit},
+        )
+        return [
+            (
+                str(row.get("episode_uuid") or ""),
+                [str(surface) for surface in row.get("surfaces") or [] if surface is not None],
+            )
+            for row in rows or []
+        ]
+
     def _fetch_profile_entity_impl(
         self, *, node_uuid: str, namespace: str
     ) -> dict[str, Any] | None:
-        native = self._dialect.native
-        fields = (
-            "n.uuid AS uuid",
-            "n.name AS name",
-            "n.entity_kind AS entity_kind",
-            "coalesce(n.is_self, false) AS is_self",
-            "n.entity_role AS entity_role",
-            "n.self_tier AS self_tier",
-            "coalesce(n.merged_from, []) AS merged_from",
+        query = (
+            f"{self._visible_entity_match('n.uuid = $uuid')}"
+            "RETURN n.uuid AS uuid, n.name AS name, n.entity_kind AS entity_kind, "
+            "coalesce(n.is_self, false) AS is_self, n.entity_role AS entity_role, "
+            "n.self_tier AS self_tier, coalesce(n.merged_from, []) AS merged_from"
         )
-        base_where = (
-            f"n.uuid = $uuid AND {non_derived_view_cypher('n')} "
-            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
-        )
-        if native:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} "
-                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
-                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
-                )
-                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
-                .where("_n_active")
-                .return_fields(fields)
-                .build())
-        else:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} AND "
-                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
-                )
-                .return_fields(fields)
-                .build())
         rows = self.neo4j.execute(
             query, params={"uuid": node_uuid, **tenant_scope_params(namespace)}
         )
@@ -196,40 +223,15 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     def _fetch_entity_kinds_impl(
         self, uuids: list[str], namespace: str
     ) -> dict[str, str]:
-        # Same eligibility predicate as ``fetch_profile_entity`` (reused helpers). One batched
-        # read, capped at 200 distinct uuids so a caller can never widen the parameter list.
-        # Entities with no stored kind are omitted, so the result maps only the visible
-        # entities that carry one.
+        # One batched read, capped at 200 distinct uuids so a caller can never widen the parameter
+        # list. Entities with no stored kind are omitted.
         uuids = list(dict.fromkeys(uuids))[:200]
         if not uuids:
             return {}
-        native = self._dialect.native
-        fields = ("n.uuid AS uuid", "n.entity_kind AS entity_kind")
-        base_where = (
-            f"n.uuid IN $uuids AND {non_derived_view_cypher('n')} "
-            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+        query = (
+            f"{self._visible_entity_match('n.uuid IN $uuids')}"
+            "RETURN n.uuid AS uuid, n.entity_kind AS entity_kind"
         )
-        if native:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} "
-                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
-                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
-                )
-                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
-                .where("_n_active")
-                .return_fields(fields)
-                .build())
-        else:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} AND "
-                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
-                )
-                .return_fields(fields)
-                .build())
         rows = self.neo4j.execute(
             query, params={"uuids": uuids, **tenant_scope_params(namespace)}
         )
@@ -265,7 +267,8 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         needle = '"r":' + json.dumps(role)
         entity_predicate = (
             f"{non_derived_view_cypher('n')} "
-            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
+            f"AND {entity_not_withheld_cypher('n')}"
         )
         # A native caller provides the mentioning-episode collections so the retired helper never
         # emits a pattern comprehension that shadows the query's own `e` bound in MATCH (Neo4j and
@@ -275,45 +278,38 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         )
         episode_predicate = (
             f"n.uuid IS NOT NULL AND trim(toString(n.uuid)) <> '' "
-            f"AND {tenant_scope_cypher('e')}"
+            f"AND {tenant_scope_cypher('e')} AND {entity_not_withheld_cypher('e')}"
         )
         surface_predicate = "any(s IN coalesce(m.surfaces, []) WHERE s CONTAINS $needle)"
         if native:
             retired_n = memory_retired_cypher(
                 'n', native=True, mentioning_episodes="[(re:Episodic)-[:MENTIONS]->(n) | re]"
             )
-            query = (Cypher()
-                .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-                .where(
-                    f"{entity_predicate} "
-                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
-                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE' "
-                    f"AND {episode_predicate} "
-                    f"AND {surface_predicate}"
-                )
-                # FalkorDB cannot use either retired check (pattern comprehensions) inside WHERE:
-                # project both first, then filter.
-                .with_clause(
-                    f"n, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active"
-                )
-                .where("_e_active AND _n_active")
-                .return_fields(("DISTINCT n.uuid AS uuid", "n.name AS name"))
-                .order_by("uuid")
-                .limit("$limit")
-                .build())
+            # FalkorDB cannot use either retired check (pattern comprehensions) inside WHERE:
+            # project both first, then filter.
+            visible = (
+                "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
+                f"WHERE {entity_predicate} "
+                "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE' "
+                f"AND {episode_predicate} AND {surface_predicate}\n"
+                f"WITH e, n, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active\n"
+                "WHERE _e_active AND _n_active"
+            )
         else:
-            query = (Cypher()
-                .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-                .where(
-                    f"{entity_predicate} "
-                    f"AND {default_recall_visibility_cypher('n', include_retired=False, native=False)} "
-                    f"AND {episode_predicate} AND NOT {retired_e} "
-                    f"AND {surface_predicate}"
-                )
-                .return_fields(("DISTINCT n.uuid AS uuid", "n.name AS name"))
-                .order_by("uuid")
-                .limit("$limit")
-                .build())
+            visible = (
+                "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
+                f"WHERE {entity_predicate} "
+                f"AND {default_recall_visibility_cypher('n', include_retired=False, native=False)} "
+                f"AND {episode_predicate} AND NOT {retired_e} AND {surface_predicate}"
+            )
+        query = (
+            f"{visible}\n"
+            f"{row_erasure_gate_cypher('e', 'e, n')}{row_erasure_gate_cypher('n', 'n')}"
+            "RETURN DISTINCT n.uuid AS uuid, n.name AS name\n"
+            "ORDER BY uuid\n"
+            "LIMIT $limit"
+        )
         rows = self.neo4j.execute(
             query,
             params={
@@ -345,59 +341,31 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     def _list_profile_entities_impl(
         self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
     ) -> list[dict[str, Any]]:
-        native = self._dialect.native
-        base_where = (
-            f"{non_derived_view_cypher('n')} "
-            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
-        )
         params: dict[str, Any] = {"limit": max(1, int(limit)), **tenant_scope_params(namespace)}
+        predicates = ["n.uuid IS NOT NULL"]
         if kind is not None:
-            base_where = f"{base_where} AND n.entity_kind = $entity_kind"
+            predicates.append("n.entity_kind = $entity_kind")
             params["entity_kind"] = kind
-        if native:
-            eligibility = (
-                f"{base_where} "
-                "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
-                "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
-            )
-            # FalkorDB cannot use the retired check (a pattern comprehension) inside WHERE:
-            # project it first, as _fetch_profile_entity_impl does.
-            active_filter = (
-                f"\nWITH n, NOT {memory_retired_cypher('n', native=True)} AS _n_active"
-                "\nWHERE _n_active"
-            )
-        else:
-            active_filter = ""
-            eligibility = (
-                f"{base_where} AND "
-                f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
-            )
         # The cursor carries only the previous page's last uuid; the anchor row is resolved to its
-        # own sort key in a separate query (the same expression applied to ``n``), so the cursor
-        # never has to carry the name (names are scrubbed text). A vanished anchor makes the anchor
-        # query match no row, which raises ``ListCursorExpired`` here.
-        # Mention counts come from a separate query shaped like the totals query in
-        # ``_fetch_profile_mentions_impl``.
+        # own sort key in a separate query, so the cursor never has to carry the name (names are
+        # scrubbed text). An anchor that vanished or may no longer be served matches no row, which
+        # raises ``ListCursorExpired``.
         if after is not None:
             params["after_uuid"] = after
-            anchor_query = (
-                "MATCH (a:Entity {uuid: $after_uuid})\n"
-                f"WHERE {tenant_scope_cypher('a')}\n"
-                "RETURN toLower(coalesce(a.name, '')) AS sort_name"
+            anchor_rows = self.neo4j.execute(
+                f"{self._visible_entity_match('n.uuid = $after_uuid')}"
+                "RETURN toLower(coalesce(n.name, '')) AS sort_name",
+                params=params,
             )
-            anchor_rows = self.neo4j.execute(anchor_query, params=params)
             if not anchor_rows:
                 raise ListCursorExpired()
             params["anchor_sort"] = anchor_rows[0].get("sort_name") or ""
-        cursor_clause = ""
-        if after is not None:
-            cursor_clause = (
-                "\n  AND (toLower(coalesce(n.name, '')) > $anchor_sort "
+            predicates.append(
+                "(toLower(coalesce(n.name, '')) > $anchor_sort "
                 "OR (toLower(coalesce(n.name, '')) = $anchor_sort AND n.uuid > $after_uuid))"
             )
         page_query = (
-            "MATCH (n:Entity)\n"
-            f"WHERE {eligibility}{cursor_clause}{active_filter}\n"
+            f"{self._visible_entity_match(' AND '.join(predicates))}"
             "RETURN n.uuid AS uuid, n.name AS name, n.entity_kind AS entity_kind, "
             "coalesce(n.is_self, false) AS is_self, "
             "toLower(coalesce(n.name, '')) AS sort_name\n"
@@ -418,22 +386,13 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         ]
         if not rows:
             return rows
-        # Retired episodes are excluded with the shared helper, exactly as fetch_profile_mentions
-        # does, so an entity's count and last_seen only reflect episodes it is currently visible in.
-        retired_e = memory_retired_cypher(
-            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        # The same episode filter as fetch_profile_mentions, so an entity's count and last_seen only
+        # reflect episodes it is currently visible in.
+        counts_query = (
+            f"{self._live_mentions_match('n.uuid IN $uuids')}"
+            "RETURN n.uuid AS uuid, count(DISTINCT e) AS mention_count, "
+            "toString(max(e.valid_at)) AS last_seen"
         )
-        counts_query = (Cypher()
-            .match("(e:Episodic)-[:MENTIONS]->(n:Entity)")
-            .where(
-                f"n.uuid IN $uuids AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
-            )
-            .return_fields((
-                "n.uuid AS uuid",
-                "count(DISTINCT e) AS mention_count",
-                "toString(max(e.valid_at)) AS last_seen",
-            ))
-            .build())
         counts_rows = self.neo4j.execute(
             counts_query, params={**params, "uuids": [row["uuid"] for row in rows]}
         )
@@ -461,47 +420,41 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         native = self._dialect.native
         edge_where = (
             f"{match_predicate} AND {self._fact_text_present} "
-            f"AND {FACT_NOT_REDERIVE_PENDING} AND {tenant_scope_cypher('r')}"
+            f"AND {FACT_NOT_REDERIVE_PENDING} AND {tenant_scope_cypher('r')} "
+            f"AND {entity_not_withheld_cypher('r')} AND NOT {stored_memory_retired_cypher('r')}"
         )
-        if native:
-            # Retirement once per distinct endpoint: evaluating it per input row materialized every
-            # mentioning episode per fact (O(rows x mentions)), because DISTINCT dedupes results only
-            # after the expression has run for each row. So collect the distinct endpoints first,
-            # unwind them, and retire-filter the deduplicated nodes, then re-match the facts keeping
-            # only edges whose both endpoints survived. Zero live endpoints -> `IN live` is false, so
-            # zero matching rows still return zero rows. (The builder cannot chain a second MATCH after
-            # the WITH chain, so this branch is assembled by hand.)
-            live_predicate = f"NOT {memory_retired_cypher('n', native=True)}"
-            query = (
-                "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
-                f"WHERE {edge_where}\n"
-                "WITH collect(DISTINCT a) + collect(DISTINCT b) AS ends\n"
-                "UNWIND ends AS n\n"
-                "WITH DISTINCT n\n"
-                # FalkorDB cannot evaluate the predicate's pattern comprehensions in a WHERE here;
-                # project it in a WITH and filter on the alias (as the old per-row query did).
-                f"WITH n, {live_predicate} AS _n_live\n"
-                "WHERE _n_live\n"
-                "WITH collect(n.uuid) AS live\n"
-                "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
-                f"WHERE {edge_where} AND a.uuid IN live AND b.uuid IN live\n"
-                f"RETURN {',\n       '.join(_PROFILE_FACT_FIELDS)}\n"
-                f"ORDER BY {order_by}"
+
+        def endpoint_where(variable: str) -> str:
+            return (
+                f"{tenant_scope_cypher(variable)} AND {entity_not_withheld_cypher(variable)} "
+                f"AND coalesce({variable}.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                f"AND coalesce({variable}.freshness, 'ACTIVE') <> 'GONE'"
             )
-            if limit_param is not None:
-                query = f"{query}\nLIMIT {limit_param}"
-            return query
-        builder = (Cypher()
-            .match("(a:Entity)-[r:RELATES_TO]->(b:Entity)")
-            .where(
-                f"{edge_where} "
-                f"AND NOT {memory_retired_cypher('a', native=False)} "
-                f"AND NOT {memory_retired_cypher('b', native=False)}"
-            ))
-        builder = builder.return_fields(_PROFILE_FACT_FIELDS).order_by(order_by)
-        if limit_param is not None:
-            builder = builder.limit(limit_param)
-        return builder.build()
+
+        # Endpoint checks run once per distinct endpoint: evaluating retirement per input row
+        # materialized every mentioning episode per fact (O(rows x mentions)). Collect the distinct
+        # endpoints, keep the servable ones, then re-match the facts whose both endpoints survived.
+        # Zero live endpoints -> `IN live` is false, so zero matching rows still return zero rows.
+        # FalkorDB cannot evaluate the retired check's pattern comprehensions in a WHERE here, so it
+        # is projected in a WITH and filtered on the alias (which Neo4j accepts too).
+        query = (
+            "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
+            f"WHERE {edge_where}\n"
+            "WITH collect(DISTINCT a) + collect(DISTINCT b) AS ends\n"
+            "UNWIND ends AS n\n"
+            "WITH DISTINCT n\n"
+            f"WHERE {endpoint_where('n')}\n"
+            f"WITH n, NOT {memory_retired_cypher('n', native=native)} AS _n_live\n"
+            "WHERE _n_live\n"
+            f"{row_erasure_gate_cypher('n', 'n')}"
+            "WITH collect(n.uuid) AS live\n"
+            "MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity)\n"
+            f"WHERE {edge_where} AND a.uuid IN live AND b.uuid IN live\n"
+            f"{row_erasure_gate_cypher('r', 'a, b, r')}"
+            f"RETURN {',\n       '.join(_PROFILE_FACT_FIELDS)}\n"
+            f"ORDER BY {order_by}"
+        )
+        return query if limit_param is None else f"{query}\nLIMIT {limit_param}"
 
     def _fetch_profile_facts_impl(
         self, *, node_uuids: list[str], namespace: str, limit: int
@@ -559,21 +512,16 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     ) -> list[dict[str, object]]:
         if not edge_uuids:
             return []
-        query = (Cypher()
-            .match("(c:EdgeInvalidationConflict)")
-            .where(
-                "c.status = 'unresolved' AND "
-                "(c.kept_edge_uuid IN $edge_uuids OR c.cause_edge_uuid IN $edge_uuids) "
-                f"AND {tenant_scope_cypher('c')}"
-            )
-            .return_fields((
-                "c.kept_edge_uuid AS kept_edge_uuid",
-                "c.cause_edge_uuid AS cause_edge_uuid",
-                "coalesce(c.kept_by, 'authority') AS kept_by",
-                "toString(c.created_at) AS created_at",
-            ))
-            .order_by("c.created_at, c.kept_edge_uuid, c.cause_edge_uuid")
-            .build())
+        query = (
+            "MATCH (c:EdgeInvalidationConflict)\n"
+            "WHERE c.status = 'unresolved' AND "
+            "(c.kept_edge_uuid IN $edge_uuids OR c.cause_edge_uuid IN $edge_uuids) "
+            f"AND {tenant_scope_cypher('c')} AND {entity_not_withheld_cypher('c')}\n"
+            f"{row_erasure_gate_cypher('c', 'c')}"
+            "RETURN c.kept_edge_uuid AS kept_edge_uuid, c.cause_edge_uuid AS cause_edge_uuid, "
+            "coalesce(c.kept_by, 'authority') AS kept_by, toString(c.created_at) AS created_at\n"
+            "ORDER BY c.created_at, c.kept_edge_uuid, c.cause_edge_uuid"
+        )
         return self.neo4j.execute(
             query,
             params={"edge_uuids": list(edge_uuids), **tenant_scope_params(namespace)},
@@ -592,62 +540,30 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     def _fetch_profile_mentions_impl(
         self, *, node_uuids: list[str], namespace: str, surface_limit: int
     ) -> dict[str, Any]:
-        native = self._dialect.native
         if not node_uuids:
             return {
                 "mention_count": 0, "first_seen": None, "last_seen": None,
                 "surfaces": [], "sampled": False,
             }
-        retired_e = memory_retired_cypher(
-            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
-        )
-        base_where = (
-            f"n.uuid IN $uuids AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
-        )
         params: dict[str, Any] = {"uuids": list(node_uuids), **tenant_scope_params(namespace)}
-        totals_query = (Cypher()
-            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-            .where(base_where)
-            .return_fields((
-                "count(DISTINCT e) AS mention_count",
-                "toString(min(e.valid_at)) AS first_seen",
-                "toString(max(e.valid_at)) AS last_seen",
-            ))
-            .build())
-        totals_rows = self.neo4j.execute(totals_query, params=params)
+        totals_rows = self.neo4j.execute(
+            f"{self._live_mentions_match('n.uuid IN $uuids')}"
+            "RETURN count(DISTINCT e) AS mention_count, "
+            "toString(min(e.valid_at)) AS first_seen, toString(max(e.valid_at)) AS last_seen",
+            params=params,
+        )
         totals = dict(totals_rows[0]) if totals_rows else {}
         # Per-(episode, surface) rows, newest episodes first, so the caller can group by the
         # parsed name in Python: one name whose surfaces differ per episode (band/reasons/
-        # proposal) is one name, not one row per episode. The cap bounds the (episode, surface)
-        # expansion, not distinct names (which were previously collapsed away by the raw-surface
-        # GROUP BY and pushed out by the LIMIT).
-        # ``surface_limit`` is the EDGE cap: the newest ``surface_limit`` MENTIONS edges are
-        # expanded (LIMIT before UNWIND, so cost is O(cap), not O(mentions)); one extra edge
-        # is read to detect that the cap was hit.
+        # proposal) is one name, not one row per episode. ``surface_limit`` caps MENTIONS edges;
+        # one extra edge is read to detect that the cap was hit.
         cap = max(1, int(surface_limit))
-        surfaces_query = (Cypher()
-            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-            .where(base_where)
-            .with_clause("e, m")
-            .order_by("e.valid_at DESC")
-            .limit("$edge_limit")
-            .unwind("m['surfaces'] AS s")
-            .return_fields(("e.uuid AS episode_uuid", "s AS surface"))
-            .build())
-        surface_rows = self.neo4j.execute(
-            surfaces_query, params={**params, "edge_limit": cap + 1},
-        )
-        surfaces: list[dict[str, Any]] = []
-        episodes_seen: list[str] = []
-        for surface_row in surface_rows or []:
-            row = dict(surface_row)
-            episode = str(row.get("episode_uuid") or "")
-            if episode not in episodes_seen:
-                episodes_seen.append(episode)
-            if len(episodes_seen) > cap:
-                break
-            surfaces.append({"surface": str(row.get("surface") or ""), "episode_uuid": episode})
-        sampled = len(episodes_seen) > cap
+        edges = self._newest_mention_edges("n.uuid IN $uuids", params=params, limit=cap + 1)
+        surfaces = [
+            {"surface": surface, "episode_uuid": episode}
+            for episode, edge_surfaces in edges[:cap] for surface in edge_surfaces
+        ]
+        sampled = len(edges) > cap
         first_seen_total = totals.get("first_seen")
         last_seen_total = totals.get("last_seen")
         return {
@@ -663,10 +579,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     ) -> list[str]:
         """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges, for identity match.
 
-        A bounded candidate-evidence read: the LIMIT applies to the (newest-first) edges before the
-        ``UNWIND`` of ``m.surfaces``, so a node with many mentions never expands more than
-        ``edge_limit`` edges' worth of surfaces. Retired and out-of-tenant edges are filtered the
-        same way as ``fetch_profile_mentions``. Names and roles are parsed from the JSON in Python.
+        A bounded candidate-evidence read: the LIMIT counts edges, not surfaces. Edges are filtered
+        the same way as ``fetch_profile_mentions``. Names and roles are parsed from the JSON in
+        Python.
         """
         from menhir.infrastructure.graph_backend import build_graph_backend
 
@@ -679,30 +594,12 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     ) -> list[str]:
         if not node_uuid:
             return []
-        native = self._dialect.native
-        retired_e = memory_retired_cypher(
-            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        edges = self._newest_mention_edges(
+            "n.uuid = $node_uuid",
+            params={"node_uuid": str(node_uuid), **tenant_scope_params(namespace)},
+            limit=max(1, int(edge_limit)),
         )
-        query = (Cypher()
-            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-            .where(
-                f"n.uuid = $node_uuid AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
-            )
-            .with_clause("e, m")
-            .order_by("e.valid_at DESC")
-            .limit("$edge_limit")
-            .unwind("m['surfaces'] AS s")
-            .return_fields(("s AS surface",))
-            .build())
-        rows = self.neo4j.execute(
-            query,
-            params={
-                "node_uuid": str(node_uuid),
-                "edge_limit": max(1, int(edge_limit)),
-                **tenant_scope_params(namespace),
-            },
-        )
-        return [str(row.get("surface")) for row in rows or [] if row.get("surface") is not None]
+        return [surface for _episode, surfaces in edges for surface in surfaces]
 
     def fetch_mention_bands(
         self, *, node_uuid: str, namespace: str, edge_limit: int = 500
@@ -719,54 +616,26 @@ class MemoryProvenanceMixin(MemoryQueryBase):
     ) -> dict[str, Any]:
         """Newest ``edge_limit`` MENTIONS edges' surfaces per episode, plus proposal existence.
 
-        The LIMIT applies to the (newest-first) edges before the ``UNWIND`` of ``m.surfaces``,
-        so a node with many mentions never expands more than ``edge_limit`` edges' worth of
-        surfaces; ``sampled`` marks a full read. ``existing_uuids`` is one bounded existence
-        read over the ``p`` uuids found on those surfaces, so no reader does one lookup per
-        proposal.
+        The LIMIT counts edges, not surfaces; ``sampled`` marks a read that hit it.
+        ``existing_uuids`` is one bounded existence read over the ``p`` uuids found on those
+        surfaces, so no reader does one lookup per proposal.
         """
         if not node_uuid:
             return {"mentions": [], "existing_uuids": [], "sampled": False}
-        native = self._dialect.native
         cap = max(1, int(edge_limit))
-        retired_e = memory_retired_cypher(
-            'e', protection_checked_by_caller=True, native=native, mentioning_episodes="[]"
+        edges = self._newest_mention_edges(
+            "n.uuid = $node_uuid",
+            params={"node_uuid": str(node_uuid), **tenant_scope_params(namespace)},
+            limit=cap + 1,  # one edge over the cap detects a sampled read
         )
-        query = (Cypher()
-            .match("(e:Episodic)-[m:MENTIONS]->(n:Entity)")
-            .where(
-                f"n.uuid = $node_uuid AND NOT {retired_e} AND {tenant_scope_cypher('e')}"
-            )
-            .with_clause("e, m")
-            .order_by("e.valid_at DESC")
-            .limit("$edge_limit")
-            .unwind("m['surfaces'] AS s")
-            .return_fields(("e.uuid AS episode_uuid", "s AS surface"))
-            .build())
-        rows = self.neo4j.execute(
-            query,
-            params={
-                "node_uuid": str(node_uuid),
-                "edge_limit": cap + 1,  # one edge over the cap detects a sampled read
-                **tenant_scope_params(namespace),
-            },
-        )
-        order: list[str] = []
+        sampled = len(edges) > cap
         by_episode: dict[str, list[str]] = {}
-        for row in rows or []:
-            episode = row.get("episode_uuid")
-            surface = row.get("surface")
-            if episode is None or surface is None:
-                continue
-            episode = str(episode)
-            if episode not in by_episode:
-                by_episode[episode] = []
-                order.append(episode)
-            by_episode[episode].append(str(surface))
-        sampled = len(order) > cap
-        order = order[:cap]
+        for episode, surfaces in edges[:cap]:
+            if episode and surfaces:
+                by_episode.setdefault(episode, []).extend(surfaces)
         mentions = [
-            {"episode_uuid": episode, "surfaces": by_episode[episode]} for episode in order
+            {"episode_uuid": episode, "surfaces": surfaces}
+            for episode, surfaces in by_episode.items()
         ]
         proposals = sorted({
             proposed
@@ -792,32 +661,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         """Which of ``uuids`` currently exist as visible entities (one bounded read)."""
         if not uuids:
             return []
-        native = self._dialect.native
-        base_where = (
-            f"n.uuid IN $uuids AND {non_derived_view_cypher('n')} "
-            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')}"
-        )
-        if native:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} "
-                    "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
-                    "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'"
-                )
-                .with_clause(f"n, NOT {memory_retired_cypher('n', native=True)} AS _n_active")
-                .where("_n_active")
-                .return_fields(("n.uuid AS uuid",))
-                .build())
-        else:
-            query = (Cypher()
-                .match("(n:Entity)")
-                .where(
-                    f"{base_where} AND "
-                    f"{default_recall_visibility_cypher('n', include_retired=False, native=False)}"
-                )
-                .return_fields(("n.uuid AS uuid",))
-                .build())
+        query = f"{self._visible_entity_match('n.uuid IN $uuids')}RETURN n.uuid AS uuid"
         rows = self.neo4j.execute(
             query, params={"uuids": list(uuids), **tenant_scope_params(namespace)}
         )

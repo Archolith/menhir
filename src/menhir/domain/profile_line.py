@@ -110,7 +110,6 @@ def _render_state(state: Mapping[str, Any]) -> str:
     return f"{clause} ({word}{was})"
 
 
-
 def _render_fact(fact: Mapping[str, Any]) -> str | None:
     """One fact clause, noting what it replaced when the fact carries that text."""
     text = _squash(fact.get("text"))

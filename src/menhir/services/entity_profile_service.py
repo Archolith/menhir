@@ -434,8 +434,19 @@ async def _resolve_subject_uuid(
     if not rows:
         raise ValueError(_UNKNOWN_SUBJECT)
     if len(rows) > 1:
+        # The timeline resolver also returns retired and gone entities, which a profile never
+        # serves: only the entities this read could return can make the name ambiguous.
+        visible = [
+            await asyncio.to_thread(
+                adapter.fetch_profile_entity, node_uuid=str(row["uuid"]), namespace=namespace)
+            for row in rows
+        ]
+        rows = [row for row in visible if row is not None]
+        if not rows:
+            raise ValueError(_UNKNOWN_SUBJECT)
+    if len(rows) > 1:
         candidates = ", ".join(f"{r.get('name') or r.get('uuid')} ({r.get('uuid')})" for r in rows)
-        raise ValueError(f"ambiguous subject; candidates: {candidates}")
+        raise ValueError(f"ambiguous subject; candidates: {redact(candidates)[0]}")
     return str(rows[0]["uuid"])
 
 
