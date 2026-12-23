@@ -62,7 +62,7 @@ from menhir.services.scheduler_tasks_consolidate import _CallCounter, consolidat
 from menhir.services.scheduler_tasks_candidates import advance_candidate_approvals
 from menhir.services.scheduler_tasks_structure import refresh_structure_graphs
 from menhir.services.scheduler_tasks_telemetry import (
-    _REAL_PROJECT_INDEX_PATH, _PROJECT_INDEX_PATH, _is_real_index_under_pytest, _write_project_index, prune_telemetry_tables, erasure_twin_compensation, erasure_fence_orphans, sidecar_compaction, derived_rederive, prune_telemetry_revisions,
+    _REAL_PROJECT_INDEX_PATH, _PROJECT_INDEX_PATH, _is_real_index_under_pytest, _write_project_index, prune_telemetry_tables, erasure_twin_compensation, erasure_fence_orphans, erasure_retry, sidecar_compaction, derived_rederive, prune_telemetry_revisions,
 )
 
 __all__ = [
@@ -91,6 +91,7 @@ __all__ = [
     'prune_telemetry_tables',
     'erasure_twin_compensation',
     'erasure_fence_orphans',
+    'erasure_retry',
     'sidecar_compaction',
     'derived_rederive',
     'prune_telemetry_revisions',

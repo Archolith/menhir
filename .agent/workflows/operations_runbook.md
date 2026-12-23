@@ -96,8 +96,8 @@ token, then `resolve`. On a single-PID-namespace host, `MENHIR_HOST_PID_NAMESPAC
 a dead PID prove this without an attestation. `resolve` takes the reconciliation gate (briefly
 pausing new saga writes), refuses a row that is not abandoned, and never closes an erasure: a
 quarantined erasure is finished with `complete-erasure` (below), and a `PREPARED` erasure is
-finished by live replay (see "An erase that did not finish"). Rows with no owner token need direct
-repair.
+finished by the scheduled retry or live replay (see "An erase that did not finish"). Rows with no
+owner token need direct repair.
 
 ### An erase that did not finish
 
@@ -107,11 +107,21 @@ stays `PREPARED`, and its `last_error` and the server log name the failure by ex
 A failure while the graph is deleted leaves writes blocked. A failure in the sidecar purge happens
 after the fence has opened, and a fence that was never sealed blocks nothing.
 
-The message says Menhir retries automatically. The scheduled retry job is not in the build yet, so
-today a namespace erase is retried by sending the same erase again (below), and any erase by live
-replay at the next start: set `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live` (the default, `observe`,
-replays nothing) and attest the old claim token if the host cannot prove the old process is gone.
-A memory erase has no re-send.
+Menhir retries an unfinished erase automatically. The scheduler job `erasure_retry` looks every
+minute, in every `MENHIR_SAGA_RECONCILE_STARTUP_MODE`, on the one server that holds the scheduler
+lease. It runs only on a server that has started. With
+`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`, a `PREPARED` erase whose old server cannot be proven
+gone (for example after its container was replaced) stops the start, even if its attempt said it
+ended: attest its claim token first (above).
+The first retry comes after about 1 minute, then the delay doubles up to 1 hour. After 8
+failures (about two hours of steady failure, for example a long graph outage) the job moves the row
+to `NEEDS_REVIEW`, logs one warning, and an operator finishes it with `complete-erasure` (below).
+Writes stay blocked until then if the fence still lists the op. The job retries only an attempt that
+said it ended, or whose owner is proven gone: after a crash with an owner that cannot be proven dead,
+attest its claim token and the job picks the row up. It does nothing while recovery holds the write
+gate. A namespace erase can also be sent again (below), and live replay at start
+(`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) still replays abandoned erasures. A memory erase has no
+re-send.
 
 Sending the same namespace erase again (`delete_namespace` with the same namespace) continues the
 unfinished one at once, without waiting for a retry time. It never starts a second erase beside an
@@ -129,7 +139,7 @@ replay moved the row to `NEEDS_REVIEW`).
 |---|---|
 | `erase_in_progress` | An attempt may still be running (it has not said it ended and its process is not proven gone), another request claimed the row first, or recovery holds the write gate. Send it again later. If the owner is dead but cannot be proven so, attest its token. |
 | `other_erase_unfinished` | The unfinished erase of this group has a different scope. Send that erase again first. |
-| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and live replay at start cannot finish one whose stored request does not parse or does not match its recorded subjects. No command covers that case; it means the telemetry database is damaged. |
+| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and a row whose stored request does not parse or does not match its recorded subjects may never replay; it means the telemetry database is damaged. The retry job moves a claimable row that keeps failing to `NEEDS_REVIEW` after 8 attempts, except a row it cannot read at all: that one stays `PREPARED`, and each run logs its op id with `retry could not claim`; if `complete-erasure` cannot finish it then, no other command does. |
 
 An erase that cannot start, for example while recovery holds the write gate, returns the same error
 with `reason` `prepare_failed` and no `op_id`. Send it again later. A `reset_namespace` or phase-3
@@ -137,11 +147,12 @@ reset refused with any of these reasons purges no turn evidence.
 
 While a namespace erase is unfinished (its graph delete not yet recorded), deleting one memory of
 that namespace is refused with `namespace_erase_unfinished` and the namespace erase's id: finish
-that erase, then delete the memory. A memory erase that was already unfinished waits the same way.
-Live replay at start reports it as `WAITING`, without a failure count and without refusing to start,
-and retries it at a later start. If that memory erase had already sealed the write fence, writes in
-the namespace stay blocked until it is replayed: replay runs oldest first, so after the namespace
-erase has finished it can take one more start.
+that erase, then delete the memory. A memory erase that was already unfinished waits the same way,
+without a failure count. The retry job runs namespace erasures first, so it finishes the memory
+erase in the same pass as its namespace's erase, or in the next one. While the namespace erase is
+`NEEDS_REVIEW`, the memory erase keeps waiting. Live replay at start reports it as `WAITING`,
+without refusing to start. If that memory erase had already sealed the write fence, writes in the
+namespace stay blocked until it is replayed.
 
 A retry of an erase whose graph delete was not recorded deletes only the members the erase listed
 when it started. If the namespace holds anything else (for example a memory written while a fence
@@ -199,12 +210,12 @@ but some text may remain.
 A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`. If the graph step did not
 finish, writes in the namespace stay blocked until the erase is finished. If only the sidecar purge
 failed, writes are open again. If the process was killed hard, run `menhir saga show OP_ID`: if the
-row is `PREPARED`, wait for its lease to expire, attest the claim token once the process has exited,
-then restart the server with `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`.
+row is `PREPARED`, wait for its lease to expire and attest the claim token once the process has
+exited. The retry job then picks the row up.
 
 An erase that fails between its graph delete and the record of it stays `PREPARED` with writes
-blocked, and `complete-erasure` refuses it. Recover it with a `live` restart as above. That replay
-has no record, so it repeats the graph delete, held to the stored member list: a memory the erase
+blocked, and `complete-erasure` refuses it. The retry job replays it (after a killed process, attest
+its token first, as above). That replay has no record, so it repeats the graph delete, held to the stored member list: a memory the erase
 never listed moves the row to `NEEDS_REVIEW` instead of being deleted.
 
 `clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
@@ -212,7 +223,7 @@ never listed moves the row to `NEEDS_REVIEW` instead of being deleted.
 `complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence,
 and a later erase may not reach the leftover text, so use it only when the operator accepts that
 text. `complete-erasure` refuses when the op has no recorded subjects (inventory missing)
-and refuses `PREPARED` rows, which live replay finishes. The operator name is recorded in the
+and refuses `PREPARED` rows, which the retry job or live replay finishes. The operator name is recorded in the
 claim. Errors are reported by exception type name only.
 
 Before going back to an older version, finish every `PREPARED` and `NEEDS_REVIEW` erase, because

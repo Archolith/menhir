@@ -21,7 +21,8 @@ from menhir.services.projection_reconciliation import ProjectionReconciler
 from menhir.services.scheduler_lease import _utc_now_iso
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 from menhir.services.scheduler_tasks import (
-    advance_candidate_approvals, derived_rederive, erasure_fence_orphans, erasure_twin_compensation, sidecar_compaction,
+    advance_candidate_approvals, derived_rederive, erasure_fence_orphans, erasure_retry,
+    erasure_twin_compensation, sidecar_compaction,
 )
 from typing import TYPE_CHECKING
 
@@ -149,6 +150,12 @@ class MaintenanceRunLoopMixin:
                     "scheduler_erasure_fence_orphans",
                     erasure_fence_orphans(self.graph_adapter),
                 )
+            elif name == "erasure_retry":
+                await self._run_job(
+                    job,
+                    "scheduler_erasure_retry",
+                    erasure_retry(self.graph_adapter, should_stop=self._should_stop_between_items),
+                )
             elif name == "derived_rederive":
                 await self._run_job(
                     job,
@@ -181,19 +188,24 @@ class MaintenanceRunLoopMixin:
                     job, operation, self._reconcile_projection(self._projection_jobs[name], operation)
                 )
 
+    def _should_stop_between_items(self) -> bool:
+        """Whether a threaded job must start no further item: shutdown or lease loss."""
+        return self._stop_event.is_set() or (
+            self._lease_supervision_active() and not self._lease_is_provable()
+        )
+
     async def _resolve_retained(self, resolver: RetainedWorkResolver, operation: str) -> dict[str, object]:
         """One slice of the retained-work pass; it stops between items on shutdown or lease loss."""
         if resolver.done:
             return resolver.report.as_dict()
 
-        def should_stop() -> bool:
-            return self._stop_event.is_set() or (
-                self._lease_supervision_active() and not self._lease_is_provable()
-            )
-
         with revocation_scope(self._lease_is_provable):
             try:
-                report = await asyncio.to_thread(resolver.run, should_stop=should_stop, budget_s=_RETAINED_SLICE_S)
+                report = await asyncio.to_thread(
+                    resolver.run,
+                    should_stop=self._should_stop_between_items,
+                    budget_s=_RETAINED_SLICE_S,
+                )
             except SagaOwnershipRevoked as exc:
                 raise _LeaseLostDuringJob(operation) from exc
         return report.as_dict()

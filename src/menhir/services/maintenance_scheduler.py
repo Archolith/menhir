@@ -40,6 +40,7 @@ from menhir.services.scheduler_tasks import (
     advance_candidate_approvals,
     derived_rederive,
     erasure_fence_orphans,
+    erasure_retry,
     erasure_twin_compensation,
     prune_telemetry_tables,
     auto_resolve_conflicts,
@@ -118,6 +119,7 @@ __all__ = [
     'SchedulerLifecycleService',
     'derived_rederive',
     'erasure_fence_orphans',
+    'erasure_retry',
     'erasure_twin_compensation',
     'prune_telemetry_tables',
     'auto_resolve_conflicts',
@@ -315,6 +317,8 @@ class MaintenanceScheduler(
         self._jobs["erasure_twin_compensation"] = _JobState(interval_s=600.0)
         # CF-324: an erase whose fence release failed leaves its op in erasing_ops.
         self._jobs["erasure_fence_orphans"] = _JobState(interval_s=300.0)
+        # Finish erases that did not (ADR 0028 decision 6), in every reconcile startup mode.
+        self._jobs["erasure_retry"] = _JobState(interval_s=60.0)
         # Rewrite or drop facts/entities an erasure flagged rederive_pending.
         self._jobs["derived_rederive"] = _JobState(interval_s=900.0)
         if self.candidate_service is not None:
