@@ -40,6 +40,9 @@ AWS_KEY_ID = ("AKIA" + "Q3EGRZ2XHNM7UWTP").encode()
         "deploy/prod.kubeconfig",
         ".docker/config.json",
         "home/.docker/config.json",
+        ".kube/config",
+        "home/.kube/config",
+        ".config/gcloud/application_default_credentials.json",
         "service-account.json",
         "gcp/service-account-prod.json",
         "service_account.json",
@@ -52,6 +55,8 @@ AWS_KEY_ID = ("AKIA" + "Q3EGRZ2XHNM7UWTP").encode()
         "keys/id_ed25519.old",
         "id_rsa.bak",
         "id_ecdsa_deploy",
+        "id_rsa-backup",
+        ".ssh/id_ed25519.pub",
         ".secrets/token.txt",
         ".ssh/config",
         "home/.ssh/known_hosts",
@@ -70,6 +75,10 @@ def test_credential_names_and_directories_are_refused(path: str) -> None:
         ".env.example",
         "id_rsa.pub",
         "keys/id_ed25519_work.pub",
+        "pkg/ssh/id_rsa.go",
+        "tests/id_ed25519_test.py",
+        "id_rsax",
+        "src/kube/config",
         "config.json",
         "src/docker/config.json",
         "infra/prod.tfvars.example",
@@ -89,13 +98,38 @@ def test_a_secret_directory_skips_the_whole_subtree_for_the_scanner() -> None:
     assert policy.classify("src/.", 0).decision is Decision.INCLUDE
 
 
+def _indented(block: bytes, indent: bytes = b"  ") -> bytes:
+    return b"".join(indent + line for line in block.splitlines(keepends=True))
+
+
 def test_a_private_key_block_in_any_file_is_detected() -> None:
-    assert secret_content_label(b"name: app\nkey: |\n" + PEM_KEY) is not None
+    assert secret_content_label(PEM_KEY) is not None
     assert secret_content_label(PEM_KEY.replace(b"\n", b"\r\n")) is not None
 
 
-def test_an_aws_access_key_id_is_detected() -> None:
-    assert secret_content_label(b"aws_access_key_id = " + AWS_KEY_ID + b"\n") is not None
+def test_an_indented_key_in_a_yaml_block_scalar_is_detected() -> None:
+    assert secret_content_label(b"name: app\ntls_key: |\n" + _indented(PEM_KEY)) is not None
+    assert secret_content_label(b"key: |\n" + _indented(PEM_KEY, b"\t")) is not None
+
+
+def test_a_key_inside_a_json_string_is_detected() -> None:
+    """A cloud service-account key file writes the key with escaped line breaks."""
+    escaped = PEM_KEY.replace(b"\n", b"\\n")
+    body = b'{"type": "service_account", "private_key": "' + escaped + b'"}\n'
+    assert secret_content_label(body) is not None
+
+
+@pytest.mark.parametrize(
+    "template",
+    [b"aws_access_key_id = %s\n", b"creds=%s_prod\n", b"KEY_%s\n", b'"%s"'],
+)
+def test_an_aws_access_key_id_is_detected(template: bytes) -> None:
+    assert secret_content_label(template % AWS_KEY_ID) is not None
+
+
+def test_an_aws_id_inside_a_longer_token_is_not_flagged() -> None:
+    assert secret_content_label(b"X" + AWS_KEY_ID + b"\n") is None
+    assert secret_content_label(AWS_KEY_ID + b"Z\n") is None
 
 
 @pytest.mark.parametrize(
@@ -103,6 +137,7 @@ def test_an_aws_access_key_id_is_detected() -> None:
     [
         # Source that only spells the header, as a parser or a test does.
         b'HEADER = "-----BEGIN RSA PRIVATE KEY-----\\n{body}"\n',
+        b'PEM = f"-----BEGIN PRIVATE KEY-----\\n{BODY}\\nabcDEFghiJKLmnoPQRstuVWXyz0123456789+/AAAA"\n',
         b"if line.startswith('-----BEGIN PRIVATE KEY-----'):\n    pass\n",
         # AWS documents ids ending in EXAMPLE for examples.
         b"key = 'AKIAIOSFODNN7EXAMPLE'\n",
@@ -139,7 +174,7 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "core.autocrlf", "false")
     _write(root, "src/main.py", b"print('hello')\n")
-    _write(root, "config/settings.yaml", b"signing_key: |\n" + PEM_KEY)
+    _write(root, "config/settings.yaml", b"signing_key: |\n" + _indented(PEM_KEY))
     _write(root, "deploy/aws.ini", b"aws_access_key_id = " + AWS_KEY_ID + b"\n")
     _write(root, ".git-credentials", b"https://user:token@example.invalid\n")
     _write(root, ".secrets/api.txt", b"token\n")

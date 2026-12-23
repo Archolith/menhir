@@ -130,23 +130,40 @@ _SECRET_NAME_SUFFIXES = (".tfstate.backup", ".tfvars.json")
 #: ends in `.pub` and is fine to share.
 _SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 
+#: Extensions that mark a source or text file named after a key type (`id_rsa.go`,
+#: `id_ed25519_test.py`) rather than a renamed key. Such a file is still content-checked below,
+#: so a real key saved as `id_rsa.txt` is refused for its contents.
+_KEY_NAMED_SOURCE_EXTENSIONS = frozenset(
+    {
+        ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".java", ".js", ".json", ".kt", ".md",
+        ".php", ".py", ".rb", ".rs", ".sh", ".swift", ".toml", ".ts", ".txt", ".yaml", ".yml",
+    }
+)
+
 #: Cloud service-account key files (`service-account.json`, `service_account-prod.json`).
 _SERVICE_ACCOUNT_PREFIXES = ("service-account", "service_account")
 
 #: Paths whose basename alone is generic, so the parent directory decides.
-_SECRET_PATH_SUFFIXES = (".docker/config.json",)
+_SECRET_PATH_SUFFIXES = (
+    ".docker/config.json",
+    ".kube/config",
+    ".config/gcloud/application_default_credentials.json",
+)
 
 #: Directories that conventionally hold credentials. Everything under them is refused.
 _SECRET_DIR_NAMES = frozenset({".ssh", ".aws", ".gnupg", ".secrets"})
 
 #: An armored private key with a body: the header, a line break, then base64 within a few lines.
 #: Requiring the body keeps source code that only spells the header (a test, a parser) out.
+#: Body lines may be indented (a YAML block scalar). The second form is a key inside a JSON string,
+#: where each line break is written as a backslash and `n` (a cloud service-account key file).
 _PRIVATE_KEY_BLOCK = re.compile(
-    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----\r?\n"
-    rb"(?:[^\n]*\n){0,4}?[A-Za-z0-9+/=]{40,}"
+    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+    rb"(?:\r?\n(?:[^\n]*\n){0,4}?[ \t]*|\\n)[A-Za-z0-9+/=]{40,}"
 )
 #: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
-_AWS_ACCESS_KEY_ID = re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+#: Bounded by "not an id character" rather than `\b`, so `KEY_AKIA...` and `AKIA..._prod` match.
+_AWS_ACCESS_KEY_ID = re.compile(rb"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])")
 
 
 def is_local_receipt(path: str) -> bool:
@@ -174,6 +191,17 @@ def excluded_dir_reason(path: str) -> str | None:
     return None
 
 
+def _is_ssh_key_name(lowered: str) -> bool:
+    """`id_rsa` and renamed copies (`id_rsa_work`, `id_ed25519.old`), but not `.pub` or source."""
+    for prefix in _SECRET_KEY_PREFIXES:
+        if lowered == prefix:
+            return True
+        if lowered.startswith(prefix) and lowered[len(prefix)] in "_-.":
+            suffix = posixpath.splitext(lowered)[1]
+            return suffix != ".pub" and suffix not in _KEY_NAMED_SOURCE_EXTENSIONS
+    return False
+
+
 def secret_risk_label(path: str) -> str | None:
     """Return a short label when *path* looks like secret material, else None."""
     basename = posixpath.basename(path)
@@ -186,7 +214,7 @@ def secret_risk_label(path: str) -> str | None:
         return "dotenv file (may hold real credentials)"
     if lowered in _SECRET_BASENAMES:
         return "credential file"
-    if lowered.startswith(_SECRET_KEY_PREFIXES) and not lowered.endswith(".pub"):
+    if _is_ssh_key_name(lowered):
         return "private key or keystore material"
     if lowered.startswith(_SERVICE_ACCOUNT_PREFIXES) and lowered.endswith(".json"):
         return "credential file"
