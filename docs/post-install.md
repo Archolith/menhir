@@ -338,8 +338,10 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-Real `.env` files and private keys block the preview rather than being quietly skipped. If one is
-genuinely safe to send, add `--allow-path <path>`; the override applies to that run only.
+Real `.env` files, private keys, cloud and Git credential files, Terraform state, and anything under
+`.ssh/`, `.aws/`, `.gnupg/` or `.secrets/` block the preview rather than being quietly skipped. So
+does any other file that contains a private key or an AWS access key id. If one is genuinely safe
+to send, add `--allow-path <path>`; the override applies to that run only.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

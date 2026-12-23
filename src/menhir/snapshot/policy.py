@@ -23,17 +23,24 @@ dropped here so the bundle stays small, and the sets are IMPORTED from
 would either carry megabytes the scan ignores or -- much worse -- omit something the scan expects,
 and the P3 shadow-scan parity gate would fail for a reason no one could see in this file.
 
-**Why secret detection is a name denylist, and what that costs.** It cannot see inside a file, so
-it will refuse a harmless ``fixtures/dummy.pem`` and will not notice a secret in
-``config/settings.py``. That asymmetry is deliberate: the false positive is visible and
-overridable in one command, the false negative is invisible either way, and a rules-based
-sanitizer is the security-critical component here -- it fails open and the failure is
-one-directional.
+**Why secret detection is mostly a name denylist, and what that costs.** Names, key-file prefixes
+and conventional secret directories (``.ssh/``, ``.aws/``, ``.gnupg/``, ``.secrets/``) are checked
+before a file is read. It will refuse a harmless ``fixtures/dummy.pem``. That asymmetry is
+deliberate: the false positive is visible and overridable in one command, the false negative is
+invisible either way, and a rules-based sanitizer is the security-critical component here -- it
+fails open and the failure is one-directional.
+
+A name cannot see a secret in ``config/settings.py``, so the bytes of every file that would be
+bundled are also checked for two things that are almost never anything else: an armored private
+key block with a body, and an AWS access key id (#814). Broader token patterns are left out on
+purpose: test suites carry realistic fake tokens, and refusing them would block the sync of the
+repositories most likely to have them.
 """
 
 from __future__ import annotations
 
 import posixpath
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -49,6 +56,7 @@ __all__ = [
     "SelectionPolicy",
     "excluded_dir_reason",
     "is_local_receipt",
+    "secret_content_label",
     "secret_risk_label",
 ]
 
@@ -98,6 +106,9 @@ _SECRET_BASENAMES = frozenset(
         "id_dsa",
         "id_ecdsa",
         "id_ed25519",
+        "credentials",
+        ".git-credentials",
+        "kubeconfig",
         "credentials.json",
         "secrets.json",
         "secrets.yaml",
@@ -106,8 +117,36 @@ _SECRET_BASENAMES = frozenset(
 )
 
 _SECRET_EXTENSIONS = frozenset(
-    {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".kdbx", ".asc"}
+    {
+        ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".kdbx", ".asc",
+        ".kubeconfig", ".tfvars", ".tfstate", ".ovpn",
+    }
 )
+
+#: Name endings the single-extension check above cannot see.
+_SECRET_NAME_SUFFIXES = (".tfstate.backup", ".tfvars.json")
+
+#: SSH private keys, including renamed copies (`id_rsa_work`, `id_ed25519.old`). The public half
+#: ends in `.pub` and is fine to share.
+_SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
+
+#: Cloud service-account key files (`service-account.json`, `service_account-prod.json`).
+_SERVICE_ACCOUNT_PREFIXES = ("service-account", "service_account")
+
+#: Paths whose basename alone is generic, so the parent directory decides.
+_SECRET_PATH_SUFFIXES = (".docker/config.json",)
+
+#: Directories that conventionally hold credentials. Everything under them is refused.
+_SECRET_DIR_NAMES = frozenset({".ssh", ".aws", ".gnupg", ".secrets"})
+
+#: An armored private key with a body: the header, a line break, then base64 within a few lines.
+#: Requiring the body keeps source code that only spells the header (a test, a parser) out.
+_PRIVATE_KEY_BLOCK = re.compile(
+    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----\r?\n"
+    rb"(?:[^\n]*\n){0,4}?[A-Za-z0-9+/=]{40,}"
+)
+#: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
+_AWS_ACCESS_KEY_ID = re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 
 
 def is_local_receipt(path: str) -> bool:
@@ -147,9 +186,29 @@ def secret_risk_label(path: str) -> str | None:
         return "dotenv file (may hold real credentials)"
     if lowered in _SECRET_BASENAMES:
         return "credential file"
-    suffix = posixpath.splitext(lowered)[1]
-    if suffix in _SECRET_EXTENSIONS:
+    if lowered.startswith(_SECRET_KEY_PREFIXES) and not lowered.endswith(".pub"):
         return "private key or keystore material"
+    if lowered.startswith(_SERVICE_ACCOUNT_PREFIXES) and lowered.endswith(".json"):
+        return "credential file"
+    suffix = posixpath.splitext(lowered)[1]
+    if suffix in _SECRET_EXTENSIONS or lowered.endswith(_SECRET_NAME_SUFFIXES):
+        return "private key or keystore material"
+    lowered_path = path.lower()
+    if any(lowered_path == tail or lowered_path.endswith("/" + tail)
+           for tail in _SECRET_PATH_SUFFIXES):
+        return "credential file"
+    if any(segment in _SECRET_DIR_NAMES for segment in lowered_path.split("/")[:-1]):
+        return "inside a directory that conventionally holds credentials"
+    return None
+
+
+def secret_content_label(data: bytes) -> str | None:
+    """Return a short label when *data* holds a private key block or an AWS access key id."""
+    if _PRIVATE_KEY_BLOCK.search(data):
+        return "file contains a private key"
+    for match in _AWS_ACCESS_KEY_ID.finditer(data):
+        if not match.group(0).endswith(b"EXAMPLE"):
+            return "file contains an AWS access key id"
     return None
 
 
@@ -186,4 +245,15 @@ class SelectionPolicy:
                 OmissionReason.OVERSIZE,
                 f"{size} bytes is over the {self.max_file_bytes}-byte per-file limit.",
             )
+        return PathVerdict(Decision.INCLUDE)
+
+    def classify_content(self, path: str, data: bytes) -> PathVerdict:
+        """Refuse a file that :meth:`classify` included when its bytes hold a secret (#814).
+
+        Run on the bytes that would be bundled, so nothing is read twice. The same per-run
+        ``allowed_secret_paths`` override applies, so a fixture key is one ``--allow-path`` away.
+        """
+        secret = secret_content_label(data)
+        if secret and path not in self.allowed_secret_paths:
+            return PathVerdict(Decision.REFUSE, "secret_risk", secret)
         return PathVerdict(Decision.INCLUDE)

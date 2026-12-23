@@ -391,6 +391,10 @@ def build_plan(
             # invariant 6 applies server-side, for the same reason.
             omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
             continue
+        content_verdict = active_policy.classify_content(path, data)
+        if content_verdict.decision is Decision.REFUSE:
+            refusals.append(Refusal(path=path, label=content_verdict.explanation))
+            continue
 
         total_bytes += len(data)
         if total_bytes > limits.max_total_bytes:
