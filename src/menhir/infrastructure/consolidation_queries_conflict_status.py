@@ -20,12 +20,23 @@ from menhir.infrastructure.consolidation_queries_core import (
 from menhir.infrastructure.erasure_fence import marker_absent_cypher
 
 
+def _counted_conflict_member_cypher(var: str) -> str:
+    """Exclude retired and erasure-marked nodes from conflict member counts.
+
+    Protected members (derived Views, evidence retained by a live FACT View) are still counted:
+    they are visible to review, so an unreviewed one must still refuse a removal.
+    """
+    return (
+        f"NOT {memory_retired_cypher(var, native=False)}"
+        f" AND {marker_absent_cypher(var)}"
+    )
+
+
 def _active_conflict_member_cypher(var: str) -> str:
     """Exclude protected, retired, and erasure-marked nodes from conflict-status operations."""
     return (
         f"{automatic_lifecycle_protection_cypher(var)}"
-        f" AND NOT {memory_retired_cypher(var, native=False)}"
-        f" AND {marker_absent_cypher(var)}"
+        f" AND {_counted_conflict_member_cypher(var)}"
     )
 
 
@@ -233,7 +244,8 @@ class ConflictStatusMixin:
         """Take one member out of a group after review cleared all its pairs (#654).
 
         ``reviewed_uuids`` names the partners the verdict covered. The removal is refused when
-        the group now holds any other member, since that pair was never reviewed.
+        the group now holds any other member, since that pair was never reviewed. Retired and
+        erasure-marked members are not counted; every other member still is.
 
         Compare-and-set on ``from_status`` like ``set_conflict_member_status``. When fewer
         than two members remain, the group is dissolved: a group of one is not a conflict.
@@ -265,6 +277,7 @@ class ConflictStatusMixin:
               AND target.conflict_status = $from_status
             OPTIONAL MATCH (o:Entity)
             WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
+              AND {_counted_conflict_member_cypher("o")}
             WITH target, collect(o) AS others
             // The verdict covers only the partners that were reviewed. A member that joined
             // since then has not been compared, so the removal waits for the next run.
@@ -301,8 +314,8 @@ class ConflictStatusMixin:
         )
         if not rows:
             # Advisory diagnosis of the refusal, so the caller can log why nothing was removed.
-            # The refusal counts every member, as the removal does; only this namespace's uuids
-            # are named.
+            # The refusal counts what the removal does (all but retired and erasure-marked
+            # members); only this namespace's uuids are named.
             unreviewed: list[str] = []
             any_unreviewed = False
             if reviewed_uuids is not None:
@@ -311,6 +324,7 @@ class ConflictStatusMixin:
                     MATCH (o:Entity)
                     WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
                       AND NOT o.uuid IN $reviewed_uuids
+                      AND {_counted_conflict_member_cypher("o")}
                     RETURN o.uuid AS uuid, {tenant_scope_cypher("o")} AS visible
                     ORDER BY o.uuid
                     """,
@@ -344,7 +358,8 @@ class ConflictStatusMixin:
 
         A member still pending review was never compared, so marking it auto-resolved would
         label it a confirmed contradiction and suppress its pairs unreviewed (#654 review F1).
-        Such a group is skipped until review settles it. Members are write-locked first, so a
+        Such a group is skipped until review settles it. Retired and erasure-marked members are
+        not counted, so they cannot block the ageing out. Members are write-locked first, so a
         pair joining concurrently either commits before the check (and blocks the resolve) or
         waits for it. Returns the resolved member uuids, empty when skipped.
         """
@@ -358,6 +373,7 @@ class ConflictStatusMixin:
             WHERE locked > 0
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
+              AND {_counted_conflict_member_cypher("m")}
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')

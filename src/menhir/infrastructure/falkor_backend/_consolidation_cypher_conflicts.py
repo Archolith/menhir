@@ -191,6 +191,7 @@ def remove_conflict_member_falkor(
     namespace: str | None = None,
     reviewed_uuids: list[str] | None = None,
 ) -> dict[str, Any]:
+    """Take one member out of a group, counting only non-retired, unmarked partners."""
     ns = str(namespace).strip() if namespace is not None else ""
     tparams = tenant_scope_params(ns or None)
     with repo.fence_locks.hold("conflict:governance"):
@@ -210,14 +211,23 @@ def remove_conflict_member_falkor(
             WHERE _rv_cnt = 0 AND _em_cnt = 0
             OPTIONAL MATCH (o:Entity)
             WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
-            WITH target, collect(o) AS others,
-                 collect(CASE WHEN o IS NOT NULL AND {tenant_scope_cypher("o")} THEN o.uuid ELSE null END) AS raw_remaining
+            WITH target, o,
+                 (o IS NOT NULL AND NOT {memory_retired_cypher("o", native=True)}) AS _o_active
+            {_erasure_marker_optional("o", "_emo")}
+            WITH target, o, _o_active, count(_emo) AS emo_cnt
+            WITH target,
+                 collect(CASE WHEN _o_active AND emo_cnt = 0 THEN o ELSE null END) AS raw_others,
+                 collect(CASE WHEN _o_active AND emo_cnt = 0
+                               AND {tenant_scope_cypher("o")} THEN o.uuid ELSE null END) AS raw_remaining
+            WITH target,
+                 [o IN raw_others WHERE o IS NOT NULL] AS others,
+                 [u IN raw_remaining WHERE u IS NOT NULL] AS remaining_uuids
             WHERE $reviewed_uuids IS NULL
                OR all(x IN others WHERE x.uuid IN $reviewed_uuids)
             SET target.conflict_group_id = null,
                 target.conflict_status = $resolution_status
             RETURN size(others) AS other_count,
-                   [u IN raw_remaining WHERE u IS NOT NULL] AS remaining_uuids
+                   remaining_uuids
             """,
             params={
                 "uuid": node_uuid,
@@ -237,6 +247,11 @@ def remove_conflict_member_falkor(
                     MATCH (o:Entity)
                     WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
                       AND NOT (o.uuid IN $reviewed_uuids)
+                    WITH o, (NOT {memory_retired_cypher("o", native=True)}) AS _o_active
+                    WHERE _o_active
+                    {_erasure_marker_optional("o", "_emo")}
+                    WITH o, count(_emo) AS emo_cnt
+                    WHERE emo_cnt = 0
                     RETURN o.uuid AS uuid, {tenant_scope_cypher("o")} AS visible
                     ORDER BY o.uuid
                     """,
@@ -289,23 +304,26 @@ def remove_conflict_member_falkor(
 
 
 def auto_resolve_settled_conflict_group_falkor(repo: Any, group_id: str) -> list[str]:
+    """Age out a confirmed group, counting only non-retired, unmarked members."""
     with repo.fence_locks.hold("conflict:governance"):
         rows = repo.execute(
             f"""
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
+            WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+            WHERE _m_active
+            {_erasure_marker_optional("m")}
+            WITH m, count(_em) AS em_cnt
+            WHERE em_cnt = 0
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
             UNWIND members AS m
             WITH m
             WHERE {non_derived_view_cypher("m")}
-            WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
-            WHERE _m_active
             {_reTAINING_view_optional("m")}
-            {_erasure_marker_optional("m")}
-            WITH m, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
-            WHERE _rv_cnt = 0 AND _em_cnt = 0
+            WITH m, count(_rv) AS _rv_cnt
+            WHERE _rv_cnt = 0
             SET m.conflict_group_id = null,
                 m.conflict_status = 'auto-resolved'
             RETURN collect(m.uuid) AS member_uuids

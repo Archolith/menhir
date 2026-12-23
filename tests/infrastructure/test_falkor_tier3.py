@@ -616,3 +616,215 @@ def test_falkor_tier3_adapter_evidence_counting_and_decay_sweep(tmp_path) -> Non
         assert adapter.update_edge_facts([{"uuid": "rel-dec-1", "fact": "new fact", "fact_source": "test"}]) == 1
     finally:
         repo.close()
+
+
+def _falkor_conflict_group(repo, tag: str, specs: dict[str, dict]) -> tuple[str, str, dict[str, str]]:
+    """Create one conflict group of :Entity members; returns (namespace, group_id, uuids)."""
+    ns = f"falkor-conflict-{tag}"
+    gid = f"g-{tag}"
+    ids = {name: f"{name}-{tag}" for name in specs}
+    for name, props in specs.items():
+        repo.execute(
+            """
+            CREATE (:Entity {uuid: $uuid, name: $uuid, namespace: $ns, group_id: $ns,
+                             scope: 'PERSISTENT', freshness: 'ACTIVE',
+                             conflict_group_id: $gid, conflict_status: 'unresolved',
+                             conflict_created_at: '2026-12-01T00:00:00+00:00',
+                             created_at: '2026-12-01T00:00:00+00:00'})
+            """,
+            {"uuid": ids[name], "ns": ns, "gid": gid},
+        )
+        for key, value in props.items():
+            repo.execute(
+                f"MATCH (n:Entity {{uuid: $u}}) SET n.{key} = $v",
+                {"u": ids[name], "v": value},
+            )
+    return ns, gid, ids
+
+
+def _falkor_conflict_props(repo, node_uuid: str) -> dict:
+    rows = repo.execute(
+        "MATCH (n:Entity {uuid: $u}) RETURN properties(n) AS p", {"u": node_uuid}
+    )
+    return dict(rows[0]["p"])
+
+
+def _falkor_hide_member(repo, node_uuid: str, hidden: str) -> None:
+    """Hide one member from the conflict lifecycle: retired bit or erasure marker."""
+    if hidden == "retired":
+        repo.execute(
+            "MATCH (n:Entity {uuid: $u}) SET n.memory_retired = true", {"u": node_uuid}
+        )
+        return
+    repo.execute(
+        "CREATE (:ErasureMarker {subject_uuid: $u, namespace_key: $ns, op_id: $op})",
+        {"u": node_uuid, "ns": f"falkor-conflict-{node_uuid}", "op": f"op-{node_uuid}"},
+    )
+
+
+def _falkor_protect_with_live_fact_view(repo, node_uuid: str, namespace: str) -> None:
+    """A live FACT View in the member's own namespace, so the group cleanup removes it."""
+    view = f"view-{node_uuid}"
+    repo.execute(
+        """
+        CREATE (v:Entity {uuid: $v, name: $v, namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
+                          freshness: 'ACTIVE', is_view: true, view_class: 'FACT',
+                          view_audience: 'RECALL', view_current: true,
+                          created_at: '2026-12-01T00:00:00+00:00'})
+        WITH v
+        MATCH (c:Entity {uuid: $u})
+        CREATE (c)-[:MENTIONS]->(v)
+        """,
+        {"v": view, "ns": namespace, "u": node_uuid},
+    )
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("hidden", ["retired", "erased"])
+def test_falkor_conflict_removal_ignores_a_hidden_member(tmp_path, hidden) -> None:
+    """A retired or erasure-marked member is not counted, so the reviewed pair is removed."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    repo = FalkorLiteRepository(tmp_path / f"conflict_removal_{hidden}.rdb")
+    try:
+        ns, gid, ids = _falkor_conflict_group(
+            repo,
+            f"rm-{hidden}",
+            {
+                "a": {"conflict_status": "pending_llm_review"},
+                "b": {"conflict_status": "pending_llm_review"},
+                "c": {"conflict_status": "pending_llm_review"},
+            },
+        )
+        _falkor_hide_member(repo, ids["c"], hidden)
+        before = _falkor_conflict_props(repo, ids["c"])
+
+        out = FalkorConsolidationRepository(repo).remove_conflict_member(
+            gid,
+            ids["a"],
+            from_status="pending_llm_review",
+            namespace=ns,
+            reviewed_uuids=[ids["b"]],
+        )
+
+        assert out["removed"] is True and out["dissolved"] is True
+        assert ids["c"] not in out["remaining_uuids"]
+        assert _falkor_conflict_props(repo, ids["a"]).get("conflict_group_id") is None
+        assert _falkor_conflict_props(repo, ids["b"]).get("conflict_group_id") is None
+        assert _falkor_conflict_props(repo, ids["a"])["conflict_status"] == "false_positive"
+        assert _falkor_conflict_props(repo, ids["b"])["conflict_status"] == "false_positive"
+        assert _falkor_conflict_props(repo, ids["c"]) == before
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("hidden", ["retired", "erased"])
+def test_falkor_conflict_ageing_ignores_a_hidden_pending_member(tmp_path, hidden) -> None:
+    """A pending retired or erasure-marked member is not counted, so the confirmed pair ages out."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    repo = FalkorLiteRepository(tmp_path / f"conflict_ageing_{hidden}.rdb")
+    try:
+        _ns, gid, ids = _falkor_conflict_group(
+            repo,
+            f"age-{hidden}",
+            {
+                "a": {"conflict_status": "unresolved"},
+                "b": {"conflict_status": "unresolved"},
+                "c": {"conflict_status": "pending_llm_review"},
+            },
+        )
+        _falkor_hide_member(repo, ids["c"], hidden)
+        before = _falkor_conflict_props(repo, ids["c"])
+
+        resolved = FalkorConsolidationRepository(repo).auto_resolve_settled_conflict_group(gid)
+
+        assert sorted(resolved) == sorted([ids["a"], ids["b"]])
+        assert _falkor_conflict_props(repo, ids["a"])["conflict_status"] == "auto-resolved"
+        assert _falkor_conflict_props(repo, ids["b"])["conflict_status"] == "auto-resolved"
+        assert _falkor_conflict_props(repo, ids["c"]) == before
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+def test_falkor_conflict_a_view_protected_member_is_still_counted(tmp_path) -> None:
+    """A live FACT View protects a member from automatic lifecycle writes, but it is still
+    counted: an unreviewed one refuses the removal and a pending one blocks the ageing out."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    repo = FalkorLiteRepository(tmp_path / "conflict_protected.rdb")
+    try:
+        ns, gid, ids = _falkor_conflict_group(
+            repo,
+            "prot",
+            {
+                "a": {"conflict_status": "pending_llm_review"},
+                "b": {"conflict_status": "pending_llm_review"},
+                "c": {"conflict_status": "pending_llm_review"},
+            },
+        )
+        _falkor_protect_with_live_fact_view(repo, ids["c"], ns)
+        consolidation = FalkorConsolidationRepository(repo)
+
+        out = consolidation.remove_conflict_member(
+            gid,
+            ids["a"],
+            from_status="pending_llm_review",
+            namespace=ns,
+            reviewed_uuids=[ids["b"]],
+        )
+
+        assert out["removed"] is False
+        assert out["reason"] == "unreviewed_members"
+        assert out["unreviewed_uuids"] == [ids["c"]]
+        repo.execute(
+            "MATCH (n:Entity {uuid: $u}) SET n.conflict_status = 'unresolved'", {"u": ids["a"]}
+        )
+        repo.execute(
+            "MATCH (n:Entity {uuid: $u}) SET n.conflict_status = 'unresolved'", {"u": ids["b"]}
+        )
+        assert consolidation.auto_resolve_settled_conflict_group(gid) == []
+        assert _falkor_conflict_props(repo, ids["c"])["conflict_status"] == "pending_llm_review"
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+def test_falkor_conflict_removal_dissolves_when_every_other_member_is_retired(tmp_path) -> None:
+    """With every other member retired, the removal counts none of them and dissolves the group."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.consolidation import FalkorConsolidationRepository
+
+    repo = FalkorLiteRepository(tmp_path / "conflict_all_retired.rdb")
+    try:
+        ns, gid, ids = _falkor_conflict_group(
+            repo,
+            "allret",
+            {
+                "a": {"conflict_status": "pending_llm_review"},
+                "b": {"conflict_status": "pending_llm_review"},
+                "c": {"conflict_status": "pending_llm_review"},
+            },
+        )
+        _falkor_hide_member(repo, ids["b"], "retired")
+        _falkor_hide_member(repo, ids["c"], "retired")
+
+        out = FalkorConsolidationRepository(repo).remove_conflict_member(
+            gid,
+            ids["a"],
+            from_status="pending_llm_review",
+            namespace=ns,
+            reviewed_uuids=[],
+        )
+
+        assert out["removed"] is True and out["dissolved"] is True
+        assert out["remaining_uuids"] == []
+        assert _falkor_conflict_props(repo, ids["a"]).get("conflict_group_id") is None
+        assert _falkor_conflict_props(repo, ids["a"])["conflict_status"] == "false_positive"
+    finally:
+        repo.close()

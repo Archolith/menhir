@@ -80,6 +80,51 @@ def _blocks(content: str, target_id: str) -> int:
     return content.count(f"{ABSORBED_BLOCK_SEPARATOR}{target_id})")
 
 
+def _retire(g: _Group, name: str) -> None:
+    """Set the stored retirement marker ``stored_memory_retired_cypher`` reads."""
+    g.repo.execute(
+        "MATCH (n:Entity {uuid: $u}) SET n.memory_retired = true", params={"u": g.ids[name]}
+    )
+
+
+def _mark_erased(g: _Group, name: str) -> None:
+    """Create the permanent erase marker for one member; the caller deletes it in cleanup."""
+    g.repo.execute(
+        "CREATE (:ErasureMarker {subject_uuid: $u, namespace_key: $ns, op_id: $op})",
+        params={"u": g.ids[name], "ns": g.ns, "op": f"op-{g.ids[name]}"},
+    )
+
+
+def _delete_erasure_markers(g: _Group) -> None:
+    g.repo.execute(
+        "MATCH (m:ErasureMarker) WHERE m.subject_uuid IN $us DETACH DELETE m",
+        params={"us": list(g.ids.values())},
+    )
+
+
+def _protect_with_a_live_fact_view(g: _Group, name: str) -> None:
+    """A live FACT View in the group's own namespace, so the group cleanup removes it."""
+    view = f"view-{g.ids[name]}"
+    g.repo.execute(
+        """
+        CREATE (v:Entity {uuid: $v, name: $v, namespace: $ns, group_id: $ns, scope: 'PERSISTENT',
+                          freshness: 'ACTIVE', is_view: true, view_class: 'FACT',
+                          view_audience: 'RECALL', view_current: true, created_at: datetime()})
+        WITH v
+        MATCH (c:Entity {uuid: $u})
+        CREATE (c)-[:MENTIONS]->(v)
+        """,
+        params={"v": view, "ns": g.ns, "u": g.ids[name]},
+    )
+
+
+def _set_status(g: _Group, name: str, status: str) -> None:
+    g.repo.execute(
+        "MATCH (n:Entity {uuid: $u}) SET n.conflict_status = $s",
+        params={"u": g.ids[name], "s": status},
+    )
+
+
 def _patch_statements(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -493,3 +538,77 @@ def test_a_resolve_waits_for_a_keep_edit_and_keeps_it(group_factory) -> None:
     content = g.props("keep")["content"]
     assert content.startswith("keep text, edited")
     assert _blocks(content, g.ids["t1"]) == 1
+
+
+@pytest.mark.parametrize("hidden", ["retired", "erased"])
+def test_a_hidden_member_does_not_refuse_a_reviewed_removal(group_factory, hidden) -> None:
+    """A retired or erasure-marked member is not counted, so the reviewed pair is removed."""
+    g = group_factory(a={}, b={}, c={})
+    _set_status(g, "a", "pending_llm_review")
+    _set_status(g, "b", "pending_llm_review")
+    _set_status(g, "c", "pending_llm_review")
+    if hidden == "retired":
+        _retire(g, "c")
+    else:
+        _mark_erased(g, "c")
+    before = g.props("c")
+    try:
+        out = MemoryGraphAdapter(neo4j=g.repo).remove_conflict_member(
+            g.gid, g.ids["a"], from_status="pending_llm_review",
+            namespace=g.ns, reviewed_uuids=[g.ids["b"]],
+        )
+    finally:
+        _delete_erasure_markers(g)
+
+    assert out["removed"] is True and out["dissolved"] is True
+    assert g.ids["c"] not in out["remaining_uuids"]
+    assert g.props("a")["conflict_status"] == "false_positive"
+    assert g.props("b")["conflict_status"] == "false_positive"
+    assert g.props("a").get("conflict_group_id") is None
+    assert g.props("b").get("conflict_group_id") is None
+    assert g.props("c") == before
+
+
+@pytest.mark.parametrize("hidden", ["retired", "erased"])
+def test_a_hidden_pending_member_does_not_block_ageing_out(group_factory, hidden) -> None:
+    """A pending retired or erasure-marked member is not counted, so the confirmed pair ages out."""
+    g = group_factory(a={}, b={}, c={})
+    _set_status(g, "c", "pending_llm_review")
+    if hidden == "retired":
+        _retire(g, "c")
+    else:
+        _mark_erased(g, "c")
+    before = g.props("c")
+    try:
+        resolved = MemoryGraphAdapter(neo4j=g.repo).auto_resolve_settled_conflict_group(g.gid)
+    finally:
+        _delete_erasure_markers(g)
+
+    assert sorted(resolved) == sorted([g.ids["a"], g.ids["b"]])
+    assert g.props("a")["conflict_status"] == "auto-resolved"
+    assert g.props("b")["conflict_status"] == "auto-resolved"
+    assert g.props("c") == before
+
+
+def test_a_protected_unreviewed_member_still_refuses_removal_and_blocks_ageing(group_factory) -> None:
+    """A live FACT View protects a member from automatic lifecycle writes, but it is still
+    counted: an unreviewed one refuses the removal and a pending one blocks the ageing out."""
+    g = group_factory(a={}, b={}, c={})
+    _set_status(g, "a", "pending_llm_review")
+    _set_status(g, "b", "pending_llm_review")
+    _set_status(g, "c", "pending_llm_review")
+    _protect_with_a_live_fact_view(g, "c")
+    adapter = MemoryGraphAdapter(neo4j=g.repo)
+
+    out = adapter.remove_conflict_member(
+        g.gid, g.ids["a"], from_status="pending_llm_review",
+        namespace=g.ns, reviewed_uuids=[g.ids["b"]],
+    )
+
+    assert out["removed"] is False
+    assert out["reason"] == "unreviewed_members"
+    assert out["unreviewed_uuids"] == [g.ids["c"]]
+    _set_status(g, "a", "unresolved")  # leaves the protected c as the only pending member
+    _set_status(g, "b", "unresolved")
+    assert adapter.auto_resolve_settled_conflict_group(g.gid) == []
+    assert g.props("c")["conflict_status"] == "pending_llm_review"

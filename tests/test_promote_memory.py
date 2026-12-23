@@ -13,6 +13,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from menhir.infrastructure.consolidation_queries_conflict_status import (
+    _counted_conflict_member_cypher,
+)
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
@@ -119,7 +122,39 @@ def test_conflict_status_writes_and_listing_exclude_retired_erased_and_handle_fo
     assert "ErasureMarker" in q_remove
     assert "[x IN others WHERE" in q_remove
     assert "other_count = 0 OR (other_count = 1 AND size(writable) = 1)" in q_remove
+    assert _counted_conflict_member_cypher("o") in q_remove
     assert res == {"removed": True, "dissolved": False, "remaining_uuids": []}
+
+
+@pytest.mark.unit
+def test_conflict_member_counts_ignore_retired_and_erasure_marked_members() -> None:
+    """The removal, its diagnosis and the auto-resolve count only non-retired, unmarked members."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+    from menhir.infrastructure.consolidation_queries_conflict_status import (
+        _counted_conflict_member_cypher,
+    )
+
+    counted_o = _counted_conflict_member_cypher("o")
+    counted_m = _counted_conflict_member_cypher("m")
+
+    neo4j = _StubNeo4j(responses=[[], [{"uuid": "c", "visible": True}], [{"member_uuids": []}]])
+    repo = ConsolidationRepository(neo4j)
+
+    repo.remove_conflict_member(
+        "g1", "u1", from_status="pending_llm_review", namespace="work", reviewed_uuids=["u2"]
+    )
+    q_remove = neo4j.calls[0]["query"]
+    assert counted_o in q_remove
+    assert "OPTIONAL MATCH (o:Entity)" in q_remove
+    assert q_remove.index("OPTIONAL MATCH (o:Entity)") < q_remove.index(counted_o)
+
+    q_diagnosis = neo4j.calls[1]["query"]
+    assert counted_o in q_diagnosis
+
+    repo.auto_resolve_settled_conflict_group("g1")
+    q_auto = neo4j.calls[2]["query"]
+    assert counted_m in q_auto
+    assert q_auto.index(counted_m) < q_auto.index("collect(m) AS members")
 
 
 @pytest.mark.unit
@@ -177,6 +212,8 @@ def test_falkor_conflict_queries_exclude_retired_erased_and_handle_foreign_singl
     assert res_foreign == {"removed": True, "dissolved": False, "remaining_uuids": []}
     assert "OPTIONAL MATCH (_em:ErasureMarker)" in repo_foreign.calls[0]["query"]
     assert "NOT EXISTS {" not in repo_foreign.calls[0]["query"]
+    assert "o IS NOT NULL AND NOT " in repo_foreign.calls[0]["query"]
+    assert "OPTIONAL MATCH (_emo:ErasureMarker)" in repo_foreign.calls[0]["query"]
     assert "OPTIONAL MATCH (_em:ErasureMarker)" in repo_foreign.calls[1]["query"]
 
     # 3. remove_conflict_member_falkor: in-scope singleton -> dissolved=True, remaining=["u2"]
@@ -198,6 +235,63 @@ def test_falkor_conflict_queries_exclude_retired_erased_and_handle_foreign_singl
     )
     assert res_empty == {"removed": True, "dissolved": True, "remaining_uuids": []}
     assert len(repo_empty.calls) == 1
+
+
+@pytest.mark.unit
+def test_falkor_conflict_member_counts_ignore_retired_and_erasure_marked_members() -> None:
+    """FalkorDB removal, diagnosis and auto-resolve count only non-retired, unmarked members."""
+    from contextlib import nullcontext
+
+    from menhir.infrastructure.falkor_backend._consolidation_cypher_conflicts import (
+        auto_resolve_settled_conflict_group_falkor,
+        remove_conflict_member_falkor,
+    )
+
+    class _StubFalkorRepo(_StubNeo4j):
+        class _Locks:
+            def hold(self, _key: str) -> object:
+                return nullcontext()
+
+        fence_locks = _Locks()
+
+    # 1. removal: the counted state of each partner is computed before the collect.
+    repo = _StubFalkorRepo(responses=[[{"other_count": 0, "remaining_uuids": []}]])
+    remove_conflict_member_falkor(
+        repo, "g1", "u1", from_status="pending_llm_review", namespace="work", reviewed_uuids=["u2"]
+    )
+    q_remove = repo.calls[0]["query"]
+    assert "OPTIONAL MATCH (o:Entity)" in q_remove
+    assert "OPTIONAL MATCH (_emo:ErasureMarker)" in q_remove
+    assert "o IS NOT NULL AND NOT " in q_remove
+    assert "memory_retired" in q_remove
+    assert "collect(CASE WHEN _o_active AND emo_cnt = 0 THEN o ELSE null END) AS raw_others" in q_remove
+    assert "[o IN raw_others WHERE o IS NOT NULL] AS others" in q_remove
+    assert q_remove.index("OPTIONAL MATCH (o:Entity)") < q_remove.index("AS raw_others")
+    assert q_remove.index("AS raw_others") < q_remove.index("AS others")
+    assert q_remove.index("AS others") < q_remove.index("size(others)")
+    assert "NOT EXISTS {" not in q_remove
+
+    # 2. diagnosis of the refusal: the same exclusion, as a WHERE.
+    repo_diag = _StubFalkorRepo(responses=[[], [{"uuid": "c", "visible": True}]])
+    remove_conflict_member_falkor(
+        repo_diag, "g1", "u1", from_status="pending_llm_review", namespace="work", reviewed_uuids=["u2"]
+    )
+    q_diagnosis = repo_diag.calls[1]["query"]
+    assert "OPTIONAL MATCH (_emo:ErasureMarker)" in q_diagnosis
+    assert "memory_retired" in q_diagnosis
+    assert "WHERE emo_cnt = 0" in q_diagnosis
+    assert "NOT EXISTS {" not in q_diagnosis
+
+    # 3. auto-resolve: only counted members reach the collect.
+    repo_auto = _StubFalkorRepo(responses=[[{"member_uuids": []}]])
+    auto_resolve_settled_conflict_group_falkor(repo_auto, "g1")
+    q_auto = repo_auto.calls[0]["query"]
+    assert "OPTIONAL MATCH (_em:ErasureMarker)" in q_auto
+    assert "AS _m_active" in q_auto
+    assert "memory_retired" in q_auto
+    assert "WHERE em_cnt = 0" in q_auto
+    assert q_auto.index("WHERE em_cnt = 0") < q_auto.index("collect(m) AS members")
+    assert "NOT EXISTS {" not in q_auto
 
 
 @pytest.mark.unit
