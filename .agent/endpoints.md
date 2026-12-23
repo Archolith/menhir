@@ -45,7 +45,9 @@ Use this file for MCP tool/resource contracts and the Explorer HTTP surface that
 
 Do not treat it as the source of truth for every HTTP surface. The runtime now has three distinct access layers:
 
-- Explorer HTTP (benchmark task inspection):
+- Explorer HTTP (benchmark task inspection). Every `/explorer` data route returns 403 to a client with
+  a tool allowlist or a namespace pin. Direct loopback requests carry no client identity and are not
+  refused:
   - `/explorer/recall-lab/bench-runs` — HTML list of discovered LME benchmark runs
   - `/explorer/recall-lab/bench-runs/{run_id}` — HTML run detail with task list and arm scores
   - `/explorer/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — HTML task detail with evidence,

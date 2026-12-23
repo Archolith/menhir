@@ -72,6 +72,16 @@ def refuse_restricted_client(surface: str) -> None:
         )
 
 
+def refuse_pinned_client(surface: str) -> None:
+    """Refuse a namespace-pinned client from a surface that reads across namespaces."""
+    # Not part of _is_restricted: /api routes serve a pinned client by forcing its namespace.
+    if contracts.get_pinned_namespace():
+        raise HTTPException(
+            status_code=403,
+            detail=f"the {surface} spans every namespace and this client is pinned to one",
+        )
+
+
 async def enforce_route_tool_allowlist(request: Request) -> None:
     """Router dependency: refuse a REST route the caller's tool allowlist does not cover."""
     if not _is_restricted():
