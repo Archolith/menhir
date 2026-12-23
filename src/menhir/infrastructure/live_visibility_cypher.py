@@ -42,15 +42,28 @@ def visible_entity_match(predicate: str, *, native: bool) -> str:
     return f"{base}{visible}\n{row_erasure_gate_cypher('n', 'n')}"
 
 
-def live_mentions_match(predicate: str, *, native: bool) -> str:
-    """MATCH the MENTIONS edges whose episode a live lookup may serve; keeps ``e, m, n``."""
+def live_mentions_where(predicate: str, *, native: bool, episode: str = "e") -> str:
+    """The WHERE body of :func:`live_mentions_match`: ``predicate`` and the episode's gates.
+
+    Factored out so a statement that cannot open with the MATCH prefix (a mutation that re-checks
+    its own edges) states the same predicate text rather than a copy. It does NOT include the
+    erasure row gate, which is a clause of its own: add ``row_erasure_gate_cypher`` for any
+    episode that is not already a source of ``execute_copy_fenced``.
+    """
     retired_e = memory_retired_cypher(
-        "e", protection_checked_by_caller=True, native=native,
+        episode, protection_checked_by_caller=True, native=native,
         mentioning_episodes="[]",
     )
     return (
+        f"{predicate} AND NOT {retired_e} AND {tenant_scope_cypher(episode)} "
+        f"AND {entity_not_withheld_cypher(episode)}"
+    )
+
+
+def live_mentions_match(predicate: str, *, native: bool) -> str:
+    """MATCH the MENTIONS edges whose episode a live lookup may serve; keeps ``e, m, n``."""
+    return (
         "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
-        f"WHERE {predicate} AND NOT {retired_e} AND {tenant_scope_cypher('e')} "
-        f"AND {entity_not_withheld_cypher('e')}\n"
+        f"WHERE {live_mentions_where(predicate, native=native)}\n"
         f"{row_erasure_gate_cypher('e', 'e, m, n')}"
     )

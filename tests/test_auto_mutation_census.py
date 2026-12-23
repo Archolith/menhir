@@ -129,6 +129,10 @@ CLASSIFIED = {
         ("replay-only", "unmerge restores a prior merge"),
     _I + "candidate_repository.py::CandidateRepository.reject_candidate":
         ("operator", "candidate rejection"),
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.split_entity":
+        ("operator", "operator-requested entity split; deletes the moved edges off the original"),
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.undo_split_entity":
+        ("operator", "operator-requested split undo; deletes the split node's edges and node"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
     _I + "erasure_receipts.py::clear_receipt":
