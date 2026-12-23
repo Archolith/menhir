@@ -13,7 +13,7 @@ from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from .routes_support import (
-    RecallHistoryRequest, RecallHistoryResponse, RecallMemory, RecallRequest, RecallResponse, RecallTimelineRequest, RecallTimelineResponse, SourceMemoryResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_namespace,
+    EntityProfileRequest, EntityProfileResponse, ListEntitiesRequest, ListEntitiesResponse, RecallHistoryRequest, RecallHistoryResponse, RecallMemory, RecallRequest, RecallResponse, RecallTimelineRequest, RecallTimelineResponse, SourceMemoryResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_namespace,
 )
 from menhir.api.routes_core import logger, router
 
@@ -142,6 +142,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
         authority_layer=result.get("authority_layer"),
         source_memories=result.get("source_memories"),
         query_hint=result.get("query_hint"),
+        entity_profiles=result.get("entity_profiles"),
     )
 
 
@@ -215,6 +216,43 @@ async def recall_timeline(request: Request, body: RecallTimelineRequest) -> Reca
         note=result.get("note"),
         time_basis=str(result.get("time_basis") or "recorded"),
     )
+
+
+@router.post(
+    "/entities/profile",
+    response_model=EntityProfileResponse,
+    response_model_exclude_none=True,
+)
+async def get_entity_profile(request: Request, body: EntityProfileRequest) -> EntityProfileResponse:
+    backend = _get_backend(request)
+    try:
+        result = await backend.get_entity_profile(
+            subject=body.subject,
+            namespace=_resolve_namespace(request, body.namespace),
+            changes=body.changes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return EntityProfileResponse(**result)
+
+
+@router.post(
+    "/entities/list",
+    response_model=ListEntitiesResponse,
+    response_model_exclude_none=True,
+)
+async def list_entities(request: Request, body: ListEntitiesRequest) -> ListEntitiesResponse:
+    backend = _get_backend(request)
+    try:
+        result = await backend.list_entities(
+            namespace=_resolve_namespace(request, body.namespace),
+            kind=body.kind,
+            limit=body.limit,
+            cursor=body.cursor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return ListEntitiesResponse(**result)
 
 
 @router.get("/scalar-authority/{view_uuid}/contributors")

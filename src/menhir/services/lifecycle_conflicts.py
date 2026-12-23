@@ -173,21 +173,27 @@ class LifecycleConflictMixin:
 
             if len(members) < 2:
                 # Spurious single-member group — clear without LLM call
-                await asyncio.to_thread(
+                outcome = await asyncio.to_thread(
                     self.graph_adapter.resolve_conflict_group,
                     group_id, action="keep_both", resolution_status="false_positive",
                     namespace=namespace,
                 )
-                cleared += 1
-                logger.info("Cleared single-member spurious conflict group=%s", group_id)
-                if verbose:
-                    details.append({
-                        "group_id": group_id,
-                        "result": "cleared",
-                        "reason": "single_member",
-                        "node_a": members[0].get("name") if members else None,
-                        "node_b": None,
-                    })
+                did_clear = (
+                    int(outcome.get("resolved") or 0) > 0
+                    if isinstance(outcome, dict)
+                    else bool(outcome)
+                )
+                if did_clear:
+                    cleared += 1
+                    logger.info("Cleared single-member spurious conflict group=%s", group_id)
+                    if verbose:
+                        details.append({
+                            "group_id": group_id,
+                            "result": "cleared",
+                            "reason": "single_member",
+                            "node_a": members[0].get("name") if members else None,
+                            "node_b": None,
+                        })
                 continue
 
             group_confirmed = group_cleared = group_error = False
@@ -407,4 +413,4 @@ class LifecycleConflictMixin:
                 action=action, reviewed_by=reviewed_by,
             )
         except Exception:
-            logger.debug("Failed to record conflict suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)
+            logger.warning("Failed to record conflict suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)

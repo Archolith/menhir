@@ -177,3 +177,10 @@ def test_settings_reject_invalid_flex_timeout_env(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("MENHIR_OPENAI_FLEX_TIMEOUT_S", "15m")
     with pytest.raises(ValueError, match="MENHIR_OPENAI_FLEX_TIMEOUT_S"):
         MemorySettings.from_env()
+
+
+def test_entity_profile_recall_rejects_a_typo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails if a misspelled value silently leaves profile recall off."""
+    monkeypatch.setenv("MENHIR_ENTITY_PROFILE_RECALL", "onn")
+    with pytest.raises(ValueError, match="MENHIR_ENTITY_PROFILE_RECALL"):
+        MemorySettings.from_env()

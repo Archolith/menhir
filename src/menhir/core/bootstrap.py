@@ -224,6 +224,7 @@ def build_memory_services(
                     llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
                     reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
                     graph_driver_factory=backend.build_graphiti_driver,
+                    graph_backend=backend,
                 )
             except GraphOperationNotImplemented:
                 raise
@@ -302,6 +303,9 @@ def build_memory_services(
             ingest_service=ingest_service,
             lifecycle_service=None if read_only else lifecycle_service,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
+            entity_profile_recall_enabled=bool(
+                getattr(settings, "entity_profile_recall_enabled", False)
+            ),
             scalar_history_enabled=scalar_history_recall_effective(settings),
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=bool(
@@ -322,6 +326,7 @@ def build_memory_services(
         candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ingest_service,
         )
         return BuildArtifacts(
             settings=settings,

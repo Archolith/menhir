@@ -14,6 +14,7 @@ from menhir.services.typed_scalar_persistence import (
 )
 from menhir.services.typed_scalar_rules import (
     LlmComplete,
+    LookupRelationEntities,
     ResolveSelfSubject,
     SELF_SUBJECT_DISPLAY,
     TypedScalarProposal,
@@ -129,6 +130,24 @@ class TypedScalarPerceptionService:
             return (uuid, SELF_SUBJECT_DISPLAY) if uuid else None
 
         return _seam
+
+    def _relation_binding_seam(self) -> LookupRelationEntities | None:
+        """The relation-said binding seam, or None when ``MENHIR_SUBJECT_RELATION_BINDING`` is off.
+
+        Read at call time (the process environment is the single authority), failing closed to
+        off. It only matters when mention surfaces are recorded (``MENHIR_ENTITY_MENTION_SURFACES``):
+        without a surface carrying ``"r"``, the read op finds nothing to bind."""
+        try:
+            from menhir.config import MemorySettings
+
+            mode = str(getattr(MemorySettings.from_env(), "subject_relation_binding_mode", "off"))
+        except Exception:  # noqa: BLE001 -- fail closed to off on any settings read failure
+            logger.warning("could not read MENHIR_SUBJECT_RELATION_BINDING; treating as off")
+            return None
+        if mode.strip().lower() != "on":
+            return None
+        seam = getattr(self._adapter, "find_entities_by_relation_said_seam", None)
+        return seam if callable(seam) else None
 
     def perceive_and_persist(
         self, episodes: list[Any], llm_complete: LlmComplete, *, k: int = 3,
@@ -283,6 +302,7 @@ class TypedScalarPerceptionService:
             resolve_self_subject=self._make_self_seam(),
             lookup_namespace_entities=getattr(
                 self._adapter, "lookup_entities_by_normalized_names", None),
+            lookup_relation_entities=self._relation_binding_seam(),
             embed=self._embed, embed_version=self._embed_version,
         )
         out["decisions"] = len(decisions)
@@ -344,4 +364,5 @@ class TypedScalarPerceptionService:
             resolve_self_subject=self._make_self_seam(),
             lookup_namespace_entities=getattr(
                 self._adapter, "lookup_entities_by_normalized_names", None),
+            lookup_relation_entities=self._relation_binding_seam(),
         )

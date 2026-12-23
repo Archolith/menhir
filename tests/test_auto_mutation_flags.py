@@ -64,7 +64,7 @@ class _Graph:
         return {**self.state, "last_merge_op_id": self.stamp}
 
     def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, operation_id=None,
-                     expected_fact_uuids=None):
+                     expected_fact_uuids=None, expected_mention_surfaces=None):
         self.merge_calls += 1
         self.state = dict(_GONE)
         self.stamp = operation_id

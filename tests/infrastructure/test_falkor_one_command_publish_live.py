@@ -496,6 +496,34 @@ def _anchored_report(edge_uuid: str) -> AnchoredTimeReport:
 
 
 @pytest.mark.timeout(120)
+async def test_mention_surfaces_and_ended_by_publish_on_both_engines(backend: tuple[Any, Any]) -> None:
+    """The mention-surface write lands inside the publish on both engines, and the ended-by hook
+    (which needs rows a composed Falkor command cannot return) does not fail the Falkor publish."""
+    from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
+    from menhir.infrastructure.graphiti_edge_invalidation import InvalidationGuardState
+    from menhir.infrastructure.mention_surfaces import SurfaceRecorder, surfaces_after_write_extra
+
+    store, driver = backend
+    g = _Graph(f"one-cmd-surfaces-{uuid4().hex}")
+    await _seed(store, driver, g)
+    recorder = SurfaceRecorder()
+    recorder.record(SimpleNamespace(uuid="x1", name="Ada", labels=["Entity", "Person"]), g.ada)
+    recorder.record(SimpleNamespace(uuid="x2", name="Rome", labels=["Entity", "Place"]), f"{g.ns}-absent")
+
+    await _publish(
+        store, driver, g, surfaces_after_write_extra(recorder),
+        ended_by_after_write_extra(InvalidationGuardState(owner="t", source="user")),
+    )
+
+    rows = store.execute(
+        "MATCH (:Episodic {uuid: $twin})-[m:MENTIONS]->(n:Entity) RETURN n.uuid AS uuid, m.surfaces AS surfaces",
+        {"twin": g.twin},
+    )
+    found = {row["uuid"]: row["surfaces"] for row in rows}
+    assert found[g.ada] == recorder.surfaces_by_uuid()[g.ada]
+    assert [uuid for uuid, value in found.items() if value is not None] == [g.ada]
+
+
 async def test_anchored_time_contract_counts_come_back_from_the_command(backend: tuple[Any, Any]) -> None:
     """The persist step reads its written count back: from the transaction on Neo4j, from the
     composed command's result columns on FalkorDBLite."""

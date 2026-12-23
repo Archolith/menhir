@@ -183,34 +183,40 @@
   });
 
   // Candidate Approval/Rejection
-  document.addEventListener('click', e => {
-    const approveBtn = e.target.closest('.btn-approve');
-    if (approveBtn) {
-        e.preventDefault();
-        const uuid = approveBtn.dataset.uuid;
-        fetch('/explorer/candidates/' + uuid + '/approve', { method: 'POST' })
-            .then(resp => {
-                if (resp.ok) {
-                    fetchHtml('/explorer/partials/candidates', 'candidates-panel');
-                }
-            })
-            .catch(err => { });
-        return;
-    }
+  const REVIEW_DONE = ['approved', 'already_approved', 'rejected'];
 
-    const rejectBtn = e.target.closest('.btn-reject');
-    if (rejectBtn) {
-        e.preventDefault();
-        const uuid = rejectBtn.dataset.uuid;
-        fetch('/explorer/candidates/' + uuid + '/reject', { method: 'POST' })
-            .then(resp => {
-                if (resp.ok) {
-                    fetchHtml('/explorer/partials/candidates', 'candidates-panel');
-                }
-            })
-            .catch(err => { });
-        return;
+  function showReviewStatus(button, text) {
+    const actions = button.closest('.candidate-actions');
+    let status = actions.querySelector('.candidate-status');
+    if (!status) {
+        status = document.createElement('span');
+        status.className = 'candidate-status';
+        status.setAttribute('role', 'status');
+        actions.appendChild(status);
     }
+    status.textContent = text;
+  }
+
+  // A 200 can still mean failed, unsupported or in progress: only a finished review refreshes.
+  function reviewCandidate(button, action) {
+    fetch('/explorer/candidates/' + button.dataset.uuid + '/' + action, { method: 'POST' })
+        .then(resp => resp.json().catch(() => ({})).then(body => {
+            if (resp.ok && REVIEW_DONE.includes(body.status)) {
+                fetchHtml('/explorer/partials/candidates', 'candidates-panel');
+                return;
+            }
+            const outcome = String(body.status || body.detail || 'error ' + resp.status);
+            const detail = body.reason || body.phase;
+            showReviewStatus(button, outcome.replace(/_/g, ' ') + (detail ? ': ' + detail : ''));
+        }))
+        .catch(() => showReviewStatus(button, 'request failed'));
+  }
+
+  document.addEventListener('click', e => {
+    const button = e.target.closest('.btn-approve, .btn-reject');
+    if (!button) return;
+    e.preventDefault();
+    reviewCandidate(button, button.classList.contains('btn-approve') ? 'approve' : 'reject');
   });
 
   document.addEventListener('DOMContentLoaded', () => {

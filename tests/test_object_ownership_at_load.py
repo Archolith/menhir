@@ -173,7 +173,9 @@ def test_the_guard_runs_before_the_work_in_every_tool_that_has_one() -> None:
                            "released = await backend.force_release_episode_lease(",
                            "row, history, timed_out = await ",
                            "row = await backend.fetch_episode_processing(",
-                           "data = await backend.get_artifact_relationships(")
+                           "data = await backend.get_artifact_relationships(",
+                           # review_candidate hands the backend call to a decision helper.
+                           "return await _reject(backend,", "return await _approve(backend,")
             if marker in source
         ]
         assert work, f"{tool.name}: no recognised work call found to order against"

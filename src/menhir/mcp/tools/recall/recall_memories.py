@@ -261,6 +261,10 @@ class RecallMemoriesTool(BaseJsonTool):
         if result.get("authority_layer"):
             # Decision-relevant and already bounded by recall (7.J), so compact mode retains it.
             payload["authority_layer"] = result.get("authority_layer")
+        if result.get("entity_profiles"):
+            # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): surfaced only when the
+            # flag built profiles, so the flag-off / no-profile output is unchanged.
+            payload["entity_profiles"] = result.get("entity_profiles")
         if result.get("source_memories"):
             source_memories = result["source_memories"]
             if compact:

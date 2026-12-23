@@ -101,6 +101,16 @@ class ListCandidatesTool(BaseTextTool):
                 f"evidence={_field(row.get('evidence_strength'))} "
                 f"sessions={_field(row.get('distinct_sessions'), 20, '0')} "
                 f"last_seen={_field(row.get('last_seen') or row.get('created_at'))}"
+                + (
+                    f" structured=yes approval_state={_field(row.get('approval_state') or 'pending')}"
+                    if row.get("structured")
+                    else ""
+                )
+                + (
+                    f" approval_error={_field(row.get('approval_error'))}"
+                    if row.get("approval_error")
+                    else ""
+                )
             )
             content = excerpt(row.get("content"), limit=_CONTENT_LIMIT)
             if content:

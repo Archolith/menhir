@@ -262,6 +262,7 @@ class Neo4jExplorerRepository:
             """
             MATCH (n:Entity)
             WHERE n.scope = 'CANDIDATE'
+              AND coalesce(n.approval_state, '') <> 'done'
             RETURN n.uuid AS uuid, n.name AS name, n.content AS content, n.source AS source,
                    n.candidate_cluster_id AS cluster_id, n.candidate_kind AS kind,
                    n.candidate_type AS type, n.candidate_label AS label,

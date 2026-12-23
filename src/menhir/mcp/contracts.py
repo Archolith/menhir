@@ -39,7 +39,7 @@ from menhir.mcp.contracts_core import (
     logger, _T, _TIER_RANK, _safe_precompute, _json_default, _as_fastmcp_tool_result, render_json, ToolScope, _tier_allows,
 )
 from menhir.mcp.contracts_query_auth import (
-    _QUERY_AUTH_ALLOWED_TOOLS_CACHE, QUERY_AUTH_ALLOWED_TOOLS, QUERY_AUTH_ADD_MEMORY_LIMIT, QUERY_AUTH_ADD_MEMORY_WINDOW_SECONDS, _QUERY_AUTH_SWEEP_BUDGET, _query_add_memory_events, _query_add_memory_lock, _query_add_memory_sweep_cursor, _compute_query_auth_allowed_tools, _QueryAuthAllowlistProxy, _query_auth_rate_limit_key, _sweep_query_add_memory_keys, _consume_query_add_memory_budget, _try_log_query_auth_usage, _try_record_destructive_op_mcp,
+    _QUERY_AUTH_ALLOWED_TOOLS_CACHE, QUERY_AUTH_ALLOWED_TOOLS, QUERY_AUTH_ADD_MEMORY_LIMIT, QUERY_AUTH_ADD_MEMORY_WINDOW_SECONDS, _QUERY_AUTH_SWEEP_BUDGET, _query_add_memory_events, _query_add_memory_lock, _query_add_memory_sweep_cursor, _compute_query_auth_allowed_tools, _QueryAuthAllowlistProxy, _query_auth_rate_limit_key, _sweep_query_add_memory_keys, _consume_query_add_memory_budget, _try_log_query_auth_usage, _try_record_destructive_op_mcp, register_query_auth_tools,
 )
 from menhir.mcp.contracts_scope import (
     _declares_object_key, assert_tool_scopes_declared, tool_allowed_for_request, resource_listed_for_request,
@@ -60,9 +60,10 @@ __all__ = [
     '_QUERY_AUTH_ALLOWED_TOOLS_CACHE',
     '_compute_query_auth_allowed_tools',
     '_QueryAuthAllowlistProxy',
-    'QUERY_AUTH_ALLOWED_TOOLS',
     'QUERY_AUTH_ADD_MEMORY_LIMIT',
     'QUERY_AUTH_ADD_MEMORY_WINDOW_SECONDS',
+    'QUERY_AUTH_ALLOWED_TOOLS',
+    'register_query_auth_tools',
     '_QUERY_AUTH_SWEEP_BUDGET',
     '_query_add_memory_events',
     '_query_add_memory_lock',

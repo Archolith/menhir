@@ -420,6 +420,10 @@ class RecallResult:
     # Deterministic query-text hint for anchored count questions.
     # None when the query does not match; omitted from wire output when None.
     query_hint: str | None = None
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): compact profiles of the
+    # top typed entities named by the ranked results. None when the flag is off or no profile was
+    # built, preserving flag-off wire output.
+    entity_profiles: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

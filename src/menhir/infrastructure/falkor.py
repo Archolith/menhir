@@ -25,7 +25,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
-from menhir.domain.temporal import parse_iso8601
+from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
@@ -49,26 +49,6 @@ try:  # Windows exclusive file locking
     import msvcrt as _msvcrt
 except ImportError:  # pragma: no cover - POSIX
     _msvcrt = None  # type: ignore[assignment]
-
-
-def decode_instant(value: datetime | str) -> datetime:
-    """Decode an instant without discarding offset or sub-microsecond precision."""
-    if not isinstance(value, (datetime, str)):
-        raise TypeError("Falkor instant must be a datetime or ISO timestamp")
-    if isinstance(value, str) and re.search(r"\.\d{7,}", value):
-        raise ValueError("Falkor instant exceeds the shared microsecond precision")
-    parsed = value if isinstance(value, datetime) else parse_iso8601(value)
-    if parsed is None:
-        raise ValueError("invalid Falkor instant")
-    # Matches Graphiti ensure_utc and Menhir's existing naive-time convention.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
-def encode_instant(value: datetime | str) -> str:
-    """Canonical UTC spelling shared with the pinned Graphiti Falkor driver."""
-    return decode_instant(value).isoformat()
 
 
 def repair_key(

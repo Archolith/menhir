@@ -225,6 +225,7 @@ from menhir.services.typed_scalar_rules_binding import (
     _SUBJECT_DETERMINERS,
     _POSSESSIVE_DETERMINERS,
     LookupNamespaceEntities,
+    LookupRelationEntities,
     _subject_variants,
     _subject_spellings,
     _SubjectMatchStatus,
@@ -241,6 +242,7 @@ from menhir.services.typed_scalar_rules_binding import (
 __all__ = [
     'LlmComplete',
     'LookupNamespaceEntities',
+    'LookupRelationEntities',
     'MONTHS',
     'PERCEPTION_EVIDENCE_TIER',
     'ResolveSelfSubject',

@@ -126,6 +126,7 @@ class TurnEvidenceRecordMixin:
             MATCH (t:TurnEvidence)
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
+                  AND coalesce(t.origin, '') <> 'candidate_approval'
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})
@@ -200,6 +201,7 @@ class TurnEvidenceRecordMixin:
             MATCH (t:TurnEvidence)
             WHERE __IN_KEYS__
                   AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+                  AND coalesce(t.origin, '') <> 'candidate_approval'
             """ + marker_native_match_cypher("t", "_em", id_prop="turn_id") + """
             """ + fence_idle_match_cypher("t") + """
             WITH t, _em, _ef

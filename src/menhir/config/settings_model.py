@@ -203,6 +203,29 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # passed as entity_types where the installed Graphiti accepts them.
     entity_types_mode: str = "off"
 
+    # Mention surfaces (E2a): off | on. Default off; with it on, record the names
+    # each entity was called by on the episode's MENTIONS edge as a surfaces property.
+    entity_mention_surfaces_mode: str = "off"
+
+    # Identity match (off | on). Default off. Effective only when typed entities AND mention
+    # surfaces are both on; otherwise behaviour is identical to today (no graph reads).
+    identity_match_mode: str = "off"
+
+    # Entity profile recall: carry the stored entity kind into candidate metadata and results.
+    # Default off; requires MENHIR_ENTITY_TYPES=on, which is what writes the kind. Off leaves
+    # recall output byte-identical.
+    entity_profile_recall_enabled: bool = False
+
+    # Fact ended-by (E2c): off | on. Default off; with it on, record which stored fact ended a
+    # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
+    fact_ended_by_mode: str = "off"
+
+    # Subject relation binding (E2d part 3): off | on. Default off; with it on, a typed-scalar
+    # subject that is a relation said ("my brother") binds to the entity an episode called by that
+    # relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES),
+    # which is what stores the relation on the surface.
+    subject_relation_binding_mode: str = "off"
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.

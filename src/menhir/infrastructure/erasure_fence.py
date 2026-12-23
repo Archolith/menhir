@@ -14,14 +14,17 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import (  # noqa: F401  (re-exported)
     ERASURE_MARKER_LABEL,
     FENCE_LABEL,
     fence_idle_cypher,
     fence_idle_match_cypher,
     fence_key_cypher,
+    marker_absent_cypher,
+    marker_absent_for_param_cypher,
     marker_native_match_cypher,
+    turn_marker_absent_cypher,
 )
 from menhir.infrastructure.erasure_fence_loop_guard import (  # noqa: F401  (re-exported)
     FENCE_LOCK_ON_EVENT_LOOP,
@@ -51,6 +54,7 @@ from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-ex
 )
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 from menhir.infrastructure.erasure_receipts import Store
+from menhir.infrastructure.falkor_instant import decode_instant
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -161,15 +165,14 @@ class ErasureFenceRepository:
 
 
 def _is_falkor(neo4j: Any) -> bool:
-    from menhir.infrastructure.falkor import FalkorLiteRepository
-
-    return isinstance(neo4j, FalkorLiteRepository)
+    """True for the FalkorDBLite repository (#1220: via cypher_dialect, not an import of ``falkor``,
+    which sits in an import cycle with the shared repositories)."""
+    return dialect_for(neo4j).native
 
 
 def _decode_falkor_instant(value: Any) -> datetime:
-    from menhir.infrastructure.falkor import decode_instant
-
     return decode_instant(value)
+
 
 logger = logging.getLogger(__name__)
 
@@ -199,21 +202,6 @@ def guard_fence_lock_query(query: Any) -> None:
     """
     if is_fence_lock_query(query):
         warn_if_on_event_loop("neo4j_execute_fence_lock")
-
-
-def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
-    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
-
-
-def turn_marker_absent_cypher(var: str) -> str:
-    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
-    return marker_absent_cypher(var, id_prop="turn_id")
-
-
-def marker_absent_for_param_cypher(param: str) -> str:
-    """G-q for a uuid passed as query parameter ``$param``."""
-    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: ${param}}}) }}"
 
 
 #: Lock idiom for one fence key ``$<param>``; the SET takes the node write lock.

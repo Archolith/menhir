@@ -20,20 +20,29 @@ class _FakeAdapter:
     reject_result: bool = True
     calls: list[str] = field(default_factory=list)
 
-    def fetch_candidate(self, uuid: str) -> dict[str, Any] | None:
-        self.calls.append(f"fetch:{uuid}")
+    def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
+        self.calls.append(f"fetch:{uuid}" if namespace is None else f"fetch:{uuid}:{namespace}")
         return self.candidate
 
-    def promote_candidate(self, uuid: str) -> bool:
-        self.calls.append(f"promote:{uuid}")
+    def read_candidate_approval(self, *, uuid: str, namespace: str | None) -> None:
+        return None
+
+    def promote_candidate(
+        self, uuid: str, *, namespace: str | None = None, name_embedding: list[float] | None = None
+    ) -> bool:
+        self.calls.append(f"promote:{uuid}" if namespace is None else f"promote:{uuid}:{namespace}")
         return self.promote_result
 
-    def reject_candidate(self, uuid: str) -> bool:
-        self.calls.append(f"reject:{uuid}")
+    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+        self.calls.append(f"reject:{uuid}" if namespace is None else f"reject:{uuid}:{namespace}")
         return self.reject_result
 
-    def list_candidates(self, *, source: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
-        self.calls.append(f"list:{source}:{limit}")
+    def list_candidates(
+        self, *, source: str | None = None, limit: int = 100, namespace: str | None = None
+    ) -> list[dict[str, Any]]:
+        self.calls.append(
+            f"list:{source}:{limit}" if namespace is None else f"list:{source}:{limit}:{namespace}"
+        )
         return [{"uuid": "c1"}]
 
 
@@ -120,6 +129,43 @@ def test_list_candidates_delegates_to_adapter() -> None:
 
 
 @pytest.mark.unit
+def test_whitespace_namespace_is_stripped_and_not_forwarded() -> None:
+    """S4.1.1 F11: whitespace-only namespace is omitted; padded namespace is stripped."""
+    adapter = _FakeAdapter(candidate={"uuid": "c1", "content": "x", "name": "n"})
+    svc = _service(adapter, _FakeLifecycle())
+    asyncio.run(svc.list_candidates(namespace="   "))
+    asyncio.run(svc.list_candidates(namespace=" work "))
+    asyncio.run(svc.approve("c1", namespace="   "))
+    asyncio.run(svc.reject("c1", namespace=" work "))
+    assert adapter.calls == [
+        "list:None:100",
+        "list:None:100:work",
+        "fetch:c1",
+        "promote:c1",
+        "fetch:c1:work",
+        "reject:c1:work",
+    ]
+
+
+@pytest.mark.unit
+def test_name_embedding_scrub_failure_is_best_effort_and_logs_uuid(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """S4.1.1 F03/F10: scrub error inside _name_embedding never blocks approval and logs uuid."""
+    import logging
+
+    import menhir.services.candidate_service as cs_mod
+
+    monkeypatch.setattr(cs_mod, "ensure_scrubbed", lambda _v: (_ for _ in ()).throw(RuntimeError("boom")))
+    adapter = _FakeAdapter(candidate={"uuid": "cand-42", "content": "x", "name": "n"})
+    with caplog.at_level(logging.WARNING):
+        result = asyncio.run(_service(adapter, _FakeLifecycle()).approve("cand-42"))
+    assert result["status"] == "approved"
+    assert result["name_embedded"] is False
+    assert "cand-42" in caplog.text
+
+
+@pytest.mark.unit
 def test_approve_carries_namespace_into_contradiction_check() -> None:
     adapter = _FakeAdapter(
         candidate={"uuid": "c1", "content": "x", "name": "n", "namespace": "tenant-a"}
@@ -131,3 +177,39 @@ def test_approve_carries_namespace_into_contradiction_check() -> None:
     assert lifecycle.batches == [
         [{"uuid": "c1", "content": "x", "name": "n", "namespace": "tenant-a"}]
     ]
+
+
+@pytest.mark.unit
+def test_approve_mention_candidate_without_ingest_service_is_unsupported_and_does_not_promote() -> None:
+    adapter = _FakeAdapter(
+        candidate={
+            "uuid": "c1",
+            "content": "x",
+            "name": "n",
+            "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+        }
+    )
+    lifecycle = _FakeLifecycle()
+    adapter.read_candidate_approval = lambda *, uuid, namespace: {
+        "uuid": uuid,
+        "approval_state": "pending",
+        "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+    }
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+
+    assert result["status"] == "unsupported"
+    assert result["uuid"] == "c1"
+    assert result["reason"] == "ingest_unavailable"
+    assert "promote:c1" not in adapter.calls
+    assert lifecycle.batches == []
+
+
+@pytest.mark.unit
+def test_approve_plain_candidate_none_structured_is_unchanged() -> None:
+    adapter = _FakeAdapter(
+        candidate={"uuid": "c1", "content": "x", "name": "n", "structured": None}
+    )
+    lifecycle = _FakeLifecycle()
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+    assert result["status"] == "approved"
+    assert "promote:c1" in adapter.calls

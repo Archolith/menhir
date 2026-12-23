@@ -26,11 +26,15 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+if TYPE_CHECKING:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_atomic import DeferredRows
+from menhir.infrastructure.falkor_instant import encode_instant
 from menhir.infrastructure.falkor_publish import (
     FalkorPublishNotComposed,
     PublishCapture,
@@ -366,9 +370,9 @@ _REQUEUE_CYPHER_NATIVE = (
 
 
 def _is_falkor_tx(tx: Any) -> bool:
-    return isinstance(tx, FalkorLiteRepository) or isinstance(
-        getattr(tx, "_falkor_repo", None), FalkorLiteRepository
-    )
+    """True for a FalkorDBLite repository or a transaction wrapping one (#1220: via cypher_dialect,
+    not an import of ``falkor``, which sits in an import cycle with the shared repositories)."""
+    return dialect_for(tx).native or dialect_for(getattr(tx, "_falkor_repo", None)).native
 
 
 def _refuse_uncomposed(tx: object) -> None:
@@ -822,7 +826,7 @@ def run_fenced(
     warn_if_on_event_loop("run_fenced")
     prepared = [(query, dict(params or {})) for query, params in statements]
 
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
@@ -862,7 +866,7 @@ def run_fenced_call(
     """
     warn_if_on_event_loop("run_fenced_call")
 
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
@@ -884,7 +888,7 @@ def run_fenced_call(
 
 def check_fence(neo4j: Any, claim: ClaimFence, gate: GateFence | None) -> None:
     """Read-only G-fenced check for steps that cannot join one transaction. Raises ``FenceLost``."""
-    native = isinstance(neo4j, FalkorLiteRepository)
+    native = dialect_for(neo4j).native
     rows = neo4j.execute(
         _RECHECK_CYPHER_NATIVE if native else RECHECK_CYPHER,
         params=_claim_params_for(claim, native=native),
@@ -907,7 +911,7 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
     proceed. Logs a ``publish_fenced`` lifecycle event either way.
     """
     warn_if_on_event_loop("requeue_fenced")
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         try:
             key = claim_lock_key(neo4j, claim, error=FenceLost)
         except FenceLost:
@@ -963,7 +967,6 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
         return False
     _log_publish_fenced(claim, reason, "requeued" if requeued else "silent")
     return requeued
-
 
 
 # --------------------------------------------------------------------------- G-copy
@@ -1053,7 +1056,7 @@ def execute_copy_fenced(
             return explicit_key
         raise CopyFenced("key_node_missing")
 
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         key = _copy_key(neo4j.execute)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(
