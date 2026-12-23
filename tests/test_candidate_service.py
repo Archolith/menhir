@@ -24,6 +24,9 @@ class _FakeAdapter:
         self.calls.append(f"fetch:{uuid}")
         return self.candidate
 
+    def read_candidate_approval(self, *, uuid: str, namespace: str | None) -> None:
+        return None
+
     def promote_candidate(self, uuid: str) -> bool:
         self.calls.append(f"promote:{uuid}")
         return self.promote_result
@@ -131,3 +134,39 @@ def test_approve_carries_namespace_into_contradiction_check() -> None:
     assert lifecycle.batches == [
         [{"uuid": "c1", "content": "x", "name": "n", "namespace": "tenant-a"}]
     ]
+
+
+@pytest.mark.unit
+def test_approve_mention_candidate_without_ingest_service_is_unsupported_and_does_not_promote() -> None:
+    adapter = _FakeAdapter(
+        candidate={
+            "uuid": "c1",
+            "content": "x",
+            "name": "n",
+            "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+        }
+    )
+    lifecycle = _FakeLifecycle()
+    adapter.read_candidate_approval = lambda *, uuid, namespace: {
+        "uuid": uuid,
+        "approval_state": "pending",
+        "structured": {"mention": "my brother", "kind": "Person", "rows": []},
+    }
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+
+    assert result["status"] == "unsupported"
+    assert result["uuid"] == "c1"
+    assert result["reason"] == "ingest_unavailable"
+    assert "promote:c1" not in adapter.calls
+    assert lifecycle.batches == []
+
+
+@pytest.mark.unit
+def test_approve_plain_candidate_none_structured_is_unchanged() -> None:
+    adapter = _FakeAdapter(
+        candidate={"uuid": "c1", "content": "x", "name": "n", "structured": None}
+    )
+    lifecycle = _FakeLifecycle()
+    result = asyncio.run(_service(adapter, lifecycle).approve("c1"))
+    assert result["status"] == "approved"
+    assert "promote:c1" in adapter.calls

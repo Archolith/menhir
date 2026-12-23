@@ -238,6 +238,7 @@ def test_fetch_candidate_metadata_returns_scoring_fields() -> None:
                 "type": "SEMANTIC", "content": "stuff", "summary": "sum",
                 "last_accessed": None, "edge_count": 3,
                 "sharpness": 0.5, "freshness": "ACTIVE", "user_flagged": False,
+                "entity_kind": "person",
             },
         ]]
     )
@@ -248,6 +249,7 @@ def test_fetch_candidate_metadata_returns_scoring_fields() -> None:
     assert len(result) == 1
     assert result[0]["uuid"] == "e-1"
     assert result[0]["scope"] == "PERSISTENT"
+    assert result[0]["entity_kind"] == "person"
     assert "MATCH (n:Entity)" in neo4j.calls[0]["query"]
     assert neo4j.calls[0]["params"]["uuids"] == ["e-1"]
     assert "n[$belief_commit_key] AS belief_commit" in neo4j.calls[0]["query"]

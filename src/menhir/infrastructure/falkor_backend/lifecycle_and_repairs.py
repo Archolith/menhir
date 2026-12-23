@@ -17,7 +17,8 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.candidate_repository import normalize_candidate_inputs
+from menhir.domain.structured_candidate import StructuredCandidate
+from menhir.infrastructure.candidate_repository import normalize_candidate_inputs, _with_structured
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     RETRY_STATE_RESET_SET,
@@ -58,6 +59,7 @@ class FalkorCandidateRepository:
         notes: list[str] | str | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: StructuredCandidate | None = None,
     ) -> dict[str, Any]:
         now = falkor_now()
         normalized = normalize_candidate_inputs(
@@ -77,6 +79,7 @@ class FalkorCandidateRepository:
             namespace=namespace,
             now=now,
         )
+        structured_json = structured.to_json() if structured is not None else None
         rows = self._repo.execute(
             """
             MERGE (n:Entity {
@@ -101,6 +104,8 @@ class FalkorCandidateRepository:
                 n.candidate_first_seen = $first_seen,
                 n.candidate_last_seen = $last_seen,
                 n.candidate_notes = $notes,
+                n.candidate_structured = $structured_json,
+                n.approval_state = CASE WHEN $structured_json IS NULL THEN null ELSE 'pending' END,
                 n.source_confidence = $source_confidence,
                 n.user_flagged = false,
                 n.created_at = $now,
@@ -109,11 +114,19 @@ class FalkorCandidateRepository:
                 n.edge_count = 0,
                 n.sharpness = 0.0
             ON MATCH SET
-                n.candidate_evidence_strength = $evidence_strength,
-                n.candidate_distinct_sessions = $distinct_sessions,
-                n.candidate_last_seen = $last_seen,
-                n.candidate_notes = $notes,
-                n.last_accessed = $now
+                n.candidate_evidence_strength =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
+                         ELSE n.candidate_evidence_strength END,
+                n.candidate_distinct_sessions =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
+                         ELSE n.candidate_distinct_sessions END,
+                n.candidate_last_seen =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
+                         ELSE n.candidate_last_seen END,
+                n.candidate_notes =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
+                n.last_accessed =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $now ELSE n.last_accessed END
             RETURN
                 n.uuid AS uuid,
                 n.scope AS scope,
@@ -121,7 +134,9 @@ class FalkorCandidateRepository:
                 n.candidate_evidence_strength AS evidence_strength,
                 n.candidate_distinct_sessions AS distinct_sessions,
                 n.created_at AS created_at,
-                n.candidate_last_seen AS last_seen
+                n.candidate_last_seen AS last_seen,
+                n.candidate_structured AS stored_structured,
+                n.approval_state AS approval_state
             """,
             {
                 "source": source,
@@ -140,12 +155,17 @@ class FalkorCandidateRepository:
                 "first_seen": normalized.first_seen,
                 "last_seen": normalized.last_seen,
                 "notes": normalized.notes,
+                "structured_json": structured_json,
                 "source_confidence": normalized.source_confidence,
                 "now": now,
             },
         )
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
+        stored_structured = row.pop("stored_structured", None)
+        row["structured_conflict"] = bool(
+            not row["created"] and stored_structured != structured_json
+        )
         return row
 
     def promote_candidate(
@@ -157,12 +177,16 @@ class FalkorCandidateRepository:
     ) -> bool:
         now = falkor_now()
         ns = str(namespace).strip() if namespace is not None else ""
+        # FalkorDBLite is an embedded store: a single process holds the exclusive file lock, and
+        # every write dispatches through one RLock-guarded client, so writes are serialized per
+        # process and no per-node review lock (Neo4j's _REVIEW_LOCK) is needed here.
         # vecf32 is required: a list-typed name_embedding fails vec.cosineDistance for the whole
         # name-vector search, not just this node (#1225).
         rows = self._repo.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND n.candidate_structured IS NULL
               AND {tenant_scope_cypher("n")}
             SET n.scope = 'PERSISTENT',
                 n.freshness = 'ACTIVE',
@@ -183,18 +207,39 @@ class FalkorCandidateRepository:
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool:
+        """Reject: DETACH DELETE a CANDIDATE node. Returns True if one was removed.
+
+        Guarded on scope='CANDIDATE' so only review-tier nodes can be deleted here, and on the
+        caller's silo when ``namespace`` is supplied. A non-structured candidate is always
+        rejectable. A structured one is rejectable only while it owns no evidence episode
+        (``approval_episode_uuid`` null and ``approval_episode_uuids`` empty) and its
+        ``approval_state`` is 'pending'/'failed' (or unset), or while it is 'rejecting' under the
+        ``reject_token`` this caller began the reject with - so a candidate mid-approval, or one
+        whose episode another reject is erasing, is never deleted out from under it.
+        """
         ns = str(namespace).strip() if namespace is not None else ""
+        # Falkor writes are serialized per process (embedded store + exclusive file lock), so no
+        # Neo4j-style _REVIEW_LOCK is needed here.
         rows = self._repo.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND (n.candidate_structured IS NULL
+                   OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
+                       AND n.approval_episode_uuid IS NULL
+                       AND size(coalesce(n.approval_episode_uuids, [])) = 0)
+                   OR (n.approval_state = 'rejecting'
+                       AND $reject_token IS NOT NULL
+                       AND n.approval_reject_token = $reject_token))
               AND {tenant_scope_cypher("n")}
             WITH n, n.uuid AS removed
             DETACH DELETE n
             RETURN count(removed) AS rejected
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {"uuid": uuid, "reject_token": reject_token, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("rejected", 0)) > 0)
 
@@ -208,6 +253,7 @@ class FalkorCandidateRepository:
             MATCH (n:Entity)
             WHERE n.scope = 'CANDIDATE'
               AND ($source IS NULL OR n.source = $source)
+              AND coalesce(n.approval_state, '') <> 'done'
               AND {tenant_scope_cypher("n")}
             RETURN
                 n.uuid AS uuid,
@@ -225,13 +271,16 @@ class FalkorCandidateRepository:
                 n.candidate_first_seen AS first_seen,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
+                n.candidate_structured AS structured_json,
+                n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             ORDER BY coalesce(n.candidate_last_seen, n.created_at) DESC
             LIMIT $limit
             """,
             {"source": source, "limit": safe_limit, **tenant_scope_params(ns or None)},
         )
-        return [dict(r) for r in rows]
+        return [_with_structured(dict(r)) for r in rows]
 
     def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
         ns = str(namespace).strip() if namespace is not None else ""
@@ -255,11 +304,14 @@ class FalkorCandidateRepository:
                 n.candidate_first_seen AS first_seen,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
+                n.candidate_structured AS structured_json,
+                n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             """,
             {"uuid": uuid, **tenant_scope_params(ns or None)},
         )
-        return dict(rows[0]) if rows else None
+        return _with_structured(dict(rows[0])) if rows else None
 
 
 @graph_operations("verifiers")

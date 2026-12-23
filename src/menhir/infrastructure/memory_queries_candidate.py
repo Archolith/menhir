@@ -266,6 +266,7 @@ class CandidateHydrationMixin(MemoryQueryBase):
         query = builder.return_fields((
             *metadata_fields, "toString(n.valid_at) AS valid_at",
             "n.activation_pending AS activation_pending", candidate_verifier_evidence_cypher(),
+            "n.entity_kind AS entity_kind",
         )).build()
         return self.neo4j.execute(
             query,

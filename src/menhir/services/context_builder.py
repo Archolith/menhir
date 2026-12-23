@@ -22,6 +22,7 @@ from menhir.domain.recall import (
     SourceMemory,
     WardenExecutionStatus,
 )
+from menhir.domain.profile_line import render_profile_line
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 
@@ -673,6 +674,17 @@ class ContextBuilderService:
                 note = "Memory search was unavailable; these results may be incomplete."
             if note:
                 budget.offer(_one_block(f"Memory note: {note}"))
+
+        # Entity profiles are supplementary: they come after the memories, the source
+        # block, the hint and the memory/search note, and use only leftover budget, so a
+        # profile can never displace source text. A profile that does not fit changes
+        # nothing else -- not the packed lines, not the `truncated` flag -- and the next
+        # profile is still tried.
+        if memory_ids:
+            for profile in recall_result.entity_profiles or ():
+                was_truncated = budget.truncated
+                if not budget.offer(_one_block(render_profile_line(profile))):
+                    budget.truncated = was_truncated
 
         context = budget.text()
         return ContextResult(

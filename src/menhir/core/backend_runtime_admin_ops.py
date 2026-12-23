@@ -175,6 +175,9 @@ class RuntimeProviderAdminOpsMixin:
         row = dict(row)
         row.pop(EPISODE_RECALL_NAMESPACE_FIELD, None)
         row.pop(EPISODE_RECALL_VISIBLE_FIELD, None)
+        # Internal fields for candidate approval (spec E3c-2); not part of this admin shape.
+        for internal in ("retry_parked_reason", "retry_parked_for", "failed_at", "erased_or_marked"):
+            row.pop(internal, None)
         if "source_search_eligible" not in row:
             return _to_jsonable(row)
         from menhir.infrastructure.embedding_dimensions import (
@@ -909,7 +912,11 @@ class RuntimeProviderAdminOpsMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: object = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.create_candidate,
@@ -927,6 +934,7 @@ class RuntimeProviderAdminOpsMixin:
                 notes=notes,
                 source_confidence=source_confidence,
                 namespace=namespace,
+                structured=parsed,
             )
         )
 
@@ -1020,15 +1028,23 @@ class RuntimeProviderAdminOpsMixin:
             await self._off_loop(self.built.graph_adapter.promote_candidate, uuid, **scope)
         )
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        # Routed through the service so a mention-form candidate's evidence episodes are erased
+        # before the candidate is deleted (S5); returns the service's status dict.
         scope = {"namespace": namespace} if namespace else {}
-        return bool(
-            await self._off_loop(self.built.graph_adapter.reject_candidate, uuid, **scope)
-        )
+        return _to_jsonable(await self.built.candidate_service.reject(uuid, **scope))
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         # Service-level approval: name embedding + promote + synchronous contradiction check.
+        # The evidence tier is computed here, at the trusted boundary, never from a payload.
+        from menhir.core.request_context import get_request_tier
+
+        tier = "user" if get_request_tier() == "operator" else "agent"
         scope = {"namespace": namespace} if namespace else {}
-        return _to_jsonable(await self.built.candidate_service.approve(uuid, **scope))
+        return _to_jsonable(
+            await self.built.candidate_service.approve(uuid, evidence_tier=tier, **scope)
+        )

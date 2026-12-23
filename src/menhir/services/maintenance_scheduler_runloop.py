@@ -21,7 +21,7 @@ from menhir.services.projection_reconciliation import ProjectionReconciler
 from menhir.services.scheduler_lease import _utc_now_iso
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 from menhir.services.scheduler_tasks import (
-    derived_rederive, erasure_fence_orphans, erasure_twin_compensation, sidecar_compaction,
+    advance_candidate_approvals, derived_rederive, erasure_fence_orphans, erasure_twin_compensation, sidecar_compaction,
 )
 from typing import TYPE_CHECKING
 
@@ -164,6 +164,12 @@ class MaintenanceRunLoopMixin:
             elif name == "prune_telemetry_revisions":
                 await self._run_job(
                     job, "scheduler_prune_telemetry_revisions", self._make_prune_telemetry_revisions()
+                )
+            elif name == "advance_candidate_approvals":
+                await self._run_job(
+                    job,
+                    "scheduler_advance_candidate_approvals",
+                    advance_candidate_approvals(self.candidate_service, self.graph_adapter),
                 )
             elif name in self._retained_jobs:
                 resolver = self._retained_jobs[name]

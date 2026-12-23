@@ -5,12 +5,23 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 
 from __future__ import annotations
 
+import uuid as uuidlib
+
+from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+
 from menhir.domain.namespace import (
     normalize_namespace,
     tenant_scope_cypher,
     tenant_scope_params,
 )
 from menhir.infrastructure.falkor import FalkorLiteRepository
+
+
+def _add_approval_episodes(episodes: object, node_uuid: str, into: list[str]) -> None:
+    """Append a structured candidate's evidence episode uuids (B13) to ``into``, once each."""
+    for episode in list(episodes or []):  # type: ignore[call-overload]
+        if episode and episode != node_uuid and episode not in into:
+            into.append(str(episode))
 
 
 class EpisodeTwinMixin:
@@ -254,8 +265,11 @@ class EpisodeTwinMixin:
             """
             MATCH (n)
             WHERE (n:Episodic AND n.uuid = $uuid) OR (n:TurnEvidence AND n.turn_id = $uuid)
+                  OR (n:Entity AND n.uuid = $uuid AND n.candidate_structured IS NOT NULL)
             OPTIONAL MATCH (n)-[:ADMITTED_ON]->(admitted:TurnEvidence)
-            WITH n, [t IN collect(DISTINCT admitted) WHERE t IS NOT NULL]
+            OPTIONAL MATCH (cand:TurnEvidence {turn_id: $candidate_turn_id})
+            WHERE n:Entity
+            WITH n, [t IN collect(DISTINCT admitted) + collect(DISTINCT cand) WHERE t IS NOT NULL]
                     + CASE WHEN n:TurnEvidence THEN [n] ELSE [] END AS turns
             UNWIND CASE WHEN size(turns) = 0 THEN [null] ELSE turns END AS t
             OPTIONAL MATCH (p:Episodic)
@@ -263,9 +277,14 @@ class EpisodeTwinMixin:
             RETURN n.namespace AS n_namespace, n.group_id AS n_group_id,
                    t.turn_id AS turn_id, t.namespace AS t_namespace,
                    p.uuid AS projection_uuid, p.namespace AS p_namespace,
-                   p.group_id AS p_group_id
+                   p.group_id AS p_group_id,
+                   CASE WHEN n:Entity THEN n.approval_episode_uuids ELSE null END
+                       AS approval_episodes
             """,
-            params={"uuid": node_uuid},
+            params={
+                "uuid": node_uuid,
+                "candidate_turn_id": str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + node_uuid)),
+            },
         )
 
         def silo(namespace: object, group_id: object = None) -> str:
@@ -278,6 +297,7 @@ class EpisodeTwinMixin:
             home = silo(row.get("n_namespace"), row.get("n_group_id"))
             if scope and home != scope:
                 return []
+            _add_approval_episodes(row.get("approval_episodes"), node_uuid, projections)
             turn_id = row.get("turn_id")
             if not turn_id or silo(row.get("t_namespace")) != home:
                 continue

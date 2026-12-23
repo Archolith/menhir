@@ -9,6 +9,7 @@ from typing import Any
 from menhir.config import MemorySettings
 from menhir.core.request_context import get_request_session
 from menhir.core.tenancy import pinned_namespace_for
+from menhir.domain.namespace import optional_recall_namespace
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
 from .backend_shared import _to_jsonable
 
@@ -91,6 +92,9 @@ class RecallReadsMixin:
             payload.pop("source_memories", None)
         if payload.get("query_hint") is None:
             payload.pop("query_hint", None)
+        if payload.get("entity_profiles") is None:
+            # Additive entity-profile section: absent unless the flag is on and profiles were built.
+            payload.pop("entity_profiles", None)
         return payload
 
     async def recall_history(
@@ -177,6 +181,51 @@ class RecallReadsMixin:
         if payload.get("note") is None:
             payload.pop("note", None)
         return payload
+
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        from menhir.services.entity_profile_service import profile_payload, run_entity_profile
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity profile unavailable: no graph adapter")
+        # Resolve the namespace exactly as recall_timeline does (timeline_service.py:350):
+        # decode the explicit-default aliases without changing omission policy, so None stays
+        # global and a named input is matched exactly. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _resolve_namespace over REST), as for the timeline.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_entity_profile(
+            adapter, subject=subject, namespace=namespace, changes=changes,
+        )
+        # Drop the additive identity keys when they hold nothing, so an unscored profile
+        # serializes byte-for-byte as it did before identity match.
+        return _to_jsonable(profile_payload(result))
+
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        from menhir.services.entity_profile_service import run_list_entities
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity list unavailable: no graph adapter")
+        # Resolve the namespace exactly as get_entity_profile does, so an omitted or alias
+        # namespace means the same silo on both list and profile reads.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_list_entities(
+            adapter, namespace=namespace, kind=kind, limit=limit, cursor=cursor,
+        )
+        return _to_jsonable(result)
 
     async def view_entropy(
         self,

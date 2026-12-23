@@ -11,6 +11,7 @@ from menhir.infrastructure import consolidation_audit as _audit
 from menhir.services.typed_scalar_rules import (
     PERCEPTION_EVIDENCE_TIER,
     LookupNamespaceEntities,
+    LookupRelationEntities,
     ResolveSelfSubject,
     TypedScalarDecision,
     _ADVISORY_UUID_PREFIX,
@@ -72,6 +73,7 @@ def bind_and_persist_typed_scalars(
     mark_projection_complete: Callable[[list[str]], Any] | None = None,
     resolve_self_subject: ResolveSelfSubject | None = None,
     lookup_namespace_entities: LookupNamespaceEntities | None = None,
+    lookup_relation_entities: LookupRelationEntities | None = None,
     embed: "Callable[[str], list[float] | None] | None" = None,
     embed_version: str | None = None,
 ) -> dict[str, Any]:
@@ -88,7 +90,12 @@ def bind_and_persist_typed_scalars(
     `lookup_namespace_entities` is the OPTIONAL same-namespace repository fallback (see
     `_resolve_subject`): it is consulted only after exact local episode matching fails, and only when a
     nonblank `namespace` is present. Absent/None keeps binding strictly local — byte-compatible with
-    callers that predate the seam."""
+    callers that predate the seam.
+
+    `lookup_relation_entities` is the OPTIONAL relation-said fallback (see `_resolve_subject`), run
+    LAST and only when the local pass was ABSENT and the namespace pass neither matched UNIQUE nor
+    abstained AMBIGUOUS/INVALID. It binds a subject that parses as a relation said ("my brother") to
+    the one entity an episode in the namespace called by that relation. Absent/None disables it."""
     learned_at = (now or _utc_now_iso)()
     results: list[dict[str, Any]] = []
     bound = advisory = mismatched = rebuilt = 0
@@ -126,6 +133,7 @@ def bind_and_persist_typed_scalars(
         subject_uuid, subject_display = _resolve_subject(
             p.subject_text, entities, namespace, resolve_self_subject,
             lookup_namespace_entities=lookup_namespace_entities,
+            lookup_relation_entities=lookup_relation_entities,
             self_echo=_counting_self_echo(
                 operation=p.operation, claim_ordinal=p.claim_ordinal, subject_text=p.subject_text,
                 count_object=p.count_object, count_item=p.count_item, count_family="",
@@ -271,6 +279,7 @@ def repair_pending_bindings(
     allowed_namespaces: set[str] | None = None,
     resolve_self_subject: ResolveSelfSubject | None = None,
     lookup_namespace_entities: LookupNamespaceEntities | None = None,
+    lookup_relation_entities: LookupRelationEntities | None = None,
 ) -> dict[str, Any]:
     """Repair current rows that need binding/projection work, then rebuild + mark projection complete.
     Deterministic given the injected seams (fully offline-testable). Two categories per row:
@@ -292,7 +301,8 @@ def repair_pending_bindings(
     fairness stamp. EVERY scanned assertion_id is passed to `mark_attempted` regardless of outcome, so
     a bounded scan is eventually complete. `lookup_namespace_entities` is the OPTIONAL same-namespace
     repository fallback (see `_resolve_subject`): consulted only after exact local episode matching
-    fails and only when the ROW's own namespace is nonblank. Returns
+    fails and only when the ROW's own namespace is nonblank. `lookup_relation_entities` is the
+    OPTIONAL relation-said fallback, run LAST under the same ordering rules. Returns
     {scanned, repaired, still_pending, mismatched, errored, rebuilt, results}."""
     results: list[dict[str, Any]] = []
     scanned_ids: list[str] = []
@@ -315,6 +325,7 @@ def repair_pending_bindings(
                 subject_uuid, subject_display = _resolve_subject(
                     subject_text, entities, row_ns, resolve_self_subject,
                     lookup_namespace_entities=lookup_namespace_entities,
+                    lookup_relation_entities=lookup_relation_entities,
                     self_echo=_counting_self_echo(
                         operation=row.get("operation"), claim_ordinal=row.get("claim_ordinal"),
                         subject_text=subject_text, count_object=row.get("count_object"),

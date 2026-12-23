@@ -18,6 +18,7 @@ from menhir.domain import IngestResult, IngestStatus, MemorySession
 from menhir.domain.ingest import (
     EXTRACTION_MODE_STORE_ONLY,
     IDEMPOTENCY_CONFLICT_MESSAGE,
+    CopySource,
     IdempotencyKeyConflict,
     episode_ingest_key,
     episode_request_digest,
@@ -30,6 +31,7 @@ from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.git_log import current_head
 from menhir.infrastructure.paths import repo_root_for_project
+from menhir.infrastructure.publish_fence import CopyFenced
 
 if TYPE_CHECKING:
     from menhir.core.bootstrap import (
@@ -88,6 +90,7 @@ class IngestIntakeMixin:
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        copy_source: CopySource | None = None,
     ) -> IngestResult:
         """Durably record a raw episode and queue background enrichment.
 
@@ -110,7 +113,7 @@ class IngestIntakeMixin:
         outcome = await asyncio.to_thread(
             self._record_episode_for_enrichment, episode, session, source, diff, flagged,
             bootstrap_scope, namespace, occurred_at, turn_evidence_uuid, user_statement, role,
-            idempotency_key, store_only,
+            idempotency_key, store_only, copy_source,
         )
         if isinstance(outcome, IngestResult):
             return outcome
@@ -159,6 +162,7 @@ class IngestIntakeMixin:
         role: str | None,
         idempotency_key: str | None,
         store_only: bool,
+        copy_source: CopySource | None = None,
     ) -> IngestResult | tuple[str, str | None]:
         """The synchronous part of ``queue_episode_for_enrichment``; runs on a worker thread.
 
@@ -297,6 +301,8 @@ class IngestIntakeMixin:
                 pending_kwargs["ingest_request_sha256"] = ingest_digest
             if store_only:
                 pending_kwargs["extraction_mode"] = EXTRACTION_MODE_STORE_ONLY
+            if copy_source is not None:
+                pending_kwargs["copy_source"] = copy_source
             try:
                 self.graph_adapter.create_pending_episode(
                     episode_uuid=episode_uuid,
@@ -497,7 +503,7 @@ class IngestIntakeMixin:
                     "Admission granted as requested (source=%s) for session=%s; routine grant, audit suppressed",
                     source, session.session_id,
                 )
-        except IdempotencyKeyConflict:
+        except (IdempotencyKeyConflict, CopyFenced):
             raise
         except Exception as exc:  # catch-all: episode queue must not crash the caller
             logger.exception(

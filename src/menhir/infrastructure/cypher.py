@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from menhir.domain.namespace import effective_memory_namespace_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher, view_live_provenance_cypher
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
+from menhir.infrastructure.erasure_fence_cypher import marker_absent_cypher
 
 __all__ = [
     "EPISODE_NOT_MARKED",

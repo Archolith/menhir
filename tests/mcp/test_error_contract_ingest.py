@@ -253,7 +253,7 @@ async def test_review_candidate_missing() -> None:
     backend = MagicMock()
     backend.fetch_candidate = AsyncMock(return_value=None)
     backend.fetch_memory_by_uuid = AsyncMock(return_value=None)
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="reject")
     error_of(result, code="not_found")
     assert text_of(result) == "No candidate awaiting review with uuid=c."
@@ -267,6 +267,21 @@ async def test_review_candidate_already_approved() -> None:
     result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="approve")
     error_of(result, code="not_found")
     assert "already approved" in text_of(result)
+
+
+async def test_review_candidate_structured_is_unsupported() -> None:
+    backend = MagicMock()
+    backend.fetch_candidate = AsyncMock(return_value={"uuid": "c"})
+    backend.approve_candidate = AsyncMock(
+        return_value={
+            "status": "unsupported",
+            "uuid": "c",
+            "reason": "structured candidate approval is not available yet",
+        }
+    )
+    result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="approve")
+    error = error_of(result, code="unsupported")
+    assert error["message"] == "structured candidate approval is not available yet"
 
 
 # --- ingest_document / ingest_project ------------------------------------------------------------

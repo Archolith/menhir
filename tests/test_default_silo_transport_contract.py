@@ -277,3 +277,25 @@ async def test_bundled_backend_client_preserves_null_and_empty_json_values() -> 
         await backend.recall(_QUERY, namespace="default")
         await backend.recall(_QUERY, namespace="SampleSilo")
     assert [body["namespace"] for body in observed] == [None, "", "default", "SampleSilo"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (True, {"status": "rejected", "uuid": "c1"}),
+        (False, {"status": "not_found", "uuid": "c1"}),
+        ({"status": "in_progress", "uuid": "c1"}, {"status": "in_progress", "uuid": "c1"}),
+    ],
+)
+async def test_reject_candidate_reads_an_older_servers_boolean(
+    reply: Any, expected: dict[str, Any]
+) -> None:
+    """Fails if a client newer than its server hands callers a bare bool instead of a status."""
+
+    async with httpx.AsyncClient(
+        base_url="http://testserver",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=reply)),
+    ) as http:
+        backend = BackendClient("http://testserver", client=http, settings=MemorySettings())
+        assert await backend.reject_candidate("c1") == expected
