@@ -116,6 +116,19 @@ class RecallBackend(Protocol):
         exact only when neither was, so a truncated read is never reported as an exact total."""
         ...
 
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """The split suggestions Menhir recorded for an entity, read-only.
+
+        Returns ``{"suggestions": [...], "sampled": bool, "total": int | None}``. ``sampled`` is
+        True when a fixed scan cap was reached, and ``total`` is exact only when it was not, so a
+        sampled read is never reported as an exact total."""
+        ...
+
     async def build_context(
         self,
         query: str,

@@ -448,7 +448,7 @@ Keep `menhir up` (or `menhir serve`) running, then configure a local MCP client 
 the stdio bridge with the same Python installation as Menhir. The bridge connects to the
 running backend; it does not start one. A fresh loopback install needs no key. With no key, an
 agent gets the `core` and `curate` tools: recall, context, memories, todos, conflicts, artifacts
-and ingest. It does not get `add_candidate`, `review_candidate` or `review_merge`, the scheduler, lease and enrichment controls, or
+and ingest. It does not get `add_candidate`, `review_candidate`, `review_merge` or `review_split`, the scheduler, lease and enrichment controls, or
 client and namespace administration. To give a keyless agent every tool, set
 `MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI and the
 explorer are not affected by this setting. With an agent key, described below, the key's tier
@@ -806,7 +806,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 70 tools. These are the main entry points; clients can discover the full
+Menhir registers 77 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
@@ -820,6 +820,7 @@ set through the MCP gateway.
 | `list_candidates` | List staged candidates awaiting review (read-only) |
 | `review_candidate` | Approve a candidate (it becomes an ordinary, contradiction-checked memory) or reject it (deleted). Operator tier |
 | `review_merge` | Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision. A merge is reversible with `scripts/unmerge.py`. Operator tier |
+| `review_split` | Record that a person flagged as possibly two people is one person, or clear that record. It cannot split an entity yet. Operator tier |
 | `flag_memory` | Protect a memory from normal lifecycle decay |
 | `promote_memory` | Mark persistent memory as operator-designated authority |
 | `delete_memory` | Delete a memory under operator control (entities and facts only that memory supports are deleted, shared ones are blanked and re-derived; see [known limitations](#known-limitations)) |

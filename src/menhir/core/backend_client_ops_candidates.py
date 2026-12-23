@@ -196,3 +196,22 @@ class BackendTemporalCandidateMixin:
         if namespace:
             payload["namespace"] = namespace
         return await self._request("decide_merge_proposal", payload)
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Namespace sent only when set, like the candidate ops: an older server still answers an
+        # unscoped call. A pinned client has its silo forced onto the operation server-side.
+        payload: dict[str, Any] = {
+            "entity_uuid": entity_uuid,
+            "conflict_key": conflict_key,
+            "decision": decision,
+        }
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("decide_split_suggestion", payload)

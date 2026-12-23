@@ -431,6 +431,13 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("merge_pair_decisions", "decision"),
         ("merge_pair_decisions", "decision_id"),
         ("merge_pair_decisions", "decided_at"),
+        # split_suggestion_decisions: uuids, a closed-vocabulary decision code, an id and
+        # timestamps -- no names or text.
+        ("split_suggestion_decisions", "entity_uuid"),
+        ("split_suggestion_decisions", "conflict_key"),
+        ("split_suggestion_decisions", "decision"),
+        ("split_suggestion_decisions", "decision_id"),
+        ("split_suggestion_decisions", "decided_at"),
         # migration_batches: the one-time Metric migration's manifest is a uuid list of
         # instrumentation nodes plus its SHA and state (migration_batches.py module docstring).
         ("migration_batches", "batch_id"),

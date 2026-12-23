@@ -1117,3 +1117,35 @@ class RuntimeProviderAdminOpsMixin:
                 )
             self._merge_correlation_service = service
         return service.merge_coordinator
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the split suggestion service, which owns the visibility gate and the
+        # decision store. There is no coordinator here: a split suggestion is answered by a
+        # recorded decision, never by a merge. Resolve the namespace exactly as
+        # list_split_suggestions does; the client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.split_suggestion_service import decide_split_suggestion
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("split suggestion decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        # The decision store write is blocking; run it off the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_split_suggestion,
+                adapter,
+                entity_uuid=entity_uuid,
+                conflict_key=conflict_key,
+                decision=decision,
+                namespace=namespace,
+            )
+        )

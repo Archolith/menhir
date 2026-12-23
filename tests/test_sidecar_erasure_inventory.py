@@ -42,6 +42,9 @@ def _build_sidecar(tmp_path) -> sqlite3.Connection:
     from menhir.infrastructure.merge_pair_decisions import MergePairDecisionStore
 
     MergePairDecisionStore(db_path=store.db_path)._ensure_ready()
+    from menhir.infrastructure.split_suggestion_decisions import SplitSuggestionDecisionStore
+
+    SplitSuggestionDecisionStore(db_path=store.db_path)._ensure_ready()
     return sqlite3.connect(store.db_path)
 
 

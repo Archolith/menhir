@@ -432,6 +432,15 @@ class MemoryQueryMixin:
             namespace=namespace, limit=limit, entity_uuids=entity_uuids
         )
 
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded ``r`` mentions and self/person profile facts, read-only."""
+        return self._memory_queries.fetch_self_relation_evidence(
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
     def count_current_assertions(
         self, subject_uuids: list[str], *, namespace: str | None = None
     ) -> int:

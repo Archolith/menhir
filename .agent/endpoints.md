@@ -391,6 +391,23 @@ surface; `review_inbox` lists these under "Possible duplicate people".
 - A merge can be undone with `scripts/unmerge.py` (list reversible merges, then reverse one by
   op id).
 
+### `review_split`
+Concept id: `mcp.tool.review_split`
+
+Answer one split suggestion (operator tier). Menhir suggests that one `person` entity may be two
+people when its relations to the user conflict, for example brother and uncle, or brother and
+coworker with no episode in common. `review_inbox` lists these under "People who may be two".
+- **`entity_uuid`** (str): The person the suggestion is about.
+- **`conflict_key`** (str): The conflicting pair of relations, as `review_inbox` shows it.
+- **`decision`** (str): `same_person` | `clear`.
+- **`namespace`** (str, optional): Silo. An entity the caller's silo cannot see is refused
+  (`not_found`).
+- `same_person` requires that conflict to exist right now (`no_suggestion` otherwise) and stops it
+  being listed. `clear` removes that record. Neither changes the graph; the tool cannot split an
+  entity yet.
+- Suggestions are computed on read from the newest 2000 mentions that carry a relation word and
+  the newest 2000 facts between the user and a person. An ended fact is not evidence.
+
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`
 
@@ -904,22 +921,22 @@ One read-only view of everything waiting on the owner's decision.
   failed enrichments and candidates are that silo only.
 - **`per_category`** (int, optional): Items per section (default 5, clamped to 1..25).
 - Sections: unresolved conflicts, failed enrichments, candidates, possible duplicate people,
-  stale open TODOs, open artifact questions. Each has a count, items, and an `Act with:` line.
-  Conflicts, failed enrichments, candidates, questions and merge proposals fetch one more row
-  than the cap, so `N+` means more than `N` exist.
+  people who may be two, stale open TODOs, open artifact questions. Each has a count, items, and
+  an `Act with:` line. All but stale TODOs fetch one more row than the cap, so `N+` means more
+  than `N` exist.
 - Stale TODOs differ: they are filtered from one page of the first 200 open TODOs, ordered by
   priority then age. Below a full page the count is exact (`N+` past the cap, as above). On a
   full page stale TODOs can sit beyond it, so the count reads `at least N`, and a page with
   none stale reads `unknown` and points at `list_todos` rather than claiming `none`.
-- Possible duplicate people also differ: its scan is capped, so when the cap is hit the count
+- The two people sections also differ: their scans are capped, so when a cap is hit the count
   reads `at least N`, and a capped scan that found nothing reads `unknown` rather than `none`.
-- Each section's read is bounded at 16s. A failing or hung section renders
+- Each section's read is bounded at 13s. A failing or hung section renders
   `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render. A
-  server without the merge-proposal op shows only the "Possible duplicate people" section as
+  server without the merge-proposal or split-suggestion op shows only that section as
   unavailable.
-- The candidates and possible-duplicate-people sections each open with a line marking their text
-  as unreviewed and untrusted. Candidates points at `review_candidate`; possible duplicate
-  people points at `review_merge` to act.
+- The candidates section and both people sections open with a line marking their text as
+  unreviewed and untrusted. They point at `review_candidate`, `review_merge` and `review_split`
+  to act.
 
 ### `get_artifact_relationships`
 Concept id: `mcp.tool.get_artifact_relationships`

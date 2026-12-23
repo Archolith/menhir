@@ -25,12 +25,14 @@ from menhir.mcp.tool_profiles import (
 )
 
 DEFAULT_PROFILES: tuple[str, ...] = (CORE, CURATE)
-#: add_candidate, review_candidate and review_merge stay out of the keyless default (#431,
-#: identity merge proposals). Approving a candidate turns unreviewed emitter text into recallable
-#: memory, and approving a merge merges two people, so both stay operator (or
-#: MENHIR_LOOPBACK_PROFILE=operator) actions; and with both tools, the agent that stages a claim
-#: could approve it itself. Whether to allow either is an open decision.
-DEFAULT_DENY: tuple[str, ...] = ("add_candidate", "review_candidate", "review_merge")
+#: add_candidate, review_candidate, review_merge and review_split stay out of the keyless default
+#: (#431, identity proposals). Approving a candidate turns unreviewed emitter text into recallable
+#: memory, approving a merge merges two people, and answering a split suggestion hides it, so all
+#: stay operator (or MENHIR_LOOPBACK_PROFILE=operator) actions; and an agent holding both
+#: candidate tools could approve its own claim. Whether to allow any of them is an open decision.
+DEFAULT_DENY: tuple[str, ...] = (
+    "add_candidate", "review_candidate", "review_merge", "review_split",
+)
 #: Compact 10-tool coding-agent subset for MENHIR_LOOPBACK_PROFILE=lean.
 #: Cuts MCP tool-schema prompt overhead vs. default (49 tools) or operator (68 tools)
 #: while keeping recall, memory capture, structural impact, provenance, and TODO CRUD.

@@ -703,36 +703,19 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             namespace=namespace, limit=limit, entity_uuids=entity_uuids
         )
 
-    def _fetch_identity_proposals_impl(
-        self, *, namespace: str | None, limit: int,
-        entity_uuids: list[str] | None = None,
-    ) -> dict[str, Any]:
-        """Newest ``limit`` proposal-bearing MENTIONS edges of visible ``person`` entities.
+    def _mention_surface_query(
+        self, *, entity_scope: str, return_clause: str, erasure_vars: str,
+    ) -> str:
+        """MATCH the newest live MENTIONS edges whose surfaces carry the ``$needle`` fragment.
 
-        Same eligibility predicate as ``fetch_mention_bands`` (reused helpers), plus the entity side
-        of ``_visible_entity_match`` and the episode side of ``_live_mentions_match``, so an
-        unserved entity or episode is filtered here rather than in Python. The surface predicate is
-        the exact ``"p":`` key fragment the ingest writer serialises (``SurfaceRecorder`` writes
-        canonical JSON with ``sort_keys=True``), built once in Python and passed as a parameter,
-        matching ``find_entities_by_relation_said`` for ``r``. One extra edge is read to detect that
-        the cap was hit.
-
-        ``entity_uuids``, when given, adds ``n.uuid IN $entity_uuids`` (parameterised) so a caller
-        resolving one exact pair is not bounded by the newest-edge window.
+        One definition for every surface-needle read: the entity side of
+        ``_visible_entity_match`` (restricted to ``person`` entities) and the episode side of
+        ``_live_mentions_match``, so an unserved entity or episode is filtered in the query
+        rather than in Python. The needle is always a parameter (``$needle``), never inlined.
+        ``entity_scope`` is appended to the entity predicate (empty, or an ``AND`` clause) and
+        ``erasure_vars`` are the variables the row erasure gates bind.
         """
-        cap = max(1, int(limit))
         native = self._dialect.native
-        needle = '"p":'
-        person_kind = "person"
-        entity_scope = ""
-        params: dict[str, Any] = {"needle": needle, "person_kind": person_kind}
-        if entity_uuids is not None:
-            uuid_list = list(entity_uuids)
-            entity_scope = " AND n.uuid IN $entity_uuids"
-            params["entity_uuids"] = uuid_list
-            if not uuid_list:
-                # No entity named -> no proposal can match; skip the read (still ``sampled`` False).
-                return {"proposals": [], "sampled": False}
         entity_predicate = (
             f"{non_derived_view_cypher('n')} "
             f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
@@ -767,13 +750,51 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                 f"AND {default_recall_visibility_cypher('n', include_retired=False, native=False)} "
                 f"AND {episode_predicate} AND NOT {retired_e} AND {surface_predicate}"
             )
-        query = (
+        return (
             f"{visible}\n"
-            f"{row_erasure_gate_cypher('e', 'e, n, m')}{row_erasure_gate_cypher('n', 'e, n, m')}"
-            "RETURN e.uuid AS episode_uuid, n.uuid AS entity_uuid, n.entity_kind AS entity_kind, "
-            "coalesce(n.namespace, n.group_id, '') AS entity_namespace, m['surfaces'] AS surfaces\n"
-            "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid\n"
-            "LIMIT $edge_limit"
+            f"{row_erasure_gate_cypher('e', erasure_vars)}"
+            f"{row_erasure_gate_cypher('n', erasure_vars)}"
+            f"{return_clause}"
+        )
+
+    def _fetch_identity_proposals_impl(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Newest ``limit`` proposal-bearing MENTIONS edges of visible ``person`` entities.
+
+        Same eligibility predicate as ``fetch_mention_bands`` (reused helpers), plus the entity side
+        of ``_visible_entity_match`` and the episode side of ``_live_mentions_match``, so an
+        unserved entity or episode is filtered here rather than in Python. The surface predicate is
+        the exact ``"p":`` key fragment the ingest writer serialises (``SurfaceRecorder`` writes
+        canonical JSON with ``sort_keys=True``), built once in Python and passed as a parameter,
+        matching ``find_entities_by_relation_said`` for ``r``. One extra edge is read to detect that
+        the cap was hit.
+
+        ``entity_uuids``, when given, adds ``n.uuid IN $entity_uuids`` (parameterised) so a caller
+        resolving one exact pair is not bounded by the newest-edge window.
+        """
+        cap = max(1, int(limit))
+        needle = '"p":'
+        person_kind = "person"
+        entity_scope = ""
+        params: dict[str, Any] = {"needle": needle, "person_kind": person_kind}
+        if entity_uuids is not None:
+            uuid_list = list(entity_uuids)
+            entity_scope = " AND n.uuid IN $entity_uuids"
+            params["entity_uuids"] = uuid_list
+            if not uuid_list:
+                # No entity named -> no proposal can match; skip the read (still ``sampled`` False).
+                return {"proposals": [], "sampled": False}
+        query = self._mention_surface_query(
+            entity_scope=entity_scope,
+            return_clause=(
+                "RETURN e.uuid AS episode_uuid, n.uuid AS entity_uuid, n.entity_kind AS entity_kind, "
+                "coalesce(n.namespace, n.group_id, '') AS entity_namespace, m['surfaces'] AS surfaces\n"
+                "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid\n"
+                "LIMIT $edge_limit"
+            ),
+            erasure_vars="e, n, m",
         )
         rows = self.neo4j.execute(
             query,
@@ -805,6 +826,141 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             "proposals": self._parse_proposals(candidates, visible_proposed),
             "sampled": sampled,
         }
+
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Self-relation evidence: ``r`` mentions of visible ``person`` entities plus profile facts.
+
+        Bounded, read-only: the newest ``limit`` live MENTIONS edges whose surfaces carry an ``r``
+        key, and the newest ``limit`` profile fact rows between a self entity and a non-self
+        ``person`` in either direction. Each mention becomes a row
+        ``{entity_uuid, namespace, episode_uuid, role}`` parsed in Python; a surface whose JSON is
+        bad, is not an object, or whose ``r`` is not a non-empty string drops only itself. Rows are
+        de-duplicated per (entity, episode, role). ``sampled`` is True when either read exceeded the
+        cap.
+
+        ``entity_uuids`` (optional) restricts both reads to the entities named; an empty list
+        returns no rows without issuing a query.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_self_relation_evidence(
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
+    def _fetch_self_relation_evidence_impl(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded, read-only self-relation evidence: ``r`` mentions and self/person profile facts.
+
+        Two capped reads, each one row over the cap to detect a sampled read: the newest live
+        MENTIONS edges of visible ``person`` entities whose surfaces carry the ``"r":`` fragment,
+        and the newest profile fact rows between a self entity and a non-self ``person`` in either
+        direction. Nothing is written and no read is unbounded.
+        """
+        cap = max(1, int(limit))
+        if entity_uuids is not None and not entity_uuids:
+            return {"mentions": [], "facts": [], "sampled": False}
+        mentions, mentions_sampled = self._self_relation_mentions(
+            namespace=namespace, cap=cap, entity_uuids=entity_uuids
+        )
+        facts, facts_sampled = self._self_relation_facts(
+            namespace=namespace, cap=cap, entity_uuids=entity_uuids
+        )
+        return {
+            "mentions": mentions,
+            "facts": facts,
+            "sampled": mentions_sampled or facts_sampled,
+        }
+
+    def _self_relation_mentions(
+        self, *, namespace: str | None, cap: int, entity_uuids: list[str] | None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Newest ``cap`` MENTIONS edges carrying an ``r`` role, de-duplicated per row key."""
+        entity_scope = ""
+        params: dict[str, Any] = {"needle": '"r":', "person_kind": "person"}
+        if entity_uuids is not None:
+            entity_scope = " AND n.uuid IN $entity_uuids"
+            params["entity_uuids"] = list(entity_uuids)
+        query = self._mention_surface_query(
+            entity_scope=entity_scope,
+            return_clause=(
+                "RETURN e.uuid AS episode_uuid, n.uuid AS entity_uuid, "
+                "coalesce(n.namespace, n.group_id, '') AS entity_namespace, "
+                "m['surfaces'] AS surfaces\n"
+                "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid\n"
+                "LIMIT $edge_limit"
+            ),
+            erasure_vars="e, n, m",
+        )
+        rows = self.neo4j.execute(
+            query,
+            params={
+                **params,
+                "edge_limit": cap + 1,
+                **tenant_scope_params(namespace),
+            },
+        )
+        sampled = len(rows) > cap
+        mentions: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for row in rows[:cap]:
+            episode_uuid = str(row.get("episode_uuid") or "")
+            entity_uuid = str(row.get("entity_uuid") or "")
+            if not episode_uuid or not entity_uuid:
+                continue
+            entity_namespace = normalize_namespace(str(row.get("entity_namespace") or ""))
+            for surface in row.get("surfaces") or []:
+                role = self._surface_role(str(surface))
+                if role is None:
+                    continue
+                key = (entity_uuid, episode_uuid, role)
+                if key in seen:
+                    continue
+                seen.add(key)
+                mentions.append({
+                    "entity_uuid": entity_uuid,
+                    "namespace": entity_namespace,
+                    "episode_uuid": episode_uuid,
+                    "role": role,
+                })
+        return mentions, sampled
+
+    def _self_relation_facts(
+        self, *, namespace: str | None, cap: int, entity_uuids: list[str] | None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Newest ``cap`` profile fact rows between a self entity and a non-self person."""
+        predicate = (
+            "((a.is_self = true AND b.entity_kind = $person_kind "
+            "AND coalesce(b.is_self, false) = false) "
+            "OR (b.is_self = true AND a.entity_kind = $person_kind "
+            "AND coalesce(a.is_self, false) = false))"
+        )
+        params: dict[str, Any] = {"person_kind": "person", "fact_limit": cap + 1}
+        if entity_uuids is not None:
+            predicate = f"{predicate} AND (a.uuid IN $entity_uuids OR b.uuid IN $entity_uuids)"
+            params["entity_uuids"] = list(entity_uuids)
+        query = self._profile_fact_query(
+            predicate, order_by=_PROFILE_FACT_ORDER, limit_param="$fact_limit"
+        )
+        rows = self.neo4j.execute(query, params={**params, **tenant_scope_params(namespace)})
+        sampled = len(rows) > cap
+        return [dict(row) for row in rows[:cap]], sampled
+
+    @staticmethod
+    def _surface_role(surface: str) -> str | None:
+        """The ``r`` role of one encoded surface, or ``None`` (bad JSON/type/empty)."""
+        try:
+            data = json.loads(surface)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        role = data.get("r")
+        return role if isinstance(role, str) and role else None
 
     def _visible_person_uuids(
         self, uuids: list[str], *, namespace: str | None

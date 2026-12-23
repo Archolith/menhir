@@ -156,3 +156,19 @@ class TemporalBackend(Protocol):
         (``reason = "not_found"``). Returns a ``{"status": ...}`` dict; diagnostics are uuids and
         codes only. Nothing changes by default: the caller invokes it explicitly."""
         ...
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Answer a split suggestion for ``(entity_uuid, conflict_key)``: same person or clear.
+
+        ``same_person`` records that the entity is one person, ``clear`` clears that decision; it
+        cannot split yet. Refusals are ``status = "refused"`` with ``reason`` one of
+        ``not_found``, ``no_suggestion`` or ``invalid_decision``. Returns a ``{"status": ...}``
+        dict; diagnostics are uuids and codes only."""
+        ...

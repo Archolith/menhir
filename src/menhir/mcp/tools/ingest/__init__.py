@@ -20,6 +20,7 @@ from .restore_memory import RestoreMemoryTool
 from .retire_memory import RetireMemoryTool
 from .review_candidate import ReviewCandidateTool
 from .review_merge import ReviewMergeTool
+from .review_split import ReviewSplitTool
 from .unflag_memory import UnflagMemoryTool
 
-INGEST_TOOLS = [AddMemoryTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, RetireMemoryTool, RestoreMemoryTool, DeleteMemoryTool, DeleteMemoriesTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool, ListCandidatesTool, ReviewCandidateTool, ReviewMergeTool, HostRepositoryTool, UnhostRepositoryTool, ListHostedRepositoriesTool]
+INGEST_TOOLS = [AddMemoryTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, RetireMemoryTool, RestoreMemoryTool, DeleteMemoryTool, DeleteMemoriesTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool, ListCandidatesTool, ReviewCandidateTool, ReviewMergeTool, ReviewSplitTool, HostRepositoryTool, UnhostRepositoryTool, ListHostedRepositoriesTool]

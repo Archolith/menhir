@@ -686,6 +686,20 @@ class GraphBackend(ABC):
         """
         raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_proposals")
 
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded self-relation evidence, read-only.
+
+        Returns ``{"mentions": [{"entity_uuid", "namespace", "episode_uuid", "role"}],
+        "facts": [<profile fact row>], "sampled": bool}``: the newest ``limit`` live ``r``
+        mentions of visible ``person`` entities and the newest ``limit`` profile facts between a
+        self entity and a non-self ``person``. ``sampled`` is True when either cap was hit.
+        ``entity_uuids`` (optional) restricts both reads; an empty list returns nothing.
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_self_relation_evidence")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 

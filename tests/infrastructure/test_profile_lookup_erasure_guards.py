@@ -147,11 +147,20 @@ def _proposals(store: Any, ids: dict[str, str]) -> bool:
     )["proposals"])
 
 
+def _self_relations(store: Any, ids: dict[str, str]) -> bool:
+    """The split-suggestion evidence read filters the mentioned entity and the episode."""
+    return bool(build_graph_backend(store).fetch_self_relation_evidence(
+        namespace=ids["ns"], limit=50
+    )["mentions"])
+
+
 _ENTITY_GUARDED: list[_Lookup] = [
     _entity, _kinds, _listed, _facts, _by_relation, _approval_mentions, _proposals,
+    _self_relations,
 ]
 _EPISODE_GUARDED: list[_Lookup] = [
     _by_relation, _approval_mentions, _mentions, _identity, _bands, _proposals,
+    _self_relations,
 ]
 _GUARDED = [
     *((lookup, "entity") for lookup in _ENTITY_GUARDED),
