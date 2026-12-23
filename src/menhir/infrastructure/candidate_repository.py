@@ -131,7 +131,12 @@ def normalize_candidate_inputs(
     """
     resolved_now = now or datetime.now(timezone.utc).isoformat()
     content = ensure_scrubbed(content)
+    source = str(ensure_scrubbed(source) or "")
     label = ensure_scrubbed(label) if label else label
+    kind = str(ensure_scrubbed(kind) or "memory")
+    candidate_type = str(ensure_scrubbed(candidate_type) or "other")
+    type = str(ensure_scrubbed(type) or "SEMANTIC")
+    evidence_strength = str(ensure_scrubbed(str(evidence_strength)) or "REPEATED")
     name = (label or content)[:_MAX_NAME_LEN]
 
     if isinstance(notes, str):
@@ -314,7 +319,7 @@ class CandidateRepository:
                 n.approval_state AS approval_state
             """,
             {
-                "source": source,
+                "source": normalized.source,
                 "cluster_id": cluster_id,
                 "namespace": ns,
                 "group_id": normalized.group_id,
