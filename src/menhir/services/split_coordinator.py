@@ -74,6 +74,9 @@ logger = logging.getLogger(__name__)
 SPLIT_KIND = "ENTITY_SPLIT"
 UNDO_KIND = "ENTITY_SPLIT_UNDO"
 _SPLIT_KINDS = frozenset({SPLIT_KIND, UNDO_KIND})
+SCALAR_COMPLETE = "complete"
+SCALAR_PENDING = "pending"
+SCALAR_NOT_NEEDED = "not_needed"
 
 # Stable refusal reason codes (contract surface for operator tooling and tests).
 NOT_FOUND = es.NOT_FOUND
@@ -106,6 +109,8 @@ class SplitGraphAdapter(Protocol):
 
     def fetch_split_groundings(self, uuid: str) -> list[AssertionGrounding]: ...
 
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
+
     def fetch_split_state(
         self, original_uuid: str, new_uuid: str, op_id: str
     ) -> SplitState: ...
@@ -136,6 +141,16 @@ class SplitGraphAdapter(Protocol):
         rebound_source_keys: list[str],
         audit_entry: str,
     ) -> dict[str, int] | None: ...
+
+
+class SplitScalarState(Protocol):
+    """The narrow scalar-repair surface the coordinator reports ONE committed op to."""
+
+    def repair_split_reconciliations(
+        self, *, committed_splits: list[dict[str, object]],
+        committed_split_undos: list[dict[str, object]],
+        allowed_namespaces: set[str] | None = None,
+    ) -> dict[str, object]: ...
 
 
 def _refused(reason: str, details: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -327,6 +342,7 @@ class SplitCoordinator:
     graph_adapter: SplitGraphAdapter
     journal: GraphOperationsJournal
     decisions: MergePairDecisionStore | None = None
+    scalar_state: SplitScalarState | None = None
 
     def __post_init__(self) -> None:
         # Public read initialises the journal schema without touching private members.
@@ -370,13 +386,16 @@ class SplitCoordinator:
                 "counts": _counts_from_fields(_plan_fields(plan)),
                 **_plan_fields(plan),
             }
-        return self._run_split(
-            original_uuid=str(original_uuid),
-            plan=plan,
-            captured=captured,
-            normalized_name=normalized_name,
-            resolved_namespace=resolved_namespace,
-            name_embedding=name_embedding,
+        return self._with_scalar_state(
+            self._run_split(
+                original_uuid=str(original_uuid),
+                plan=plan,
+                captured=captured,
+                normalized_name=normalized_name,
+                resolved_namespace=resolved_namespace,
+                name_embedding=name_embedding,
+            ),
+            undo=False,
         )
 
     def _collect_split_inputs(
@@ -854,17 +873,24 @@ class SplitCoordinator:
                 "rebound_source_keys": list(record.rebound_source_keys),
                 "counts": _undo_counts(new_state, record),
             }
-        return self._run_undo(split_id, split_request, record)
+        return self._with_scalar_state(
+            self._run_undo(split_id, split_request, record), undo=True
+        )
 
-    def _rebound_source_keys(self, request: Mapping[str, object]) -> list[str]:
-        """Seam for assertions re-bound to O by a later repair (Unit 5 fills this)."""
-        _ = request
-        return []
+    def _rebound_source_keys(self, split_op_id: str) -> list[str]:
+        """Source keys whose claims THIS split moved to N: the undo guard allows exactly those
+        claim edges on N. A read error PROPAGATES — refusing an undo is safe, guessing ``[]`` is
+        not (it would refuse every legitimate undo as an unrebound assertion)."""
+        return [
+            str(key)
+            for key in self.graph_adapter.split_rebound_source_keys(split_op_id)
+            if str(key)
+        ]
 
     def _collect_undo_inputs(
         self, split_id: str, split_request: Mapping[str, object]
     ) -> tuple[SplitRecord, dict[str, object] | None, dict[str, object] | None] | dict[str, object]:
-        rebound = self._rebound_source_keys(split_request)
+        rebound = self._rebound_source_keys(split_id)
         record = SplitRecord(
             op_id=split_id,
             original_uuid=_as_str(split_request["original_uuid"]),
@@ -1297,6 +1323,75 @@ class SplitCoordinator:
             "outcomes": outcomes,
         }
 
+    # ------------------------------------------------------------------ scalar state hook
+    def _with_scalar_state(
+        self, result: dict[str, object], *, undo: bool
+    ) -> dict[str, object]:
+        """Report ONE just-committed split / undo to the scalar-repair hook (public entry points
+        only). Previews and refusals never reach the hook: they have nothing to move."""
+        if result.get("status") != ("undone" if undo else "split"):
+            return result
+        out = dict(result)
+        out["scalar_state"] = self._scalar_state_for_op(_as_str(result.get("op_id")), undo=undo)
+        return out
+
+    def _journaled_request(self, op_id: str) -> dict[str, object] | None:
+        """The op's OWN journaled request (the single source of what it moves), or None."""
+        row = self.journal.get(op_id)
+        if not row:
+            return None
+        try:
+            request = json.loads(str(row.get("request_json") or ""))
+        except (TypeError, ValueError):
+            return None
+        return request if isinstance(request, dict) else None
+
+    def _scalar_state_for_op(self, op_id: str, *, undo: bool) -> str:
+        """"complete" | "pending" | "not_needed" for one committed op; NEVER raises and never
+        re-runs the statement: a scalar failure can only report pending, never change the result."""
+        try:
+            request = self._journaled_request(op_id)
+        except Exception as exc:  # noqa: BLE001 - scalar reporting must not fail a committed split
+            logger.warning(
+                "split coordinator: reading the journal for op %s failed: %s",
+                op_id, type(exc).__name__)
+            return SCALAR_PENDING
+        if request is None:
+            return SCALAR_PENDING
+        keys = _str_list(request.get("rebound_source_keys" if undo else "moved_source_keys"))
+        if not keys:
+            return SCALAR_NOT_NEEDED                 # nothing of this op's to move
+        if self.scalar_state is None:
+            return SCALAR_PENDING                    # recovered ops are finished by the pass
+        if undo:
+            row: dict[str, object] = {
+                "op_id": op_id,
+                "split_op_id": _as_str(request.get("split_op_id")),
+                "original_uuid": _as_str(request.get("original_uuid")),
+                "new_uuid": _as_str(request.get("new_uuid")),
+            }
+            payload: dict[str, object] = {"committed_splits": [],
+                                          "committed_split_undos": [row]}
+            done_key = "split_undo_op_ids"
+        else:
+            row = {
+                "op_id": op_id,
+                "original_uuid": _as_str(request.get("original_uuid")),
+                "new_uuid": _as_str(request.get("new_uuid")),
+                "source_keys": keys,
+            }
+            payload = {"committed_splits": [row], "committed_split_undos": []}
+            done_key = "split_op_ids"
+        try:
+            outcome = self.scalar_state.repair_split_reconciliations(**payload)
+            completed = [str(x) for x in (outcome or {}).get(done_key) or []]
+        except Exception as exc:  # noqa: BLE001 - scalar failure never hides a committed result
+            logger.warning(
+                "split coordinator: scalar repair for op %s raised %s; leaving it to the "
+                "scheduled pass", op_id, type(exc).__name__)
+            return SCALAR_PENDING
+        return SCALAR_COMPLETE if op_id in completed else SCALAR_PENDING
+
 
 __all__ = [
     "ALL_EPISODES",
@@ -1312,6 +1407,9 @@ __all__ = [
     "NOT_FOUND",
     "NO_EPISODES",
     "PREPARE_FAILED",
+    "SCALAR_COMPLETE",
+    "SCALAR_NOT_NEEDED",
+    "SCALAR_PENDING",
     "SNAPSHOT_TOO_LARGE",
     "SPLIT_KIND",
     "TOO_MANY",
@@ -1320,4 +1418,5 @@ __all__ = [
     "UNMERGE_IN_PROGRESS",
     "SplitCoordinator",
     "SplitGraphAdapter",
+    "SplitScalarState",
 ]

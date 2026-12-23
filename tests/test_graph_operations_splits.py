@@ -259,3 +259,110 @@ def test_prune_operation_snapshots_keeps_a_split_snapshot(tmp_path):
         )
     assert snapshots[split] is not None
     assert snapshots[old_delete] is None
+
+
+# ------------------------------------------------------------------ unit 5b: split lineage reads
+
+
+def _commit_split(
+    journal: GraphOperationsJournal, *, original: str, new: str,
+    keys: tuple[str, ...] = ("k1",),
+) -> str:
+    op_id = journal.prepare(
+        operation_kind="ENTITY_SPLIT",
+        request_json=_split_request(original, new, moved_source_keys=list(keys)),
+    )
+    journal.mark_committed(op_id, owner_token=oo.process_owner_token())
+    return op_id
+
+
+def _commit_split_undo(
+    journal: GraphOperationsJournal, split_op_id: str | None, *,
+    original: str, new: str, split_op_id_in_request: str | None = None,
+) -> str:
+    request = {"original_uuid": original, "new_uuid": new}
+    split_in_request = split_op_id_in_request or split_op_id
+    if split_in_request:
+        request["split_op_id"] = split_in_request
+    kwargs = {"reverses_op_id": split_op_id} if split_op_id else {}
+    op_id = journal.prepare(
+        operation_kind="ENTITY_SPLIT_UNDO", request_json=json.dumps(request), **kwargs
+    )
+    journal.mark_committed(op_id, owner_token=oo.process_owner_token())
+    return op_id
+
+
+def test_5b_a_split_list_excludes_an_undone_split_even_while_still_committed(tmp_path):
+    journal = _journal(tmp_path)
+    split = _commit_split(journal, original="O-undone", new="N-undone", keys=("k1", "k2"))
+    undo = _commit_split_undo(journal, split, original="O-undone", new="N-undone")
+    assert journal.get(split)["state"] == "COMMITTED"      # REVERSED is never written here
+    assert journal.list_committed_splits() == []
+    assert journal.list_committed_split_undos() == [
+        {"op_id": undo, "split_op_id": split, "original_uuid": "O-undone", "new_uuid": "N-undone"}
+    ]
+
+
+def test_5b_a_split_list_skips_malformed_rows_and_empty_source_keys(tmp_path):
+    journal = _journal(tmp_path)
+    token = oo.process_owner_token()
+    good = _commit_split(journal, original="O-good", new="N-good", keys=("k1", "k2"))
+    for request_json in (
+        "{not json",                                                     # malformed JSON
+        json.dumps(["not", "an", "object"]),                             # not an object
+        _split_request("O-x", "N-x", moved_source_keys="k1"),            # keys not a list
+        _split_request("O-empty", "N-empty", moved_source_keys=[]),      # no keys at all
+        _split_request("O-blank", "N-blank", moved_source_keys=[" ", 7]),  # no usable key
+        json.dumps({"original_uuid": "O-non", "new_uuid": None,
+                    "moved_source_keys": ["k1"]}),                       # missing new uuid
+    ):
+        bad = journal.prepare(operation_kind="ENTITY_SPLIT", request_json=request_json)
+        journal.mark_committed(bad, owner_token=token)
+    prepared = journal.prepare(
+        operation_kind="ENTITY_SPLIT",
+        request_json=_split_request("O-prep", "N-prep", moved_source_keys=["k1"]),
+    )
+    assert prepared                                                  # stays PREPARED
+    assert journal.list_committed_splits() == [
+        {"op_id": good, "original_uuid": "O-good", "new_uuid": "N-good",
+         "source_keys": ["k1", "k2"]}
+    ]
+
+
+def test_5b_a_split_undo_list_skips_malformed_and_takes_split_id_from_reverses_or_request(
+    tmp_path,
+):
+    journal = _journal(tmp_path)
+    token = oo.process_owner_token()
+    reversed_split = _commit_split(journal, original="O-r", new="N-r", keys=("k1",))
+    from_request = _commit_split(journal, original="O-q", new="N-q", keys=("k1",))
+    by_reverses = _commit_split_undo(journal, reversed_split, original="O-r", new="N-r")
+    by_request = _commit_split_undo(
+        journal, None, original="O-q", new="N-q", split_op_id_in_request=from_request)
+    for request_json in (
+        "{not json",
+        json.dumps({"split_op_id": "S-x", "original_uuid": "O-x"}),   # missing new uuid
+        json.dumps({"original_uuid": "O-x", "new_uuid": "N-x"}),      # no split op id anywhere
+    ):
+        bad = journal.prepare(operation_kind="ENTITY_SPLIT_UNDO", request_json=request_json)
+        journal.mark_committed(bad, owner_token=token)
+    assert journal.list_committed_split_undos() == [
+        {"op_id": by_reverses, "split_op_id": reversed_split,
+         "original_uuid": "O-r", "new_uuid": "N-r"},
+        {"op_id": by_request, "split_op_id": from_request,
+         "original_uuid": "O-q", "new_uuid": "N-q"},
+    ]
+
+
+def test_5b_a_split_lists_page_to_exhaustion_with_page_size_one(tmp_path):
+    journal = _journal(tmp_path)
+    s1 = _commit_split(journal, original="O-0", new="N-0", keys=("k0",))
+    s2 = _commit_split(journal, original="O-1", new="N-1", keys=("k1",))
+    s3 = _commit_split(journal, original="O-2", new="N-2", keys=("k2",))
+    s4 = _commit_split(journal, original="O-3", new="N-3", keys=("k3",))
+    undo_a = _commit_split_undo(journal, s3, original="O-2", new="N-2")
+    undo_b = _commit_split_undo(journal, s4, original="O-3", new="N-3")
+    assert [row["op_id"] for row in journal.list_committed_splits(page_size=1)] == [s1, s2]
+    undos = journal.list_committed_split_undos(page_size=1)
+    assert [row["op_id"] for row in undos] == [undo_a, undo_b]
+    assert [row["split_op_id"] for row in undos] == [s3, s4]

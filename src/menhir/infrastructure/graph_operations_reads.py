@@ -307,52 +307,125 @@ class _GraphOperationsReadsMixin:
         or the reversed op are skipped. Read-only."""
         return self._committed_pairs("ENTITY_UNMERGE", page_size=page_size, with_reverses=True)
 
-    def _committed_pairs(
-        self, operation_kind: str, *, page_size: int, with_reverses: bool = False,
-    ) -> list[dict[str, Any]]:
-        self._ensure_ready()
+    def list_committed_splits(self, *, page_size: int = 5000) -> list[dict[str, Any]]:
+        """Read-only split-lineage source: COMMITTED ENTITY_SPLIT rows with NO committed undo of
+        that split, as ``[{op_id, original_uuid, new_uuid, source_keys}]``. The NOT EXISTS join is
+        the one `standing_split_rows` uses — the REVERSED mark is written best-effort and is never
+        trusted. ``source_keys`` are the journaled request's ``moved_source_keys``; a malformed row
+        or one with none is skipped."""
         out: list[dict[str, Any]] = []
+        for row in self._committed_rows(
+            "ENTITY_SPLIT", page_size=page_size, exclude_undone=True
+        ):
+            request = self._request_dict(row)
+            if request is None:
+                continue
+            original = request.get("original_uuid")
+            new = request.get("new_uuid")
+            raw_keys = request.get("moved_source_keys")
+            if not (original and new) or not isinstance(raw_keys, list):
+                continue
+            keys = [key for key in raw_keys if isinstance(key, str) and key.strip()]
+            if not keys:
+                continue
+            out.append({
+                "op_id": str(row["op_id"]),
+                "original_uuid": str(original),
+                "new_uuid": str(new),
+                "source_keys": keys,
+            })
+        return out
+
+    def list_committed_split_undos(self, *, page_size: int = 5000) -> list[dict[str, Any]]:
+        """Read-only undo-lineage source: ALL COMMITTED ENTITY_SPLIT_UNDO rows as
+        ``[{op_id, split_op_id, original_uuid, new_uuid}]``. ``split_op_id`` comes from the row's
+        ``reverses_op_id``, else the journaled request. Malformed rows are skipped."""
+        out: list[dict[str, Any]] = []
+        for row in self._committed_rows("ENTITY_SPLIT_UNDO", page_size=page_size):
+            request = self._request_dict(row)
+            if request is None:
+                continue
+            split_op_id = row["reverses_op_id"] or request.get("split_op_id")
+            original = request.get("original_uuid")
+            new = request.get("new_uuid")
+            if not (split_op_id and original and new):
+                continue
+            out.append({
+                "op_id": str(row["op_id"]),
+                "split_op_id": str(split_op_id),
+                "original_uuid": str(original),
+                "new_uuid": str(new),
+            })
+        return out
+
+    def _committed_rows(
+        self, operation_kind: str, *, page_size: int, exclude_undone: bool = False,
+    ) -> Iterator[sqlite3.Row]:
+        """Yield EVERY COMMITTED row of ``operation_kind`` oldest first, one page at a time.
+
+        Page to EXHAUSTION — there is no total cutoff. A ceiling here would permanently hide the
+        rows beyond it (every call restarts at the first page), so a beyond-ceiling receiptless op
+        would be invisible forever and a beyond-ceiling orphan would be marked unresolved on every
+        run. Keyset on (created_at, rowid): a row moving into COMMITTED mid-scan cannot shift later
+        rows past a page boundary (OFFSET would skip one). `exclude_undone` adds the NOT EXISTS join
+        for a split a COMMITTED ENTITY_SPLIT_UNDO reverses."""
+        self._ensure_ready()
         cursor: tuple[str, int] | None = None
         batch = max(1, int(page_size))
-        # Page to EXHAUSTION — there is no total cutoff. A ceiling here would permanently hide the
-        # rows beyond it (every call restarts at the first page), so a beyond-ceiling receiptless op
-        # would be invisible forever and a beyond-ceiling orphan would be marked unresolved on every
-        # run. Keyset on (created_at, rowid): a row moving into COMMITTED mid-scan cannot shift later
-        # rows past a page boundary (OFFSET would skip one).
         while True:
             sql = (
-                "SELECT rowid AS _rk, created_at, op_id, request_json, reverses_op_id "
-                "FROM graph_operations WHERE state = 'COMMITTED' AND operation_kind = ?"
+                "SELECT s.rowid AS _rk, s.created_at, s.op_id, s.request_json, s.reverses_op_id "
+                "FROM graph_operations s WHERE s.state = 'COMMITTED' AND s.operation_kind = ?"
             )
             params: list[Any] = [operation_kind]
+            if exclude_undone:
+                sql += (
+                    " AND NOT EXISTS (SELECT 1 FROM graph_operations u "
+                    "WHERE u.operation_kind = 'ENTITY_SPLIT_UNDO' "
+                    "AND u.reverses_op_id = s.op_id AND u.state = 'COMMITTED')"
+                )
             if cursor is not None:
-                sql += " AND (created_at > ? OR (created_at = ? AND rowid > ?))"
+                sql += " AND (s.created_at > ? OR (s.created_at = ? AND s.rowid > ?))"
                 params += [cursor[0], cursor[0], cursor[1]]
-            sql += " ORDER BY created_at ASC, rowid ASC LIMIT ?"
+            sql += " ORDER BY s.created_at ASC, s.rowid ASC LIMIT ?"
             params.append(batch)
             with connect_telemetry_db(self.db_path) as conn:
                 conn.row_factory = sqlite3.Row
                 rows = conn.execute(sql, params).fetchall()
             if not rows:
-                break
+                return
             cursor = (rows[-1]["created_at"], rows[-1]["_rk"])  # before any malformed-row skip
-            for row in rows:
-                try:
-                    request = json.loads(row["request_json"] or "{}")
-                except (json.JSONDecodeError, TypeError):
-                    continue                    # malformed row skipped; it did NOT consume valid budget
-                absorbed = request.get("absorbed_uuid")
-                survivor = request.get("survivor_uuid")
-                if not (absorbed and survivor):
-                    continue
-                item = {"op_id": str(row["op_id"]),
-                        "absorbed_uuid": str(absorbed), "survivor_uuid": str(survivor)}
-                if with_reverses:
-                    merge_op_id = row["reverses_op_id"] or request.get("merge_op_id")
-                    if not merge_op_id:
-                        continue      # an unmerge with no forward-merge lineage cannot be reconciled
-                    item["merge_op_id"] = str(merge_op_id)
-                out.append(item)
+            yield from rows
             if len(rows) < batch:
-                break                           # last page
+                return                           # last page
+
+    @staticmethod
+    def _request_dict(row: sqlite3.Row) -> dict[str, Any] | None:
+        """Decode one row's request payload; None when malformed or not a JSON object."""
+        try:
+            request = json.loads(row["request_json"] or "{}")
+        except (TypeError, ValueError):
+            return None
+        return request if isinstance(request, dict) else None
+
+    def _committed_pairs(
+        self, operation_kind: str, *, page_size: int, with_reverses: bool = False,
+    ) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for row in self._committed_rows(operation_kind, page_size=page_size):
+            request = self._request_dict(row)
+            if request is None:
+                continue                    # malformed row skipped; it did NOT consume valid budget
+            absorbed = request.get("absorbed_uuid")
+            survivor = request.get("survivor_uuid")
+            if not (absorbed and survivor):
+                continue
+            item = {"op_id": str(row["op_id"]),
+                    "absorbed_uuid": str(absorbed), "survivor_uuid": str(survivor)}
+            if with_reverses:
+                merge_op_id = row["reverses_op_id"] or request.get("merge_op_id")
+                if not merge_op_id:
+                    continue      # an unmerge with no forward-merge lineage cannot be reconciled
+                item["merge_op_id"] = str(merge_op_id)
+            out.append(item)
         return out

@@ -285,6 +285,42 @@ class MemoryGraphAdapter(
         return self._typed_assertions.namespaces_for_unmerge(
             unmerge_op_id=unmerge_op_id, merge_op_id=merge_op_id)
 
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]:
+        """Namespaces a split affects: its rebind rows UNION claims on the original for its keys."""
+        return self._typed_assertions.namespaces_for_split(
+            split_op_id=split_op_id, original_uuid=original_uuid, source_keys=source_keys)
+
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
+    ) -> list[str]:
+        """Namespaces a split undo affects: S's rows UNION U's rows UNION claims on the new uuid."""
+        return self._typed_assertions.namespaces_for_split_undo(
+            undo_op_id=undo_op_id, split_op_id=split_op_id, new_uuid=new_uuid)
+
+    def rebind_split_assertions(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Move this split's source-keyed claims onto N while N is still its node; fence-closed."""
+        return self._typed_assertions.rebind_split_assertions(
+            original_uuid=original_uuid, new_uuid=new_uuid, split_op_id=split_op_id,
+            source_keys=source_keys, namespace=namespace)
+
+    def split_claim_state(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Whether N still exists for this split and how many keyed claims are stranded elsewhere."""
+        return self._typed_assertions.split_claim_state(
+            original_uuid=original_uuid, new_uuid=new_uuid, split_op_id=split_op_id,
+            source_keys=source_keys, namespace=namespace)
+
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]:
+        """Distinct sorted source_keys this split journaled as rebound."""
+        return self._typed_assertions.split_rebound_source_keys(split_op_id)
+
     def orphaned_assertions(
         self, *, namespaces: list[str] | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:

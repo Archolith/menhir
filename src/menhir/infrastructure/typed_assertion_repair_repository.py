@@ -234,6 +234,111 @@ class TypedAssertionRepairMixin:
                 seen.append(ns)
         return seen
 
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]:
+        """Namespaces a split affects: its :AssertionRebind rows UNION claims still on the original
+        uuid for its moved source_keys. Same de-duplication and null handling as
+        `namespaces_for_operation`."""
+        rows = self._execute(
+            "MATCH (r:AssertionRebind {merge_op_id: $op}) RETURN DISTINCT r.namespace AS namespace",
+            params={"op": (split_op_id or "").strip()},
+        )
+        out: list[Any] = [r.get("namespace") for r in rows]
+        keys = [str(k).strip() for k in (source_keys or []) if str(k).strip()]
+        if original_uuid and keys:
+            rows2 = self._execute(
+                """
+                MATCH (a:TypedAssertion)
+                WHERE a.subject_uuid = $original AND a.source_key IN $source_keys
+                RETURN DISTINCT a.namespace AS namespace
+                """,
+                params={"original": original_uuid, "source_keys": keys},
+            )
+            out.extend(r.get("namespace") for r in rows2)
+        seen: list[Any] = []
+        for ns in out:
+            if ns not in seen:
+                seen.append(ns)
+        return seen
+
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
+    ) -> list[str]:
+        """Namespaces a split undo affects: S's rebind rows UNION U's rebind rows UNION claims on
+        the new uuid. S's rows are NEVER deleted by an undo: they are the evidence that keeps an
+        unfinished undo discoverable, so no intent marker is needed. Same de-duplication and null
+        handling as `namespaces_for_operation`."""
+        rows = self._execute(
+            "MATCH (r:AssertionRebind {merge_op_id: $op}) RETURN DISTINCT r.namespace AS namespace",
+            params={"op": (split_op_id or "").strip()},
+        )
+        out: list[Any] = [r.get("namespace") for r in rows]
+        rows_u = self._execute(
+            "MATCH (r:AssertionRebind {merge_op_id: $op}) RETURN DISTINCT r.namespace AS namespace",
+            params={"op": (undo_op_id or "").strip()},
+        )
+        out.extend(r.get("namespace") for r in rows_u)
+        if new_uuid:
+            rows2 = self._execute(
+                """
+                MATCH (a:TypedAssertion {subject_uuid: $new})
+                RETURN DISTINCT a.namespace AS namespace
+                """,
+                params={"new": new_uuid},
+            )
+            out.extend(r.get("namespace") for r in rows2)
+        seen: list[Any] = []
+        for ns in out:
+            if ns not in seen:
+                seen.append(ns)
+        return seen
+
+    def split_claim_state(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Read whether this split's target N still exists (same split_by_op) and count non-superseded
+        claims for its source_keys still on another subject with NO :AssertionRebind row for S (for
+        example claims an interleaved merge moved to X first). `namespace` scopes the stranded count
+        (None = all)."""
+        new = (new_uuid or "").strip()
+        op = (split_op_id or "").strip()
+        present_rows = self._execute(
+            "MATCH (n:Entity {uuid: $new, split_by_op: $op}) RETURN 1 AS ok LIMIT 1",
+            params={"new": new, "op": op},
+        )
+        target_present = bool(present_rows)
+        keys = [str(k).strip() for k in (source_keys or []) if str(k).strip()]
+        if not keys:
+            return {"target_present": target_present, "stranded": 0}
+        ns_pred = " AND a.namespace = $namespace" if namespace is not None else ""
+        rows = self._execute(
+            f"""
+            MATCH (a:TypedAssertion)
+            WHERE NOT coalesce(a.superseded, false)
+              AND a.source_key IN $source_keys
+              AND a.subject_uuid <> $new{ns_pred}
+            OPTIONAL MATCH (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+            WITH a, r
+            WHERE r IS NULL
+            RETURN count(DISTINCT a) AS stranded
+            """,
+            params={"new": new, "op": op, "source_keys": keys, "namespace": namespace},
+        )
+        stranded = int(rows[0].get("stranded", 0) or 0) if rows else 0
+        return {"target_present": target_present, "stranded": stranded}
+
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]:
+        """Distinct sorted source_keys of this split op's :AssertionRebind rows."""
+        rows = self._execute(
+            "MATCH (r:AssertionRebind {merge_op_id: $op}) "
+            "WHERE r.source_key IS NOT NULL "
+            "RETURN DISTINCT r.source_key AS source_key ORDER BY source_key",
+            params={"op": (split_op_id or "").strip()},
+        )
+        return sorted({str(r["source_key"]) for r in rows if r.get("source_key")})
+
     def orphaned_assertions(
         self, *, namespaces: list[str] | None = None, limit: int = 200,
     ) -> list[dict[str, Any]]:

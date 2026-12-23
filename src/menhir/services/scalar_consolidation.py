@@ -387,10 +387,12 @@ def run_scalar_consolidation(
             journal = GraphOperationsJournal()
             lineage = journal.list_committed_merges(page_size=config.lineage_limit)
             unmerges = journal.list_committed_unmerges(page_size=config.lineage_limit)
+            splits = journal.list_committed_splits(page_size=config.lineage_limit)
+            split_undos = journal.list_committed_split_undos(page_size=config.lineage_limit)
             journal_ok = True
         except Exception:  # noqa: BLE001 - journal failure must not fail the scheduler job
             logger.exception(
-                "scalar repair: could not read merge lineage from the journal; skipping "
+                "scalar repair: could not read lineage from the journal; skipping "
                 "reconciliation + orphan passes this run"
             )
             journal_ok = False
@@ -399,6 +401,8 @@ def run_scalar_consolidation(
             reconciliation = scalar_state_service.repair_incomplete_reconciliations(
                 committed_merges=lineage,
                 committed_unmerges=unmerges,
+                committed_splits=splits,
+                committed_split_undos=split_undos,
                 allowed_namespaces=allow_set,
             )
             scalar_recon_repaired = int(reconciliation.get("repaired", 0))

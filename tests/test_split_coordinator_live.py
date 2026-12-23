@@ -611,3 +611,180 @@ def test_erasure_of_original_and_new_refused_while_split_prepared_then_undo_afte
     assert journal.get(row["op_id"])["state"] == "REVERSED"
     assert not _exists(test_neo4j_repo, new_uuid)
     assert _exists(test_neo4j_repo, pair["o"])
+
+
+# --------------------------------------------------------------------------- unit 5b: scalar hook
+
+
+def _turn(test_neo4j_repo, *, tag, turn_id, admitted_by):
+    """One TurnEvidence admitted by each listed Episodic.
+
+    The admitting Episodic is also a finalized anchor: a scalar View fold names the admitting
+    Episodic (not the turn) as the claim's contributor, and an Episodic admitted on several turns
+    -- as e1 is here for a both-sided claim -- is refused as ambiguous through ADMITTED_ON alone.
+    """
+    for episode in admitted_by:
+        test_neo4j_repo.execute(
+            """
+            MERGE (t:TurnEvidence {turn_id: $t})
+            ON CREATE SET t.namespace = 'default', t.evidence_finalized = true,
+                          t.evidence_generation = 0, t.test_tag = $tag
+            WITH t
+            MATCH (e:Episodic {uuid: $e})
+            MERGE (e)-[:ADMITTED_ON]->(t)
+            SET e.evidence_finalized = true, e.evidence_generation = 0
+            """,
+            params={"t": turn_id, "tag": tag, "e": episode},
+        )
+
+
+def _ground_claim_episode(test_neo4j_repo, *, tag, episode_uuid):
+    """One finalized :TurnEvidence behind a claim's :Episodic anchor, idempotent per episode.
+
+    Mirrors ``_claim`` in tests/test_scalar_split_live.py: the scalar View gate only accepts a
+    finalized contributor, so the :Episodic a claim cites reaches one over a single ADMITTED_ON
+    edge. Claims sharing an episode share that one turn -- two turns on one Episodic anchor are
+    refused as ambiguous. A turn-id anchor grounds directly, so no Episodic matches and nothing
+    is written.
+    """
+    test_neo4j_repo.execute(
+        """
+        MATCH (e:Episodic {uuid: $ep})
+        MERGE (t:TurnEvidence {turn_id: $turn})
+        ON CREATE SET t.namespace = 'default', t.evidence_finalized = true,
+                      t.evidence_generation = 0, t.test_tag = $tag
+        MERGE (e)-[:ADMITTED_ON]->(t)
+        """,
+        params={"ep": episode_uuid, "turn": f"{episode_uuid}-turn", "tag": tag},
+    )
+
+
+def _seed_claim(
+    test_neo4j_repo, *, tag, aid, subject, source_key, episode_uuid,
+    attribute="owned", value=5,
+):
+    """One :TypedAssertion owned by ``subject`` and grounded on ``episode_uuid``."""
+    _ground_claim_episode(test_neo4j_repo, tag=tag, episode_uuid=episode_uuid)
+    test_neo4j_repo.execute(
+        """
+        MATCH (s:Entity {uuid: $subject})
+        CREATE (a:TypedAssertion {
+            assertion_id: $id, subject_uuid: $subject, subject_display: $subject,
+            attribute: $attr, scope: '', value_kind: 'count', unit: '',
+            operation: 'absolute', value: $value, value_json: $value_json,
+            stated_span: 'claim', span_start: 0, span_end: 1,
+            valid_at: datetime('2026-07-01T00:00:00+00:00'),
+            learned_at: datetime('2026-07-01T00:00:00+00:00'),
+            evidence_tier: 'user', perceiver_version: 'v1', episode_uuid: $ep,
+            namespace: 'default', group_id: 'default', test_tag: $tag,
+            superseded: false, binding_pending: false,
+            source_key: $sk, claim_key: 'ck-' + $sk,
+            projection_pending: false, count_object: 'model kit', count_item: '',
+            count_action: ''
+        })
+        CREATE (s)-[:HAS_ASSERTION]->(a)
+        MERGE (h:TypedAssertionHead {source_key: $sk})
+        ON CREATE SET h.subject_uuid = $subject, h.namespace = 'default',
+                      h.group_id = 'default', h.test_tag = $tag
+        """,
+        params={
+            "id": aid, "subject": subject, "attr": attribute, "value": value,
+            "value_json": str(value), "ep": episode_uuid, "tag": tag, "sk": source_key,
+        },
+    )
+
+
+def _claim_subject(test_neo4j_repo, aid):
+    rows = test_neo4j_repo.execute(
+        "MATCH (a:TypedAssertion {assertion_id: $id}) RETURN a.subject_uuid AS s",
+        params={"id": aid},
+    )
+    return str(rows[0]["s"]) if rows else None
+
+
+def _scalar_coordinator(graph, journal, decisions, test_neo4j_repo):
+    from menhir.infrastructure.typed_assertion_repository import (
+        TypedAssertionRepository,
+    )
+    from menhir.services.scalar_state_service import ScalarStateService
+
+    service = ScalarStateService(TypedAssertionRepository(test_neo4j_repo), graph)
+    return SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=service)
+
+
+def test_5b_e_live_undo_allows_the_splits_rebound_claim_edges_and_returns_claims_to_original(
+    graph, journal, decisions, pair, test_neo4j_repo
+):
+    tag = pair["tag"]
+    key = f"{tag}-k1"
+    aid = f"{tag}-a1"
+    _seed_claim(test_neo4j_repo, tag=tag, aid=aid, subject=pair["o"], source_key=key,
+                episode_uuid=pair["e1"])
+    coord = _scalar_coordinator(graph, journal, decisions, test_neo4j_repo)
+
+    result = _split(coord, pair)
+
+    assert result["status"] == "split", result
+    assert result["scalar_state"] == "complete"
+    assert result["moved_source_keys"] == [key]
+    assert _claim_subject(test_neo4j_repo, aid) == result["new_uuid"]
+
+    preview = coord.undo_split(result["op_id"], execute=False)
+    assert preview["status"] == "preview", preview                       # claim edge allowed now
+    assert preview["rebound_source_keys"] == [key]
+
+    undone = coord.undo_split(result["op_id"], execute=True)
+
+    assert undone["status"] == "undone", undone
+    assert undone["scalar_state"] == "complete"
+    assert undone["counts"]["assertion_links_removed"] == 1
+    assert _claim_subject(test_neo4j_repo, aid) == pair["o"]
+    assert not _exists(test_neo4j_repo, result["new_uuid"])
+
+
+def test_5b_e_live_extra_claim_on_new_with_another_source_key_still_refuses_the_undo(
+    graph, journal, decisions, pair, test_neo4j_repo
+):
+    tag = pair["tag"]
+    _seed_claim(test_neo4j_repo, tag=tag, aid=f"{tag}-a1", subject=pair["o"],
+                source_key=f"{tag}-k1", episode_uuid=pair["e1"])
+    coord = _scalar_coordinator(graph, journal, decisions, test_neo4j_repo)
+    result = _split(coord, pair)
+    assert result["status"] == "split", result
+    assert result["scalar_state"] == "complete"
+    _seed_claim(test_neo4j_repo, tag=tag, aid=f"{tag}-extra", subject=result["new_uuid"],
+                source_key=f"{tag}-k2", episode_uuid=pair["e1"])
+
+    refused = coord.undo_split(result["op_id"], execute=True)
+
+    assert refused["status"] == "refused" and refused["reason"] == UNDO_BLOCKED, refused
+    assert {"reason": "new_assertion", "uuids": [f"{tag}-k2"]} in \
+        refused["details"]["blockers"]
+    assert _exists(test_neo4j_repo, result["new_uuid"])
+    assert _claim_subject(test_neo4j_repo, f"{tag}-extra") == result["new_uuid"]
+
+
+def test_5b_i_live_turn_grounded_claim_moves_and_both_sided_claim_stays_listed(
+    graph, journal, decisions, pair, test_neo4j_repo
+):
+    tag = pair["tag"]
+    _turn(test_neo4j_repo, tag=tag, turn_id=f"{tag}-t-move", admitted_by=[pair["e1"]])
+    _turn(test_neo4j_repo, tag=tag, turn_id=f"{tag}-t-both",
+          admitted_by=[pair["e1"], pair["e3"]])
+    _seed_claim(test_neo4j_repo, tag=tag, aid=f"{tag}-a-move", subject=pair["o"],
+                source_key=f"{tag}-k-move", episode_uuid=f"{tag}-t-move")
+    _seed_claim(test_neo4j_repo, tag=tag, aid=f"{tag}-a-both", subject=pair["o"],
+                source_key=f"{tag}-k-both", episode_uuid=f"{tag}-t-both")
+    coord = _scalar_coordinator(graph, journal, decisions, test_neo4j_repo)
+
+    result = _split(coord, pair)
+
+    assert result["status"] == "split", result
+    assert result["moved_source_keys"] == [f"{tag}-k-move"]
+    assert result["assertions_citing_both"] == [f"{tag}-k-both"]     # stays on O, listed
+    assert result["counts"]["assertions_moving"] == 1
+    assert result["counts"]["assertions_citing_both"] == 1
+    assert result["scalar_state"] == "complete"
+    assert _claim_subject(test_neo4j_repo, f"{tag}-a-move") == result["new_uuid"]
+    assert _claim_subject(test_neo4j_repo, f"{tag}-a-both") == pair["o"]

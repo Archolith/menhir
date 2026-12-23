@@ -130,6 +130,10 @@ class FakeSplitGraph:
         self.last_undo = None
         self.split_override = None
         self.undo_override = None
+        self.rebound_source_keys: dict[str, list[str]] = {}
+
+    def split_rebound_source_keys(self, split_op_id):
+        return list(self.rebound_source_keys.get(split_op_id, []))
 
     def fetch_node_signals(self, uuids):
         return {u: self.signals[u] for u in uuids if u in self.signals}
@@ -1394,3 +1398,116 @@ def test_crash_with_prepared_unmerge_and_split_fails_first_and_completes_second(
     assert journal.get(prepared_split["op_id"])["state"] == "COMMITTED"
     assert graph.split_calls == 1
     assert _locks(journal, prepared_split["op_id"]) == []
+
+
+# --------------------------------------------------------------------------- unit 5b: scalar hook
+
+
+class _RecordingScalarState:
+    """The narrow scalar-repair surface the coordinator reports ONE committed op to."""
+
+    def __init__(self, *, raises: bool = False, complete: bool = True) -> None:
+        self.raises = raises
+        self.complete = complete
+        self.calls: list[dict] = []
+
+    def repair_split_reconciliations(
+        self, *, committed_splits=None, committed_split_undos=None, allowed_namespaces=None
+    ):
+        self.calls.append({
+            "committed_splits": [dict(op) for op in committed_splits or []],
+            "committed_split_undos": [dict(op) for op in committed_split_undos or []],
+            "allowed_namespaces": allowed_namespaces,
+        })
+        if self.raises:
+            raise RuntimeError("scalar hook boom")
+        split_ids = [op["op_id"] for op in committed_splits or []] if self.complete else []
+        undo_ids = [op["op_id"] for op in committed_split_undos or []] if self.complete else []
+        return {"split_op_ids": split_ids, "split_undo_op_ids": undo_ids,
+                "incomplete_split_op_ids": [], "incomplete_split_undo_op_ids": []}
+
+
+@pytest.mark.unit
+def test_5b_h_coordinator_hook_failure_keeps_split_result_and_reports_pending(
+    graph, journal, decisions
+):
+    hook = _RecordingScalarState(raises=True)
+    coord = SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=hook)
+    result = _split(coord)
+    assert result["status"] == "split" and result["scalar_state"] == "pending"
+    assert result["counts"]["moved_facts"] == 1
+    assert result["moved_source_keys"] == ["src-move"]
+    assert len(hook.calls) == 1
+    assert hook.calls[0]["committed_splits"] == [{
+        "op_id": result["op_id"], "original_uuid": O,
+        "new_uuid": result["new_uuid"], "source_keys": ["src-move"]}]
+    assert hook.calls[0]["committed_split_undos"] == []
+    assert journal.get(result["op_id"])["state"] == "COMMITTED"
+
+
+@pytest.mark.unit
+def test_5b_h_coordinator_without_a_hook_reports_pending(coord):
+    result = _split(coord)
+    assert result["status"] == "split" and result["scalar_state"] == "pending"
+
+
+@pytest.mark.unit
+def test_5b_h_coordinator_with_nothing_to_move_reports_not_needed(graph, journal, decisions):
+    graph.groundings[O] = [AssertionGrounding("src-both", (EP1, EP3))]
+    hook = _RecordingScalarState()
+    coord = SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=hook)
+    result = _split(coord)
+    assert result["status"] == "split" and result["scalar_state"] == "not_needed"
+    assert result["moved_source_keys"] == [] and hook.calls == []
+    # an undo whose split moved no claims has nothing to move back either
+    undone = coord.undo_split(result["op_id"], execute=True)
+    assert undone["status"] == "undone" and undone["scalar_state"] == "not_needed"
+    assert hook.calls == []
+
+
+@pytest.mark.unit
+def test_5b_h_incomplete_op_from_the_hook_reports_pending(graph, journal, decisions):
+    hook = _RecordingScalarState(complete=False)
+    coord = SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=hook)
+    result = _split(coord)
+    assert result["status"] == "split" and result["scalar_state"] == "pending"
+    assert len(hook.calls) == 1
+
+
+@pytest.mark.unit
+def test_5b_h_completing_hook_reports_complete_for_split_and_undo(
+    graph, journal, decisions
+):
+    hook = _RecordingScalarState()
+    coord = SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=hook)
+    result = _split(coord)
+    assert result["status"] == "split" and result["scalar_state"] == "complete"
+    graph.rebound_source_keys[result["op_id"]] = ["src-move"]
+    undone = coord.undo_split(result["op_id"], execute=True)
+    assert undone["status"] == "undone" and undone["scalar_state"] == "complete"
+    assert hook.calls[-1]["committed_splits"] == []
+    assert hook.calls[-1]["committed_split_undos"] == [{
+        "op_id": undone["op_id"], "split_op_id": result["op_id"],
+        "original_uuid": O, "new_uuid": result["new_uuid"]}]
+
+
+@pytest.mark.unit
+def test_5b_h_previews_and_refusals_never_call_the_hook(graph, journal, decisions):
+    hook = _RecordingScalarState()
+    coord = SplitCoordinator(
+        graph_adapter=graph, journal=journal, decisions=decisions, scalar_state=hook)
+    preview = _split(coord, execute=False)
+    assert preview["status"] == "preview" and "scalar_state" not in preview
+    refusal = _split(coord, episode_uuids=[])
+    assert refusal["status"] == "refused" and "scalar_state" not in refusal
+    assert hook.calls == []
+    executed = _split(coord)
+    assert executed["status"] == "split"
+    before = len(hook.calls)
+    undo_preview = coord.undo_split(executed["op_id"], execute=False)
+    assert undo_preview["status"] == "preview" and "scalar_state" not in undo_preview
+    assert len(hook.calls) == before

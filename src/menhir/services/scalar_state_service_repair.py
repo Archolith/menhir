@@ -100,9 +100,97 @@ class ScalarRepairMixin:
         Views after the rebind. A failure AFTER the rebind leaves the op without a completed receipt
         even if it had one: the rebind sets it back to pending in the same write. On refusal the exception propagates out of
         `handle_merge` and NO :ScalarReconcile receipt is written."""
-        rebound = self._assertions.rebind_assertions(
+        return self._merge_like_reconcile(
             absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,
-            namespace=namespace)
+            namespace=namespace, operation_kind="ENTITY_MERGE", audit_name="merge",
+        )
+
+    def handle_split(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """After an ENTITY_SPLIT commits, reconcile scalar state onto original + new. Rebind ONLY the
+        split's source-keyed claims onto N (only while N still carries split_op_id), then read the
+        claim state: a missing target writes no receipt and rebuilds nothing. Otherwise rebuild both
+        entities and write the ENTITY_SPLIT receipt LAST, only when every enabled projection completed
+        and no claim is stranded on another subject without this split's rebind evidence."""
+        rebound = self._assertions.rebind_split_assertions(
+            original_uuid=original_uuid, new_uuid=new_uuid, split_op_id=split_op_id,
+            source_keys=source_keys, namespace=namespace)
+        state = self._assertions.split_claim_state(
+            original_uuid=original_uuid, new_uuid=new_uuid, split_op_id=split_op_id,
+            source_keys=source_keys, namespace=namespace)
+        if not state.get("target_present"):
+            _audit.audit(
+                "split", "target_missing", namespace=namespace, subject_uuid=original_uuid,
+                details={"original_uuid": original_uuid, "new_uuid": new_uuid,
+                         "split_op_id": split_op_id, "rebound": rebound["rebound"],
+                         "stranded": int(state.get("stranded") or 0)},
+            )
+            return {
+                "status": "target_missing", "original_uuid": original_uuid,
+                "new_uuid": new_uuid, "split_op_id": split_op_id,
+                "rebound": rebound["rebound"], "stranded": int(state.get("stranded") or 0),
+            }
+        rebuilt: dict[str, Any] = {}
+        for uuid in (original_uuid, new_uuid):
+            rebuilt[uuid] = self.rebuild_scalar_projections(
+                uuid, namespace=namespace, history_enabled=self._scalar_history_enabled)
+        complete = all(_projection_complete(r) for r in rebuilt.values())
+        stranded = int(state.get("stranded") or 0)
+        ok = complete and stranded == 0
+        if ok:
+            self._assertions.record_reconcile_receipt(
+                operation_id=split_op_id, operation_kind="ENTITY_SPLIT", namespace=namespace)
+        else:
+            logger.warning(
+                "split reconciliation for %s: projections complete=%s stranded=%d; receipt withheld for retry",
+                split_op_id, complete, stranded)
+        _audit.audit(
+            "split", "reconciled" if ok else "partial",
+            namespace=namespace, subject_uuid=original_uuid,
+            details={"original_uuid": original_uuid, "new_uuid": new_uuid,
+                     "split_op_id": split_op_id, "rebound": rebound["rebound"],
+                     "stranded": stranded, "history_errored": not complete},
+        )
+        return {
+            "status": "complete" if ok else "partial",
+            "original_uuid": original_uuid, "new_uuid": new_uuid,
+            "split_op_id": split_op_id, "rebound": rebound["rebound"],
+            "stranded": stranded,
+            "original_rebuild": rebuilt[original_uuid],
+            "new_rebuild": rebuilt[new_uuid],
+            "history_errored": not complete,
+        }
+
+    def handle_split_undo(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str, undo_op_id: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Undo of an ENTITY_SPLIT: handle_merge's steps with absorbed=N, survivor=O, op=U and kind
+        ENTITY_SPLIT_UNDO. Never calls restore_rebound_assertions (it would move a claim whatever
+        its current owner is); rebind_assertions only moves claims still owned by N back to O."""
+        return self._merge_like_reconcile(
+            absorbed_uuid=new_uuid, survivor_uuid=original_uuid, merge_op_id=undo_op_id,
+            namespace=namespace, operation_kind="ENTITY_SPLIT_UNDO", audit_name="split_undo",
+            extra_details={"split_op_id": split_op_id},
+        )
+
+    def _merge_like_reconcile(
+        self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
+        namespace: str | None, operation_kind: str, audit_name: str,
+        extra_details: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Shared merge/undo reconciliation: rebind, retire absorbed Views, rebuild survivor, then
+        write the operation-kind receipt last. `audit_name` labels logs and audit rows."""
+        if operation_kind == "ENTITY_MERGE":
+            rebound = self._assertions.rebind_assertions(
+                absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,
+                namespace=namespace)
+        else:
+            rebound = self._assertions.rebind_assertions(
+                absorbed_uuid=absorbed_uuid, survivor_uuid=survivor_uuid, merge_op_id=merge_op_id,
+                namespace=namespace, operation_kind=operation_kind)
         retired_absorbed: list[str] = []
         for view in self._views.list_scalar_state_views(subject_uuid=absorbed_uuid, namespace=namespace):
             if self._views.retire_scalar_state(view_key=str(view.get("view_key"))):
@@ -126,19 +214,24 @@ class ScalarRepairMixin:
         history_errored = not _projection_complete(rebuild)
         if not history_errored:
             self._assertions.record_reconcile_receipt(
-                operation_id=merge_op_id, operation_kind="ENTITY_MERGE", namespace=namespace)
+                operation_id=merge_op_id, operation_kind=operation_kind, namespace=namespace)
         else:
             logger.warning(
-                "merge reconciliation for %s: history rebuild failed; receipt withheld for retry",
+                f"{audit_name} reconciliation for %s: history rebuild failed; receipt withheld for retry",
                 merge_op_id)
+        details: dict[str, Any] = {
+            "absorbed_uuid": absorbed_uuid, "merge_op_id": merge_op_id,
+            "retired_absorbed": len(retired_absorbed),
+            "retired_history": len(retired_history),
+            "rebound": rebound["rebound"],
+            "history_errored": history_errored,
+        }
+        if extra_details:
+            details.update(extra_details)
         _audit.audit(
-            "merge", "reconciled" if not history_errored else "partial",
+            audit_name, "reconciled" if not history_errored else "partial",
             namespace=namespace, subject_uuid=survivor_uuid,
-            details={"absorbed_uuid": absorbed_uuid, "merge_op_id": merge_op_id,
-                     "retired_absorbed": len(retired_absorbed),
-                     "retired_history": len(retired_history),
-                     "rebound": rebound["rebound"],
-                     "history_errored": history_errored},
+            details=details,
         )
         return {
             "absorbed_uuid": absorbed_uuid, "survivor_uuid": survivor_uuid,
