@@ -10,6 +10,9 @@ from __future__ import annotations
 #: Label of the permanent per-uuid erase marker.
 ERASURE_MARKER_LABEL = "ErasureMarker"
 
+#: Label of the permanent record of an erased turn or episode retry key.
+ERASED_RETRY_KEY_LABEL = "ErasedRetryKey"
+
 FENCE_LABEL = "EvidenceNamespaceFence"
 
 

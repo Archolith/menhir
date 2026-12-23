@@ -128,6 +128,10 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "metric_view_current_idx",
     "metric_source_idx",
     "metric_receipt_op_idx",
+    # Erased retry keys (ADR 0028) are merged and looked up on record_key. Required so an existing
+    # install gets the indexes; without them every lookup scans all records.
+    "erased_retry_key_record_key_idx",
+    "erased_retry_key_op_id_idx",
     # CF-257: SHOW INDEXES also reports the backing RANGE indexes for uniqueness
     # constraints under the constraint names. Keep all three constraints in the
     # readiness set, otherwise an upgraded installation with every legacy index online
@@ -278,6 +282,9 @@ def _node_index_queries() -> list[str]:
             # Erase markers (G-q) are probed by uuid on every guarded write and by op_id on release.
             "CREATE INDEX erasure_marker_subject_uuid_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.subject_uuid)",
             "CREATE INDEX erasure_marker_op_id_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.op_id)",
+            # Erased retry keys are merged on record_key (ADR 0028 decision 2).
+            "CREATE INDEX erased_retry_key_record_key_idx IF NOT EXISTS FOR (n:ErasedRetryKey) ON (n.record_key)",
+            "CREATE INDEX erased_retry_key_op_id_idx IF NOT EXISTS FOR (n:ErasedRetryKey) ON (n.op_id)",
         ]
     )
     # :Todo and its owned :TodoLocation value objects. Before these, :Todo had no

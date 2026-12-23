@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
 
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.falkor_backend.core import _SUBJECT_EXPORT_NAMESPACE
 
 class ExportsReadsMixin:
@@ -22,7 +23,7 @@ class ExportsReadsMixin:
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            WHERE {tenant_scope_cypher("n")}
+            WHERE {tenant_scope_cypher("n")} AND NOT n:{ERASED_RETRY_KEY_LABEL}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,

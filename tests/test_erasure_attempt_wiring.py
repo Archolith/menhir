@@ -126,6 +126,14 @@ class _Fences(ErasureFenceRepository):
     def rederive_flagged_uuids(self, erased):
         return set()
 
+    # tests/test_erased_key_records.py runs the real record methods; here they would only add
+    # statements to ``work_statements``.
+    def record_namespace_keys(self, attempt, group_id, namespace):
+        return 0
+
+    def record_memory_keys(self, attempt, uuids, caller_namespace):
+        return 0
+
 
 class _Graph:
     """Every guarded write runs through the real ``run_checked`` against the fence entries."""

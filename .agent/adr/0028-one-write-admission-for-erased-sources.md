@@ -77,22 +77,34 @@ The invariant does not cover:
      command, and never a sequence that can stop halfway.
 2. **An erase records retry keys before it deletes.** Each erased turn's `turn_key` and each erased
    episode's `ingest_key` becomes one `ErasedRetryKey` graph node.
-   - **Properties:** `record_key` (key type, namespace and digest combined), `key_type` (`turn` or
-     `ingest`), `namespace_key`, `key_digest` and `op_id`. Both keys are already SHA-256 digests and
-     are stored as they are.
+   - **Properties:** `record_key`, `key_type` (`turn` or `ingest`), `namespace_key` and `op_id`.
+     `record_key` is `sha256(key_type + "\0" + stored key)` in hex (`domain/erased_keys.py`). The
+     namespace is not hashed again, because both stored keys already contain it (turn keys the raw
+     spelling, ingest keys the normalized one). Hashing also keeps a raw `turn_key` stored by an old
+     release out of the record, so there is no separate `key_digest`. `namespace_key` is information
+     only and is never looked up. A second erase of the same key keeps the first `op_id`.
    - **Storage:** the record lives in the graph because the check must share the write's
-     transaction. It has indexes on `record_key` and `op_id`, installed with the `ErasureMarker`
-     indexes on both engines. It needs no unique constraint: records are merged under the fence lock.
-     It has no `group_id`, and the namespace erase and reset must never match its label.
+     transaction. It has indexes on `record_key` and `op_id`, required by the phase-one schema
+     on both engines, so an existing install gets them at its next start. It needs no unique
+     constraint: records are merged under the fence lock.
+     It has no `group_id`, `namespace` or `uuid`, the namespace erase and reset must never match its
+     label, and subject exports and replay snapshots leave the label out.
    - **Order:** seal, record keys, delete, release. The keys are read from the graph while the fence
      is held: for a memory erase from its targets and the closure the seal found, for a namespace
      erase from every member that exists after the seal. If recording fails, nothing is deleted.
+     A scoped memory erase refuses, before writing any record, a target outside the caller's
+     namespace. A reset records nothing; a stored mode that cannot be read records.
+   - **Known gap until the write admission of decision 1:** the first attempt of a namespace erase
+     is not held to a member list, so a turn or episode written between the recording and the delete
+     is deleted without a record. The admission closes it by refusing those writers while an erase
+     runs.
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
-     way. An automatic retry runs the membership check of decision 6 first, and again in the
-     transaction of each batch, and never records the key of a node that is not listed. Otherwise a
-     newer memory could survive while its own retry key is refused permanently.
+     way. A replay held to a member list checks it in the transaction of each batch, for the keyed
+     nodes of that batch, rather than once before all batches, and never records the key of a node
+     that is not listed. Otherwise a newer memory could survive while its own retry key is refused
+     permanently.
 3. **Erased-key records do not expire.** They hold digests, never text.
 4. **A refused retry is a permanent error.** Today `POST /api/turn-evidence` answers 503 with
    `Retry-After` both for a running erase and for an erased turn. It will answer 410 with an `erased`

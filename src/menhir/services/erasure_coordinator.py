@@ -67,6 +67,7 @@ from menhir.services.erasure_resend import (
     Resend,
     describe_unfinished,
     resend_unfinished,
+    stored_mode,
     unfinished_reply,
 )
 from menhir.services.saga_reconcile_outcomes import (
@@ -376,7 +377,7 @@ class ErasureCoordinator:
             target_uuid=None,
             target_key=f"erasure:namespace:{group_id}",
             delete_graph=lambda _op, closure, **guard: self._delete_namespace_graph(
-                group_id, namespace=namespace, attempt=guard.get("attempt")
+                group_id, namespace=namespace, mode=mode, attempt=guard.get("attempt")
             ),
             dry_run=dry_run,
             seal=(
@@ -1226,6 +1227,7 @@ class ErasureCoordinator:
             include_newer=include_newer,
             node_uuids=node_uuids,
             derived=derived,
+            mode=_request_mode(row),
         )
 
         with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=owner_token):
@@ -1355,6 +1357,7 @@ class ErasureCoordinator:
         include_newer: bool,
         node_uuids: set[str],
         derived: dict[str, Any],
+        mode: str | None,
     ) -> Callable[..., int]:
         """The replay's graph delete, in the shape ``_erase_and_verify`` calls."""
 
@@ -1379,7 +1382,9 @@ class ErasureCoordinator:
                         self._record_relisted(
                             op_id, owner_token, self._capture_members(group, scope)
                         )
-                return self._delete_namespace_graph(group, namespace=scope, attempt=attempt)
+                return self._delete_namespace_graph(
+                    group, namespace=scope, mode=mode, attempt=attempt
+                )
             targets = sorted(node_uuids.union(closure))
             return (
                 self._delete_memory_targets(op, targets, derived, **guard) if targets else 0
@@ -1617,7 +1622,12 @@ class ErasureCoordinator:
 
     # ------------------------------------------------------------------ helpers
     def _delete_namespace_graph(
-        self, group_id: str, *, namespace: str | None, attempt: ErasureAttempt | None = None
+        self,
+        group_id: str,
+        *,
+        namespace: str | None,
+        mode: str | None,
+        attempt: ErasureAttempt | None = None,
     ) -> int:
         """Delete the graph partition and its raw TurnEvidence inside the durable saga.
 
@@ -1627,7 +1637,15 @@ class ErasureCoordinator:
         ``namespace=`` argument must still purge that same TurnEvidence partition. Running both
         deletes here means a crash after either one leaves this erasure PREPARED and replayable
         instead of leaving raw prompts outside the journal.
+
+        An erase records the retry keys of those nodes first (ADR 0028 decision 2). Only a stored
+        reset skips it; ``mode=None`` (unreadable) records.
         """
+        fence = self._erasure_fence()
+        if mode != RESET_MODE and isinstance(fence, ErasureFenceRepository):
+            if attempt is None:
+                raise RuntimeError("erased keys cannot be recorded without a fence attempt")
+            fence.record_namespace_keys(attempt, group_id, namespace)
         guard = {} if attempt is None else {"attempt": attempt}
         deleted = int(
             self.graph_adapter.delete_namespace(group_id, namespace=namespace, **guard) or 0
@@ -1647,11 +1665,19 @@ class ErasureCoordinator:
         attempt: ErasureAttempt | None = None,
         record: Callable[[list[tuple[str, str]]], Any] | None = None,
     ) -> int:
-        """Delete each target with the whole erasure's uuids in scope, then scrub merge audits."""
+        """Delete each target with the whole erasure's uuids in scope, then scrub merge audits.
+
+        The targets' retry keys are recorded before the first delete (ADR 0028 decision 2).
+        """
         guard = {} if attempt is None else {"attempt": attempt}
         record = record or partial(self.subjects.record_subjects, op_id)
         detailed = getattr(self.graph_adapter, "delete_memory_detailed", None)
-        receipt = {"receipt_op": op_id} if isinstance(self._erasure_fence(), ErasureFenceRepository) else {}
+        fence = self._erasure_fence()
+        if isinstance(fence, ErasureFenceRepository):
+            if attempt is None:
+                raise RuntimeError("erased keys cannot be recorded without a fence attempt")
+            fence.record_memory_keys(attempt, list(targets), derived.get("caller_namespace"))
+        receipt = {"receipt_op": op_id} if isinstance(fence, ErasureFenceRepository) else {}
         deleted = 0
         # Persist each cascade result before another graph call can fail or the fence releases.
         # Replay uses the op inventory. Flagged items remain live and must not be denylisted.
@@ -1911,6 +1937,15 @@ def _request_caller_namespace(row: Mapping[str, Any]) -> str | None:
         return None
     scope = request.get("caller_namespace")
     return normalize_namespace(scope) if scope is not None else None
+
+
+def _request_mode(row: Mapping[str, Any]) -> str | None:
+    """``stored_mode`` of the row's request; ``None`` when the request cannot be read."""
+    try:
+        request = json.loads(str(row.get("request_json") or ""))
+    except (ValueError, RecursionError):
+        return None
+    return stored_mode(request) if isinstance(request, dict) else None
 
 
 def _fold_derived(derived: dict[str, Any], result: Mapping[str, Any]) -> None:

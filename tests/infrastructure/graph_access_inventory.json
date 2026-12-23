@@ -505,6 +505,9 @@
     "driver": 1,
     "query": 8
   },
+  "src/menhir/infrastructure/erased_key_records.py": {
+    "query": 4
+  },
   "src/menhir/infrastructure/erasure_attempt_guard.py": {
     "transaction": 1
   },

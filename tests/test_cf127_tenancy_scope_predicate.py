@@ -98,7 +98,9 @@ BASELINE: dict[str, int] = {
     # The pre-split census counted 21 predicates in memory_queries.py against a ceiling of 23.
     # The split preserves all 21 across the five modules below.
     "infrastructure/memory_queries_candidate.py": 1,
-    "infrastructure/memory_queries_core.py": 1,
+    # The one predicate of memory_queries_core.py moved with the namespace-erase predicate text
+    # (ADR 0028 step 2): redistributed, total unchanged.
+    "infrastructure/namespace_erase_scope.py": 1,
     "infrastructure/memory_queries_flagged.py": 3,
     "infrastructure/memory_queries_overview.py": 3,
     "infrastructure/temporal_repository.py": 1,
@@ -162,7 +164,7 @@ def test_the_detector_is_not_vacuous() -> None:
         "normalized-key conversion and S1 batch 08 (~69 after #1158, ~92 after CF-158)"
     )
 
-    known = (SRC / "infrastructure/memory_queries_core.py").read_text(encoding="utf-8")
+    known = (SRC / "infrastructure/namespace_erase_scope.py").read_text(encoding="utf-8")
     assert HANDWRITTEN.search(known), "the largest known offender no longer matches"
 
 
