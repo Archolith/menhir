@@ -126,10 +126,9 @@ async def test_whitespace_key_and_clean_key_share_ingest_key_and_replay() -> Non
     key = "k"
     digest = _digest()
     adapter = _adapter()
-    adapter.find_episode_by_ingest_key.side_effect = [
-        None,
-        {"uuid": "ep-old", "processing_state": "READY", "ingest_request_sha256": digest},
-    ]
+    stored = {"uuid": "ep-old", "processing_state": "READY", "ingest_request_sha256": digest}
+    # The second submit's hit is read again under the write admission before it is replayed.
+    adapter.find_episode_by_ingest_key.side_effect = [None, stored, stored]
     intake = _Intake(adapter)
     first = await intake.queue_episode_for_enrichment(
         episode=CONTENT, session=_session(), source="claude-code",
@@ -139,7 +138,7 @@ async def test_whitespace_key_and_clean_key_share_ingest_key_and_replay() -> Non
         episode=CONTENT, session=_session(), source="claude-code",
         idempotency_key="k",
     )
-    assert adapter.find_episode_by_ingest_key.call_count == 2
+    assert adapter.find_episode_by_ingest_key.call_count == 3
     assert adapter.create_pending_episode.call_count == 1
     create_kwargs = adapter.create_pending_episode.call_args.kwargs
     assert create_kwargs["ingest_key"] == episode_ingest_key(key, normalize_namespace(None))

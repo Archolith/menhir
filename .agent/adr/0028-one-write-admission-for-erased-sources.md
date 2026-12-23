@@ -76,10 +76,9 @@ The invariant does not cover:
      subject is an anchor although its name is copied into the assertion: the name is read after the
      claim's epoch, a flagged or erased subject is hidden from that read, and an erase keeps entity
      names. Any other text of an anchor must not be copied.
-   - `write_turn_evidence` is on the admission; `create_pending_episode` moves onto it next. Today
-     `create_pending_episode` is admitted only when it copies an approved candidate (`G_COPY` in the
-     registry); its first write of new text is not checked yet. The key check and the create happen
-     in one admitted write. The lookup before it is only a shortcut.
+   - `write_turn_evidence` and `create_pending_episode` are on the admission, including the first
+     write of new episode text. The key check and the create happen in one admitted write. The
+     lookup before it is only a shortcut.
    - On Neo4j the admission locks, checks and writes in one transaction. On FalkorDB it holds the
      process's fence lock, which is sufficient because one process owns the file (ADR 0027). A
      FalkorDB write has no rollback, so each writer there must be one statement or one native
@@ -106,7 +105,8 @@ The invariant does not cover:
    - **Known gap until the write admission of decision 1:** the first attempt of a namespace erase
      is not held to a member list, so a turn or episode written between the recording and the delete
      is deleted without a record. The admission closes it by refusing those writers while an erase
-     runs. It is closed for turns and still open for episodes.
+     runs. It is closed for turns and episodes. `TEMPORAL` memories written with `valid_at` use
+     another writer, which is not on the admission yet.
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
@@ -117,8 +117,14 @@ The invariant does not cover:
 3. **Erased-key records do not expire.** They hold digests, never text.
 4. **A refused retry is a permanent error.** `POST /api/turn-evidence` answers 410 with the code
    `erased` for an erased turn or key, and 503 with `Retry-After` and the code `erase_in_progress`
-   while an erase runs. `add_memory` will report the same two outcomes over REST and MCP. Clients
-   must not retry a 410.
+   while an erase runs. `add_memory` reports the same two outcomes over REST (`POST /api/memory`)
+   and MCP (`add_memory` and `add_memory_and_track`, as refusals with the same codes). Clients must
+   not retry a 410. A `TEMPORAL` memory with `valid_at` is not covered.
+   - **Re-ingest:** `ingest_document` and `ingest_project` key their episode on a hash of the
+     content. Running the ingest again is a new decision and not a retry, so after an erase they
+     store the text under a derived key (`<key>:r1` to `<key>:r20`). The derivation is fixed, so a
+     repeated run replays the episode already stored. During an erase they are refused with
+     `erase_in_progress`. The admission itself has no bypass: an erased key stays refused.
    - **Limitation:** a turn stored before 2026-08-20 can carry a key without the namespace in it. A
      retry computes today's scoped key, which does not match that record, so the retry is accepted.
    - **Limitation:** a turn key hashes the namespace as the caller wrote it. The identical call is
@@ -150,8 +156,8 @@ The invariant does not cover:
      delay. After a fixed number of failures it moves the row to `NEEDS_REVIEW`, which keeps the
      fence closed, and logs a warning that names the operation. The operator commands list it.
    - **A retry must not delete newer memories.** A closed fence does not prove that there are none:
-     `EXEMPT` writers such as `add_memory`, candidates and todos do not check it, and an older
-     version may have opened it. So a namespace erase records its members, and lists them again
+     `EXEMPT` writers, such as `TEMPORAL` memories, candidates and todos, do not check it, and an
+     older version may have opened it. So a namespace erase records its members, and lists them again
      after the seal and before the first delete. An automatic retry without a graph-step record,
      including replay at startup, deletes only if every node it would delete is in that list. Each
      delete checks this in its own transaction. If a node is not listed or cannot be identified,
@@ -253,9 +259,10 @@ would break the version chain and its links to evidence that remains.
 
 - One database-visible rule covers running writers, retries and repairs.
 - Writers in one namespace take the fence lock more often. The cost must be measured on the turn
-  capture, `add_memory` and typed-assertion paths before this is accepted as shipped.
-- `add_memory` is refused, and can be retried, while an erase holds its namespace. Today it is
-  accepted.
+  capture, `add_memory` and typed-assertion paths before this is accepted as shipped. It has not
+  been measured yet.
+- `add_memory` is refused, and can be retried, while an erase holds its namespace. Before the
+  admission covered it, it was accepted.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
   a retry or an operator finishes it. That happens after a failed graph step, after a crash between
   seal and release, or when the release itself failed. A lasting graph fault therefore blocks writes

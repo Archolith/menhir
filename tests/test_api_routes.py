@@ -489,6 +489,26 @@ class TestContext:
 
 
 class TestIngest:
+    @pytest.mark.parametrize(
+        ("reason", "status", "code"),
+        [
+            ("retry_key_erased", 410, "erased"),
+            ("source_marked", 410, "erased"),
+            ("erasing_ops", 503, "erase_in_progress"),
+        ],
+    )
+    def test_ingest_of_erased_content_answers_410_or_503(
+        self, client, fake_backend, reason, status, code
+    ):
+        register_exception_handlers(client.app)
+        fake_backend.queue_episode.side_effect = erased_write_refusal(reason)
+
+        response = client.post("/api/memory", json={"episode": "remember this"})
+
+        assert response.status_code == status
+        assert (response.json()["code"], response.json()["reason"]) == (code, reason)
+        assert response.headers.get("Retry-After") == ("5" if status == 503 else None)
+
     def test_ingest_returns_saved_id_when_scheduling_is_deferred(self, client, fake_backend):
         fake_backend.queue_episode.return_value = {
             "episode_id": "ep-123",

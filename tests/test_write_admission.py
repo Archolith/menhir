@@ -240,7 +240,7 @@ def test_the_resolve_refusal_says_what_still_works() -> None:
         assert resolve_refusal_detail(reason) == f"{reason}; retry after the erasure finishes"
 
 
-def test_only_the_repair_job_skips_the_flag_and_only_turn_capture_claims_new_text() -> None:
+def test_only_the_repair_job_skips_the_flag_and_only_listed_writers_claim_new_text() -> None:
     src = Path(publish_fence.__file__).resolve().parents[1]
     repairs: set[str] = set()
     new_text: set[str] = set()
@@ -253,4 +253,4 @@ def test_only_the_repair_job_skips_the_flag_and_only_turn_capture_claims_new_tex
             if "NEW_TEXT" in names:
                 new_text.add(path.name)
     assert repairs == {"memory_queries_rederive.py"}
-    assert new_text == {"publish_fence.py", "graph_writes.py"}
+    assert new_text == {"publish_fence.py", "graph_writes.py", "episode_lifecycle_pending.py"}

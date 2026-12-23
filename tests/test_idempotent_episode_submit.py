@@ -155,6 +155,9 @@ class _RecordingNeo4j:
         self.calls.append((query, dict(params or {})))
         return []
 
+    def execute_write(self, work):
+        return work(self)
+
 
 def _create(repo: EpisodeLifecycleRepository, **extra) -> tuple[str, dict]:
     repo.neo4j = _RecordingNeo4j()
@@ -162,7 +165,7 @@ def _create(repo: EpisodeLifecycleRepository, **extra) -> tuple[str, dict]:
         episode_uuid="u1", name="n", content="c", session_id="s", user_id="u",
         source="agent_inference", source_confidence=0.5, **extra,
     )
-    return repo.neo4j.calls[0]
+    return repo.neo4j.calls[-1]  # after the admission's own statements
 
 
 def test_repo_query_identical_with_and_without_explicit_none_ingest_kwargs() -> None:
@@ -186,18 +189,24 @@ def test_repo_query_stamps_key_and_digest_only_when_key_given() -> None:
     assert params["ingest_request_sha256"] == "D"
 
 
-def test_only_a_copied_episode_is_written_under_the_copy_fence(monkeypatch) -> None:
+def test_every_episode_is_written_under_the_write_admission(monkeypatch) -> None:
     from menhir.infrastructure import publish_fence
 
     fenced: list[tuple] = []
 
-    def fake_fence(neo4j, key, epoch, sources, work):
-        fenced.append((key, epoch, tuple(sources)))
+    def fake_fence(neo4j, key, epoch, sources, work, *, retry_keys=()):
+        fenced.append((key, epoch, tuple(sources), tuple(retry_keys)))
         raise publish_fence.CopyFenced("epoch_moved")
 
     monkeypatch.setattr(publish_fence, "execute_copy_fenced", fake_fence)
-    _create(EpisodeLifecycleRepository())
-    assert fenced == []
+    for extra in ({}, {"ingest_key": "K"}):
+        with pytest.raises(publish_fence.CopyFenced):
+            _create(EpisodeLifecycleRepository(), **extra)
+    assert fenced == [
+        ("default", publish_fence.NEW_TEXT, (), ()),
+        ("default", publish_fence.NEW_TEXT, (), (("ingest", "K"),)),
+    ]
+    fenced.clear()
 
     repo = EpisodeLifecycleRepository()
     repo.neo4j = _RecordingNeo4j()
@@ -207,7 +216,7 @@ def test_only_a_copied_episode_is_written_under_the_copy_fence(monkeypatch) -> N
             source="x", source_confidence=0.5, namespace="ns-b",
             copy_source=CopySource(erasure_epoch=5, source_uuids=("cand",)),
         )
-    assert fenced == [("ns-b", 5, ("cand",))]
+    assert fenced == [("ns-b", 5, ("cand",), ())]
     assert repo.neo4j.calls == []
 
 

@@ -76,6 +76,9 @@ default budget of 2000 tokens the ranked memories usually leave little room, so 
   same key with any other text or option is refused, and so is a retry through the other tool,
   since `add_memory_and_track` lacks some of `add_memory`'s options. If the receipt says the first
   write failed, repair that episode rather than writing again. `TEMPORAL` writes take no key.
+- A write refused as `erased` was not stored because its content was erased. Do not retry it; use a
+  new key only if the user wants it stored again. A write refused as `erase_in_progress` was not
+  stored either; repeat the same call later.
 - Use `TEMPORAL` with `valid_at` for time-bound reminders. Use workspace/namespace fields explicitly; a
   workspace bootstrap key, a semantic namespace, and a structural project key are different identifiers.
 - Destructive and administrative tools require stronger authority than recall. Use the least-privileged

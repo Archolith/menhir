@@ -85,6 +85,25 @@ namespace delete and unmerge do not depend on either switch.
 
 There is no `erase_memory` MCP tool and no data export command.
 
+### Writing the same thing again after an erase
+
+An erase keeps a hash of each retry key it removes, so a late retry cannot bring the text back:
+
+- **The same memory call, same `idempotency_key`** (`add_memory`, `add_memory_and_track`,
+  `POST /api/memory`): refused as `erased` (REST 410). Do not retry it. A new key stores it as a new
+  memory, and so does a call with no key.
+- **The same captured turn** (`POST /api/turn-evidence`): refused as `erased`. Only a new
+  `prompt_id` or `turn_key` stores it again. A turn sent with neither gets a key made from its text,
+  so the same text in the same session, source and directory stays refused.
+- **While an erase is running** in a namespace, new memories and turns there are refused as
+  `erase_in_progress` (REST 503 with `Retry-After`). Try again later.
+- **`ingest_document` and `ingest_project`** may store the same content again: running the ingest
+  is a new decision. `ingest_project` skips an unchanged project, so pass `force=True`.
+- **A namespace reset is not a privacy erase.** It records nothing, so the same data can be loaded
+  again, including by a late retry. A reset does not lift the refusals of an earlier erase.
+- **Not covered:** a `TEMPORAL` memory with `valid_at` is written without this check, and items
+  erased by an older version have no record.
+
 ## What deletion does not remove yet
 
 - **Derived items with unknown provenance.** When an entity's facts have no recorded source

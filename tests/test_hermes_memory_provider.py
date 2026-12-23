@@ -431,6 +431,13 @@ class HermesMenhirProviderTests(unittest.TestCase):
         self.assertIn("HTTP 409", conflict)
         self.assertNotIn("to retry", conflict)
         self.assertNotIn("nothing was stored", conflict)  # a 409 means something IS stored
+        self.provider._opener = _Opener(HTTPError("http://test", 410, "gone", {}, None))
+        with self.assertLogs(plugin.logger, level="WARNING"):
+            self.provider.on_turn_start(2, decision, author_is_bot=False)
+        erased = self.provider.prefetch(decision)
+        self.assertIn("HTTP 410", erased)
+        self.assertIn("erased", erased)
+        self.assertNotIn("to retry", erased)
         for code in (400, 401, 403, 422):
             with self.subTest(code=code):
                 self.provider._opener = _Opener(HTTPError("http://test", code, "refused", {}, None))

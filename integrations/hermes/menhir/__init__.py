@@ -428,6 +428,11 @@ class MenhirMemoryProvider(MemoryProvider):
                 elif exc.status == 409:
                     notice = ("Menhir already holds a different write under this proposal's key (HTTP 409), "
                               "so it was not written again. Reject this proposal and stage a new one.")
+                elif exc.status == 410:
+                    # The key covers the session and the text, so only a change to one of them is a new write.
+                    notice = ("This memory was stored before and has since been erased from Menhir (HTTP 410), "
+                              "so it was not stored again. Reject this proposal. To store the fact again, "
+                              "propose it in a new session or with different wording.")
                 elif exc.status in _PERMANENT_WRITE_STATUSES:
                     # The proposal stays until it expires so it can be approved once the cause is fixed.
                     notice = (f"Menhir refused the approved write (HTTP {exc.status}); nothing was stored and "
