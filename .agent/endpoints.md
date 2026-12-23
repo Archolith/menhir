@@ -46,8 +46,10 @@ Use this file for MCP tool/resource contracts and the Explorer HTTP surface that
 Do not treat it as the source of truth for every HTTP surface. The runtime now has three distinct access layers:
 
 - Explorer HTTP (benchmark task inspection). Every `/explorer` data route returns 403 to a client with
-  a tool allowlist or a namespace pin. Direct loopback requests carry no client identity and are not
-  refused:
+  a tool allowlist or a namespace pin. Direct loopback requests are the exception: the server does
+  not read client identity on them, even when a token is sent. An SSH tunnel to the port counts as
+  direct loopback, and so does a local proxy that sends a loopback Host and no `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` header:
   - `/explorer/recall-lab/bench-runs` — HTML list of discovered LME benchmark runs
   - `/explorer/recall-lab/bench-runs/{run_id}` — HTML run detail with task list and arm scores
   - `/explorer/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — HTML task detail with evidence,

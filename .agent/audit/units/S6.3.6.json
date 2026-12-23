@@ -56,7 +56,8 @@
     "tests/test_explorer_app.py",
     "tests/test_high_wave5_explorer_domain.py",
     "tests/test_feature_taxonomy.py",
-    "tests/test_api_auth.py"
+    "tests/test_api_auth.py",
+    "tests/test_explorer_namespace_pin.py"
   ],
   "invariants": [
     {
