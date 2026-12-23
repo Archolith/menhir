@@ -188,6 +188,62 @@ def test_check_expected_python_runtime_returns_false_for_other_interpreter() -> 
     assert runtime_preflight.check_expected_python_runtime(str(Path("C:/Python312/python.exe"))) is False
 
 
+def _build_symlinked_venv(base: Path) -> tuple[Path, Path, Path]:
+    """Create base/python3.12 plus venv/bin/python and venv/bin/python3 symlinks to it."""
+    interpreter = base / "python3.12"
+    interpreter.parent.mkdir(parents=True, exist_ok=True)
+    interpreter.write_text("", encoding="utf-8")
+    venv_bin = base / "venv" / "bin"
+    venv_bin.mkdir(parents=True, exist_ok=True)
+    python_link = venv_bin / "python"
+    python3_link = venv_bin / "python3"
+    try:
+        python_link.symlink_to(interpreter)
+        python3_link.symlink_to(interpreter)
+    except (OSError, NotImplementedError):
+        pytest.skip("this platform refuses to create symlinks")
+    return interpreter, python_link, python3_link
+
+
+@pytest.mark.unit
+def test_check_expected_python_runtime_rejects_symlink_target_interpreter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    interpreter, python_link, _python3_link = _build_symlinked_venv(tmp_path)
+    monkeypatch.setattr("menhir.core.runtime_preflight_env.expected_venv_python", lambda: python_link)
+
+    assert runtime_preflight.check_expected_python_runtime(str(interpreter)) is False
+
+
+@pytest.mark.unit
+def test_check_expected_python_runtime_accepts_both_venv_symlink_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _interpreter, python_link, python3_link = _build_symlinked_venv(tmp_path)
+    monkeypatch.setattr("menhir.core.runtime_preflight_env.expected_venv_python", lambda: python_link)
+
+    assert runtime_preflight.check_expected_python_runtime(str(python_link)) is True
+    assert runtime_preflight.check_expected_python_runtime(str(python3_link)) is True
+
+
+@pytest.mark.unit
+def test_check_expected_python_runtime_accepts_venv_reached_through_symlinked_project_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    real_project = tmp_path / "real_project"
+    _interpreter, python_link, _python3_link = _build_symlinked_venv(real_project)
+    linked_project = tmp_path / "linked_project"
+    try:
+        linked_project.symlink_to(real_project, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this platform refuses to create symlinks")
+    monkeypatch.setattr("menhir.core.runtime_preflight_env.expected_venv_python", lambda: python_link)
+
+    via_symlink = linked_project / "venv" / "bin" / "python"
+
+    assert runtime_preflight.check_expected_python_runtime(str(via_symlink)) is True
+
+
 @pytest.mark.unit
 def test_check_graphiti_dependency_returns_false_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runtime_preflight.importlib.util, "find_spec", lambda name: None)
