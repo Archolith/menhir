@@ -80,6 +80,10 @@ SKIPPED = "SKIPPED"
 #: may follow graph work, so a live pass with one is not write-ready (#404 F-4).
 STALE = "STALE"
 
+#: A memory erase row left unclaimed while an erase of its namespace is unfinished. Nothing ran and
+#: nothing failed, so it does not affect readiness. Not a replay result: no handler returns it.
+WAITING = "WAITING"
+
 #: Every live outcome. A replay result outside this set is a defect, not a new case.
 LIVE_OUTCOMES: frozenset[str] = frozenset({REPLAYED, DRIFTED, FAILED, SKIPPED, STALE})
 
@@ -117,7 +121,7 @@ CF20A_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
 #: for outcomes that mode cannot produce, which reads as "checked and found none" rather than
 #: "not applicable here".
 LIVE_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
-    {REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND}
+    {REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND, WAITING}
 )
 
 
@@ -172,6 +176,7 @@ __all__ = [
     "FAILED",
     "SKIPPED",
     "STALE",
+    "WAITING",
     "LIVE_OUTCOMES",
     "LIVE_REACHABLE_OUTCOMES",
     "summarize_live_outcomes",

@@ -62,10 +62,23 @@ def _raise_backend_refusal(response: httpx.Response) -> None:
     if response.status_code == 403:
         raise PermissionError(detail)
     if response.status_code == 409:
+        _raise_erase_refused(response.json(), detail)
         # A structure rename refusal: restore the type the in-process backend raises.
         from menhir.infrastructure.structure_write_fence import StructureNameConflict
 
         raise StructureNameConflict(detail)
+
+
+def _raise_erase_refused(payload: object, detail: str) -> None:
+    """Restore a refused erase, with its reason and op id, from a 409 body."""
+    if not isinstance(payload, dict) or payload.get("code") != "erase_refused":
+        return
+    from menhir.services.erasure_ended_mark import EraseRefusedError
+
+    op_id = payload.get("op_id")
+    raise EraseRefusedError(
+        detail, reason=str(payload.get("reason") or ""), op_id=str(op_id) if op_id else None
+    )
 
 
 class BackendClient(BackendClientOpsMixin, MemoryBackend):

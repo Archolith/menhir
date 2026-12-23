@@ -171,6 +171,31 @@ def test_prepared_erasure_row_with_last_error_still_counts(tmp_path):
     assert residual.get("graph_operations.last_error") == 1, residual
 
 
+@pytest.mark.parametrize(
+    ("error", "residue"),
+    [("RuntimeError", False), ("My_Error2", False), ("a memory", True), ("KeyError: 'x'", True)],
+)
+def test_a_waiting_erase_is_exempt_only_with_a_bare_type_name(tmp_path, error, residue):
+    """A failed memory erase must not quarantine a namespace erase that covers the same node."""
+    db = _db(tmp_path)
+    node = _id()
+    waiting = _quarantined_erasure_op(db, node, error)
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "UPDATE graph_operations SET state = 'PREPARED' WHERE op_id = ?", (waiting,)
+        )
+    coord = ErasureCoordinator(
+        graph_adapter=_Adapter(members=[node]),
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+
+    reply = coord.erase_namespace("ns-1")
+
+    assert (reply.get("reason") == RESIDUAL_CONTENT) is residue, reply
+    assert _journal_row(db, waiting) == ("PREPARED", error)
+
+
 # ------------------------------------------------------------------ 3. other kinds still count
 
 

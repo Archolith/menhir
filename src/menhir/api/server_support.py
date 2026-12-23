@@ -43,7 +43,7 @@ from menhir.config.settings import is_loopback_host
 from menhir.core.bootstrap import build_graph_adapter
 from menhir.core.runtime import RuntimeContext, start_runtime, stop_runtime
 from menhir.extensions import RuntimeExtensions
-from menhir.services.erasure_ended_mark import ErasureUnfinishedError
+from menhir.services.erasure_ended_mark import EraseRefusedError, ErasureUnfinishedError
 from menhir.explorer.integration import mount_explorer
 from menhir.services.candidate_service import CandidateService
 from menhir.services.lifecycle_service import LifecycleService
@@ -276,6 +276,29 @@ def register_exception_handlers(app: FastAPI) -> None:
             detail=str(exc) or "Forbidden",
             code="forbidden",
             request_id=request_id,
+        )
+
+    @app.exception_handler(EraseRefusedError)
+    async def _erase_refused_handler(
+        request: Request, exc: EraseRefusedError
+    ) -> JSONResponse:
+        """An erase that could not start answers 409 with its reason and op id."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase refused: %s %s request_id=%s -- reason=%s op_id=%s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc.reason,
+            exc.op_id,
+        )
+        return error_response(
+            status_code=409,
+            error="EraseRefused",
+            detail=str(exc),
+            code="erase_refused",
+            request_id=request_id,
+            extra={"reason": exc.reason, "op_id": exc.op_id},
         )
 
     @app.exception_handler(ErasureUnfinishedError)

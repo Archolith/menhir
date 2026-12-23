@@ -38,6 +38,19 @@ class ErasureUnfinishedError(RuntimeError):
     """An erase failed partway. The message never carries the underlying exception's text."""
 
 
+class EraseRefusedError(RuntimeError):
+    """An erase could not start, or an unfinished one stopped it. ``reason`` is a fixed code.
+
+    The message is fixed text and never carries the underlying exception's. ``op_id`` names the
+    unfinished erase, when there is one.
+    """
+
+    def __init__(self, message: str, *, reason: str, op_id: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.op_id = op_id
+
+
 def unfinished_message(op_id: str, *, writes_blocked: bool) -> str:
     """The caller's text for a failed erase. Claim blocked writes only for a closed fence."""
     blocked = " Writes in that namespace stay blocked until it does." if writes_blocked else ""

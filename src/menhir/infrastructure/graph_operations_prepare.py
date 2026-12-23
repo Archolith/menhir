@@ -24,6 +24,7 @@ from menhir.infrastructure.graph_operations_model import (
     _PARTICIPANT_KINDS,
     _participants_from_request_json,
 )
+from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_prepare
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 from menhir.clock import utc_now_iso as _utc_now_iso
@@ -387,6 +388,7 @@ class _GraphOperationsPrepareMixin:
             if not connection.in_transaction:
                 connection.execute("BEGIN IMMEDIATE")
             self._assert_saga_writes_allowed(connection)
+            refuse_memory_prepare(connection, operation_kind, target_key, request_json)
             connection.execute(
                 """
                 INSERT INTO graph_operations (

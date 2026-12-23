@@ -172,10 +172,14 @@ class NamespaceMemoryAdminMixin:
         cannot see which -- recorded as a known gap rather than smuggled through this signature.
         """
         from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+        from menhir.services.erasure_resend import NAMESPACE_ERASE_UNFINISHED, raise_if_refused
 
         # No guard here: this delegates to erase_memory, which carries it. A second call would
         # double the lookups and, worse, invite the two to drift apart.
         outcome = await self.erase_memory(node_uuid)
+        # False reads as "not found" to callers, and this memory may well exist.
+        if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
+            raise_if_refused(outcome)
         # Allowlist, not "anything except nothing_to_erase". That predicate answered True for
         # every reason it did not know about, so a failed PREPARE and a quarantined
         # residual-content outcome both reported the memory as deleted, and each reason added

@@ -376,8 +376,11 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         # Safe to exempt: every writer of this column on a NEEDS_REVIEW EXPLICIT_ERASURE row stores
         # fixed text, exception type names or table.column names, never exception text. Such a row
         # is not residue for the subjects it names; counting it would quarantine every later erase.
+        # A PREPARED row (an erase waiting for its retry) may predate that rule, so only a bare
+        # exception type name is exempt there.
         residual_exempt=(
-            "operation_kind = 'EXPLICIT_ERASURE' AND state = 'NEEDS_REVIEW'"
+            "operation_kind = 'EXPLICIT_ERASURE' AND (state = 'NEEDS_REVIEW' OR "
+            "(state = 'PREPARED' AND last_error NOT GLOB '*[^A-Za-z0-9_]*'))"
         ),
     ),
     ContentColumn(

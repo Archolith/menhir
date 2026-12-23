@@ -124,7 +124,7 @@ def test_incomplete_late_twin_follow_up_makes_the_outer_reply_incomplete(
     assert "late_twin_erase_failed" in out["incomplete_reasons"], out
     assert "x_residue" in out["incomplete_reasons"], out
     assert out["late_twin_erased"] == "erased_incomplete", out
-    assert adapter.cleared == ["q-1"]
+    assert adapter.cleared == [], "the flag must stay so the sweep tries again"
 
 
 @pytest.mark.parametrize("reason", ["erased", "graph_already_absent"])

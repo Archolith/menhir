@@ -132,6 +132,12 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
             f"Memory {node_uuid} was already absent from the graph, but {purged} stored "
             "record(s) still held its content. Those are now erased."
         )
+    if reason == "namespace_erase_unfinished":
+        # Fixed text from the coordinator, naming the unfinished erase.
+        message = (outcome.get("diagnostics") or {}).get("message") or (
+            "An erase of this memory's namespace is unfinished. Try again later."
+        )
+        return f"Erasure of {node_uuid} did NOT run (reason: {reason}). {message}"
     if reason == "residual_content_after_purge":
         return (
             f"Erasure of {node_uuid} did NOT complete: content remains after the purge and "
@@ -220,6 +226,8 @@ def erase_failure_code(outcome: dict[str, Any]) -> str | None:
         outcome.get("incomplete_reasons") or []
     ):
         return "outside_namespace"
+    if reason == "namespace_erase_unfinished":
+        return "erase_refused"
     return "write_failed"
 
 

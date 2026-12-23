@@ -25,6 +25,7 @@ from menhir.infrastructure.graph_operations_model import (
 )
 from menhir.services import erasure_ended_mark
 from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+from menhir.services.erasure_ended_mark import EraseRefusedError
 from menhir.services.erasure_resend import (
     ERASE_IN_PROGRESS,
     ERASE_NEEDS_OPERATOR,
@@ -644,11 +645,9 @@ def test_delete_namespace_reply_to_a_refusal_carries_the_op_and_the_command(tmp_
     op_id = rig.crash("namespace")
     rig.sql("UPDATE graph_operations SET state = 'NEEDS_REVIEW'")
 
-    reply = asyncio.run(_Backend(rig).delete_namespace(KEY))
+    with pytest.raises(EraseRefusedError) as caught:
+        asyncio.run(_Backend(rig).delete_namespace(KEY))
 
-    assert (reply["reason"], reply["deleted"], reply["complete"]) == (
-        ERASE_NEEDS_OPERATOR, 0, False,
-    )
-    assert reply["op_id"] == op_id
-    assert f"menhir saga complete-erasure {op_id}" in reply["message"]
+    assert (caught.value.reason, caught.value.op_id) == (ERASE_NEEDS_OPERATOR, op_id)
+    assert f"menhir saga complete-erasure {op_id}" in str(caught.value)
     assert REFUSALS.isdisjoint(DELETION_SUCCEEDED_REASONS)

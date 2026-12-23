@@ -1,4 +1,6 @@
-"""Online counterparts of S7 and S9: the same namespace erase sent again, both engines.
+"""Online counterparts of S7, S9 and S10: a re-sent namespace erase and a waiting memory erase.
+
+Both engines.
 
 Real fence, real checked deletes and a per-test SQLite journal, on the rig of
 ``test_erasure_attempt_replay_online``.
@@ -10,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.graph_operations_namespace_block import NamespaceEraseUnfinishedError
 from tests.test_erasure_attempt_replay_online import _Rig, rig  # noqa: F401 - fixture
 
 pytestmark = [pytest.mark.online]
@@ -21,6 +25,54 @@ def _fail(*args: Any, **kwargs: Any) -> None:
 
 def _rows(rig: _Rig) -> list[tuple[str, str]]:  # noqa: F811
     return rig.sql("SELECT op_id, state FROM graph_operations ORDER BY rowid")
+
+
+def _crashed(rig: _Rig, shape: str) -> str:  # noqa: F811
+    """A first erase that fails before its delete, on a journal that may already hold rows."""
+    before = {op for (op, _) in _rows(rig)}
+    rig.adapter.before_delete = _fail
+    with pytest.raises(RuntimeError, match="injected"):
+        rig.erase(shape)
+    [op_id] = {op for (op, _) in _rows(rig)} - before
+    return op_id
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+def test_s10_a_memory_erase_waits_for_the_namespace_erase(rig, scoped) -> None:  # noqa: F811
+    op_id = _crashed(rig, "namespace")
+    rig.op_id = op_id  # ``listed`` looks for this op
+    assert rig.listed()
+    scope = rig.ns if scoped else None
+
+    out = rig.coord.erase_memory(rig.target, caller_namespace=scope)
+
+    assert (out["reason"], out["op_id"]) == ("namespace_erase_unfinished", op_id)
+    assert rig.exists(rig.target) and _rows(rig) == [(op_id, "PREPARED")]
+
+    assert rig.erase("namespace")["reason"] == "erased"
+    assert not rig.exists(rig.target) and not rig.listed()
+
+
+def test_s10_an_unfinished_memory_erase_waits_for_a_later_namespace_erase(
+    rig,  # noqa: F811
+) -> None:
+    memory = _crashed(rig, "memory")
+    namespace = _crashed(rig, "namespace")
+
+    with pytest.raises(NamespaceEraseUnfinishedError) as caught:
+        rig.coord.journal.claim_ended_erasure(
+            memory, owner_token=oo.new_claim_token(), ignore_delay=True
+        )
+
+    assert caught.value.op_id == namespace and rig.exists(rig.target)
+    assert rig.erase("namespace")["op_id"] == namespace
+    assert rig.journal.claim_ended_erasure(
+        memory, owner_token=oo.new_claim_token(), ignore_delay=True
+    )
+    row = rig.journal.get(memory)
+    assert rig.coord.replay_prepared_row(row, owner_token=row["owner_token"])[0] == "REPLAYED"
+    assert dict(_rows(rig)) == {memory: "COMMITTED", namespace: "COMMITTED"}
+    assert not rig.exists(rig.target)
 
 
 @pytest.mark.parametrize("when", ["before_delete", "after_delete"])

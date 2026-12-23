@@ -7,7 +7,7 @@ composes this mixin; every method runs against the facade's ``self.db_path``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 
 from menhir.infrastructure import operation_owner as oo
@@ -26,6 +26,7 @@ from menhir.infrastructure.graph_operations_model import (
     GraphOperationError,
     _participants_from_request_json,
 )
+from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_claim
 from menhir.infrastructure.graph_operations_transitions import (
     OPERATOR_TOKEN_PREFIX,
     StaleTransitionError,
@@ -274,8 +275,13 @@ class _GraphOperationsOwnershipMixin:
         owner_token: str | None = None,
         seconds: int | None = None,
         check_writes_allowed: bool = False,
+        namespace_keys: Iterable[str] | None = None,
     ) -> bool:
         """Take ownership of an ABANDONED PREPARED row before replaying it (CF-20c).
+
+        A memory erase covered by an unfinished namespace erase raises
+        :class:`NamespaceEraseUnfinishedError` and nothing is claimed; ``namespace_keys`` is used
+        for a row that stored none.
 
         ``seconds`` defaults to the TTL derived from the row's OWN operation_kind, read inside the
         same transaction as the claim.
@@ -362,6 +368,8 @@ class _GraphOperationsOwnershipMixin:
                 conn.commit()
                 return False
 
+            if is_erase:
+                refuse_memory_claim(conn, op_id, namespace_keys)
             outgoing = row[0]
             count_sql = ""
             count_params: tuple[int, ...] = ()
@@ -483,7 +491,12 @@ class _GraphOperationsOwnershipMixin:
             return cursor.rowcount == 1
 
     def claim_ended_erasure(
-        self, op_id: str, *, owner_token: str, ignore_delay: bool = False
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        ignore_delay: bool = False,
+        namespace_keys: Iterable[str] | None = None,
     ) -> bool:
         """Take a PREPARED erase whose owner reported that its attempt ended (ADR 0028 decision 6).
 
@@ -506,6 +519,9 @@ class _GraphOperationsOwnershipMixin:
         attestation, keeps the retry count, records the outgoing owner as a ``recorded_owner``
         claim (``INSERT OR IGNORE``, so an owner from before the claims table counts as held) and
         records a ``retry`` claim.
+
+        A memory erase covered by an unfinished namespace erase raises
+        :class:`NamespaceEraseUnfinishedError`, as in :meth:`claim_abandoned_operation`.
 
         ``ignore_delay`` (a caller sending the same erase again) skips only the due-time check.
         While recovery holds the gate it raises :class:`SagaWritesPausedError`, checked inside the
@@ -536,6 +552,7 @@ class _GraphOperationsOwnershipMixin:
             if not ignore_delay and not _retry_time_is_due(next_retry_at, _parse_iso(now)):
                 conn.rollback()
                 return False
+            refuse_memory_claim(conn, op_id, namespace_keys)
             _refuse_reused_erasure_token(conn, op_id, token, row[2])
             cursor = conn.execute(
                 "UPDATE graph_operations "

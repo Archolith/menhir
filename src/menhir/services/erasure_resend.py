@@ -32,6 +32,7 @@ from menhir.infrastructure.graph_operations_model import (
 )
 from menhir.services.erasure_ended_mark import (
     NO_MARK_ERRORS,
+    EraseRefusedError,
     flush_pending_ended_marks,
     marking_ended,
 )
@@ -46,8 +47,14 @@ logger = logging.getLogger(__name__)
 OTHER_ERASE_UNFINISHED = "other_erase_unfinished"
 ERASE_NEEDS_OPERATOR = "erase_needs_operator"
 ERASE_IN_PROGRESS = "erase_in_progress"
+#: A single-memory erase refused while an erase of its namespace is unfinished.
+NAMESPACE_ERASE_UNFINISHED = "namespace_erase_unfinished"
 
 _MESSAGES = {
+    NAMESPACE_ERASE_UNFINISHED: (
+        "Erase {op_id} of this memory's namespace is unfinished, so this memory was not erased. "
+        "Try again later."
+    ),
     OTHER_ERASE_UNFINISHED: (
         "Another erase of this namespace, with a different scope, is unfinished: erase {op_id}. "
         "This request deleted nothing."
@@ -88,11 +95,21 @@ def unfinished_reply(reason: str, op_id: str) -> dict[str, Any]:
     }
 
 
-def unfinished_fields(outcome: Mapping[str, Any]) -> dict[str, Any]:
-    """What a backend reply adds when an unfinished erase stopped the request; else nothing."""
-    if outcome.get("reason") not in _MESSAGES:
-        return {}
-    return {"op_id": outcome["op_id"], "message": outcome["diagnostics"]["message"]}
+#: ``reason`` of an erase whose PREPARE failed (``erasure_coordinator.PREPARE_FAILED``).
+_PREPARE_FAILED = "prepare_failed"
+#: No "nothing was deleted": a re-send's new erase can fail here after a replay deleted data.
+_COULD_NOT_START = "The erase could not start. Send the request again later."
+
+
+def raise_if_refused(outcome: Mapping[str, Any]) -> None:
+    """Raise :class:`EraseRefusedError` for a reply saying the erase could not start or go on."""
+    reason = str(outcome.get("reason") or "")
+    if reason == _PREPARE_FAILED:
+        raise EraseRefusedError(_COULD_NOT_START, reason=reason)
+    if reason in _MESSAGES:
+        raise EraseRefusedError(
+            outcome["diagnostics"]["message"], reason=reason, op_id=outcome["op_id"]
+        )
 
 
 def describe_unfinished(conflict: UnresolvedOperationError) -> dict[str, Any]:
