@@ -249,7 +249,9 @@ def test_scalar_a_failed_rebuild_of_a_new_row_is_reported(monkeypatch, raises):
     (True, False, 1),    # the latest attempt decides
     (None, False, 1),    # a row left by an earlier pass fails again
 ])
-def test_scalar_the_latest_rebuild_of_a_subject_decides_the_count(monkeypatch, page, repair, count):
+def test_scalar_the_latest_rebuild_of_a_subject_decides_the_count(
+    monkeypatch, caplog, page, repair, count,
+):
     results = [] if page is None else [
         {"bound": True, "assertion_id": "n1", "subject_uuid": "s1", "rebuild": {"complete": page}}]
     repaired = [] if repair is None else [
@@ -257,6 +259,7 @@ def test_scalar_the_latest_rebuild_of_a_subject_decides_the_count(monkeypatch, p
     out = _scalar_run(
         monkeypatch, _ScalarGraph(prior=[]), {"results": results}, repair=repaired)
     assert out["scalar_rebuilds_failed"] == count
+    assert caplog.text.count("rebuild incomplete for s1 in ns") == [page, repair].count(False)
 
 
 @pytest.mark.unit
@@ -271,8 +274,12 @@ def test_scalar_a_deferred_rebuild_is_not_an_attempt():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("fails_at, reported", [("rebuild", True), ("mark", False)])
-def test_the_repair_step_reports_a_rebuild_that_raised(fails_at, reported):
+@pytest.mark.parametrize("fails_at, complete, reported", [
+    ("rebuild", True, [("s1", "ns", None)]),
+    ("", False, [("s1", "ns", {"complete": False})]),
+    ("mark", True, []),
+])
+def test_the_repair_step_reports_a_failed_rebuild(fails_at, complete, reported):
     # Clearing the marker after a completed rebuild is not a failed rebuild.
     from menhir.services.typed_scalar_persistence import repair_pending_bindings
 
@@ -287,11 +294,10 @@ def test_the_repair_step_reports_a_rebuild_that_raised(fails_at, reported):
         [{"assertion_id": "a1", "source_key": "k1", "subject_uuid": "s1", "namespace": "ns",
           "binding_pending": False, "projection_pending": True}],
         linked_entities_for_episode=lambda e: [], record_assertion=lambda a: {},
-        rebuild_scalar_state=step("rebuild", {"complete": True}),
+        rebuild_scalar_state=step("rebuild", {"complete": complete}),
         mark_projection_complete=step("mark", None))
     assert out["errored"] == 1 and out["repaired"] == 0
-    assert [(r["subject_uuid"], r["rebuild"]) for r in out["results"]] == (
-        [("s1", None)] if reported else [])
+    assert [(r["subject_uuid"], r["namespace"], r["rebuild"]) for r in out["results"]] == reported
 
 
 @pytest.mark.unit

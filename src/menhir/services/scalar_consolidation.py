@@ -189,7 +189,8 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
-    #: (namespace, subject) whose latest rebuild in this pass did not complete.
+    #: (namespace, subject) whose latest page or pending-repair rebuild did not complete. The
+    #: deletion, merge and orphan repairs below report their own counts.
     rebuilds_failed: set[tuple[str, str]] = set()
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
@@ -457,7 +458,8 @@ def _note_rebuilds(
     failed: set[tuple[str, str]], results: list[dict[str, Any]] | None, namespace: str = "",
 ) -> None:
     """Update `failed` from result entries that attempted a rebuild; the latest attempt decides.
-    A deferred rebuild is no attempt: the retire step that runs it reports the outcome."""
+    A deferred rebuild is no attempt: the retire step that runs it reports the outcome. Logs an
+    incomplete rebuild; one that raised (None) was logged where it was caught."""
     from menhir.services.typed_scalar_persistence import _rebuild_succeeded
 
     for entry in results or []:
@@ -468,6 +470,9 @@ def _note_rebuilds(
             failed.discard(key)
         else:
             failed.add(key)
+            if entry["rebuild"] is not None:
+                logger.warning("scalar: rebuild incomplete for %s in %s; "
+                               "left for a later pass", key[1], key[0])
 
 
 def _turn_key(row: dict[str, Any]) -> tuple[str, str]:
