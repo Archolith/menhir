@@ -83,6 +83,29 @@ def test_sweep_raising_subject_does_not_abort_the_others_and_leaves_namespace_un
     assert out["counting_sweep_failed"] == 1 and out["counting_sweep_subjects_rebuilt"] == 2
 
 
+@pytest.mark.parametrize("stage, unrebuilt", [
+    ("rebuild", {("a", "s2")}),
+    ("service", {("a", "")}),
+    ("listing", {("a", "")}),   # how many subjects were left is unknown
+    ("mark", set()),             # every View was rebuilt; only the marker is missing
+])
+def test_sweep_reports_what_it_left_unrebuilt(monkeypatch, stage, unrebuilt):
+    def boom(*a, **kw):
+        raise RuntimeError("database error")
+
+    graph = _SweepGraph(["s1", "s2"], {
+        "s1": {"complete": True}, "s2": {"complete": stage != "rebuild"}})
+    method = {"service": "scalar_state_service", "listing": "counting_sweep_subjects",
+              "mark": "mark_counting_flag_state"}.get(stage)
+    if method:
+        monkeypatch.setattr(graph, method, boom)
+    failed: set[tuple[str, str]] = set()
+    out = sweep_counting_flag_state(
+        graph, enabled=True, namespaces=None, scalar_history_enabled=False,
+        rebuilds_failed=failed)
+    assert out["counting_sweep_failed"] == 1 and failed == unrebuilt
+
+
 def test_sweep_with_all_complete_marks_namespace():
     graph = _SweepGraph(["s1"], {"s1": {"complete": True}})
     out = sweep_counting_flag_state(
@@ -285,6 +308,14 @@ def test_failed_rebuild_after_decision_leaves_flag_and_a_later_pass_heals(percep
     assert graph.pending == {"a1"}
     _, rebuilt = _heal(graph)
     assert rebuilt == ["s1"] and graph.pending == set()
+
+
+@pytest.mark.parametrize("failure, count", [
+    (RuntimeError("boom"), 1), ({"complete": False}, 1), ({"complete": True}, 0)])
+def test_a_failed_rebuild_after_decision_is_counted(perception, failure, count):
+    graph = _Graph([[_page_row(1)]])
+    graph.svc.plan = [failure]
+    assert _run(graph)["counting_rebuilds_failed"] == count
 
 
 def test_successful_rebuild_after_decision_clears_the_flag(perception):

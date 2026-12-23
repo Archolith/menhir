@@ -238,13 +238,24 @@ def register_exception_handlers(app: FastAPI) -> None:
             request_id,
             len(exc.errors()),
         )
+        # Only type/loc/msg: the raw `input` echoes the caller's payload back, and `ctx`
+        # can hold a non-JSON-serializable exception object (which would turn the 422
+        # into a 500).
+        errors = [
+            {
+                "type": error.get("type"),
+                "loc": list(error.get("loc", ())),
+                "msg": error.get("msg"),
+            }
+            for error in exc.errors()
+        ]
         return error_response(
             status_code=422,
             error="ValidationError",
             detail="Request validation failed",
             code="request_validation_error",
             request_id=request_id,
-            extra={"errors": exc.errors()},
+            extra={"errors": errors},
         )
 
     @app.exception_handler(PermissionError)

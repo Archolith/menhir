@@ -217,8 +217,6 @@ _DURATION_RANGE_RE = re.compile(
     re.IGNORECASE,
 )
 _DURATION_COLON_RE = re.compile(r"(?<![\w:.])\d+:\d{2}(?::\d{2})?(?:\.\d+)?(?![\w:])")
-_DURATION_ABBREVIATIONS = {"sec": "second", "secs": "second", "min": "minute", "mins": "minute",
-                           "hr": "hour", "hrs": "hour"}
 _FREQUENCY_COUNT_WORDS = f"{_SOURCE_NUMBER_WORDS}|once|twice|thrice"
 _FREQUENCY_PHRASE_RE = re.compile(
     rf"(?<![\w.])(?P<count>{_SOURCE_DIGITS}|{_FREQUENCY_COUNT_WORDS})(?:[\s-]+[a-z]+){{0,2}}?[\s-]+"
@@ -260,8 +258,7 @@ def _source_decimals(value: Any) -> list[Decimal] | None:
 
 
 def _duration_unit_seconds(unit: str) -> Decimal:
-    word = unit.strip().lower()
-    return _DURATION_UNIT_SECONDS[_DURATION_ABBREVIATIONS.get(word, word)]
+    return _DURATION_UNIT_SECONDS[unit.strip().lower()]
 
 
 def _duration_positions(value: Any, quote: str) -> list[int]:

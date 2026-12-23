@@ -661,7 +661,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/falkor_backend/turn_evidence.py": {
-    "query": 20
+    "query": 21
   },
   "src/menhir/infrastructure/falkor_backend/verbatim_replay.py": {
     "query": 3
@@ -932,7 +932,7 @@
     "query": 5
   },
   "src/menhir/infrastructure/turn_evidence_repository_claims.py": {
-    "query": 8
+    "query": 9
   },
   "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
     "query": 8

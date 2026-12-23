@@ -19,6 +19,9 @@ class CountingMixin:
             perceiver_version=perceiver_version,
             scalar_perceiver_version=scalar_perceiver_version, limit=limit)
 
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]:
+        return self._turn_evidence.list_counting_owed_namespaces(limit=limit)
+
     def load_next_counting_batch(
         self, namespace: str, *, perceiver_version: str, scalar_perceiver_version: str,
         limit: int = 500,

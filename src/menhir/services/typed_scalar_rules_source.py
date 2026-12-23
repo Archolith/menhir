@@ -78,9 +78,9 @@ _FREQUENCY_INTERVAL_RE = re.compile(
     re.IGNORECASE,
 )
 _DURATION_UNIT_SECONDS: dict[str, Decimal] = {
-    "second": Decimal("1"), "seconds": Decimal("1"),
-    "minute": Decimal("60"), "minutes": Decimal("60"),
-    "hour": Decimal("3600"), "hours": Decimal("3600"),
+    "second": Decimal("1"), "seconds": Decimal("1"), "sec": Decimal("1"), "secs": Decimal("1"),
+    "minute": Decimal("60"), "minutes": Decimal("60"), "min": Decimal("60"), "mins": Decimal("60"),
+    "hour": Decimal("3600"), "hours": Decimal("3600"), "hr": Decimal("3600"), "hrs": Decimal("3600"),
 }
 _MEASUREMENT_UNIT_ALIASES: dict[str, str] = {
     "kg": "kg", "kilo": "kg", "kilos": "kg",

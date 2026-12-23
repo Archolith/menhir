@@ -14,18 +14,26 @@ from .routes_support import (
     FlagResponse, Phase3ResetResponse, Phase3RunRequest, Phase3RunResponse, Phase3StatusResponse, Phase3ViewsResponse, StatsResponse, UnflagResponse, _capability_payload, _get_backend, _require_phase3_adapter, _require_runtime_context, _require_tier, _service_payload, _try_record_destructive_op_rest,
 )
 from menhir.api.routes_core import router
+from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+from menhir.services.erasure_resend import NAMESPACE_ERASE_UNFINISHED, raise_if_refused
 
 @router.delete("/memory/{uuid}")
 async def delete_memory(request: Request, uuid: str) -> dict:
     _require_tier("operator")
     _try_record_destructive_op_rest("delete_memory")
     backend = _get_backend(request)
-    # Deliberately still delete_memory, not erase_memory. Both run the same erasure saga -- the
-    # only difference is that this one flattens the outcome to a bool. Switching the REST route
-    # to the richer call is an external API change with its own contract test, so it is a
-    # separate decision rather than a side effect of adding erase_memory.
-    deleted = await backend.delete_memory(uuid)
-    return {"uuid": uuid, "deleted": deleted}
+    # The saga's own outcome, not a flattened bool: the reply says which outcome occurred, and
+    # only an unfinished namespace erase is refused (409) rather than reported.
+    outcome = await backend.erase_memory(uuid)
+    if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
+        raise_if_refused(outcome)
+    codes = outcome.get("incomplete_reasons")
+    return {
+        "uuid": uuid,
+        "deleted": outcome.get("reason") in DELETION_SUCCEEDED_REASONS,
+        "reason": outcome.get("reason"),
+        **({"incomplete_reasons": list(codes)} if codes else {}),
+    }
 
 
 @router.delete("/namespace/{namespace}")

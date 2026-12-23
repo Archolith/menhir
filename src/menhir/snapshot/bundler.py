@@ -23,8 +23,10 @@ content. Git's 100755/100644 is the same on every host.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
+import tempfile
 import subprocess
 import zipfile
 from collections.abc import Callable, Sequence
@@ -32,7 +34,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from menhir.snapshot.policy import Decision, SelectionPolicy
+from menhir.snapshot.policy import (
+    Decision,
+    SelectionPolicy,
+    secret_content_label,
+    secret_risk_label,
+)
+from menhir.snapshot.sync_scope import SYNC_LIST_NAME, SyncListError, SyncScope, approvable
 from menhir.snapshot.protocol import (
     CONTENT_PREFIX,
     MANIFEST_NAME,
@@ -50,6 +58,8 @@ from menhir.snapshot.protocol import (
 )
 
 __all__ = [
+    "ApprovalResult",
+    "approve_secret_paths",
     "BundlePlan",
     "BundlerError",
     "Refusal",
@@ -66,6 +76,8 @@ ERR_GIT_UNAVAILABLE = "snapshot.source.git_unavailable"
 ERR_GIT_FAILED = "snapshot.source.git_failed"
 ERR_UNMERGED = "snapshot.source.unmerged_paths"
 ERR_CONTENT_CHANGED = "snapshot.bundle.content_changed_during_write"
+ERR_SYNC_LIST = "snapshot.source.sync_list_invalid"
+ERR_APPROVE_PATH = "snapshot.source.approve_path_invalid"
 ERR_LIMIT_FILE_COUNT = "snapshot.limit.file_count"
 ERR_LIMIT_TOTAL_BYTES = "snapshot.limit.total_bytes"
 
@@ -94,6 +106,17 @@ class Refusal:
 
     path: str
     label: str
+
+
+@dataclass(frozen=True)
+class ApprovalResult:
+    """One path given to :func:`approve_secret_paths`."""
+
+    path: str
+    #: The digest to approve, or None when no secret rule matches the file.
+    sha256: str | None
+    #: Whether the default or a `.menhir-sync` pattern selects the file. An approval does not.
+    in_scope: bool
 
 
 @dataclass(frozen=True)
@@ -211,7 +234,7 @@ def _displayable(path: str) -> str:
     return path.encode("utf-8", "replace").decode("utf-8")
 
 
-def _list_index(run: GitRunner) -> list[_IndexEntry]:
+def _list_index(run: GitRunner, select: Sequence[str] = ()) -> list[_IndexEntry]:
     """Parse ``git ls-files -s -z --full-name``: ``<mode> <object> <stage>\\t<path>\\0``.
 
     ``--full-name`` makes every path relative to the repository root rather than to whatever
@@ -220,10 +243,13 @@ def _list_index(run: GitRunner) -> list[_IndexEntry]:
     to a subdirectory would be joined onto the root, every file would miss, and the snapshot would
     arrive looking like a repository whose entire contents had just been deleted.
 
+    With *select* (``--exclude-from=`` and similar), only the tracked paths those patterns match are
+    listed, which is how `.menhir-sync` is matched by git's own `.gitignore` rules.
+
     A non-zero stage means an unmerged path. Bundling one would upload a conflicted half-state and
     make the graph describe a tree that never existed, so it stops the sync.
     """
-    raw = run(["ls-files", "-s", "-z", "--full-name"])
+    raw = run(["ls-files", "-s", "-z", "--full-name", *(["-c", "-i", *select] if select else [])])
     entries: list[_IndexEntry] = []
     unmerged: list[str] = []
     for record in raw.split(b"\0"):
@@ -301,6 +327,182 @@ def _read_contained(root_resolved: Path, absolute: Path) -> bytes:
         os.close(fd)
 
 
+def _with_listed(scope: SyncScope, run: GitRunner) -> SyncScope:
+    """*scope* with the tracked paths its patterns select, as git matches them."""
+    if not scope.patterns or scope.listed:
+        return scope
+    # Through a file, not one `--exclude=` argument per pattern: a long list would pass the
+    # 32,767-character Windows command-line limit. mkstemp creates the file exclusively in the
+    # system temp directory, outside the repository.
+    fd, list_path = tempfile.mkstemp(prefix="menhir-sync-", suffix=".patterns")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(f"{pattern}\n" for pattern in scope.patterns))
+        entries = _list_index(run, [f"--exclude-from={list_path}"])
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(list_path)
+    return scope.with_listed(frozenset(entry.path for entry in entries))
+
+
+def _approval_targets(
+    paths: Sequence[str | os.PathLike[str]], base: Path, runner: GitRunner | None
+) -> list[tuple[str | os.PathLike[str], Path]]:
+    """Each path as an absolute location: from *base*, else from *base*'s repository root."""
+    base_root: list[Path | None] = []
+
+    def candidate_for(raw: str | os.PathLike[str]) -> Path:
+        if os.path.isabs(raw) or os.path.lexists(base / raw):
+            return base / raw
+        if not base_root:
+            try:
+                base_root.append(resolve_repo_root(base, runner=runner))
+            except BundlerError:
+                base_root.append(None)
+        root = base_root[0]
+        return (root if root is not None else base) / raw
+
+    # Resolve each parent only, so a symlinked file is refused by the read, not followed.
+    return [
+        (raw, Path(os.path.realpath(candidate.parent)) / candidate.name)
+        for raw in paths
+        for candidate in [candidate_for(raw)]
+    ]
+
+
+@dataclass(frozen=True)
+class _ApprovalContext:
+    root_resolved: Path
+    scope: SyncScope
+    policy: SelectionPolicy
+    #: Tracked path -> index entry, and case-folded path -> tracked spellings.
+    tracked: dict[str, _IndexEntry]
+    folded: dict[str, list[str]]
+
+
+def _tracked_spelling(raw: str | os.PathLike[str], path: str, ctx: _ApprovalContext) -> str:
+    """Git's own spelling of *path*, so an approval typed in other case still applies."""
+    if path in ctx.tracked:
+        return path
+    spellings = ctx.folded.get(path.casefold(), [])
+    if len(spellings) == 1:
+        return spellings[0]
+    raise BundlerError(
+        ERR_APPROVE_PATH,
+        f"{os.fspath(raw)} is not tracked by git, so a sync never sends it; nothing approved.",
+    )
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _approval_for(
+    raw: str | os.PathLike[str], absolute: Path, ctx: _ApprovalContext
+) -> ApprovalResult:
+    try:
+        typed = normalize_bundle_path(absolute.relative_to(ctx.root_resolved).as_posix())
+        size = absolute.lstat().st_size
+    except (ValueError, OSError) as exc:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
+        ) from exc
+    path = _tracked_spelling(raw, typed, ctx)
+    if path != typed and not _same_file(absolute, ctx.root_resolved / path):
+        # On a case-sensitive filesystem `Foo.pem` and `foo.pem` are two files; only the
+        # tracked one may be hashed under the tracked name.
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not tracked by git, so a sync never sends it; nothing approved.",
+        )
+    if size > ctx.policy.max_file_bytes:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is over the {ctx.policy.max_file_bytes}-byte per-file limit, so it "
+            "is never sent and needs no approval; nothing approved.",
+        )
+    verdict = ctx.policy.classify(path, size)
+    if ctx.tracked[path].mode in {"120000", "160000"} or verdict.decision is Decision.OMIT:
+        reason = verdict.explanation or "it is a symlink or a submodule."
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is never sent: {reason} Nothing approved.",
+        )
+    try:
+        data = _read_contained(ctx.root_resolved, absolute)
+    except OSError as exc:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
+        ) from exc
+    matched = secret_risk_label(path) or secret_content_label(data)
+    if matched and not approvable(path):
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} has a name an approval line cannot hold (leading or trailing "
+            "spaces, or other whitespace); send it with --allow-path instead. Nothing approved.",
+        )
+    return ApprovalResult(
+        path=path,
+        sha256=sha256_hex(data) if matched else None,
+        in_scope=ctx.scope.includes(path),
+    )
+
+
+def approve_secret_paths(
+    paths: Sequence[str | os.PathLike[str]],
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    runner: GitRunner | None = None,
+    max_file_bytes: int = PROVISIONAL_LIMITS.max_file_bytes,
+) -> list[ApprovalResult]:
+    """The `.menhir-sync` approval for each file a secret rule matches, for its current bytes.
+
+    Reads only: the caller shows the lines for the user to add and commit. Menhir never edits
+    `.menhir-sync`, so a repository cannot steer a write through it (round 9).
+
+    *paths* are relative to *cwd* (default: the current directory), or failing that to the
+    repository root, so the path a refusal printed works from anywhere in the repository. They must
+    be files git tracks that a sync would otherwise send (under the per-file limit, outside the
+    directories the scanner skips), in one repository, the one holding the first of them. An
+    approval is recorded in git's spelling of the path, whatever case was typed. A file no secret rule matches needs no approval and gets none (``sha256`` is None).
+    """
+    base = Path(os.path.abspath(cwd if cwd is not None else os.getcwd()))
+    targets = _approval_targets(paths, base, runner)
+    if not targets:
+        return []
+    first_dir = targets[0][1].parent
+    if not first_dir.is_dir():
+        raise BundlerError(ERR_APPROVE_PATH, f"{os.fspath(targets[0][0])} is not in a directory.")
+    repo_root = resolve_repo_root(first_dir, runner=runner)
+    try:
+        scope = SyncScope.load(repo_root)
+    except SyncListError as exc:
+        raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
+    run = runner or _default_runner(str(repo_root))
+    scope = _with_listed(scope, run)
+    tracked = {entry.path: entry for entry in _list_index(run)}
+    folded: dict[str, list[str]] = {}
+    for tracked_path in tracked:
+        folded.setdefault(tracked_path.casefold(), []).append(tracked_path)
+    ctx = _ApprovalContext(
+        root_resolved=repo_root.resolve(),
+        scope=scope,
+        policy=SelectionPolicy(max_file_bytes=max_file_bytes),
+        tracked=tracked,
+        folded=folded,
+    )
+    results: dict[str, ApprovalResult] = {}
+    for raw, absolute in targets:
+        result = _approval_for(raw, absolute, ctx)
+        results.setdefault(result.path, result)
+    return list(results.values())
+
+
 def build_plan(
     root: str | os.PathLike[str],
     *,
@@ -310,6 +512,7 @@ def build_plan(
     project_id: str | None = None,
     source_id: str | None = None,
     runner: GitRunner | None = None,
+    scope: SyncScope | None = None,
 ) -> BundlePlan:
     """Enumerate, classify, hash, and produce the manifest. Reads the repository; never writes it.
 
@@ -325,6 +528,15 @@ def build_plan(
         run = _default_runner(str(repo_root))
     root_resolved = repo_root.resolve()
     active_policy = policy or SelectionPolicy(max_file_bytes=limits.max_file_bytes)
+    if scope is None:
+        # What the scanner reads plus `.menhir-sync` (#814). Naming a path with `--allow-path`
+        # is asking to send it, so it is in scope too.
+        try:
+            scope = SyncScope.load(repo_root)
+        except SyncListError as exc:
+            raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
+    scope = _with_listed(scope, run)
+    overridden: list[str] = []
 
     records: list[FileRecord] = []
     omissions: list[Omission] = []
@@ -355,8 +567,10 @@ def build_plan(
         try:
             stat_result = absolute.lstat()
         except OSError:
-            # Tracked but absent: an upstream deletion, which the snapshot must express.
-            deleted.append(path)
+            # Tracked but absent: an upstream deletion, which the snapshot must express -- unless
+            # a sync would never have sent it, in which case it is no deletion of anything sent.
+            if scope.includes(path) or path in active_policy.allowed_secret_paths:
+                deleted.append(path)
             continue
         if _is_redirect(stat_result):
             omissions.append(Omission(path=path, reason=OmissionReason.SYMLINK))
@@ -368,15 +582,31 @@ def build_plan(
         # Classify on the stat size, BEFORE reading: invariant 6 wants the limit enforced ahead of
         # allocation, not after a 900 MB read has already happened.
         verdict = active_policy.classify(path, stat_result.st_size)
-        if verdict.decision is Decision.REFUSE:
-            refusals.append(Refusal(path=path, label=verdict.explanation))
-            continue
         if verdict.decision is Decision.OMIT:
             omissions.append(Omission(path=path, reason=verdict.reason))
             continue
+        if not (scope.includes(path) or path in active_policy.allowed_secret_paths):
+            # Outside the sync scope, so it stays on this machine whatever it holds -- a real
+            # `.env` included -- and is declared so the server does not read it as deleted.
+            omissions.append(Omission(path=path, reason=OmissionReason.NOT_SELECTED))
+            continue
+        # A `.menhir-sync` approval binds a secret match to exact bytes, so a name match it
+        # covers is read and hashed before it is decided (#814, owner decision Dec 23, 2026).
+        approved_digest = scope.approvals.get(path)
+        if verdict.decision is Decision.REFUSE:
+            if stat_result.st_size > active_policy.max_file_bytes:
+                # Never sent whatever it holds, so it is an omission, not a refusal nobody could
+                # clear: `--approve` rightly refuses a file a sync never sends (round 8). Checked
+                # from the stat size, before any read (invariant 6).
+                omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
+                continue
+            if approved_digest is None:
+                refusals.append(Refusal(path=path, label=verdict.explanation))
+                continue
 
-        # Counted only for files that would be bundled, so excluded, oversized and refused paths
-        # past the limit neither trip it nor hide a later secret refusal.
+        # Counted only for files that would be bundled, so excluded, oversized and name-refused
+        # paths past the limit neither trip it nor hide a later secret-name refusal. Files past
+        # the limit are not read, so their CONTENTS are not checked; the error below says so.
         if len(records) >= limits.max_file_count:
             over_file_count = True
             continue
@@ -391,6 +621,35 @@ def build_plan(
             # invariant 6 applies server-side, for the same reason.
             omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
             continue
+        digest = sha256_hex(data)
+        content_verdict = active_policy.classify_content(path, data)
+        secret_label = (
+            verdict.explanation
+            if verdict.decision is Decision.REFUSE
+            else content_verdict.explanation
+            if content_verdict.decision is Decision.REFUSE
+            else None
+        )
+        if secret_label is not None:
+            if approved_digest != digest:
+                refusals.append(
+                    Refusal(
+                        path=path,
+                        label=secret_label
+                        if approved_digest is None
+                        else f"{secret_label}; changed since it was approved in "
+                        f"{SYNC_LIST_NAME}, so check it and approve it again",
+                    )
+                )
+                continue
+            # Approved for exactly these bytes.
+            overridden.append(path)
+        elif path in active_policy.allowed_secret_paths and (
+            secret_risk_label(path) or secret_content_label(data)
+        ):
+            # Sent on the user's one-run override. The manifest says so, so the server's own
+            # check can tell an approved match from one that slipped past this client.
+            overridden.append(path)
 
         total_bytes += len(data)
         if total_bytes > limits.max_total_bytes:
@@ -402,7 +661,7 @@ def build_plan(
             FileRecord(
                 path=path,
                 size=len(data),
-                sha256=sha256_hex(data),
+                sha256=digest,
                 executable=entry.mode == "100755",
             )
         )
@@ -412,6 +671,9 @@ def build_plan(
             f" {len(refusals)} path(s) are also refused by the secret-risk policy."
             if refusals
             else ""
+        )
+        extra += (
+            " Files past the limit were not read, so their contents were not checked for secrets."
         )
         raise BundlerError(
             ERR_LIMIT_FILE_COUNT,
@@ -427,6 +689,7 @@ def build_plan(
             source_id=source_id,
             provenance=_collect_provenance(run),
             deleted_count=len(deleted),
+            allowed_secret_paths=overridden,
         )
     except BundlePathError as exc:
         # Two tracked paths that collide on a case-insensitive or NFD filesystem.

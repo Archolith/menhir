@@ -361,7 +361,7 @@ def test_add_todo_echoes_scrubbed_content_not_raw_secret() -> None:
     """S4.3.5 F16: add_todo must echo scrubbed todo content instead of raw text."""
     from menhir.mcp.tools.ops.add_todo import AddTodoTool
 
-    secret = "ghp_1234567890abcdef1234567890abcdef1234"
+    secret = "ghp_" + "1234567890abcdef1234567890abcdef1234"
     backend = MagicMock()
     backend.create_todo = AsyncMock(
         return_value={"uuid": "todo-1", "priority": "normal", "content": "rotate [REDACTED]"}

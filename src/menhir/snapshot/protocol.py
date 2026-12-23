@@ -84,7 +84,10 @@ SNAPSHOT_PROTOCOL_VERSION = 1
 #: wire shape changing. Recorded in the manifest so a snapshot's content rules are attributable
 #: after the fact -- two bundles with the same `tree_digest` but different policy versions were
 #: produced by different rules and only coincidentally agree.
-BUNDLE_POLICY_VERSION = 1
+#:
+#: 2 (#814): more credential names, secret directories, a content check for private keys, AWS
+#: access key ids and common access tokens, the sync scope, and approvals bound to file contents.
+BUNDLE_POLICY_VERSION = 2
 
 MANIFEST_NAME = "snapshot.json"
 CONTENT_PREFIX = "content/"
@@ -307,6 +310,10 @@ class SnapshotManifest:
     protocol_version: int = SNAPSHOT_PROTOCOL_VERSION
     policy_version: int = BUNDLE_POLICY_VERSION
     deleted_count: int = 0
+    #: Paths the sender sent although a secret rule matched them, because the user approved each
+    #: one, for its exact contents in `.menhir-sync` or for one run with `--allow-path` (#814). The server's own secret check honours these and
+    #: refuses any other match. Only paths of bundled files are kept.
+    allowed_secret_paths: tuple[str, ...] = ()
     _tree_digest: str = field(default="", repr=False, compare=False)
 
     @property
@@ -332,10 +339,12 @@ class SnapshotManifest:
         source_id: str | None = None,
         provenance: GitProvenance | None = None,
         deleted_count: int = 0,
+        allowed_secret_paths: Iterable[str] = (),
     ) -> SnapshotManifest:
         """Sort, validate and digest in one step. The only supported way to make a manifest."""
         ordered = tuple(sort_records(files))
         _check_unique(ordered)
+        bundled = {record.path for record in ordered}
         return cls(
             display_name=display_name,
             files=ordered,
@@ -344,10 +353,19 @@ class SnapshotManifest:
             source_id=source_id,
             provenance=provenance or GitProvenance(),
             deleted_count=deleted_count,
+            allowed_secret_paths=tuple(sorted(set(allowed_secret_paths) & bundled)),
             _tree_digest=compute_tree_digest(ordered),
         )
 
     def as_json(self) -> dict[str, Any]:
+        body = self._as_json_body()
+        # Only when present, so a manifest without overrides is byte-identical to one written
+        # before the field existed.
+        if self.allowed_secret_paths:
+            body["allowed_secret_paths"] = list(self.allowed_secret_paths)
+        return body
+
+    def _as_json_body(self) -> dict[str, Any]:
         return {
             "protocol_version": self.protocol_version,
             "policy_version": self.policy_version,
@@ -399,6 +417,11 @@ class SnapshotManifest:
             raw_omissions = raw.get("omissions") or []
             if not isinstance(raw_omissions, list):
                 raise TypeError("omissions must be a list")
+            raw_allowed = raw.get("allowed_secret_paths") or []
+            if not isinstance(raw_allowed, list) or not all(
+                isinstance(item, str) for item in raw_allowed
+            ):
+                raise TypeError("allowed_secret_paths must be a list of paths")
         except (KeyError, TypeError, ValueError) as exc:
             raise BundleFormatError(ERR_MANIFEST_MALFORMED, str(exc)) from exc
 
@@ -438,6 +461,10 @@ class SnapshotManifest:
             protocol_version=protocol_version,
             policy_version=policy_version,
             deleted_count=deleted_count,
+            # Only paths of files in this snapshot; anything else is ignored, not trusted.
+            allowed_secret_paths=tuple(
+                sorted(set(raw_allowed) & {record.path for record in ordered})
+            ),
             _tree_digest=actual_digest,
         )
 

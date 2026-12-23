@@ -52,15 +52,25 @@ from menhir.services.ingest_gate import IngestGate
 logger = logging.getLogger(__name__)
 
 
+def parse_occurred_at(value: str) -> datetime:
+    """Parse an ISO-8601 occurred_at string to a tz-aware datetime, strictly.
+
+    Raises ``ValueError`` or ``TypeError`` when *value* is not ISO-8601. Callers that must
+    refuse a bad world time (the REST write path) use this; callers that degrade to ingestion
+    time use ``_parse_occurred_at``.
+    """
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _parse_occurred_at(value: str | None) -> datetime | None:
     """Parse an ISO-8601 occurred_at string to a tz-aware datetime, or None on failure."""
     if not value:
         return None
     try:
-        dt = datetime.fromisoformat(value)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
+        return parse_occurred_at(value)
     except (ValueError, TypeError):
         # WARNING, not DEBUG: the caller went out of its way to supply a world time and it is being
         # dropped, so the episode gets stamped with ingestion time and will supersede in the wrong
