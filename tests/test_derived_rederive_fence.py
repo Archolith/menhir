@@ -464,7 +464,7 @@ def test_fact_apply_without_a_fence_key_fences_its_own_namespace_not_default():
         [{"epoch": 0, "erasing_ops": 0, "marked": []}],  # COPY_RECHECK_CYPHER
         [{"c": 1}],  # the write
     ])
-    base = {k: v for k, v in _BASE_APPLY.items() if k not in ("fence_key", "read_epoch")}
+    base = {**{k: v for k, v in _BASE_APPLY.items() if k != "fence_key"}, "read_epoch": 0}
 
     applied = MemoryQueryRepository(store).apply_derived_rederive(
         **base, item_kind="fact", new_text="new fact", embedding=[0.1]
@@ -479,7 +479,7 @@ def test_fact_apply_without_a_fence_key_fences_its_own_namespace_not_default():
 
 def test_fact_apply_without_a_fence_key_and_no_edge_writes_nothing():
     store = _FencedNeo4j([[]])
-    base = {k: v for k, v in _BASE_APPLY.items() if k not in ("fence_key", "read_epoch")}
+    base = {**{k: v for k, v in _BASE_APPLY.items() if k != "fence_key"}, "read_epoch": 0}
 
     applied = MemoryQueryRepository(store).apply_derived_rederive(
         **base, item_kind="fact", new_text="new fact", embedding=[0.1]

@@ -422,7 +422,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         user_id: str,
         source: str,
         *,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> str | None:
         """Create a degraded raw-capture Entity for a failed episode with memorable content.
 
@@ -439,9 +439,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             source: Source for stamping.
 
             read_epoch: the namespace fence epoch read together with ``content`` (G-copy,
-                CF-327). ``None`` reads it here, after the content: the episode's erase marker
-                and the tombstone check still refuse a copy of an erased episode, but a
-                namespace erase that completed in between is then not detected by the epoch.
+                CF-327).
 
         Returns:
             UUID of the created raw-capture Entity, or None if creation failed or the erasure
@@ -452,7 +450,6 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         from menhir.infrastructure.publish_fence import (
             CopyFenced,
             execute_copy_fenced,
-            read_copy_epoch,
         )
 
         name = ensure_scrubbed(name, policy=non_refusing_policy())
@@ -514,10 +511,9 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         log = logging.getLogger(__name__)
         fence_key = str(namespace or "").strip() or "default"
         try:
-            epoch = read_copy_epoch(self.neo4j, fence_key) if read_epoch is None else read_epoch
             exec_params = self._native_params(params)
             rows = execute_copy_fenced(
-                self.neo4j, fence_key, epoch, [episode_uuid],
+                self.neo4j, fence_key, read_epoch, [episode_uuid],
                 lambda tx: tx.execute(query, exec_params),
             )
             if rows:

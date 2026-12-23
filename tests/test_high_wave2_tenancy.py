@@ -285,6 +285,7 @@ def test_cf215_raw_captures_are_stamped_with_group_id() -> None:
         session_id="s",
         user_id="u",
         source="claude-code",
+        read_epoch=0,
     )
 
     query, params = next(c for c in neo4j.calls if "raw_capture_for" in c[0])
@@ -307,6 +308,7 @@ def test_cf215_default_namespace_capture_gets_the_empty_group_id() -> None:
         session_id="s",
         user_id="u",
         source="claude-code",
+        read_epoch=0,
     )
 
     _query, params = next(c for c in neo4j.calls if "raw_capture_for" in c[0])

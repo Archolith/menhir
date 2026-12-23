@@ -159,7 +159,7 @@ def compress_node_falkor(
     read_content: str | None,
     min_days_since_accessed: float,
     read_summary: str | None = None,
-    read_epoch: int | None = None,
+    read_epoch: int,
     fence_key: str | None = None,
 ) -> list[dict[str, Any]]:
     source_text = read_content or read_summary or None
@@ -243,7 +243,7 @@ def complete_rehydration_falkor(
     read_summary: str | None,
     read_base: str | None,
     source_uuids: tuple[str, ...] = (),
-    read_epoch: int | None = None,
+    read_epoch: int,
     namespace: str | None = None,
 ) -> list[dict[str, Any]]:
     query = f"""

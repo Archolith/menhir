@@ -67,6 +67,8 @@ class _Graph:
     def _answer(self, q: str, p: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: C901
         if "AS epoch" in q and "ErasureMarker" in q:
             return [{"epoch": self.epoch, "erasing_ops": 0, "marked": []}]
+        if "AS flagged" in q:
+            return [{"flagged": 0}]
         if "fence_epoch" in q:
             return [
                 {"uuid": n["uuid"], "scope": n["scope"], "name": n["name"],

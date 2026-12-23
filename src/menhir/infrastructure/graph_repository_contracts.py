@@ -810,7 +810,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
         namespace: str | None = None,
     ) -> bool: ...
     def compress_node(
@@ -821,7 +821,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool: ...
     def count_persistent_edges(self, node_uuid: str) -> int: ...

@@ -185,7 +185,7 @@ def test_falkor_conflict_resolve_binds_owner_in_atomic_bridge_create(monkeypatch
             return members
 
     store = _ConflictRecorder()
-    monkeypatch.setattr(falkor_resolve, "execute_copy_fenced", lambda repo, *args: args[-1](repo))
+    monkeypatch.setattr(falkor_resolve, "execute_copy_fenced", lambda repo, *args, **kwargs: args[-1](repo))
     monkeypatch.setattr(
         falkor_resolve, "_eligible_bridge_neighbors_falkor", lambda *a, **kw: ["alpha", "beta"],
     )

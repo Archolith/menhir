@@ -137,7 +137,7 @@ def test_falkor_tier1_memory_queries_retire_rederive_and_invalidation(tmp_path):
             flagged_at=loaded["flagged_at"],
             episodes=loaded["episodes"],
             new_text="Alpha collaborated with Beta",
-            embedding=[0.1, 0.2],
+            embedding=[0.1, 0.2], read_epoch=0
         ) is True
 
         requeued = mq.requeue_failed_derived_rederive(cooldown_days=1.0, limit=10, max_requeues=3)

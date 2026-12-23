@@ -215,7 +215,7 @@ class PendingEpisodeMixin:
         user_id: str,
         source: str,
         *,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> str | None:
         """Create a raw-capture entity for a failed episode with memorable content.
 
