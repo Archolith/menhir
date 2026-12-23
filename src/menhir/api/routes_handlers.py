@@ -15,7 +15,12 @@ from fastapi.responses import JSONResponse
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
 from menhir.infrastructure.structure_write_fence import StructureNameConflict
-from menhir.core.tenancy import require_namespace_target, resolve_namespace_filter
+from menhir.core.tenancy import (
+    NAMESPACE_TARGET_OPERATIONS,
+    namespace_target_refusal,
+    require_namespace_target,
+    resolve_namespace_filter,
+)
 from menhir.core.request_context import get_request_tool_allowlist
 from menhir.mcp.service_access import get_client_tool_allowlist, get_pinned_namespace
 from menhir.services.counting_consolidation import effective_counting_perceiver_version
@@ -350,10 +355,27 @@ def _pin_backend_invoke_namespace(
     Injection is possible only where the target method declares `namespace`. Operations that do
     not are unchanged here -- they are object-addressed or global, and their tenancy is CF-33
     step 4's ownership-at-load work, not something this boundary can decide.
+
+    **Targets refuse (#1642).** For the operations in `NAMESPACE_TARGET_OPERATIONS` the
+    namespace is what gets deleted, reset or promoted, not a filter. Forcing the pin there turned
+    `reset_namespace(namespace="theirs")` into a reset of the caller's own silo, and the
+    backend's own guard could not tell, because it only ever saw the rewritten value. Those
+    operations are refused with 403 before the backend runs; an omitted target still gets the
+    pin, as `require_namespace_target` does.
     """
     pinned = get_pinned_namespace()
     if not pinned:
         return call_kwargs
+    action = NAMESPACE_TARGET_OPERATIONS.get(operation)
+    if action is not None:
+        refusal = namespace_target_refusal(
+            str(call_kwargs.get("namespace") or ""), pin=pinned, action=action
+        )
+        if refusal:
+            logger.warning(
+                "namespace pin: refused backend_invoke `%s` aimed at another namespace", operation
+            )
+            raise HTTPException(status_code=403, detail=refusal)
     try:
         accepts_namespace = "namespace" in inspect.signature(method).parameters
     except (TypeError, ValueError):  # builtins / C-level callables

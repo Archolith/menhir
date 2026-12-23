@@ -11,6 +11,7 @@ from functools import wraps
 from typing import TYPE_CHECKING, Any, Awaitable
 from menhir.core.backend_protocol import MemoryBackend
 from menhir.core.request_context import get_request_tool_allowlist
+from menhir.core.tenancy import NAMESPACE_TARGET_OPERATIONS, namespace_target_refusal
 from menhir.mcp.service_access import (
     build_memory_backend, get_client_tool_allowlist, get_pinned_namespace, oauth_tool_scope_denial, get_request_tier, request_uses_query_auth, require_trusted_client_identity,
 )
@@ -154,11 +155,21 @@ class BaseTool:
         it, whether by passing another namespace or by omitting the argument
         entirely (a small model does both). Unpinned clients are untouched, so
         default behavior is unchanged.
+
+        The one exception is a tool whose namespace is the TARGET of a whole-silo mutation
+        (`NAMESPACE_TARGET_OPERATIONS`). Forcing the pin there would delete or reset the
+        caller's own silo when it named another, so a foreign value is refused instead
+        (#1380). An omitted value still gets the pin.
         """
         pinned = get_pinned_namespace()
         if not pinned or not self._accepts_namespace():
             return kwargs
         requested = str(kwargs.get("namespace") or "").strip()
+        action = NAMESPACE_TARGET_OPERATIONS.get(self.name)
+        if action is not None:
+            refusal = namespace_target_refusal(requested, pin=pinned, action=action)
+            if refusal:
+                raise McpToolRefusal(refusal, code="outside_namespace")
         if requested and requested != pinned:
             logger.warning(
                 "namespace pin: client requested namespace=%r for `%s`; forcing %r",
