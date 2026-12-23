@@ -69,7 +69,9 @@ _MESSAGES = {
     ),
     OTHER_ERASE_UNFINISHED: (
         "An unfinished erase of this namespace does not match this request (it has a different "
-        "scope, or only one of the two is a reset): erase {op_id}. This request deleted nothing."
+        "scope, or only one of the two is a reset): erase {op_id}. This request deleted nothing. "
+        "Menhir retries that erase automatically unless it needs an operator. Send this request "
+        "again once it has finished."
     ),
     ERASE_NEEDS_OPERATOR: (
         "An operator must finish erase {op_id}: `menhir saga complete-erasure {op_id} --by NAME` "
