@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Another attempt or writer has the row, so this one has nothing to say about it.
-NO_MARK_ERRORS = (ErasureAttemptLostError, SagaOwnershipLost, StaleTransitionError)
+#: Another writer has the row, so this one has nothing to say about it. A lost fence entry
+#: (``ErasureAttemptLostError``) is not listed: it says nothing about the row, so ``row_owned`` does.
+NO_MARK_ERRORS = (SagaOwnershipLost, StaleTransitionError)
 
 #: Marks that could not be written, as (database path, op id, owner token). Process-global: the
 #: runtime, the compensation sweep and the dispatcher each build their own coordinator.
@@ -72,10 +73,22 @@ def marking_ended(
     except NO_MARK_ERRORS:
         raise
     except Exception as exc:
+        if isinstance(exc, ErasureAttemptLostError) and not row_owned(journal, op_id, owner_token):
+            raise
         if before_mark is not None:
             before_mark(exc)
         write_ended_mark(journal, op_id, owner_token=owner_token)
         raise
+
+
+def row_owned(journal: GraphOperationsJournal, op_id: str, owner_token: str) -> bool | None:
+    """Whether the row is still PREPARED under ``owner_token``; ``None`` when unreadable."""
+    try:
+        row = journal.get(op_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("erasure %s: row unreadable: %s", op_id, type(exc).__name__)
+        return None
+    return bool(row) and row["state"] == "PREPARED" and row["owner_token"] == owner_token
 
 
 def write_ended_mark(journal: GraphOperationsJournal, op_id: str, *, owner_token: str) -> None:

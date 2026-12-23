@@ -375,7 +375,7 @@ def test_record_write_failure_on_first_attempt_leaves_the_fence_held(tmp_path):
 def test_memory_replay_deletes_again_and_keeps_first_run_reasons(tmp_path):
     db = tmp_path / "t.db"
     adapter = FakeAdapter()
-    _fence(adapter)
+    _fence(adapter).lists_op.return_value = True  # still held: the delete is repeated
     subjects = ErasureSubjectStore(db_path=db)
     coord = _real_coordinator(db, adapter, subjects)
     op_id = _memory_erasure_prepared(db, subjects)

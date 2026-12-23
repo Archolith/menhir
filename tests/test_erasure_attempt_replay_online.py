@@ -8,6 +8,7 @@ per-test SQLite journal. Neo4j through ``test_neo4j_repo``; FalkorDBLite through
 from __future__ import annotations
 
 import sqlite3
+import time
 import uuid as uuidlib
 from contextlib import closing
 from pathlib import Path
@@ -16,11 +17,14 @@ from typing import Any, Callable
 import pytest
 
 from menhir.infrastructure import operation_owner as oo
-from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
+from menhir.infrastructure.erasure_fence import ErasureAttemptLostError, ErasureFenceRepository
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure.graph_backend import SagaOwnershipRevoked
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.services import erasure_coordinator
+from menhir.services import saga_writer_heartbeat as heartbeat
 from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.saga_operator import ERASURE_KIND, complete_erasure
 from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
@@ -226,6 +230,118 @@ def test_c1_a_replaced_attempt_has_no_effect(rig, shape, b_finishes) -> None:
     assert rig.exists(rig.target) is (not b_finishes)
     assert rig.row()["state"] == after_b["row"]["state"]
     assert rig.row()["last_error"] == after_b["row"]["last_error"]
+
+
+_REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
+
+
+def _finish_as_b(rig: _Rig) -> dict[str, Any]:
+    """A second process takes A's row as if A were dead, and finishes the erase."""
+    [(rig.op_id,)] = rig.sql("SELECT op_id FROM graph_operations")
+    rig.sql(
+        "UPDATE graph_operations SET owner_token = ?, "
+        "owner_lease_expires_at = '2000-01-01T00:00:00+00:00'",
+        _REMOTE,
+    )
+    assert rig.journal.attest_owner_death(
+        rig.op_id, attested_by="test", expected_owner_token=_REMOTE
+    )
+    token = oo.new_claim_token()
+    assert rig.journal.claim_abandoned_operation(rig.op_id, owner_token=token)
+    assert rig.coord.replay_prepared_row(rig.row(), owner_token=token)[0] == "REPLAYED"
+    assert rig.row()["state"] == "COMMITTED"
+    return rig.row()
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_noticed_revocation_stops_the_replaced_attempt_at_the_release(
+    rig, monkeypatch, shape
+) -> None:
+    """B finishes after A's graph step is recorded, and A's heartbeat sees the loss."""
+    monkeypatch.setattr(heartbeat, "_RENEW_DIVISOR", 1e9)  # renew every second
+    real = GraphOperationsJournal.record_graph_step_finished
+    after_b: dict[str, Any] = {}
+
+    def record_then_replace(self: Any, op_id: str, **kwargs: Any) -> Any:
+        done = real(self, op_id, **kwargs)
+        if not after_b:
+            after_b["row"] = None  # B records too: enter once
+            after_b["row"] = _finish_as_b(rig)
+            time.sleep(1.6)
+        return done
+
+    monkeypatch.setattr(
+        GraphOperationsJournal, "record_graph_step_finished", record_then_replace
+    )
+
+    with pytest.raises(SagaOwnershipRevoked):
+        rig.erase(shape)
+
+    row = rig.row()
+    assert (row["state"], row["last_error"]) == ("COMMITTED", after_b["row"]["last_error"])
+    assert not rig.listed() and not rig.exists(rig.target)
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("shape", SHAPES)
+def test_an_attempt_replaced_before_its_purge_leaves_the_finished_row(
+    rig, monkeypatch, shape
+) -> None:
+    """B finishes after A released the fence, before A's purge transaction."""
+    real = ErasureCoordinator._read_graph_step_record
+    after_b: dict[str, Any] = {}
+
+    def replace_then_read(self: Any, op_id: str) -> Any:
+        if not after_b:
+            after_b["row"] = None
+            after_b["row"] = _finish_as_b(rig)
+        return real(self, op_id)
+
+    monkeypatch.setattr(ErasureCoordinator, "_read_graph_step_record", replace_then_read)
+
+    with pytest.raises(ErasureAttemptLostError):
+        rig.erase(shape)
+
+    row = rig.row()
+    assert (row["state"], row["last_error"]) == ("COMMITTED", after_b["row"]["last_error"])
+    assert not rig.listed() and not rig.exists(rig.target)
+
+
+@pytest.mark.online
+def test_a_replay_of_a_recorded_memory_erase_leaves_the_open_fence_alone(
+    rig, monkeypatch
+) -> None:
+    """The queued memory stays as a tombstone, which a repeated delete would still match."""
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("purge failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(erasure_coordinator, "purge_content", fail)
+        with pytest.raises(RuntimeError, match="purge failed"):
+            rig.erase("memory")
+    [(rig.op_id,)] = rig.sql("SELECT op_id FROM graph_operations")
+    assert rig.row()["erasure_graph_step"] is not None and not rig.listed()
+    [tombstone] = rig.repo.execute(
+        "MATCH (n) WHERE n.uuid = $u "
+        "RETURN n['erased_at'] IS NOT NULL AS erased, n.content IS NULL AS blank",
+        params={"u": rig.target},
+    )
+    assert tombstone["erased"] and tombstone["blank"]
+
+    deletes: list[bool] = []
+    takes: list[str] = []
+    rig.adapter.before_delete = lambda: deletes.append(True)
+    for name in ("seal_memory", "take_attempt_for_memory_replay"):
+        monkeypatch.setattr(
+            ErasureFenceRepository, name, lambda *_a, _name=name, **_k: takes.append(_name)
+        )
+
+    assert rig.replay() == "REPLAYED"
+
+    assert deletes == [] and takes == []  # neither deleted again nor closed the fence
+    assert not rig.listed() and rig.row()["state"] == "COMMITTED"
 
 
 @pytest.mark.online

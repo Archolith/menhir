@@ -35,10 +35,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services.erasure_coordinator import ERASURE_KIND
-from menhir.services.erasure_ended_mark import NO_MARK_ERRORS, write_ended_mark
+from menhir.services.erasure_ended_mark import NO_MARK_ERRORS, row_owned, write_ended_mark
 from menhir.services.saga_reconcile_dispatcher_routing import (
     LEGACY_UNMERGE_DISPOSITION,
     NonReplayableKind,
@@ -335,9 +336,22 @@ class SagaReconcileDispatcher:
                 "saga reconcile: handler for %s raised on op %s: %s",
                 kind, op_id, self._log_detail(kind, exc),
             )
-            if not isinstance(exc, NO_MARK_ERRORS):
-                self._mark_erase_ended(kind, op_id, claim_token)
-            return FAILED, {"observed_error": self._raised_error(kind, exc)}
+            return self._replay_raised(exc, kind=kind, op_id=op_id, claim_token=claim_token)
+
+    def _replay_raised(
+        self, exc: Exception, *, kind: str, op_id: str, claim_token: str
+    ) -> tuple[str, dict[str, Any]]:
+        """The outcome of a replay that raised, and the ended mark where one is due."""
+        may_mark = not isinstance(exc, NO_MARK_ERRORS)
+        if isinstance(exc, ErasureAttemptLostError):
+            owned = row_owned(self.journal, op_id, claim_token)
+            if owned is False:
+                # A lost claim, like one lost before the replay: the new owner has the row.
+                return LIVE_OWNER, {"observed_error": "claim lost during replay"}
+            may_mark = bool(owned)
+        if may_mark:
+            self._mark_erase_ended(kind, op_id, claim_token)
+        return FAILED, {"observed_error": self._raised_error(kind, exc)}
 
     def _mark_erase_ended(self, kind: str, op_id: str, claim_token: str) -> None:
         """An erase whose replay ended unfinished is marked, after its last graph call."""

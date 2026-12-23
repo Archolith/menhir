@@ -376,3 +376,79 @@ def test_complete_erasure_passes_include_newer_to_the_replay(tmp_path, monkeypat
     assert rig.row()["state"] == "COMMITTED"
     assert rig.graph.events == ["delete", "turns"]
     assert rig.fences.entry() == ([], [])
+
+
+def _fail_first_purge(rig: _ReplayRig, monkeypatch) -> None:
+    """A memory erase whose graph step is recorded and whose sidecar purge failed."""
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            "menhir.services.erasure_coordinator.purge_content", lambda *a, **k: _fail()
+        )
+        with pytest.raises(RuntimeError):
+            rig.erase("memory")
+    rig.graph.events.clear()
+
+
+@pytest.mark.parametrize("markers", [set(), {"root"}], ids=["no-markers", "markers"])
+def test_a_recorded_memory_step_with_an_open_fence_deletes_and_closes_nothing(
+    tmp_path, monkeypatch, markers
+):
+    rig = _ReplayRig(tmp_path)
+    _fail_first_purge(rig, monkeypatch)
+    assert rig.fences.entry() == ([], [])
+    rig.fences.markers = markers
+    sealed, released = list(rig.fences.attempts), list(rig.fences.released)
+
+    assert rig.outcome() == "REPLAYED"
+
+    assert [kind for kind, _ in rig.fences.takes] == ["namespace"]  # the listing-only take
+    assert rig.fences.attempts == sealed and rig.fences.released == released
+    assert rig.graph.events == []
+    assert rig.row()["state"] == "COMMITTED"
+
+
+def test_a_recorded_memory_step_under_a_held_fence_deletes_again(tmp_path, monkeypatch):
+    rig = _ReplayRig(tmp_path)
+    rig.fences.release_error = True
+    _fail_first_purge(rig, monkeypatch)
+    [op_id] = rig.fences.entry()[0]
+    rig.fences.release_error = False
+
+    assert rig.outcome() == "REPLAYED"
+
+    assert rig.graph.events == ["delete", "scrub"]
+    assert [released for released, _ in rig.fences.released] == [op_id]
+    assert rig.fences.entry() == ([], [])
+
+
+def _failing_subject_read(rig: _ReplayRig, monkeypatch, code: int) -> None:
+    def read(*_args: Any, **_kwargs: Any) -> None:
+        error = sqlite3.OperationalError("SECRET-DETAIL")
+        error.sqlite_errorcode = code
+        raise error
+
+    monkeypatch.setattr(rig.coord.subjects, "fetch_subjects", read)
+
+
+#: 517 and 262 are extended codes (BUSY_SNAPSHOT, LOCKED_SHAREDCACHE).
+@pytest.mark.parametrize("code", [sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, 517, 262])
+def test_a_busy_subject_read_fails_the_replay_without_quarantine(tmp_path, monkeypatch, code):
+    rig = _ReplayRig(tmp_path)
+    rig.crash("memory")
+    _failing_subject_read(rig, monkeypatch, code)
+
+    with pytest.raises(sqlite3.OperationalError):
+        rig.outcome()
+
+    assert rig.row()["state"] == "PREPARED"
+    assert rig.coord.classify_prepared_row(rig.row())[0] == "WOULD_NEEDS_REVIEW"
+
+
+def test_another_subject_read_error_still_quarantines(tmp_path, monkeypatch):
+    rig = _ReplayRig(tmp_path)
+    rig.crash("memory")
+    _failing_subject_read(rig, monkeypatch, sqlite3.SQLITE_CORRUPT)
+
+    assert rig.outcome() == "DRIFTED"
+
+    assert rig.row()["state"] == "NEEDS_REVIEW"

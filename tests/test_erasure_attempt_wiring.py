@@ -23,6 +23,7 @@ from menhir.infrastructure.erasure_fence_attempts import (
 )
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_backend import SagaOwnershipRevoked
 from menhir.infrastructure.namespace_erase_members import NamespaceMembers, member_hash
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import (
@@ -31,6 +32,7 @@ from menhir.services.erasure_coordinator import (
     ErasureCoordinator,
     MembershipCaptureFailedError,
 )
+from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
 from tests.erasure_retry_claim import claim_for_retry
 from tests.test_erasure_attempt_guard import _GuardStore
 
@@ -499,3 +501,88 @@ def test_a_failing_release_does_not_hide_the_delete_error(tmp_path):
     rig.graph.hooks["during_delete"] = _fail
     with pytest.raises(RuntimeError, match="injected"):
         rig.erase("memory")
+
+
+def _purged_count(rig: _Rig) -> int:
+    [(count,)] = rig.sql(
+        "SELECT COUNT(*) FROM erasure_subjects WHERE purged_at IS NOT NULL "
+        "AND subject_type != 'GRAPH_MEMBER'"
+    )
+    return count
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_revocation_at_the_release_stops_before_the_purge(tmp_path, shape):
+    rig = _Rig(tmp_path)
+
+    def revoked(_op_id: str, _attempt_id: str) -> None:
+        raise SagaOwnershipRevoked("revoked")
+
+    rig.fences.release_attempt = revoked
+
+    with pytest.raises(SagaOwnershipRevoked):
+        rig.erase(shape)
+
+    assert rig.row()["state"] == "PREPARED" and _purged_count(rig) == 0
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_row_taken_before_the_purge_is_neither_purged_nor_written(tmp_path, monkeypatch, shape):
+    rig = _Rig(tmp_path)
+    real = ErasureCoordinator._read_graph_step_record
+    written: list[str] = []
+    record_attempt = GraphOperationsJournal.record_attempt
+
+    def take_then_read(self, op_id):
+        rig.sql("UPDATE graph_operations SET owner_token = 'other', last_error = 'theirs'")
+        return real(self, op_id)
+
+    def spy(self, op_id, **kwargs):
+        written.append(op_id)
+        return record_attempt(self, op_id, **kwargs)
+
+    monkeypatch.setattr(ErasureCoordinator, "_read_graph_step_record", take_then_read)
+    monkeypatch.setattr(GraphOperationsJournal, "record_attempt", spy)
+
+    with pytest.raises(ErasureAttemptLostError):
+        rig.erase(shape)
+
+    row = rig.row()
+    assert (row["state"], row["last_error"]) == ("PREPARED", "theirs")
+    assert written == [] and _purged_count(rig) == 0
+
+
+@pytest.mark.parametrize(
+    ("error", "stored"),
+    [
+        (RuntimeError("receipt SECRET-DETAIL"), "RuntimeError"),
+        (ErasureAttemptLostError("lost"), None),
+        (SagaOwnershipLost("lost"), None),
+        (SagaOwnershipRevoked("revoked"), None),
+    ],
+    ids=lambda value: type(value).__name__,
+)
+def test_a_failed_receipt_checkpoint_at_the_release_is_recorded_by_type(
+    tmp_path, monkeypatch, error, stored
+):
+    rig = _Rig(tmp_path)
+    real = GraphOperationsJournal.record_graph_step_finished
+
+    def fail_receipt(_op_id: str) -> None:
+        raise error
+
+    def arm_after_the_record(self, op_id, **kwargs):
+        done = real(self, op_id, **kwargs)
+        # The seal reads receipts too; only the read before the release is under test.
+        rig.fences.read_purge_receipt_nodes = fail_receipt
+        return done
+
+    monkeypatch.setattr(
+        GraphOperationsJournal, "record_graph_step_finished", arm_after_the_record
+    )
+
+    with pytest.raises(type(error)):
+        rig.erase("memory")
+
+    assert (rig.row()["last_error"] or None) == stored
+    assert rig.row()["state"] == "PREPARED" and rig.fences.released == []
