@@ -7,6 +7,8 @@ is suppressed. History/as-of/bare queries never suppress; a row not in the candi
 
 from __future__ import annotations
 
+from time import perf_counter
+
 import pytest
 
 from menhir.domain.scalar_view_authority import QueryIntent
@@ -69,6 +71,17 @@ def test_authority_query_intent(q, expected):
     "What are my current rent and my March rent?",
     "What are my current rent and my first rent?",
     "Do I have as many coins now as a year back?",
+    "Is my current rent higher than two quarters back?",
+    "Is my current weight lower than 12 March?",
+    "Have I lost weight now?",
+    "Has my rent now doubled?",
+    "Has my day off moved now?",
+    "Has my weight gone from 80 to what it is now?",
+    "What are my current and past addresses?",
+    "What are my current rent and March's rent?",
+    "Is my rent now as high as when I moved in?",
+    "Is my rent now double what I paid in college?",
+    "Is my schedule today like last Monday?",
 ])
 def test_now_versus_then_keeps_the_older_fact(q):
     """A current cue does not make a comparison a current-state question (#1252)."""
@@ -88,6 +101,13 @@ def test_now_versus_then_keeps_the_older_fact(q):
     "I was wondering what my current rent is",
     "What did I say my current rent is?",
     "Where does my younger brother live now?",
+    "Where do I live now that I moved?",
+    "What was my latest weight?",
+    "What did you say my current rent is?",
+    "Is my rent now more than 2000 dollars?",
+    "Do I currently own more than 2000 coins?",
+    "Do I currently have more than 10 days of vacation?",
+    "Do I now have more than fifteen coins?",
     "What is my current day off, and what will it be next month?",
     "my current day off",
     "How old is my dog now?",
@@ -98,6 +118,14 @@ def test_plain_current_question_still_suppresses(q):
     plan = plan_view_suppression(q, [_row()], {"ep-stale"})
     assert plan.intent is QueryIntent.CURRENT_STATE
     assert plan.suppressed_uuids == frozenset({"ep-stale"})
+
+
+@pytest.mark.parametrize("filler", [" ", "\t\n", "than ", "more than ", "last a "])
+def test_intent_stays_fast_on_a_long_query(filler):
+    """Recall puts no length limit on a query, and this runs on the event loop."""
+    started = perf_counter()
+    authority_query_intent("now more" + filler * 40_000 + "x")
+    assert perf_counter() - started < 2.0
 
 
 # --------------------------------------------------------------- planner: happy path

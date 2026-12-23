@@ -41,18 +41,23 @@ _MONTH = (
     r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
     r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
 )
-_YEAR = r"(?:19|20)\d\d\b"
+#: "2000 coins" and "2000 a month" are amounts, not years.
+_YEAR = r"(?:19|20)\d\d\b(?!\s+(?:an?|per|\w{3,}s)\b)"
 
 #: "than 20", "than $900": measured against a number, not an earlier value. A year ("than 2023") or a
-#: span of time ("than 3 months back") is an earlier value. Possessive, so "30 days" cannot pass as "3".
+#: date ("than 12 March") is an earlier value. Possessive, so "30/1" cannot pass as "3".
 _THAN_A_NUMBER = (
     r"\s+than\s+(?!" + _YEAR + r")(?:[$\u00a3\u20ac]\s?|(?:usd|eur|gbp)\s)?"
-    r"(?:\d[\d,.]*+|(?:a\s+)?(?:one|two|three|four|five|six|seven|eight|nine|ten|dozen|twenty|thirty|"
-    r"forty|fifty|hundred|thousand)\b)(?!\s*(?:day|week|month|year)s?\b)"
+    r"(?:\d[\d,.]*+|(?:a\s+)?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|"
+    r"dozen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b)"
+    r"(?!/|\s*" + _MONTH + r"\b)"
 )
 
 #: Phrases that hold a past-tense verb but ask for the current value.
-_FRAMING = re.compile(r"\bi\s+was\s+(?:just\s+)?wondering\b|\bdid\s+i\s+(?:say|mention|tell\s+you)\b")
+_FRAMING = re.compile(
+    r"\bi\s+was\s+(?:just\s+)?wondering\b|\bdid\s+(?:i|you)\s+(?:say|mention|tell\s+(?:you|me))\b|"
+    r"\b(?:was|were)\s+(?:my|our|the)\s+latest\b"
+)
 
 #: Signs that a query with a current cue is not only about the current value. Authority-only: the
 #: recall lens (`temporal_intent`) and the text classifier must not pick these up. This is a word
@@ -67,25 +72,32 @@ _OTHER_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p i
     # Change.
     r"\bchang(?:e|ed|es|ing)\b",
     r"\b(?:gone|went|go|going|got)\s+(?:up|down)\b",
-    r"\b(?:risen|rose|dropped|fallen|fell|gained|grown|grew|shrunk|shrank|evolved|improved|worsened)\b",
+    r"\b(?:gone|went)\s+from\b",
+    r"\b(?:risen|rose|dropped|fallen|fell|gained|lost|grown|grew|shrunk|shrank|evolved|improved|worsened|"
+    r"doubled|tripled|halved|switched|reduced|replaced)\b",
+    r"(?<!\bi\s)(?<!\bwe\s)\bmoved\b",  # "now that I moved" only gives the reason for asking
     # The past, by tense or by time.
     r"\b(?:was|were|did|had)(?:n't)?\b",
-    r"\b(?:ago|yesterday|since|original|initial|initially|prior|previous|back\s+then|"
+    r"\bwhat\s+(?:i|we)\s+(?:\w+ed|paid|made|had|spent)\b",
+    r"\b(?:ago|yesterday|since|original|initial|initially|prior|previous|past|back\s+then|"
     r"then\s+and\s+now|over\s+time)\b",
     r"(?<!how\s)\bold\b",
     r"\b(?:my|our|the)\s+first\b",
-    r"\b(?:last|past)\s+(?:\w+\s+)?(?:night|week|weekend|month|quarter|year|decade|time|"
-    r"spring|summer|fall|autumn|winter|" + _MONTH + r")s?\b",
-    r"\b(?:day|week|month|year)s?\s+(?:back|earlier)\b",
-    r"\b(?:in|since|from|during|between|by|than)\s+(?:early\s+|mid\s+|late\s+)?(?:" + _MONTH + r"\b|" + _YEAR + r")",
-    r"\b(?:my|our)\s+" + _MONTH + r"\b",
+    r"\bwhen\s+(?:i|we)\b",
+    r"\blast\s+(?:\w+day|(?:\w+\s+)?(?:night|week|weekend|month|quarter|year|decade|time|"
+    r"spring|summer|fall|autumn|winter|" + _MONTH + r")s?)\b",
+    r"\bin\s+the\s+(?:spring|summer|fall|autumn|winter)\b",
+    r"\b(?:day|week|month|quarter|semester|year|decade)s?\s+(?:back|earlier)\b",
+    r"\b(?:in|for|since|from|during|between|by|than)\s+(?:early\s+|mid\s+|late\s+)?(?:" + _MONTH + r"\b|" + _YEAR + r")",
+    r"\b(?:my|our)\s+" + _MONTH + r"\b|\b" + _MONTH + r"'s\b",
     r"\b(?:until|till|up\s+to)\s+now\b",
 ))
 
 
 def _reaches_for_another_value(query_text: str) -> bool:
     """True when the query compares, asks about change, or names an earlier time (#1252)."""
-    text = _FRAMING.sub(" ", query_text.lower().replace("\u2019", "'"))
+    # One space between words: the patterns hold several `\s+`, slow on a long run of whitespace.
+    text = " ".join(_FRAMING.sub(" ", " ".join(query_text.lower().replace("\u2019", "'").split())).split())
     return any(pattern.search(text) for pattern in _OTHER_VALUE_PATTERNS)
 
 
