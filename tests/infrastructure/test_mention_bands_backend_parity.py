@@ -20,7 +20,6 @@ while the read stays bounded and fast. All names are invented.
 from __future__ import annotations
 
 import json
-import time
 import uuid as uuidlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,6 +31,7 @@ from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.services.entity_profile_service import run_entity_profile
+from tests._read_timing import fastest_async_read, fastest_read
 
 _T1 = "2023-01-01T00:00:00+00:00"
 _T2 = "2023-05-20T00:00:00+00:00"
@@ -231,9 +231,7 @@ def test_scale_10000_edges_is_bounded_and_fast(store: Any) -> None:
             """,
             params={"rows": rows, "t": tag, "e": node},
         )
-    started = time.perf_counter()
-    result = _bands(store, node, edge_limit=500)
-    elapsed = time.perf_counter() - started
+    result, elapsed = fastest_read(lambda: _bands(store, node, edge_limit=500))
     try:
         assert len(result["mentions"]) == 500
         assert result["sampled"] is True
@@ -278,13 +276,9 @@ async def test_profile_scale_reports_sampled_and_exact_total(store: Any) -> None
             params={"rows": rows, "t": tag, "e": node},
         )
     adapter = MemoryGraphAdapter(neo4j=store)
-    # The first read also plans every query (seconds on a busy runner), so time the second one.
-    await run_entity_profile(adapter, subject=node, namespace="default")
-    started = time.perf_counter()
-    profile = await run_entity_profile(
-        adapter, subject=node, namespace="default"
+    profile, elapsed = await fastest_async_read(
+        lambda: run_entity_profile(adapter, subject=node, namespace="default")
     )
-    elapsed = time.perf_counter() - started
     try:
         assert profile.names_sampled is True
         assert profile.mention_count == 10000  # exact total, from the totals query

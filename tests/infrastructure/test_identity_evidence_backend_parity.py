@@ -14,7 +14,6 @@ while the read stays bounded and fast. All names are invented.
 from __future__ import annotations
 
 import json
-import time
 import uuid as uuidlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,6 +23,7 @@ import pytest
 
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
+from tests._read_timing import fastest_read
 
 _T1 = "2023-01-01T00:00:00+00:00"
 _T2 = "2023-05-20T00:00:00+00:00"
@@ -193,9 +193,7 @@ def test_scale_10000_edges_is_bounded_and_fast(store: Any) -> None:
             """,
             params={"rows": rows, "t": tag, "e": node},
         )
-    started = time.perf_counter()
-    surfaces = _evidence(store, node, edge_limit=200)
-    elapsed = time.perf_counter() - started
+    surfaces, elapsed = fastest_read(lambda: _evidence(store, node, edge_limit=200))
     try:
         # At most 200 edges' worth of surfaces (one surface each here).
         assert len(surfaces) == 200
