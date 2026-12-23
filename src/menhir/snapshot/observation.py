@@ -243,8 +243,11 @@ def _validate_paths(data: dict[str, Any]) -> set[str]:
         normalize_bundle_path(path)
         key = collision_key(path)
         _require(key not in seen and ":" not in path)
-        # File-name secret rules do not apply to directory names (a venv named .env is not a key).
-        _require(not ((not directory and secret_risk_label(path)) or excluded_dir_reason(path) or is_local_receipt(path)))
+        # File-name secret rules do not apply to directory names (a venv named .env is not a key),
+        # but the secret-directory rule does: a directory is checked as `<dir>/.`, as the scanner
+        # asks, so an observation listing `.ssh` or anything inside it is refused.
+        secret_path = path + "/." if directory else path
+        _require(not (secret_risk_label(secret_path) or excluded_dir_reason(path) or is_local_receipt(path)))
         _require("/" not in path or path.rpartition("/")[0] in directories)
         seen.add(key)
 

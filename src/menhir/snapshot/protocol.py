@@ -84,7 +84,10 @@ SNAPSHOT_PROTOCOL_VERSION = 1
 #: wire shape changing. Recorded in the manifest so a snapshot's content rules are attributable
 #: after the fact -- two bundles with the same `tree_digest` but different policy versions were
 #: produced by different rules and only coincidentally agree.
-BUNDLE_POLICY_VERSION = 1
+#:
+#: 2 (#814): more credential names, secret directories and a content check for private keys and
+#: AWS access key ids.
+BUNDLE_POLICY_VERSION = 2
 
 MANIFEST_NAME = "snapshot.json"
 CONTENT_PREFIX = "content/"

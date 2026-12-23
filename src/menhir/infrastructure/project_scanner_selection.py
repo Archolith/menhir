@@ -163,7 +163,8 @@ class SelectionRules:
         return groups.get(collision_key(rel), 0) > 1
 
     def directory_selected(self, full: str, rel: str) -> bool:
-        """Directories are never secrets: the file-name check does not apply to them.
+        """The file-name secret check does not apply to directories, but the secret-directory rule
+        does: `<dir>/.` under `.ssh`, `.aws` and the like is refused, so that subtree is skipped.
 
         Junctions, unrepresentable names, collisions and receipts skip the subtree; a skipped
         directory is not a skipped file.
@@ -197,7 +198,17 @@ class SelectionRules:
         # OMIT, and REFUSE for secret-named files: the file never leaves the machine and the
         # scan still succeeds.
         verdict = self.policy.classify(normalized, os.path.getsize(full))
-        return verdict.decision is Decision.INCLUDE
+        if verdict.decision is not Decision.INCLUDE:
+            return False
+        # A file that holds a private key or an AWS key id is left out too (#814). An
+        # observation carries signatures, defaults and docstring lines, so a key in one would
+        # otherwise reach the server even though the archive refuses the same file.
+        try:
+            with open(full, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            return False
+        return self.policy.classify_content(normalized, data).decision is Decision.INCLUDE
 
     def omitted_files(self, selected: int) -> int:
         """Files the project holds that the scan does not index, counted the same on both paths.

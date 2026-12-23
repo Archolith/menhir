@@ -135,8 +135,14 @@ _SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 #: so a real key saved as `id_rsa.txt` is refused for its contents.
 _KEY_NAMED_SOURCE_EXTENSIONS = frozenset(
     {
-        ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".java", ".js", ".json", ".kt", ".md",
-        ".php", ".py", ".rb", ".rs", ".sh", ".swift", ".toml", ".ts", ".txt", ".yaml", ".yml",
+        # Source.
+        ".c", ".cc", ".cjs", ".clj", ".cpp", ".cs", ".cts", ".cxx", ".dart", ".ex", ".exs",
+        ".fs", ".go", ".groovy", ".h", ".hh", ".hpp", ".hs", ".java", ".jl", ".js", ".jsx",
+        ".kt", ".kts", ".lua", ".m", ".mjs", ".ml", ".mts", ".php", ".pl", ".ps1", ".py",
+        ".r", ".rb", ".rs", ".scala", ".sh", ".svelte", ".swift", ".ts", ".tsx", ".vue", ".zig",
+        # Docs, markup and config.
+        ".adoc", ".cfg", ".csv", ".html", ".ini", ".json", ".md", ".rst", ".toml", ".txt",
+        ".xml", ".yaml", ".yml",
     }
 )
 
@@ -144,26 +150,34 @@ _KEY_NAMED_SOURCE_EXTENSIONS = frozenset(
 _SERVICE_ACCOUNT_PREFIXES = ("service-account", "service_account")
 
 #: Paths whose basename alone is generic, so the parent directory decides.
-_SECRET_PATH_SUFFIXES = (
-    ".docker/config.json",
-    ".kube/config",
-    ".config/gcloud/application_default_credentials.json",
-)
+_SECRET_PATH_SUFFIXES = (".docker/config.json", ".kube/config")
 
 #: Directories that conventionally hold credentials. Everything under them is refused.
-_SECRET_DIR_NAMES = frozenset({".ssh", ".aws", ".gnupg", ".secrets"})
+_SECRET_DIR_NAMES = frozenset({".ssh", ".aws", ".azure", ".gnupg", ".secrets"})
 
-#: An armored private key with a body: the header, a line break, then base64 within a few lines.
-#: Requiring the body keeps source code that only spells the header (a test, a parser) out.
-#: Body lines may be indented (a YAML block scalar). The second form is a key inside a JSON string,
-#: where each line break is written as a backslash and `n` (a cloud service-account key file).
+#: Credential stores that live one level inside a shared config directory, so the name alone
+#: (`gcloud`, `gh`) is not enough. gcloud keeps tokens in several files there, not only its
+#: application default credentials.
+_SECRET_DIR_PATHS = (".config/gcloud", ".config/gh")
+
+#: An armored private key with a body: the header, then base64 after only what can sit between
+#: them in a real file. That is whitespace and line breaks (also written as a backslash and `n`
+#: inside a JSON string), quotes and `+` from a key split across string literals, and the
+#: `Proc-Type:`, `DEK-Info:`, `Version:` and `Comment:` lines of an encrypted or PGP key. Source
+#: that only spells the header, or puts a placeholder after it (a test, a parser), does not match.
+_PEM_SEPARATOR = (
+    rb"(?:[ \t\r\n\"'`+,;(]|\\[rn]"
+    rb"|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\\"]*)"
+)
 _PRIVATE_KEY_BLOCK = re.compile(
-    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
-    rb"(?:\r?\n(?:[^\n]*\n){0,4}?[ \t]*|\\n)[A-Za-z0-9+/=]{40,}"
+    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----" + _PEM_SEPARATOR + rb"{1,40}?"
+    rb"[A-Za-z0-9+/=]{40,}"
 )
 #: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
 #: Bounded by "not an id character" rather than `\b`, so `KEY_AKIA...` and `AKIA..._prod` match.
-_AWS_ACCESS_KEY_ID = re.compile(rb"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])")
+_AWS_ACCESS_KEY_ID = re.compile(
+    rb"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}(?![A-Z0-9])"
+)
 
 
 def is_local_receipt(path: str) -> bool:
@@ -197,8 +211,10 @@ def _is_ssh_key_name(lowered: str) -> bool:
         if lowered == prefix:
             return True
         if lowered.startswith(prefix) and lowered[len(prefix)] in "_-.":
-            suffix = posixpath.splitext(lowered)[1]
-            return suffix != ".pub" and suffix not in _KEY_NAMED_SOURCE_EXTENSIONS
+            # `.pub` anywhere after the key type is a public key, also as `id_rsa.pub.bak`.
+            if ".pub" in lowered[len(prefix):]:
+                return False
+            return posixpath.splitext(lowered)[1] not in _KEY_NAMED_SOURCE_EXTENSIONS
     return False
 
 
@@ -225,7 +241,11 @@ def secret_risk_label(path: str) -> str | None:
     if any(lowered_path == tail or lowered_path.endswith("/" + tail)
            for tail in _SECRET_PATH_SUFFIXES):
         return "credential file"
-    if any(segment in _SECRET_DIR_NAMES for segment in lowered_path.split("/")[:-1]):
+    directories = lowered_path.split("/")[:-1]
+    parent = "/".join(directories)
+    if any(segment in _SECRET_DIR_NAMES for segment in directories) or any(
+        f"/{tail}/" in f"/{parent}/" for tail in _SECRET_DIR_PATHS
+    ):
         return "inside a directory that conventionally holds credentials"
     return None
 

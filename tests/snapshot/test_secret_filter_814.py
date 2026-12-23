@@ -43,6 +43,10 @@ AWS_KEY_ID = ("AKIA" + "Q3EGRZ2XHNM7UWTP").encode()
         ".kube/config",
         "home/.kube/config",
         ".config/gcloud/application_default_credentials.json",
+        ".config/gcloud/credentials.db",
+        "home/.config/gcloud/legacy_credentials/a/adc.json",
+        ".config/gh/hosts.yml",
+        ".azure/accessTokens.json",
         "service-account.json",
         "gcp/service-account-prod.json",
         "service_account.json",
@@ -78,6 +82,10 @@ def test_credential_names_and_directories_are_refused(path: str) -> None:
         "pkg/ssh/id_rsa.go",
         "tests/id_ed25519_test.py",
         "id_rsax",
+        "src/id_rsa_parser.tsx",
+        "pkg/id_rsa.scala",
+        "id_rsa.pub.bak",
+        "src/config/gcloud.py",
         "src/kube/config",
         "config.json",
         "src/docker/config.json",
@@ -127,6 +135,32 @@ def test_an_aws_access_key_id_is_detected(template: bytes) -> None:
     assert secret_content_label(template % AWS_KEY_ID) is not None
 
 
+@pytest.mark.parametrize("prefix", [b"ABIA", b"ACCA", b"ASIA"])
+def test_other_aws_credential_prefixes_are_detected(prefix: bytes) -> None:
+    assert secret_content_label(b"id = " + prefix + AWS_KEY_ID[4:] + b"\n") is not None
+
+
+def _split_literals(block: bytes) -> bytes:
+    """The key as a Go or Python fixture writes it: one quoted string per line, joined by `+`."""
+    lines = block.decode().splitlines()
+    return ("KEY = " + " +\n    ".join(f'"{line}\\n"' for line in lines) + "\n").encode()
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        _split_literals,
+        lambda block: b"PRIVATE_KEY=" + block.replace(b"\n", b" ") + b"\n",
+        lambda block: b'{"k": "' + block.replace(
+            b"\n", b"\\nProc-Type: 4,ENCRYPTED\\nDEK-Info: AES-128-CBC,0011AABB\\n\\n", 1
+        ).replace(b"\n", b"\\n") + b'"}',
+    ],
+    ids=["split-string-literals", "one-line-with-spaces", "encrypted-json"],
+)
+def test_other_ways_of_writing_a_key_are_detected(build) -> None:
+    assert secret_content_label(build(PEM_KEY)) is not None
+
+
 def test_an_aws_id_inside_a_longer_token_is_not_flagged() -> None:
     assert secret_content_label(b"X" + AWS_KEY_ID + b"\n") is None
     assert secret_content_label(AWS_KEY_ID + b"Z\n") is None
@@ -139,6 +173,7 @@ def test_an_aws_id_inside_a_longer_token_is_not_flagged() -> None:
         b'HEADER = "-----BEGIN RSA PRIVATE KEY-----\\n{body}"\n',
         b'PEM = f"-----BEGIN PRIVATE KEY-----\\n{BODY}\\nabcDEFghiJKLmnoPQRstuVWXyz0123456789+/AAAA"\n',
         b"if line.startswith('-----BEGIN PRIVATE KEY-----'):\n    pass\n",
+        b'KEY = "-----BEGIN PRIVATE KEY-----" + BODY_THAT_IS_A_PLACEHOLDER_NAME_OF_FORTY_CHARS\n',
         # AWS documents ids ending in EXAMPLE for examples.
         b"key = 'AKIAIOSFODNN7EXAMPLE'\n",
         b"-----BEGIN PUBLIC KEY-----\n" + b"A" * 64 + b"\n-----END PUBLIC KEY-----\n",
@@ -210,3 +245,33 @@ def test_allow_path_still_overrides_a_content_refusal(repo: Path) -> None:
 
     assert "config/settings.yaml" in {f.path for f in plan.manifest.files}
     assert "config/settings.yaml" not in {r.path for r in plan.refusals}
+
+
+def test_the_policy_version_records_the_new_rules() -> None:
+    """Observations and manifests from an older client name policy 1, so the server can say
+    which side to upgrade instead of failing on a path the old rules let through."""
+    from menhir.snapshot.protocol import BUNDLE_POLICY_VERSION
+
+    assert BUNDLE_POLICY_VERSION == 2
+
+
+def test_an_observation_listing_a_secret_directory_is_refused() -> None:
+    from menhir.snapshot.observation import ObservationError, _validate_paths
+
+    base = {"directories": [], "files": []}
+    with pytest.raises(ObservationError):
+        _validate_paths({**base, "directories": [[".ssh", "other"]]})
+    _validate_paths({**base, "directories": [[".env", "other"]]})
+
+
+def test_the_structure_scanner_leaves_out_a_file_holding_a_key(tmp_path: Path) -> None:
+    """An observation carries signatures and docstrings, so the scanner applies the content rule
+    too, or a key in source would reach the server through `--send-observation`."""
+    from menhir.infrastructure.project_scanner_selection import SelectionRules
+
+    _write(tmp_path, "src/aws.py", b'def connect(key_id="' + AWS_KEY_ID + b'"):\n    pass\n')
+    _write(tmp_path, "src/main.py", b"print('hello')\n")
+    rules = SelectionRules(tmp_path, None)
+
+    assert not rules.file_selected(str(tmp_path / "src/aws.py"), "src/aws.py")
+    assert rules.file_selected(str(tmp_path / "src/main.py"), "src/main.py")

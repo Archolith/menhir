@@ -339,8 +339,9 @@ call and writes no archive. Only files git tracks are considered, taken from you
 uncommitted edits show up and ignored files never do.
 
 Real `.env` files, private keys, cloud and Git credential files, Terraform state, and anything under
-`.ssh/`, `.aws/`, `.gnupg/` or `.secrets/` block the preview rather than being quietly skipped. So
-does any other file that contains a private key or an AWS access key id. If one is genuinely safe
+`.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`, `.config/gcloud/` or `.config/gh/` block the
+preview rather than being quietly skipped. So does any other file that contains a private key or an
+AWS access key id. If one is genuinely safe
 to send, add `--allow-path <path>`; the override applies to that run only.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to

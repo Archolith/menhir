@@ -375,8 +375,9 @@ def build_plan(
             omissions.append(Omission(path=path, reason=verdict.reason))
             continue
 
-        # Counted only for files that would be bundled, so excluded, oversized and refused paths
-        # past the limit neither trip it nor hide a later secret refusal.
+        # Counted only for files that would be bundled, so excluded, oversized and name-refused
+        # paths past the limit neither trip it nor hide a later secret-name refusal. Files past
+        # the limit are not read, so their CONTENTS are not checked; the error below says so.
         if len(records) >= limits.max_file_count:
             over_file_count = True
             continue
@@ -416,6 +417,9 @@ def build_plan(
             f" {len(refusals)} path(s) are also refused by the secret-risk policy."
             if refusals
             else ""
+        )
+        extra += (
+            " Files past the limit were not read, so their contents were not checked for secrets."
         )
         raise BundlerError(
             ERR_LIMIT_FILE_COUNT,
