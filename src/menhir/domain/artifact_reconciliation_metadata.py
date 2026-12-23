@@ -208,33 +208,54 @@ def read_document_metadata(
         else:
             declared_uuid = declared_uuid.lower()
 
-    declared_type = _single_value(mapping.get("artifact_type"))
-    if declared_type is not None:
-        declared_type = declared_type.strip().lower()
-        if declared_type not in ARTIFACT_TYPES:
-            errors.append("unknown_artifact_type")
-            declared_type = None
-        elif route_type is not None and declared_type != route_type:
-            errors.append("route_type_disagreement")
+    raw_type = mapping.get("artifact_type")
+    if isinstance(raw_type, list):
+        errors.append("unknown_artifact_type")
+        declared_type = None
+    else:
+        declared_type = _single_value(raw_type)
+        if declared_type is not None:
+            declared_type = declared_type.strip().lower()
+            if declared_type not in ARTIFACT_TYPES:
+                errors.append("unknown_artifact_type")
+                declared_type = None
+            elif route_type is not None and declared_type != route_type:
+                errors.append("route_type_disagreement")
 
     effective_type = declared_type or route_type
-    declared_status = _single_value(mapping.get("artifact_status"))
-    if declared_status is not None:
-        declared_status = declared_status.strip().upper()
-        if effective_type is None:
-            errors.append("status_without_type")
-            declared_status = None
-        elif declared_status not in valid_statuses(effective_type):
-            errors.append("status_invalid_for_type")
-            declared_status = None
+    raw_status_decl = mapping.get("artifact_status")
+    if isinstance(raw_status_decl, list):
+        errors.append("status_invalid_for_type")
+        declared_status = None
+    else:
+        declared_status = _single_value(raw_status_decl)
+        if declared_status is not None:
+            declared_status = declared_status.strip().upper()
+            if effective_type is None:
+                errors.append("status_without_type")
+                declared_status = None
+            elif declared_status not in valid_statuses(effective_type):
+                errors.append("status_invalid_for_type")
+                declared_status = None
 
-    schema_raw = _single_value(mapping.get("artifact_schema"))
+    raw_schema = mapping.get("artifact_schema")
     schema: int | None = None
-    if schema_raw is not None:
-        try:
-            schema = int(schema_raw)
-        except ValueError:
-            errors.append("invalid_artifact_schema")
+    if isinstance(raw_schema, list):
+        errors.append("invalid_artifact_schema")
+    else:
+        schema_raw = _single_value(raw_schema)
+        if schema_raw is not None:
+            try:
+                schema = int(schema_raw)
+            except ValueError:
+                errors.append("invalid_artifact_schema")
+
+    lines = text.splitlines()
+    has_fm = bool(
+        lines
+        and lines[0].strip() == "---"
+        and "frontmatter_not_terminated" not in errors_tuple
+    )
 
     return DocumentMetadata(
         artifact_uuid=declared_uuid,
@@ -243,7 +264,7 @@ def read_document_metadata(
         schema=schema,
         title=title,
         raw_status_header=raw_status,
-        has_frontmatter=bool(mapping),
+        has_frontmatter=has_fm,
         errors=tuple(errors),
     )
 

@@ -77,6 +77,11 @@ class RelocateArtifactSourceTool(BaseTextTool):
         expected_old_integrity: str = "",
         observed_integrity: str = "",
     ) -> str:
+        if old_path.replace("\\", "/").strip() == new_path.replace("\\", "/").strip():
+            raise McpToolRefusal(
+                "Refused: old_path and new_path are identical.",
+                code="invalid_argument",
+            )
         backend = self.get_backend()
         # CF-33 step 4: ownership-at-load. `repository` is a locator identity, not a tenancy
         # boundary -- relocating a source is a write against the artifact that owns it.
