@@ -7,6 +7,7 @@ still the legacy path.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from contextlib import closing
 from types import SimpleNamespace
@@ -33,6 +34,7 @@ from menhir.services.erasure_coordinator import (
     MembershipCaptureFailedError,
 )
 from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
+from menhir.services.scheduler_tasks_telemetry import erasure_fence_orphans
 from tests.erasure_retry_claim import claim_for_retry
 from tests.test_erasure_attempt_guard import _GuardStore
 
@@ -594,3 +596,128 @@ def test_a_failed_receipt_checkpoint_at_the_release_is_recorded_by_type(
 
     assert (rig.row()["last_error"] or None) == stored
     assert rig.row()["state"] == "PREPARED" and rig.fences.released == []
+
+
+# ---------------------------------------------------------------------------------------------
+# The view rebuild runs after the release, and never changes the erase
+# ---------------------------------------------------------------------------------------------
+def _record_repairs(rig: _Rig) -> list[tuple]:
+    calls: list[tuple] = []
+
+    def repair(*, op_id=None):
+        calls.append((op_id, rig.fences.entry(), _purged_count(rig), list(rig.graph.events)))
+        return {"repaired": 0, "failed": 0}
+
+    rig.graph.repair_erased_projections = repair
+    return calls
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_views_are_rebuilt_once_after_the_release_and_before_the_purge(tmp_path, shape):
+    rig = _Rig(tmp_path)
+    calls = _record_repairs(rig)
+
+    out = rig.erase(shape)
+
+    assert out["reason"] == "erased"
+    written = ["delete", "scrub"] if shape == "memory" else ["delete", "turns"]
+    # The fence is already open and nothing in the sidecar is purged yet.
+    assert calls == [(out["op_id"], ([], []), 0, written)]
+    assert _purged_count(rig) > 0
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("outcome", ["raises", "reports_failures"])
+def test_a_failed_view_rebuild_leaves_the_erase_as_it_was(tmp_path, caplog, shape, outcome):
+    baseline = _Rig(tmp_path / "a").erase(shape)
+    rig = _Rig(tmp_path / "b")
+
+    def repair(*, op_id=None):
+        if outcome == "raises":
+            raise RuntimeError("could not rebuild SECRET-DETAIL")
+        return {"repaired": 0, "failed": 2}
+
+    rig.graph.repair_erased_projections = repair
+
+    out = rig.erase(shape)
+
+    assert {k: v for k, v in out.items() if k != "op_id"} == {
+        k: v for k, v in baseline.items() if k != "op_id"
+    }
+    assert rig.row()["state"] == "COMMITTED"
+    assert "SECRET-DETAIL" not in caplog.text
+    if outcome == "raises":
+        assert f"erasure {out['op_id']}: view rebuild failed: RuntimeError" in caplog.text
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("error", [SagaOwnershipRevoked, SagaOwnershipLost])
+def test_a_lost_owner_during_the_rebuild_stops_before_the_purge(tmp_path, shape, error):
+    rig = _Rig(tmp_path)
+
+    def repair(*, op_id=None):
+        raise error("revoked")
+
+    rig.graph.repair_erased_projections = repair
+
+    with pytest.raises(error):
+        rig.erase(shape)
+
+    assert rig.row()["state"] == "PREPARED" and _purged_count(rig) == 0
+    assert rig.fences.entry() == ([], [])
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_failed_release_leaves_the_rebuild_to_the_sweep(tmp_path, monkeypatch, shape):
+    rig = _Rig(tmp_path)
+    calls = _record_repairs(rig)
+    rig.fences.release_error = True
+
+    out = rig.erase(shape)
+
+    assert "fence_release_failed" in out["incomplete_reasons"]
+    assert calls == []
+
+    def release_orphans(_journal):
+        rig.fences.release(out["op_id"])
+        return [out["op_id"]]
+
+    rig.fences.release_orphans = release_orphans
+    monkeypatch.setattr(
+        "menhir.services.erasure_coordinator.ErasureCoordinator", lambda **_: rig.coord
+    )
+    swept = asyncio.run(erasure_fence_orphans(rig.graph))
+
+    assert swept["released"] == [out["op_id"]]
+    assert [(op_id, entry) for op_id, entry, _, _ in calls] == [(None, ([], []))]
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_replay_of_a_recorded_delete_rebuilds_under_the_same_op_id(
+    tmp_path, monkeypatch, shape
+):
+    """Stopped between the release and the rebuild: the replay must still ask for this op."""
+    from tests.test_erasure_attempt_replay import _ReplayRig
+
+    rig = _ReplayRig(tmp_path)
+    asked: list[str | None] = []
+
+    def stop(*, op_id=None):
+        raise SagaOwnershipLost("stopped before the rebuild")
+
+    rig.graph.repair_erased_projections = stop
+    with pytest.raises(SagaOwnershipLost):
+        rig.erase(shape)
+    op_id = rig.row()["op_id"]
+    rig.graph.events.clear()
+
+    def repair(*, op_id=None):
+        asked.append(op_id)
+        return {"repaired": 1, "failed": 0}
+
+    rig.graph.repair_erased_projections = repair
+
+    assert rig.outcome() == "REPLAYED"
+
+    assert "delete" not in rig.graph.events
+    assert asked == [op_id]

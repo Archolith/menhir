@@ -328,6 +328,9 @@ class TypedAssertionWriteMixin:
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         """Return durable delete->View repair work in stable FIFO order.
 
@@ -336,12 +339,32 @@ class TypedAssertionWriteMixin:
         Scoped calls canonicalize both the allowlist and returned namespaces; a TIME_ACTIVATION
         receipt with no namespace is resolved from its assertion, and is skipped when that assertion
         is missing or ambiguous.
+
+        ``erase_op_id`` selects the receipts of one erase: its deletes write ``<op_id>:<suffix>``
+        operation ids, one suffix per delete.
+
+        ``skip_erasing`` leaves out receipts whose own namespace lists an erase, before the LIMIT,
+        so they cannot crowd out the others.  It is a check at read time, not a lock.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
         if operation_id is not None:
             preds.append("rr.operation_id = $operation_id")
             params["operation_id"] = operation_id
+        if erase_op_id is not None:
+            if not erase_op_id:
+                raise ValueError("erase_op_id must be non-blank")
+            preds.append("rr.operation_id STARTS WITH $erase_op_prefix")
+            params["erase_op_prefix"] = f"{erase_op_id}:"
+        if operation_kinds is not None:
+            preds.append("rr.operation_kind IN $operation_kinds")
+            params["operation_kinds"] = list(operation_kinds)
+        idle_query = ""
+        if skip_erasing:
+            idle_query = f"""
+            {fence_idle_match_cypher("rr", fence_var="pre")}
+            WITH rr, pre WHERE {fence_idle_cypher("pre")}
+            """
         namespace_projection = "rr.namespace"
         scope_query = ""
         if namespaces is not None:
@@ -363,7 +386,7 @@ class TypedAssertionWriteMixin:
             f"""
             MATCH (rr:ScalarProjectionRepair)
             WHERE {' AND '.join(preds)}
-            {scope_query}
+            {idle_query}{scope_query}
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
                    {namespace_projection} AS namespace, toString(rr.started_at) AS started_at

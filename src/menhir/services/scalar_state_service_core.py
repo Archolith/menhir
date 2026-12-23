@@ -66,7 +66,8 @@ class _AssertionSource(Protocol):
 
     def pending_projection_repairs(
         self, *, operation_id: str | None = None, namespaces: list[str] | None = None,
-        limit: int = 200,
+        limit: int = 200, erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None, skip_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
 
     def mark_projection_repair_complete(self, repair_key: str) -> bool: ...

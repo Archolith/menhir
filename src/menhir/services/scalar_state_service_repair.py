@@ -5,10 +5,16 @@ Part of ScalarStateService; composed by menhir.services.scalar_state_service.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import logger, _projection_complete
+
+#: Rebuilds of one receipt before it is left pending because its assertions keep changing.
+_REBUILD_ATTEMPTS = 3
+
 
 class ScalarRepairMixin:
     """Pending-deletion repair, due activation, and merge/unmerge handling."""
@@ -20,16 +26,23 @@ class ScalarRepairMixin:
         namespaces: list[str] | None = None,
         limit: int = 200,
         as_of: datetime | None = None,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> dict[str, Any]:
         """Finish delete-triggered scalar reprojection from durable pending receipts (G20).
 
         A receipt is completed only after the affected subject+namespace has been re-folded.  A
-        failed rebuild leaves it pending for the next immediate retry or scheduler pass.  All rows in
-        one pass share one concrete evaluation timestamp so future assertions cannot activate early.
+        failed rebuild leaves it pending for the next immediate retry or scheduler pass.  With an
+        explicit ``as_of`` all rows share it, so future assertions cannot activate early; without one
+        each rebuild uses the current time, so a value stored during the pass is not ignored.
+        ``skip_erasing`` leaves the receipts of a namespace that lists an erase for a later pass.
         """
+        optional = {"erase_op_id": erase_op_id, "operation_kinds": operation_kinds,
+                    "skip_erasing": skip_erasing or None}
+        selection: dict[str, Any] = {k: v for k, v in optional.items() if v is not None}
         work = self._assertions.pending_projection_repairs(
-            operation_id=operation_id, namespaces=namespaces, limit=limit)
-        evaluation_time = as_of or datetime.now(timezone.utc)
+            operation_id=operation_id, namespaces=namespaces, limit=limit, **selection)
         repaired: list[str] = []
         failed: list[dict[str, str]] = []
         for row in work:
@@ -42,13 +55,13 @@ class ScalarRepairMixin:
             try:
                 # Deletions ALWAYS rebuild history (cleanup must be complete regardless of
                 # the feature flag — a stale history View on deleted data is a data leak).
-                result = self.rebuild_scalar_projections(
-                    subject_uuid, namespace=namespace, as_of=evaluation_time,
-                    source="scalar-delete-repair",
-                    # Deletion cleanup is unconditional when the sink exposes history.  A
-                    # legacy state-only sink has no stored history surface to clean, so it is
-                    # still a valid state-only repair rather than a permanently failing marker.
-                    history_enabled=hasattr(self._views, "record_scalar_history"))
+                result = self._rebuild_unchanged(subject_uuid, namespace=namespace, as_of=as_of)
+                if result is None:
+                    failed.append({
+                        "repair_key": repair_key,
+                        "error": "assertions kept changing; receipt left pending for retry",
+                    })
+                    continue
                 # Do NOT mark complete unless every enabled projection explicitly completed —
                 # leave the deletion receipt pending for scheduler retry.
                 if not _projection_complete(result):
@@ -59,10 +72,42 @@ class ScalarRepairMixin:
                     continue
                 if self._assertions.mark_projection_repair_complete(repair_key):
                     repaired.append(repair_key)
+            except SagaOwnershipRevoked:
+                raise  # a revoked owner stops here; the receipt stays pending
             except Exception as exc:  # noqa: BLE001 - receipt deliberately remains pending
-                logger.exception("scalar deletion repair failed for %s", repair_key)
+                # Type only: the text can quote content an erase is removing.
+                logger.warning(
+                    "scalar deletion repair failed for %s: %s", repair_key, type(exc).__name__)
                 failed.append({"repair_key": repair_key, "error": f"{type(exc).__name__}: {exc}"})
         return {"repaired": repaired, "failed": failed, "examined": len(work)}
+
+    def _rebuild_unchanged(
+        self, subject_uuid: str, *, namespace: str | None, as_of: datetime | None,
+    ) -> dict[str, Any] | None:
+        """Rebuild a subject, again if its assertions changed meanwhile; None if they kept changing.
+
+        Writers are admitted while a repair runs. One can store a value and rebuild between this
+        rebuild's fold and its View write, which then puts the older value back. The writer stores
+        before it rebuilds, so the read after our write sees that value.
+        """
+        for _ in range(_REBUILD_ATTEMPTS):
+            before = self._assertion_snapshot(subject_uuid, namespace)
+            result = self.rebuild_scalar_projections(
+                subject_uuid, namespace=namespace, as_of=as_of or datetime.now(timezone.utc),
+                source="scalar-delete-repair",
+                # Deletion cleanup is unconditional when the sink exposes history.  A
+                # legacy state-only sink has no stored history surface to clean, so it is
+                # still a valid state-only repair rather than a permanently failing marker.
+                history_enabled=hasattr(self._views, "record_scalar_history"))
+            if self._assertion_snapshot(subject_uuid, namespace) == before:
+                return result
+        return None
+
+    def _assertion_snapshot(self, subject_uuid: str, namespace: str | None) -> list[str]:
+        """The rows a rebuild folds, in a form that does not depend on their order."""
+        rows = self._assertions.materializable_assertions_for_entity(
+            subject_uuid, namespace=namespace)
+        return sorted(json.dumps(dict(row), sort_keys=True, default=str) for row in rows)
 
     def activate_due_assertions(
         self,
