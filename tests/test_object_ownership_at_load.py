@@ -161,10 +161,15 @@ def test_the_guard_runs_before_the_work_in_every_tool_that_has_one() -> None:
     checked = 0
     for tool in ALL_TOOLS:
         source = inspect.getsource(tool.endpoint)
-        if "foreign_object_refusal" not in source:
+        guards = [
+            source.index(name)
+            for name in ("foreign_object_refusal", "foreign_object_write_refusal")
+            if name in source
+        ]
+        if not guards:
             continue
         checked += 1
-        guard_at = source.index("foreign_object_refusal")
+        guard_at = min(guards)
         # The first backend call that is not the lazily-bound lookup inside the guard itself.
         work = [
             source.index(marker)
@@ -202,7 +207,11 @@ def test_close_todo_refuses_a_todo_in_another_silo() -> None:
     from menhir.mcp.tools.ops.close_todo import CloseTodoTool
 
     backend = MagicMock()
-    backend.get_todo = AsyncMock(side_effect=lambda uuid, **kw: None if kw.get("namespace") else {"uuid": uuid})
+    backend.get_todo = AsyncMock(
+        side_effect=lambda uuid, **kw: (
+            None if kw.get("namespace") else {"uuid": uuid, "namespace": "tenant_b"}
+        )
+    )
     backend.close_todo = AsyncMock(return_value=True)
 
     result = asyncio.run(_stub(CloseTodoTool, backend).execute(uuid="t-1", namespace="tenant_a"))
@@ -218,7 +227,7 @@ def test_close_todo_still_closes_the_callers_own_todo() -> None:
     from menhir.mcp.tools.ops.close_todo import CloseTodoTool
 
     backend = MagicMock()
-    backend.get_todo = AsyncMock(return_value={"uuid": "t-1"})
+    backend.get_todo = AsyncMock(return_value={"uuid": "t-1", "namespace": "tenant_a"})
     backend.close_todo = AsyncMock(return_value=True)
 
     result = asyncio.run(_stub(CloseTodoTool, backend).endpoint(uuid="t-1", namespace="tenant_a"))
@@ -260,7 +269,7 @@ def test_link_artifacts_checks_both_uuids_not_just_the_source() -> None:
             return None
         if kw.get("namespace") and kw["namespace"] != owner:
             return None
-        return {"artifact_uuid": uuid}
+        return {"artifact_uuid": uuid, "namespace": owner}
 
     backend = MagicMock()
     backend.get_artifact = AsyncMock(side_effect=get_artifact)

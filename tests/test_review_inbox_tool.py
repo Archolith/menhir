@@ -330,3 +330,27 @@ def test_tool_metadata_and_registration() -> None:
     validate_tool_metadata([ReviewInboxTool])
     assert_tool_scopes_declared(registered_tools())
     validate_tool_metadata(registered_tools())
+
+
+@pytest.mark.asyncio
+async def test_scoped_inbox_marks_shared_stale_todos_read_only() -> None:
+    """#941: a scoped write needs the todo in exactly the caller's namespace, so the action hint
+    would only be refused for the shared todos a scoped read also lists."""
+    todos = [
+        {"uuid": "own", "content": "mine", "stale": True, "namespace": "tenant-a"},
+        {"uuid": "shared", "content": "everyone's", "stale": True, "namespace": "default"},
+    ]
+    out = await _tool(_backend(todos=todos)).endpoint(namespace="tenant-a")
+    own_line = next(line for line in out.splitlines() if "uuid=own" in line)
+    shared_line = next(line for line in out.splitlines() if "uuid=shared" in line)
+    assert "read-only" not in own_line
+    assert "[shared: read-only here]" in shared_line
+    assert "your own namespace's TODOs only" in out
+
+
+@pytest.mark.asyncio
+async def test_unscoped_inbox_marks_nothing_read_only() -> None:
+    todos = [{"uuid": "shared", "content": "x", "stale": True, "namespace": "default"}]
+    out = await _tool(_backend(todos=todos)).endpoint()
+    assert "read-only" not in out
+    assert "  Act with: resolve_todo, close_todo, supersede_todo" in out.splitlines()
