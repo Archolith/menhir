@@ -19,6 +19,12 @@ from menhir.domain.typed_assertion import (
     TypedAssertion,
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erasure_fence import fence_lock_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    fence_idle_cypher,
+    fence_idle_match_cypher,
+    fence_key_cypher,
+)
 from menhir.infrastructure.scalar_read_guards import (
     SCALAR_ERASURE_CLEAR,
     SCALAR_SOURCE_VERIFIED_OR_ABSENT,
@@ -196,13 +202,16 @@ class TypedAssertionWriteMixin:
     def assertions_for_entity(
         self, subject_uuid: str, *, include_superseded: bool = False,
         materializable_only: bool = False, namespace: str | None = None,
+        read_guarded: bool = False,
     ) -> list[dict[str, Any]]:
         """Assertions bound to an entity, oldest-valid first. By default only the CURRENT version
         per claim (`superseded=false`); `include_superseded=True` returns every version.
         `materializable_only=True` additionally drops `binding_pending` rows — assertions whose
         entity/episode provenance was not bound must NOT feed a UUID-keyed View. `namespace` (C.4.4)
         scopes the read to ONE silo so a fold never mixes two tenants' assertions that happen to share
-        a subject_uuid; None = all namespaces (unchanged behavior for existing callers)."""
+        a subject_uuid; None = all namespaces (unchanged behavior for existing callers).
+        `read_guarded=True` is for text served to a caller: withheld, erased or being-erased rows,
+        and rows whose named source cannot be verified, are dropped. The fold keeps every row."""
         preds: list[str] = []
         params: dict[str, Any] = {"u": subject_uuid}
         if not include_superseded:
@@ -212,11 +221,19 @@ class TypedAssertionWriteMixin:
         if namespace is not None:
             preds.append(tenant_scope_cypher("a"))
             params.update(tenant_scope_params(namespace))
+        guard = ""
+        if read_guarded:
+            preds.append(scalar_assertion_visible("a"))
+            params.update(same_memory_scope_params())
+            guard = f"""{scalar_assertion_erasure_gate("a", "a")}
+            {scalar_source_lookup(dialect_for(self._neo4j))}
+            WITH a, turn, episode WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+            WITH a"""
         where = ("WHERE " + " AND ".join(preds)) if preds else ""
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion {{subject_uuid: $u}})
-            {where}
+            {where}{guard}
             OPTIONAL MATCH (te:TurnEvidence {{turn_id: a.episode_uuid}})
             OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
             WITH a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
@@ -255,14 +272,36 @@ class TypedAssertionWriteMixin:
             row["namespace"] = normalize_namespace(row.get("namespace"))
         return hydrated
 
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current (non-superseded) assertions for the given subjects."""
+        if not subject_uuids:
+            return 0
+        preds = ["a.subject_uuid IN $subject_uuids", "NOT coalesce(a.superseded, false)"]
+        params: dict[str, Any] = {"subject_uuids": list(subject_uuids)}
+        if namespace is not None:
+            preds.append(tenant_scope_cypher("a"))
+            params.update(tenant_scope_params(namespace))
+        rows = self._execute(
+            f"""
+            MATCH (a:TypedAssertion)
+            WHERE {' AND '.join(preds)}
+            RETURN count(a) AS current_count
+            """,
+            params=params,
+        )
+        return int(rows[0]["current_count"] or 0) if rows else 0
+
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]:
         """Current, fully-bound assertions for an entity — the ONLY rows that may materialize a
         ScalarStateView (excludes binding_pending). `namespace` scopes the fold input to one silo
         (C.4.4); None = all. Explicit alias for the fold input."""
         return self.assertions_for_entity(
-            subject_uuid, materializable_only=True, namespace=namespace)
+            subject_uuid, materializable_only=True, namespace=namespace,
+            read_guarded=read_guarded)
 
     def pending_projection_repairs(
         self,
@@ -333,19 +372,45 @@ class TypedAssertionWriteMixin:
         """
         assertion_silo_key = silo_key_cypher("a")
         ns_pred = f" AND {assertion_silo_key} IN $namespaces" if namespaces is not None else ""
+        due_ns_pred = f" AND {silo_key_cypher('due')} IN $namespaces" if namespaces is not None else ""
         activation_key = (
             repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
             if isinstance(self._neo4j, FalkorLiteRepository)
             else "'TIME_ACTIVATION\u001f' + a.assertion_id"
         )
+        # Fence-closed rule (P): no repair row is created in a namespace whose fence lists an erase.
+        # 1. ``due`` picks candidates; the ``pre`` check only keeps closed namespaces from using up
+        #    the LIMIT, it proves nothing. 2. Every chosen namespace's fence is locked (sorted key
+        #    order) before the next step reads anything. 3. Only keys whose locked fence is idle
+        #    stay open. 4. The assertions are matched AGAIN, after the locks, with every due
+        #    condition re-checked and restricted to the open keys; only then SET and MERGE.
+        # ``$as_of`` is the lock nonce: it only forces the write lock and nothing reads it.
+        lock_keys = fence_key_cypher("due")
         rows = self._execute(
             f"""
-            MATCH (a:TypedAssertion)
+            MATCH (due:TypedAssertion)
+            WHERE NOT coalesce(due.superseded, false)
+              AND NOT coalesce(due.binding_pending, false)
+              AND due.valid_at <= {self._instant_expression('as_of')}
+              AND coalesce(due.activation_pending, due.valid_at > due.recorded_at){due_ns_pred}
+            {fence_idle_match_cypher("due", fence_var="pre")}
+            WITH due, pre WHERE {fence_idle_cypher("pre")}
+            WITH due ORDER BY due.valid_at ASC, due.assertion_id ASC LIMIT $limit
+            WITH collect(due.assertion_id) AS chosen_ids, collect(DISTINCT {lock_keys}) AS chosen_keys
+            UNWIND chosen_keys AS lock_key
+            WITH chosen_ids, lock_key ORDER BY lock_key
+            {fence_lock_cypher("lock_key", nonce_param="as_of", now_expression=self._instant_expression(None))}
+            WITH chosen_ids, collect(f) AS locked_fences
+            WITH chosen_ids,
+                 [g IN locked_fences WHERE {fence_idle_cypher("g")} | g.namespace_key] AS open_keys
+            UNWIND chosen_ids AS chosen_id
+            MATCH (a:TypedAssertion {{assertion_id: chosen_id}})
             WHERE NOT coalesce(a.superseded, false)
               AND NOT coalesce(a.binding_pending, false)
               AND a.valid_at <= {self._instant_expression('as_of')}
               AND coalesce(a.activation_pending, a.valid_at > a.recorded_at){ns_pred}
-            WITH a ORDER BY a.valid_at ASC, a.assertion_id ASC LIMIT $limit
+              AND {fence_key_cypher("a")} IN open_keys
+            WITH a ORDER BY a.valid_at ASC, a.assertion_id ASC
             SET a.activation_pending = false, a.activation_claimed_at = {self._instant_expression(None)}
             MERGE (rr:ScalarProjectionRepair {{
                 repair_key: {activation_key}

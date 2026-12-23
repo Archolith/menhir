@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from menhir.domain.candidate_write import EVIDENCE_TEXT_CAP, evidence_text_for
+from menhir.domain.structured_candidate import parse_structured_candidate
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 
 async def add_candidate(
@@ -21,6 +26,7 @@ async def add_candidate(
     notes: list[str] | None = None,
     source_confidence: float = 0.5,
     namespace: str = "",
+    structured: dict[str, Any] | None = None,
 ) -> str:
     """Stage a low-trust memory/friction candidate for human review (not recalled until approved).
 
@@ -38,6 +44,8 @@ async def add_candidate(
         last_seen: ISO date when candidate was last observed (optional).
         notes: List of supporting notes or context (optional).
         source_confidence: Confidence level from 0.0 to 1.0 (default: 0.5).
+        structured: Optional structured payload (who it is about plus typed rows); approving it
+            writes the rows as typed assertions about the subject.
 
     Returns:
         Confirmation with the candidate uuid, cluster_id, and review status.
@@ -58,6 +66,7 @@ async def add_candidate(
         notes=notes,
         source_confidence=source_confidence,
         namespace=namespace,
+        structured=structured,
     )
 
 
@@ -66,7 +75,11 @@ class AddCandidateTool(BaseTextTool):
     write_refusal_prefix = "Cannot stage candidate"
     name = "add_candidate"
     scope = ToolScope.NAMESPACED
-    description = "Stage a low-trust memory/friction candidate for human review (not recalled until approved)."
+    description = (
+        "Stage a low-trust memory/friction candidate for human review (not recalled until "
+        "approved). An optional structured payload records who it is about and typed rows to "
+        "write when an operator approves it."
+    )
     title = "Add Candidate"
     oauth_scopes = ("menhir:write",)
     read_only_hint = False
@@ -89,6 +102,7 @@ class AddCandidateTool(BaseTextTool):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str = "",
+        structured: dict[str, Any] | None = None,
     ) -> str:
         """Stage a low-trust memory/friction candidate for human review (not recalled until approved).
 
@@ -106,10 +120,25 @@ class AddCandidateTool(BaseTextTool):
             last_seen: ISO date when candidate was last observed (optional).
             notes: List of supporting notes or context (optional).
             source_confidence: Confidence level from 0.0 to 1.0 (default: 0.5).
+            structured: Optional structured payload (who it is about plus typed rows); approving
+                it writes the rows as typed assertions about the subject.
 
         Returns:
             Confirmation with the candidate uuid, cluster_id, and review status.
         """
+        parsed_structured = None
+        if structured is not None:
+            try:
+                parsed_structured = parse_structured_candidate(structured)
+            except ValueError as exc:
+                raise McpToolRefusal(str(exc), code="invalid_argument") from exc
+            # F10: refuse a payload whose evidence text approval would reject for length.
+            if len(evidence_text_for(parsed_structured)) > EVIDENCE_TEXT_CAP:
+                raise McpToolRefusal(
+                    f"The structured rows' evidence text exceeds {EVIDENCE_TEXT_CAP} characters "
+                    "and could never be approved; shorten or drop quotes.",
+                    code="invalid_argument",
+                )
         backend = self.get_backend()
         # CF-33 step 4 resolved this as a MISDECLARATION, not a missing guard: `cluster_id`
         # is an emitter-side grouping label on a NEW write, not the address of an existing
@@ -130,11 +159,26 @@ class AddCandidateTool(BaseTextTool):
             last_seen=last_seen,
             notes=notes,
             source_confidence=source_confidence,
+            structured=parsed_structured,
             **scope,
         )
 
+        if not result.get("created") and (
+            result.get("approval_state") == "done"
+            or (result.get("scope") or "CANDIDATE") != "CANDIDATE"
+        ):
+            return (
+                f"Candidate uuid={result.get('uuid')}, cluster_id={result.get('cluster_id')} was "
+                "already approved; nothing was changed."
+            )
+        conflict = (
+            " The structured payload stored earlier was kept and differs from this one; reject "
+            "that candidate first to replace it."
+            if result.get("structured_conflict") else ""
+        )
         return (
             f"{'Created' if result.get('created') else 'Refreshed'} CANDIDATE uuid={result.get('uuid')}, "
             f"cluster_id={result.get('cluster_id')}, evidence_strength={result.get('evidence_strength')}, "
             f"distinct_sessions={result.get('distinct_sessions')} (held for review; not recalled until approved)"
+            f"{conflict}"
         )

@@ -68,7 +68,11 @@ class BackendTemporalCandidateMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: object = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return await self._request(
             "create_candidate",
             {
@@ -86,6 +90,7 @@ class BackendTemporalCandidateMixin:
                 "notes": notes,
                 "source_confidence": source_confidence,
                 "namespace": namespace,
+                "structured": parsed.to_json() if parsed is not None else None,
             },
         )
 
@@ -160,10 +165,13 @@ class BackendTemporalCandidateMixin:
             await self._request("promote_candidate", self._candidate_payload(uuid, namespace))
         )
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
-        return bool(
-            await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
-        )
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        result = await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
+        if isinstance(result, bool):  # a server older than the status dict
+            return {"status": "rejected" if result else "not_found", "uuid": uuid}
+        return result
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None

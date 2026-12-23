@@ -17,6 +17,8 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/recall"): "recall_memories",
     ("POST", "/api/recall/history"): "recall_history",
     ("POST", "/api/recall/timeline"): "recall_timeline",
+    ("POST", "/api/entities/profile"): "get_entity_profile",
+    ("POST", "/api/entities/list"): "list_entities",
     ("GET", "/api/scalar-authority/{view_uuid}/contributors"): "get_scalar_view_items",
     ("GET", "/api/scalar-views/{view_uuid}/items"): "get_scalar_view_items",
     ("GET", "/api/bootstrap/flagged"): "read_flagged_memories",

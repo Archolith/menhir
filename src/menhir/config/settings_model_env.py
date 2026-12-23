@@ -17,9 +17,14 @@ from .settings_model_core import (
     _normalize_loopback_profile,
     _normalize_reconcile_mode,
     _parse_auto_mutation_mode,
+    _parse_entity_mention_surfaces_mode,
+    _parse_entity_profile_recall,
     _parse_entity_types_mode,
+    _parse_fact_ended_by_mode,
+    _parse_identity_match_mode,
     _parse_scalar_threshold,
     _parse_secret_policy,
+    _parse_subject_relation_binding_mode,
 )
 
 if TYPE_CHECKING:
@@ -138,6 +143,21 @@ class MemorySettingsEnvMixin:
             ),
             entity_types_mode=_parse_entity_types_mode(
                 _getenv("MENHIR_ENTITY_TYPES", default=cls.entity_types_mode)
+            ),
+            entity_mention_surfaces_mode=_parse_entity_mention_surfaces_mode(
+                _getenv("MENHIR_ENTITY_MENTION_SURFACES", default=cls.entity_mention_surfaces_mode)
+            ),
+            identity_match_mode=_parse_identity_match_mode(
+                _getenv("MENHIR_IDENTITY_MATCH", default=cls.identity_match_mode)
+            ),
+            entity_profile_recall_enabled=_parse_entity_profile_recall(
+                _getenv("MENHIR_ENTITY_PROFILE_RECALL", default=str(cls.entity_profile_recall_enabled))
+            ),
+            fact_ended_by_mode=_parse_fact_ended_by_mode(
+                _getenv("MENHIR_FACT_ENDED_BY", default=cls.fact_ended_by_mode)
+            ),
+            subject_relation_binding_mode=_parse_subject_relation_binding_mode(
+                _getenv("MENHIR_SUBJECT_RELATION_BINDING", default=cls.subject_relation_binding_mode)
             ),
             anchored_time_resolver_enabled=parse_bool_env(_getenv("MENHIR_ANCHORED_TIME_RESOLVER", default=str(cls.anchored_time_resolver_enabled))),
             anchored_time_resolver_model=(_getenv("MENHIR_ANCHORED_TIME_MODEL", default=cls.anchored_time_resolver_model) or "").strip(),

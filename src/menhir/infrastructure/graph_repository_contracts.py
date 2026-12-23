@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         WorkArtifactIdentitySnapshot,
     )
     from menhir.domain.artifact_shape import ShapeReport
+    from menhir.domain.structured_candidate import StructuredCandidate
     from menhir.domain.typed_assertion import TypedAssertion
     from menhir.domain.work_artifact import ArtifactSourceSpec
     from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
@@ -87,6 +88,7 @@ class CandidateRepositoryContract(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: StructuredCandidate | None = None,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(
@@ -97,7 +99,9 @@ class CandidateRepositoryContract(Protocol):
         name_embedding: list[float] | None = None,
     ) -> bool: ...
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool: ...
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool: ...
 
     def list_candidates(
         self,
@@ -1002,7 +1006,7 @@ class TypedAssertionRepositoryContract(Protocol):
     def mark_projection_complete(self, assertion_ids: list[str]) -> int: ...
     def mark_projection_repair_complete(self, repair_key: str) -> bool: ...
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]: ...
     def namespaces_for_operation(
         self, *, merge_op_id: str, absorbed_uuid: str | None = None
@@ -1025,6 +1029,7 @@ class TypedAssertionRepositoryContract(Protocol):
         limit: int = 200,
     ) -> list[dict[str, Any]]: ...
     def purge_scalar_state_nodes(self) -> dict[str, Any]: ...
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self,
         *,

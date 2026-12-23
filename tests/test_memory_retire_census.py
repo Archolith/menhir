@@ -45,6 +45,7 @@ _SVM = "ScalarViewRepositoryMixin."
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
     (_ELP, "EpisodeProcessingMixin._fetch_episode_processing_rows", VISIBILITY): "DEFAULT",
+    (_I + "candidate_approval_repository.py", "_mention_candidates_cypher", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_twin_exclusion_cypher", VISIBILITY): "DEFAULT",
     (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
@@ -53,6 +54,16 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_FLAG, _FLAGM + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._visible_entity_match",
+        VISIBILITY,
+    ): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._find_entities_by_relation_said_impl",
+        VISIBILITY,
+    ): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",

@@ -337,6 +337,47 @@ def moved_fact_uuids(absorbed: dict[str, Any], *, survivor_uuid: str) -> list[st
     )
 
 
+def mention_surface_tokens(survivor: dict[str, Any], absorbed: dict[str, Any]) -> list[str]:
+    r"""Sorted tokens of the MENTIONS surfaces a merge moves, for its drift guard.
+
+    The Python half of ONE predicate; the Cypher half is the ``live_mention_tokens`` projection in
+    ``correlation_queries.merge_entity``. One token per covered edge whose ``surfaces`` is not null:
+    side marker (``a`` absorbed, ``s`` survivor), episode uuid, then each surface, joined by ``\n``.
+    Covered: every Episodic->absorbed MENTIONS edge, and the survivor's MENTIONS edges from episodes
+    that also mention the absorbed node. Surface text must never reach a journal request or a log.
+    """
+    absorbed_eps: set[str] = set()
+    tokens: list[str] = []
+    for rel in absorbed.get("relationships") or []:
+        if not (
+            rel.get("type") == "MENTIONS"
+            and rel.get("direction") == "in"
+            and "Episodic" in (rel.get("peer_labels") or [])
+            and rel.get("peer_uuid")
+        ):
+            continue
+        ep = str(rel["peer_uuid"])
+        absorbed_eps.add(ep)
+        surfaces = (rel.get("properties") or {}).get("surfaces")
+        if surfaces is not None:
+            tokens.append("\n".join(["a", ep, *surfaces]))
+    for rel in survivor.get("relationships") or []:
+        if not (
+            rel.get("type") == "MENTIONS"
+            and rel.get("direction") == "in"
+            and "Episodic" in (rel.get("peer_labels") or [])
+            and rel.get("peer_uuid")
+        ):
+            continue
+        ep = str(rel["peer_uuid"])
+        if ep not in absorbed_eps:
+            continue
+        surfaces = (rel.get("properties") or {}).get("surfaces")
+        if surfaces is not None:
+            tokens.append("\n".join(["s", ep, *surfaces]))
+    return sorted(tokens)
+
+
 def restorable_properties(properties: dict[str, Any]) -> dict[str, Any]:
     """The properties an unmerge should write back: everything except the system-managed ones.
 

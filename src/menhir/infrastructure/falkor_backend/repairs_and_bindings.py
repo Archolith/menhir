@@ -8,10 +8,12 @@ from uuid import uuid4
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import TenancyScheme, normalize_namespace, tenant_scope_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_future, falkor_now
+from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.view_projection_repair import (
     INGEST_APPLY_SCALAR_REBUILD,
     OPERATION_SCOPED_KINDS,
     REPAIR_SCOPE,
+    ScalarReceiptsFenced,
     ViewProjectionRepairClaim,
     scalar_rebuild_repair_key,
 )
@@ -126,29 +128,40 @@ class FalkorViewProjectionRepairRepository:
             kind = str(t.get("kind") or "scalar_state")
             target = {"kind": kind, "namespace": ns, "subject_uuid": subj}
             rkey = scalar_rebuild_repair_key(operation_id, target)
+            # Fence rule (P): lock the target's fence, then create the row only if it lists no
+            # erase, in the same statement. The row always comes back with ``closed``.
             rows = self._repo.execute(
-                """
-                MERGE (r:ViewProjectionRepair {repair_key: $repair_key})
-                ON CREATE SET
-                    r.operation_id = $operation_id,
-                    r.operation_kind = $operation_kind,
-                    r.view_key = $view_key,
-                    r.view_kind = $kind,
-                    r.view_subtype = '',
-                    r.namespace = $namespace,
-                    r.namespace_key = $namespace,
-                    r.subject_uuid = $subject_uuid,
-                    r.predicate = '',
-                    r.domain = '',
-                    r.source_family = 'ingest_apply',
-                    r.reconstructible = true,
-                    r.status = 'pending',
-                    r.started_at = $now,
-                    r._created = true
-                ON MATCH SET r._created = false
-                RETURN coalesce(r._created, false) AS created
+                f"""
+                {fence_lock_cypher("$fence_key", now_expression="$now")}
+                WITH f, coalesce(size(f.erasing_ops), 0) > 0 AS closed
+                FOREACH (_ IN CASE WHEN closed THEN [] ELSE [1] END |
+                    MERGE (r:ViewProjectionRepair {{repair_key: $repair_key}})
+                    ON CREATE SET
+                        r.operation_id = $operation_id,
+                        r.operation_kind = $operation_kind,
+                        r.view_key = $view_key,
+                        r.view_kind = $kind,
+                        r.view_subtype = '',
+                        r.namespace = $namespace,
+                        r.namespace_key = $namespace,
+                        r.subject_uuid = $subject_uuid,
+                        r.predicate = '',
+                        r.domain = '',
+                        r.source_family = 'ingest_apply',
+                        r.reconstructible = true,
+                        r.status = 'pending',
+                        r.started_at = $now,
+                        r._created = true
+                    ON MATCH SET r._created = false)
+                WITH closed
+                OPTIONAL MATCH (made:ViewProjectionRepair {{repair_key: $repair_key}})
+                WITH closed, made, coalesce(made._created, false) AS created
+                FOREACH (m IN CASE WHEN made IS NULL THEN [] ELSE [made] END | SET m._created = false)
+                RETURN closed AS closed, created AS created
                 """,
                 {
+                    "fence_nonce": uuid4().hex,
+                    "fence_key": ns,
                     "repair_key": rkey,
                     "operation_id": operation_id,
                     "operation_kind": INGEST_APPLY_SCALAR_REBUILD,
@@ -159,6 +172,8 @@ class FalkorViewProjectionRepairRepository:
                     "now": now,
                 },
             )
+            if rows and rows[0].get("closed"):
+                raise ScalarReceiptsFenced
             if rows and rows[0].get("created"):
                 created += 1
         return created

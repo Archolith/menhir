@@ -83,6 +83,11 @@ COPIERS: tuple[CopierEntry, ...] = (
         "outside the tx is reachable only when claim_fence is None (0 production constructors)",
     ),
     CopierEntry(
+        _I + "mention_surfaces", "surfaces_after_write_extra",
+        "surfaces property on MENTIONS edges", Gate.G_PUBLISH,
+        "runs as an after_write extra inside the fenced publish tx",
+    ),
+    CopierEntry(
         _I + "neo4j_backend.timeline_replay", "TimelineReplayMixin.restore_replay_episode_metadata",
         "queue-node metadata and TurnEvidence of a source episode", Gate.EXEMPT,
         "bench-only replay into an isolated target graph after the CLI verifies its identity "
@@ -211,6 +216,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "returns fenced=True (no sources) for a sealed source or an erase in flight",
     ),
     CopierEntry(
+        _I + "candidate_write_repository", "write_approved_candidate",
+        "approved candidate row quotes copied into new TurnEvidence and TypedAssertion text",
+        Gate.G_COPY,
+        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate, the "
+        "subject and the evidence turn as sources (fence lock + epoch vs read_epoch + erasing_ops "
+        "+ marker checks), then flips the candidate; a sealed source or an erase in flight refuses",
+    ),
+    CopierEntry(
         _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",
         "view text derived from live evidence episodes", Gate.UNFENCED,
         "P5 lane G O-3: gated by the namespace fence lock (generation) plus a live-evidence "
@@ -301,9 +314,10 @@ COPIERS: tuple[CopierEntry, ...] = (
     # ------------------------------------------------------------------ exempt: fresh text
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
-        "new memory text from the ingest caller", Gate.EXEMPT,
-        "writes only text the caller supplies fresh under a new uuid4 (ingest_intake.py:130); no "
-        "erased source",
+        "new memory text from the ingest caller, or an approved candidate's quotes", Gate.G_COPY,
+        "with copy_source (candidate approval) the write runs under execute_copy_fenced: epoch from "
+        "the ingest claim, source = the candidate; without it the text is fresh from the caller "
+        "under a new uuid4 and has no erased source",
     ),
     CopierEntry(
         _I + "artifact_repository", "ArtifactRepository.create_artifact",

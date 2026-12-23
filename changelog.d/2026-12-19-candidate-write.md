@@ -1,0 +1,5 @@
+## 2026-12-19 - fenced single-statement write of an approved candidate (entity registry E3b)
+
+- Approving a structured candidate is now ONE fenced Cypher statement: it matches the candidate by `approval_token` in the `binding` state, matches the subject as an ordinary entity, creates the single evidence `:TurnEvidence`, writes every row's `:TypedAssertionHead`/`:TypedAssertion` with `CURRENT`/`HAS_VERSION`/`FOUNDS`/`HAS_ASSERTION` edges, and flips the candidate to `PERSISTENT`/`done`. One statement is atomic on both engines, so the rows appear exactly when the candidate flips.
+- The write runs under the erasure copy fence: a wrong token, a non-`binding` state, a merged-away subject, an `ErasureMarker` on the candidate, the subject or the evidence turn, or an `erasure_epoch` that moved since the epoch was read all write nothing (`not_written` or `fenced` with the failed check's reason). The writer is registered as `G_COPY` in the erasure registry.
+- Nothing calls it yet: approve, the candidate service, the MCP tools and the `pending`/`ingesting`/`binding` state machine come in the next unit.

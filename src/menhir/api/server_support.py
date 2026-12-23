@@ -181,6 +181,7 @@ def build_runtime_lifespan(
         app.state.candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ctx.built.ingest_service,
         )
         app.state.mutation_fence_active = candidate_readonly
         logger.info("Runtime ready — session=%s", ctx.session.session_id)

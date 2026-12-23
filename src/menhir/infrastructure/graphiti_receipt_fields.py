@@ -13,6 +13,10 @@ from typing import Any, Mapping, Sequence
 from menhir import __version__ as MENHIR_VERSION
 from menhir.domain.graphiti_coverage_receipt import GraphitiCoverageReceipt
 from menhir.domain.graphiti_observation import OBSERVATION_SCHEMA_ID
+from menhir.domain.ingest_contract_versions import (
+    GRAPHITI_EXTRACTION_CONTRACT_VERSION,
+    GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION,
+)
 from menhir.infrastructure.graphiti_candidate_capture import (
     CANDIDATE_COMPLETE,
     CANDIDATE_DIGEST_VERSION,
@@ -197,11 +201,6 @@ def build_coverage_receipt(
     """The production queue-node coverage receipt (#469, ADR 0011 section 4).
 
     ``capture_on`` selects the contract that ran."""
-    from menhir.services.ingest_stage_contracts import (
-        GRAPHITI_EXTRACTION_CONTRACT_VERSION,
-        GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION,
-    )
-
     stage = identifier(
         GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION if capture_on else GRAPHITI_EXTRACTION_CONTRACT_VERSION
     )
@@ -218,8 +217,6 @@ def build_coverage_receipt(
 
 def _stage_contract_version() -> str:
     # Receipts exist only under capture, which runs the capture contract (bench-only for now).
-    from menhir.services.ingest_stage_contracts import GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION
-
     return identifier(GRAPHITI_REPLAY_CAPTURE_CONTRACT_VERSION)
 
 

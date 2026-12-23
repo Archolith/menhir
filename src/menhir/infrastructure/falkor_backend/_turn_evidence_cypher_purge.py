@@ -13,6 +13,7 @@ from menhir.infrastructure.erasure_fence_attempts import FenceStore
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.namespace_erase_members import (
     REPAIR_LABELS,
+    ErasureMembersChangedError,
     NamespaceMembers,
     build_members,
     check_rows,
@@ -149,9 +150,15 @@ def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -
     The identity is projected first: FalkorDB rejects its pattern comprehension inside ``WHERE``.
     The ids are collected before the delete and counted from that list, never ``count(n)`` over a
     deleted node.
+
+    A member list is in force whenever this runs, so fewer distinct nodes deleted than distinct ids
+    passed in means a listed node changed or vanished since the check: that is a failure, not a
+    smaller delete (``ErasureMembersChangedError``; the message carries counts only).
     """
     if not rows:
         return 0
+    # One row per node: a repeated id would be counted twice and could hide a missing node.
+    listed = {int(r["id"]): r["identity"] for r in rows}
     result = repo.execute(
         f"""
         UNWIND $rows AS r
@@ -163,9 +170,15 @@ def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -
         FOREACH (d IN doomed | DETACH DELETE d)
         RETURN size(doomed_ids) AS deleted
         """,
-        params={"rows": [{"id": int(r["id"]), "identity": r["identity"]} for r in rows]},
+        params={"rows": [{"id": i, "identity": identity} for i, identity in listed.items()]},
     )
-    return int(result[0]["deleted"]) if result else 0
+    deleted = int(result[0]["deleted"]) if result else 0
+    expected_count = len(listed)
+    if deleted < expected_count:
+        raise ErasureMembersChangedError(
+            f"{label}: deleted {deleted} of {expected_count} listed nodes; the set changed"
+        )
+    return deleted
 
 
 def list_turn_purge_members(store: FenceStore, logical_namespace: str) -> NamespaceMembers:

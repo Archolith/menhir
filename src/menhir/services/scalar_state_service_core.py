@@ -18,9 +18,10 @@ logger = logging.getLogger("menhir.services.scalar_state_service")
 
 class _AssertionSource(Protocol):
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]: ...
 
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
         namespace: str | None = None,

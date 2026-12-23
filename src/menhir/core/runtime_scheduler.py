@@ -129,6 +129,7 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         ingest_service=built.ingest_service,
         graph_adapter=built.graph_adapter,
         lifecycle_service=getattr(built, "lifecycle_service", None),
+        candidate_service=getattr(built, "candidate_service", None),
         projection_workers=projection_workers,
         projection_retained=projection_retained,
         revision_retention_days=getattr(settings, "revision_retention_days", 14),

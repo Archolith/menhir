@@ -94,6 +94,7 @@ _DIRTY_TEMPLATE = """
     MATCH (t:TurnEvidence)
     WHERE t.role = 'user' AND t.declarant = 'user'
           AND t.text IS NOT NULL AND t.text <> ''
+          AND coalesce(t.origin, '') <> 'candidate_approval'
     WITH t, __SILO__ AS ns, __CKEY__ AS ck
     __GATE__
     OPTIONAL MATCH (w:__WM__ {group_id: ck})
@@ -116,6 +117,7 @@ _BATCH_TEMPLATE = """
     MATCH (t:TurnEvidence)
     WHERE __IN_KEYS__
           AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+          AND coalesce(t.origin, '') <> 'candidate_approval'
     WITH t, __CKEY__ AS ck
     __GATE__
     OPTIONAL MATCH (w:__WM__ {group_id: ck})

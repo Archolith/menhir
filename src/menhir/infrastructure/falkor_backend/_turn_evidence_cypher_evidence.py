@@ -86,6 +86,7 @@ def load_user_evidence_falkor(
         MATCH (t:TurnEvidence)
         WHERE {te_in_keys}
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
         {marker_native_match_cypher("t", "_em", id_prop="turn_id")}
         {fence_idle_match_cypher("t")}
         WITH t, _em, _ef

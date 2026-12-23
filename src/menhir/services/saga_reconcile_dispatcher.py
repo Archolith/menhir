@@ -37,6 +37,7 @@ from typing import Any
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
+from menhir.services.erasure_coordinator import ERASURE_KIND
 from menhir.services.saga_reconcile_dispatcher_routing import (
     LEGACY_UNMERGE_DISPOSITION,
     NonReplayableKind,
@@ -322,15 +323,25 @@ class SagaReconcileDispatcher:
         except StaleTransitionError as exc:
             # CF-271: the row moved under us after the claim (a stale writer or another reconciler).
             # Not a healthy peer, and possibly after graph work, so it blocks readiness (#404 F-4).
-            logger.warning("saga reconcile: op %s moved under the reconciler: %s", op_id, exc)
-            return STALE, {"observed_error": f"stale transition: {exc}", "stale": True}
+            detail = self._log_detail(kind, exc)
+            logger.warning("saga reconcile: op %s moved under the reconciler: %s", op_id, detail)
+            return STALE, {"observed_error": f"stale transition: {detail}", "stale": True}
         except Exception as exc:  # noqa: BLE001 -- one defective handler must not abort the pass
             logger.warning(
-                "saga reconcile: handler for %s raised on op %s: %s", kind, op_id, exc
+                "saga reconcile: handler for %s raised on op %s: %s",
+                kind, op_id, self._log_detail(kind, exc),
             )
-            return FAILED, {
-                "observed_error": f"handler for {kind!r} raised: {type(exc).__name__}: {exc}"
-            }
+            return FAILED, {"observed_error": self._raised_error(kind, exc)}
+
+    @staticmethod
+    def _log_detail(kind: object, exc: BaseException) -> str:
+        """An erase's exception text can quote the content being erased, so only its type is kept."""
+        return type(exc).__name__ if kind == ERASURE_KIND else str(exc)
+
+    @staticmethod
+    def _raised_error(kind: object, exc: BaseException) -> str:
+        detail = f"{type(exc).__name__}" if kind == ERASURE_KIND else f"{type(exc).__name__}: {exc}"
+        return f"handler for {kind!r} raised: {detail}"
 
     @staticmethod
     def _record(
@@ -348,6 +359,9 @@ class SagaReconcileDispatcher:
             entry["own_claim"] = True
         if diagnostics.get("stale"):
             entry["stale"] = True
+        # Reported in the startup summary only; readiness does not read them.
+        if diagnostics.get("incomplete_reasons"):
+            entry["incomplete_reasons"] = list(diagnostics["incomplete_reasons"])
         run.rows.append(entry)
         run.counts_by_kind[kind] = run.counts_by_kind.get(kind, 0) + 1
         examples = run.examples.setdefault(outcome, [])
@@ -421,11 +435,7 @@ class SagaReconcileDispatcher:
         except Exception as exc:  # noqa: BLE001
             # A handler is contractually required not to raise, but a dispatcher that trusts that
             # would let one defective handler abort the whole pass and hide the rest of the backlog.
-            return WOULD_NEEDS_REVIEW, {
-                "observed_error": (
-                    f"handler for {kind!r} raised: {type(exc).__name__}: {exc}"
-                )
-            }
+            return WOULD_NEEDS_REVIEW, {"observed_error": self._raised_error(kind, exc)}
 
     @staticmethod
     def _age_seconds(created_at: str | None, moment: datetime) -> float | None:

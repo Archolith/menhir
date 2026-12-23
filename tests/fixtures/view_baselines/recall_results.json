@@ -74,6 +74,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -160,6 +161,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -246,6 +248,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -425,6 +428,7 @@
           }
         ],
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -511,6 +515,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -595,6 +600,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -681,6 +687,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -767,6 +774,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -835,6 +843,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -901,6 +910,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
