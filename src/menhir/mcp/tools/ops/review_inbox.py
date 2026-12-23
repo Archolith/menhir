@@ -26,6 +26,7 @@ _LABEL_LIMIT = 100
 #: `BaseTool.timeout_for`; seven sequential reads at the bridge's 30s HTTP timeout would exceed
 #: that, so a single hung read would lose every section. 7 x 13s stays inside the call budget.
 _SECTION_TIMEOUT_S = 13.0
+_SPLIT_EPISODES_SHOWN = 10
 
 _SectionResult = tuple[str, list[str]] | None
 
@@ -314,9 +315,34 @@ class ReviewInboxTool(BaseTextTool):
             items.append(
                 self._merge_person_line("person", profile if isinstance(profile, dict) else {})
             )
-        items.append("  Act with: review_split (same_person; operator tier; it cannot split yet)")
+            items.append(self._split_episode_line(row.get("left")))
+            items.append(self._split_episode_line(row.get("right")))
+        items.append(
+            "  Act with: review_split (same_person, or split with episode_uuids and "
+            "new_name; operator tier)"
+        )
         count = _count(total, cap, total > cap) if exact else f"at least {len(rows)}"
         return f"People who may be two ({count}):", items
+
+    @staticmethod
+    def _split_episode_line(side: object) -> str:
+        """One side's episode uuids, capped like the service, with how many more exist."""
+        value = side if isinstance(side, dict) else {}
+        label = excerpt(value.get("label"), limit=80) or "?"
+        raw = value.get("episode_uuids")
+        uuids = [
+            text
+            for item in (raw if isinstance(raw, (list, tuple)) else [])
+            if (text := excerpt(item, limit=80))
+        ]
+        count = value.get("episodes")
+        total = count if isinstance(count, int) and not isinstance(count, bool) else len(uuids)
+        total = max(total, len(uuids))
+        shown = uuids[:_SPLIT_EPISODES_SHOWN]
+        more = max(0, total - len(shown))
+        listed = ", ".join(shown) if shown else "none"
+        suffix = f" (+{more} more)" if more else ""
+        return f"    {label} episodes: {listed}{suffix}"
 
     @staticmethod
     def _split_line(index: int, row: dict[str, Any], ns: str | None) -> str:

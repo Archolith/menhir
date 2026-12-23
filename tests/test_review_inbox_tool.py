@@ -595,7 +595,10 @@ async def test_split_suggestion_renders_the_conflict_the_person_and_the_tool() -
         "    person: uuid=person-s - Sam Okoro, also Sam (relations: family:brother of you; "
         "first=2026-01-02 last=2026-03-04) - Sam plays chess"
     )
-    assert "review_split (same_person; operator tier" in lines[start + 4]
+    assert lines[start + 6] == (
+        "  Act with: review_split (same_person, or split with episode_uuids and new_name; "
+        "operator tier)"
+    )
 
 
 @pytest.mark.asyncio

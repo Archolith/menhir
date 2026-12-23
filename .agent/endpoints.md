@@ -394,19 +394,41 @@ surface; `review_inbox` lists these under "Possible duplicate people".
 ### `review_split`
 Concept id: `mcp.tool.review_split`
 
-Answer one split suggestion (operator tier). Menhir suggests that one `person` entity may be two
-people when its relations to the user conflict, for example brother and uncle, or brother and
-coworker with no episode in common. `review_inbox` lists these under "People who may be two".
-- **`entity_uuid`** (str): The person the suggestion is about.
+Answer one split suggestion or change one identity split (operator tier). Menhir suggests that one
+`person` entity may be two people when its relations to the user conflict, for example brother and
+uncle, or brother and coworker with no episode in common. `review_inbox` lists these under "People
+who may be two".
+- **`entity_uuid`** (str): The person the suggestion or split is about.
 - **`conflict_key`** (str): The conflicting pair of relations, as `review_inbox` shows it.
-- **`decision`** (str): `same_person` | `clear`.
+- **`decision`** (str): `same_person` | `clear` | `split` | `undo`.
 - **`namespace`** (str, optional): Silo. An entity the caller's silo cannot see is refused
   (`not_found`).
+- **`episode_uuids`** (list[str], optional): For `split`, the mentions that belong to the NEW
+  person. Required for `split`; all of an entity's mentions can be found with `get_provenance`.
+- **`new_name`** (str, optional): For `split`, the new person's name. Required for `split`.
+- **`op_id`** (str, optional): For `undo`, the split operation to undo. Without it, `entity_uuid`
+  lists that entity's standing split op ids through the refusal `op_id_required`.
+- **`execute`** (bool, optional): Preview only unless exactly `true` (default `false`). `split`
+  and `undo` preview by default; `same_person` and `clear` always act immediately.
 - `same_person` requires that conflict to exist right now (`no_suggestion` otherwise) and stops it
-  being listed. `clear` removes that record. Neither changes the graph; the tool cannot split an
-  entity yet.
-- Suggestions are computed on read from the newest 2000 mentions that carry a relation word and
-  the newest 2000 facts between the user and a person. An ended fact is not evidence.
+  being listed. `clear` removes that record. `split` previews the mentions, facts and claims that
+  move to the new person and what stays on the original because it cites both sides or has no
+  source; pass `execute=true` to move them. `undo` previews and then reverses a committed split by
+  `op_id`.
+- An argument that does not belong to the chosen decision is refused by name
+  (`invalid_argument`). Refusals carry uuids, codes and counts only, never the new name.
+- Limits:
+  - the original's summary may describe both people until it is next rewritten;
+  - if a picked episode is enriched again, or a late write lands after the split, new evidence can
+    attach to the original;
+  - do not split while Menhir versions are mixed: an older process blocks on an unfinished split;
+  - a claim not yet attached to the original when the split is prepared stays with the original;
+  - if the new person is merged away before its claims moved, the claims stay with the original
+    until that merge is undone;
+  - an undo is refused once the new person gained anything the split did not put there;
+  - undoing an older merge into the original is refused while the split stands;
+  - suggestions are computed on read from the newest 2000 mentions that carry a relation word and
+    the newest 2000 facts between the user and a person. An ended fact is not evidence.
 
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`

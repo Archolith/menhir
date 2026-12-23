@@ -167,8 +167,41 @@ class TemporalBackend(Protocol):
     ) -> dict[str, Any]:
         """Answer a split suggestion for ``(entity_uuid, conflict_key)``: same person or clear.
 
-        ``same_person`` records that the entity is one person, ``clear`` clears that decision; it
-        cannot split yet. Refusals are ``status = "refused"`` with ``reason`` one of
+        ``same_person`` records that the entity is one person, ``clear`` clears that decision.
+        Refusals are ``status = "refused"`` with ``reason`` one of
         ``not_found``, ``no_suggestion`` or ``invalid_decision``. Returns a ``{"status": ...}``
         dict; diagnostics are uuids and codes only."""
+        ...
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or split ``entity_uuid`` into itself plus a new entity.
+
+        Preview is the default at every layer; only ``execute=True`` may write, and it requires
+        a real embedding of the scrubbed, normalized new name. Refusals are
+        ``{"status": "refused", "reason": ...}`` dicts carrying uuids, codes and counts only.
+        """
+        ...
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or undo a committed split by op id.
+
+        Without an op id but with ``entity_uuid``, refuses ``op_id_required`` listing the
+        entity's standing splits (uuids and states only), filtered to the caller's silo when
+        one is given. Only ``execute=True`` may write.
+        """
         ...

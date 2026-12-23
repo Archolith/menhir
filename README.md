@@ -820,7 +820,7 @@ set through the MCP gateway.
 | `list_candidates` | List staged candidates awaiting review (read-only) |
 | `review_candidate` | Approve a candidate (it becomes an ordinary, contradiction-checked memory) or reject it (deleted). Operator tier |
 | `review_merge` | Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision. A merge is reversible with `scripts/unmerge.py`. Operator tier |
-| `review_split` | Record that a person flagged as possibly two people is one person, or clear that record. It cannot split an entity yet. Operator tier |
+| `review_split` | Answer a split suggestion: record that the person is one, clear that record, split the entity into two people, or undo a split. Split and undo preview unless execute=true. Operator tier |
 | `flag_memory` | Protect a memory from normal lifecycle decay |
 | `promote_memory` | Mark persistent memory as operator-designated authority |
 | `delete_memory` | Delete a memory under operator control (entities and facts only that memory supports are deleted, shared ones are blanked and re-derived; see [known limitations](#known-limitations)) |

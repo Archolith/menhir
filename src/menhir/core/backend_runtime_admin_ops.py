@@ -23,6 +23,7 @@ from .backend_shared import _to_jsonable
 if TYPE_CHECKING:
     from menhir.infrastructure import MemoryGraphAdapter
     from menhir.services.merge_coordinator import MergeCoordinator
+    from menhir.services.split_coordinator import SplitCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -1118,6 +1119,30 @@ class RuntimeProviderAdminOpsMixin:
             self._merge_correlation_service = service
         return service.merge_coordinator
 
+    def _split_coordinator_for(self, adapter: MemoryGraphAdapter) -> SplitCoordinator:
+        """One cached split coordinator over ``adapter`` and a fresh SQLite journal.
+
+        Its scalar service uses the scheduler's history setting so a split or undo reports
+        scalar repair through the same mode the scheduled pass would.
+        """
+        coordinator = getattr(self, "_split_coordinator", None)
+        if coordinator is None:
+            from menhir.infrastructure.graph_operations import GraphOperationsJournal
+            from menhir.services.split_coordinator import SplitCoordinator
+
+            settings = getattr(self.built, "settings", None)
+            coordinator = SplitCoordinator(
+                graph_adapter=adapter,
+                journal=GraphOperationsJournal(),
+                scalar_state=adapter.scalar_state_service(
+                    scalar_history_enabled=getattr(
+                        settings, "personal_memory_scalar_history_enabled", False
+                    )
+                ),
+            )
+            self._split_coordinator = coordinator
+        return coordinator
+
     async def decide_split_suggestion(
         self,
         entity_uuid: str,
@@ -1147,5 +1172,70 @@ class RuntimeProviderAdminOpsMixin:
                 conflict_key=conflict_key,
                 decision=decision,
                 namespace=namespace,
+            )
+        )
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # REST bodies are untyped: only a real bool may reach the service, and "false"/1
+        # must not execute a write.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_split
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await request_split(
+                coordinator,
+                getattr(self.built, "graphiti_client", None),
+                entity_uuid=entity_uuid,
+                episode_uuids=episode_uuids,
+                new_name=new_name,
+                namespace=namespace,
+                execute=execute,
+                off_loop=self._off_loop,
+            )
+        )
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # See request_entity_split: a non-bool execute must not undo anything.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_undo
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split undo unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await self._off_loop(
+                request_undo,
+                coordinator,
+                coordinator.journal,
+                split_op_id=split_op_id,
+                entity_uuid=entity_uuid,
+                namespace=namespace,
+                execute=execute,
             )
         )
