@@ -129,9 +129,13 @@ def write_approved_candidate(
     """Write an approved candidate's rows and flip it, in ONE fenced statement.
 
     Runs under :func:`execute_copy_fenced` (fence lock, epoch vs ``read_epoch``, no ErasureMarker on
-    the candidate, the subject or the evidence turn). Returns ``{"status": "written",
-    "assertion_ids": [...]}``, ``{"status": "not_written"}`` when the statement matched nothing (a
-    retry after success, a wrong token, a non-``binding`` state, or a merged-away subject), or
+    the candidate, the subject or the evidence turn, and no ``rederive_pending`` on the candidate or
+    the extra sources). The subject is an anchor, so its flag does not refuse. Its name is copied
+    into ``subject_display``: that is safe because the name is read after the claim's epoch, a
+    flagged or erased subject is hidden from that read, and an erase keeps entity names. Returns
+    ``{"status": "written", "assertion_ids": [...]}``, ``{"status": "not_written"}`` when there is
+    no stored epoch or the statement matched nothing (a retry after success, a wrong token, a
+    non-``binding`` state, or a merged-away subject), or
     ``{"status": "fenced", "reason": <CopyFenced reason>}``.
 
     The statement is rendered for the repository's dialect the way ``_record_cypher`` does: on
@@ -140,6 +144,9 @@ def write_approved_candidate(
     uses the projected-count form. The statement lives in this function so the erasure writer lint
     sees it next to ``execute_copy_fenced``.
     """
+    if read_epoch is None:
+        # A claim row with no stored epoch can never satisfy the statement's epoch guard.
+        return {"status": "not_written"}
     dialect = dialect_for(neo4j)
     now = dialect.now("assertion_now")
     valid_at = dialect.instant_expression("row.valid_at")
@@ -272,9 +279,8 @@ RETURN ids AS ids
             neo4j,
             namespace_key=normalize_namespace(namespace),
             read_epoch=read_epoch,
-            source_uuids=[
-                candidate_uuid, subject_uuid, write.turn_id, *extra_source_uuids,
-            ],
+            source_uuids=[candidate_uuid, write.turn_id, *extra_source_uuids],
+            anchor_uuids=[subject_uuid],
             work=work,
         )
     except CopyFenced as fenced:

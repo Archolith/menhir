@@ -68,9 +68,18 @@ The invariant does not cover:
    - For a derived writer the epoch is a required argument, so it can no longer be skipped with
      `read_epoch=None`. Only a first write of new text may state that it has none.
    - A shared item that an erase flagged `rederive_pending` has no marker. The admission also
-     refuses a flagged item as a source or target, except for the re-derive job.
-   - `create_pending_episode` (`EXEMPT` today) and `write_turn_evidence` move onto the admission. The
-     key check and the create happen in one admitted write. The lookup before it is only a shortcut.
+     refuses a flagged item as a source or target, except for the re-derive job. The refusal is
+     `source_rederive_pending`, and it can last long: the flag stays until the re-derive job has
+     rebuilt the text. The flag check covers `:Entity` nodes; relationship facts come in step 3.
+   - A writer names the items whose text it reads or writes apart from the anchors it only links to.
+     A text item is refused by a marker or by the flag; an anchor only by a marker. An approval's
+     subject is an anchor although its name is copied into the assertion: the name is read after the
+     claim's epoch, a flagged or erased subject is hidden from that read, and an erase keeps entity
+     names. Any other text of an anchor must not be copied.
+   - `create_pending_episode` and `write_turn_evidence` move onto the admission. Today
+     `create_pending_episode` is admitted only when it copies an approved candidate (`G_COPY` in the
+     registry); its first write of new text is not checked yet. The key check and the create happen
+     in one admitted write. The lookup before it is only a shortcut.
    - On Neo4j the admission locks, checks and writes in one transaction. On FalkorDB it holds the
      process's fence lock, which is sufficient because one process owns the file (ADR 0027). A
      FalkorDB write has no rollback, so each writer there must be one statement or one native

@@ -7,7 +7,9 @@ re-reads state); permanent reasons are structural and the same on every retry. A
 either set is ``unknown`` and is treated as retryable by the enrichment failure classifier, which
 the retry poller bounds with TRANSIENT_RETRY_CAP. ``twin_missing`` and ``twin_erasure_marker``
 (episode_lifecycle_ready.py FenceLost) are deliberately unknown: whether they clear depends on the
-erase, so they are neither requeued unbounded nor parked.
+erase, so they are neither requeued unbounded nor parked. ``source_rederive_pending`` is unknown
+for the same kind of reason: a repair clears the flag, but one that used up its requeues leaves it
+set for ever, so the retry must be bounded.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ __all__ = [
     "TRANSIENT_FENCE_REASONS",
     "REASON_EVIDENCE",
     "fence_reason_class",
+    "resolve_refusal_detail",
 ]
 
 #: Reasons that clear on their own: requeue the claim and let a later attempt re-read state.
@@ -47,6 +50,7 @@ PERMANENT_FENCE_REASONS = frozenset(
         "key_node_missing",
         "key_mismatch",
         "stage_refused",
+        "retry_key_erased",
     }
 )
 
@@ -68,6 +72,7 @@ REASON_EVIDENCE = {
     "claim_namespace_blank": "publish_fence.py:426 — _failed_check returns it when the claim namespace key is blank; permanent, no fence can be locked for a blank key.",
     "key_node_missing": "publish_fence.py:921 — execute_copy_fenced raises CopyFenced when the key node is absent; permanent, structural.",
     "key_mismatch": "publish_fence.py:924 — execute_copy_fenced raises CopyFenced when the key does not match the claim; permanent, structural.",
+    "retry_key_erased": "publish_fence.py — execute_copy_fenced raises CopyFenced when an ErasedRetryKey records the write's retry key; permanent, the record never expires.",
     "stage_refused": "graphiti_observation_store.py:53 — StageRefused(PublishFenced) uses reason stage_refused; permanent, the staged row is ignored on every retry.",
 }
 
@@ -79,3 +84,13 @@ def fence_reason_class(reason: str) -> Literal["permanent", "transient", "unknow
     if reason in TRANSIENT_FENCE_REASONS:
         return "transient"
     return "unknown"
+
+
+def resolve_refusal_detail(reason: str) -> str:
+    """What a conflict resolve refused by the fence tells its caller."""
+    if reason == "source_rederive_pending":
+        return (
+            f"{reason}; a member is waiting for its text to be rebuilt after an erase; "
+            "keep_both still works"
+        )
+    return f"{reason}; retry after the erasure finishes"

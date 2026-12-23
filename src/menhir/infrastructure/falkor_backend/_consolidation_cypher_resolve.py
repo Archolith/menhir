@@ -19,6 +19,7 @@ from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.fence_reasons import resolve_refusal_detail
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
     _bridge_neighbor_read, _eligible_bridge_neighbors_falkor,
@@ -136,7 +137,9 @@ def resolve_conflict_group_falkor(
         """,
         params=group_params,
     )
-    validated_removals(members)
+    # The text the resolve reads and writes is the keep's and the removed members'; the other
+    # members only change their conflict state.
+    text_uuids = [keep_uuid, *validated_removals(members)]
     fence_keys = {
         str(r["uuid"]): str(r.get("fence_key") or "default") for r in members if r.get("uuid")
     }
@@ -414,8 +417,11 @@ def resolve_conflict_group_falkor(
         }
 
     try:
-        return execute_copy_fenced(repo, copy_key, copy_epoch, sorted(fence_keys), work)
+        return execute_copy_fenced(
+            repo, copy_key, copy_epoch, text_uuids, work,
+            anchor_uuids=sorted(set(fence_keys) - set(text_uuids)),
+        )
     except CopyFenced as fenced:
         raise refused_exc_cls(
-            "erasure_fence", f"{fenced.reason}; retry after the erasure finishes"
+            "erasure_fence", resolve_refusal_detail(fenced.reason)
         ) from fenced

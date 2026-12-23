@@ -13,7 +13,9 @@ Gate meanings (plan v2 section 2.2):
 
 * ``G_Q``: queue-node writer with the ``EPISODE_NOT_MARKED`` predicate.
 * ``G_CREATE``: creator of a deterministic-uuid node under the fence lock, ``created_epoch`` stamped.
-* ``G_COPY``: ``execute_copy_fenced`` (epoch unchanged, no erasing op, no marked source).
+* ``G_COPY``: ``execute_copy_fenced``, the write admission of ADR 0028 (epoch unchanged unless
+  ``NEW_TEXT``, no erasing op, no marked source or anchor, no recorded retry key, no
+  ``rederive_pending`` source).
 * ``G_FENCED``: ``run_fenced`` / ``check_fence`` post-claim write.
 * ``G_PUBLISH``: runs inside the fork's publish transaction (``MenhirPublishFence`` extras).
 * ``EXEMPT``: needs no gate; the note names why (erase path, one-off migration, tooling, fresh text
@@ -154,7 +156,8 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "episode_maintenance", "EpisodeMaintenanceRepository.create_raw_capture_entity",
         "episode content read before the seal", Gate.G_COPY,
         "R2 CF-327: one MERGE+MENTIONS statement under execute_copy_fenced (source = episode "
-        "uuid; epoch from the exhausted fetch, else read at call); episode must exist untombstoned",
+        "uuid; the epoch the caller read with the content is required); episode must exist "
+        "untombstoned",
     ),
     CopierEntry(
         _I + "consolidation_queries_decay", "DecayMixin.compress_node",
@@ -166,14 +169,15 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "consolidation_queries_decay", "DecayMixin.complete_rehydration",
         "merged LLM text over an archived original", Gate.G_COPY,
         "R2 CF-338: a content write runs under execute_copy_fenced with the node and the "
-        "context's source as sources and NOT rederive_pending; no epoch is read with the archive, "
-        "so only the epoch comparison is skipped (markers and erasing_ops still refuse)",
+        "context's source as sources, the epoch read with the rehydration state, and NOT "
+        "rederive_pending",
     ),
     CopierEntry(
         _I + "consolidation_queries_resolve", "ConflictResolveMixin.resolve_conflict_group",
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
-        "execute_copy_fenced with both uuids as sources; records absorbed_from for the erase",
+        "execute_copy_fenced with the kept and removed uuids as sources and the other group "
+        "members as anchors; records absorbed_from for the erase",
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_edge_facts",
@@ -212,16 +216,18 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "memory_queries_rederive", "DerivedRederiveMixin.apply_derived_rederive",
         "re-derived summary and fact text", Gate.G_COPY,
         "P5 lane G C-05 / S1 audit 07: every branch runs under execute_copy_fenced with the "
-        "loaded fence_key and epoch (cited episodes as sources) plus the item CAS; the load "
-        "returns fenced=True (no sources) for a sealed source or an erase in flight",
+        "loaded fence_key and epoch (cited episodes as sources; the only caller that passes "
+        "repairs_flagged) plus the item CAS; the load returns fenced=True (no sources) for a "
+        "sealed source or an erase in flight",
     ),
     CopierEntry(
         _I + "candidate_write_repository", "write_approved_candidate",
         "approved candidate row quotes copied into new TurnEvidence and TypedAssertion text",
         Gate.G_COPY,
-        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate, the "
-        "subject and the evidence turn as sources (fence lock + epoch vs read_epoch + erasing_ops "
-        "+ marker checks), then flips the candidate; a sealed source or an erase in flight refuses",
+        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate and "
+        "the evidence turn as sources and the subject as an anchor (fence lock + epoch vs "
+        "read_epoch + erasing_ops + marker checks), then flips the candidate; a sealed source or "
+        "an erase in flight refuses, and a claim with no stored epoch writes nothing",
     ),
     CopierEntry(
         _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",

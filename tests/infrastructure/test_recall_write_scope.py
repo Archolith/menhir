@@ -265,7 +265,7 @@ def test_an_unscoped_edge_ratchet_keeps_the_unfiltered_match(repo_type) -> None:
 @pytest.mark.parametrize("repo_type", [_RecordingNeo4j, _RecordingFalkor])
 def test_the_rehydration_queries_carry_the_scope_predicate(repo_type, namespace) -> None:
     repo = repo_type()
-    completion = {"read_summary": "s", "read_base": "b", "namespace": namespace}
+    completion = {"read_summary": "s", "read_base": "b", "namespace": namespace, "read_epoch": 0}
     if repo_type is _RecordingFalkor:
         fetch_rehydration_state_falkor(repo, "n", namespace=namespace)
         complete_rehydration_falkor(repo, "n", **completion)
@@ -320,7 +320,7 @@ def test_the_adapter_forwards_the_namespace() -> None:
     adapter.touch_retrieved_nodes(["n"], namespace=SCOPE)
     adapter.increment_edge_weights(["e"], namespace=SCOPE)
     adapter.fetch_rehydration_state("n", namespace=SCOPE)
-    adapter.complete_rehydration("n", read_summary="s", read_base="b", namespace=SCOPE)
+    adapter.complete_rehydration("n", read_summary="s", read_base="b", namespace=SCOPE, read_epoch=0)
 
     assert repo.seen == dict.fromkeys(("touch", "edges", "state", "completion"), SCOPE)
 
@@ -332,7 +332,7 @@ def test_the_adapter_forwards_the_namespace() -> None:
         lambda repo: repo.increment_edge_weights(["e"], namespace=SCOPE),
         lambda repo: repo.fetch_rehydration_state("n", namespace=SCOPE),
         lambda repo: repo.complete_rehydration(
-            "n", read_summary="s", read_base="b", namespace=SCOPE
+            "n", read_summary="s", read_base="b", namespace=SCOPE, read_epoch=0
         ),
     ],
     ids=["edges", "state", "completion"],
@@ -478,7 +478,8 @@ def test_rehydration_stays_inside_the_recalls_namespace(store: Any, case, restor
 
     state = adapter.fetch_rehydration_state(uid, namespace=namespace)
     updated = adapter.complete_rehydration(
-        uid, restored, read_summary="gist", read_base="the body", namespace=namespace
+        uid, restored, read_summary="gist", read_base="the body", namespace=namespace,
+        read_epoch=0,
     )
 
     after = dict(store.execute(properties, params={"u": uid})[0]["p"])

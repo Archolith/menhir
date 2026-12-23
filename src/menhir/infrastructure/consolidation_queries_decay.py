@@ -132,8 +132,7 @@ class DecayMixin:
         """Run a G-copy single-node write; False when it matched nothing or was fenced.
 
         ``fenced_write`` calls ``execute_copy_fenced`` with ``key_from_uuid=node_uuid``: without a
-        fence key the node's key is resolved inside the fenced transaction, and without a read
-        epoch only the epoch comparison is skipped.
+        fence key the node's key is resolved inside the fenced transaction.
         """
         try:
             rows = fenced_write()
@@ -152,7 +151,7 @@ class DecayMixin:
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool:
         """Transition a PERSISTENT ACTIVE node to COMPRESSED with a summary.
@@ -264,7 +263,7 @@ class DecayMixin:
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
         namespace: str | None = None,
     ) -> bool:
         """Transition a PERSISTENT COMPRESSED node back to ACTIVE.
@@ -275,8 +274,8 @@ class DecayMixin:
         With ``updated_content`` (an LLM merge of the compression's replaced body and new context,
         or that body restored as it was) the write runs under G-copy with the node and
         ``source_uuids`` (the context's episode) as sources, and never lands on a node an erase
-        scrubbed (CF-338). Without ``read_epoch`` the epoch comparison is skipped: the source
-        markers, ``erasing_ops`` and ``rederive_pending`` still refuse a copy of erased text.
+        scrubbed (CF-338). ``read_epoch`` is the fence epoch read with that body; a state flip
+        copies no text and does not compare it.
         ``read_summary`` and ``read_base`` are the ``content`` and ``original_content`` the caller
         read: a text-copying write refuses if either moved.
 

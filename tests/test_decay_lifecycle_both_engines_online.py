@@ -63,10 +63,10 @@ def test_compress_refuses_an_exempt_node_and_compresses_a_plain_one(engine_repo)
     plain = _seed(engine_repo)
 
     assert adapter.compress_node(exempt, "gist", read_content="the body",
-                                 min_days_since_accessed=30.0) is False
+                                 min_days_since_accessed=30.0, read_epoch=0) is False
     assert _prop(engine_repo, exempt, "freshness") == "ACTIVE"
     assert adapter.compress_node(plain, "gist", read_content="the body",
-                                 min_days_since_accessed=30.0) is True
+                                 min_days_since_accessed=30.0, read_epoch=0) is True
     assert _prop(engine_repo, plain, "freshness") == "COMPRESSED"
 
 

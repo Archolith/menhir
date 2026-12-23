@@ -367,12 +367,12 @@ def test_falkor_phase3_consolidation_and_projection_lifecycle(tmp_path):
         assert any(c["uuid"] == "e-1" for c in cands)
         assert cons.mark_decay_candidates_selected(["e-1"]) == 1
         assert cons.compress_node(
-            "e-1", "Compressed Alpha", read_content="Alpha details", min_days_since_accessed=30
+            "e-1", "Compressed Alpha", read_content="Alpha details", min_days_since_accessed=30, read_epoch=0
         ) is True
         state = cons.fetch_rehydration_state("e-1")
         assert state["original_content"] == "Alpha details"
         assert cons.complete_rehydration(
-            "e-1", "Restored Alpha", read_summary="Compressed Alpha", read_base="Alpha details"
+            "e-1", "Restored Alpha", read_summary="Compressed Alpha", read_base="Alpha details", read_epoch=0
         ) is True
 
         sess_rows = cons.fetch_session_entities(session_id="sess-1", max_age_hours=1)

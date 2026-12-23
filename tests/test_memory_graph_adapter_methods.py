@@ -36,6 +36,8 @@ class _StubNeo4jRepository:
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
                     return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
+                if "AS flagged" in query:
+                    return [{"flagged": 0}]
                 return stub.execute(query, params)
 
         return work(_Tx())
@@ -680,7 +682,7 @@ def test_compress_node_returns_true_when_node_updated() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
-    result = adapter.compress_node("entity-123", "short summary", read_content="body", min_days_since_accessed=7.0)
+    result = adapter.compress_node("entity-123", "short summary", read_content="body", min_days_since_accessed=7.0, read_epoch=0)
 
     assert result is True
     assert neo4j.calls[0]["params"]["node_uuid"] == "entity-123"
@@ -707,7 +709,7 @@ def test_complete_rehydration_returns_true_when_node_updated() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
-    result = adapter.complete_rehydration("entity-123", "merged summary", read_summary="s", read_base=None)
+    result = adapter.complete_rehydration("entity-123", "merged summary", read_summary="s", read_base=None, read_epoch=0)
 
     assert result is True
     assert neo4j.calls[0]["params"]["node_uuid"] == "entity-123"

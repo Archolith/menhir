@@ -67,6 +67,8 @@ class _Graph:
     def _answer(self, q: str, p: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: C901
         if "AS epoch" in q and "ErasureMarker" in q:
             return [{"epoch": self.epoch, "erasing_ops": 0, "marked": []}]
+        if "AS flagged" in q:
+            return [{"flagged": 0}]
         if "fence_epoch" in q:
             return [
                 {"uuid": n["uuid"], "scope": n["scope"], "name": n["name"],
@@ -509,8 +511,13 @@ async def test_the_review_loop_logs_why_a_removal_was_refused(
 
 
 # --- the operator tool -------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("reason", "hint"),
+    [("epoch_moved", "retry the resolve"), ("source_rederive_pending", "do not keep retrying")],
+)
 @pytest.mark.asyncio
-async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() -> None:
+async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success(reason, hint) -> None:
+    from menhir.infrastructure.fence_reasons import resolve_refusal_detail
     from menhir.mcp.telemetry.tracker import McpToolRefusal
     from menhir.mcp.tools.conflict.resolve_conflict import ResolveConflictTool
 
@@ -521,7 +528,7 @@ async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() 
                     {"uuid": "t1", "name": "t", "status": "unresolved"}],
     }])
     backend.resolve_conflict_group = AsyncMock(side_effect=ValueError(
-        "Conflict resolve refused (erasure_fence): epoch_moved; retry after the erasure finishes. "
+        f"Conflict resolve refused (erasure_fence): {resolve_refusal_detail(reason)}. "
         "Nothing was changed."
     ))
     tool = ResolveConflictTool()
@@ -530,8 +537,8 @@ async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() 
     with pytest.raises(McpToolRefusal) as refused:
         await tool.endpoint(group_id=GROUP, action="replace", keep_uuid="keep")
 
-    assert "erasure_fence" in str(refused.value) and "epoch_moved" in str(refused.value)
-    assert refused.value.code == "refused"
+    assert "erasure_fence" in str(refused.value) and reason in str(refused.value)
+    assert refused.value.code == "refused" and hint in refused.value.hint
 
 
 def _dry_run_tool(estimate: Any) -> tuple[Any, Any]:
