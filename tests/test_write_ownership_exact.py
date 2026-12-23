@@ -599,3 +599,80 @@ async def test_backend_link_memory_to_todo_keeps_the_read_rule(pinned) -> None:
     with pytest.raises(PermissionError, match="outside namespace"):
         await _TodoRuntime(adapter).link_memory_to_todo(**_LINK("todo-theirs"))
     assert adapter.writes == ["link_memory_to_todo"]
+
+
+# ---------------------------------------------------------------------------
+# Listings mark what a scoped caller can read but not change
+# ---------------------------------------------------------------------------
+
+_LISTED = [
+    {"uuid": "todo-mine", "content": "mine", "priority": "normal", "namespace": MINE},
+    {"uuid": "todo-shared", "content": "everyone's", "priority": "normal", "namespace": DEFAULT},
+]
+
+
+def _line_for(text: str, uuid: str) -> str:
+    return next(line for line in text.splitlines() if uuid in line)
+
+
+def test_list_todos_marks_shared_todos_for_a_scoped_caller() -> None:
+    from menhir.core.tenancy import SHARED_READ_ONLY_MARK
+    from menhir.mcp.tools.ops.list_todos import ListTodosTool
+
+    backend = MagicMock()
+    backend.list_todos = AsyncMock(return_value=_LISTED)
+    out = asyncio.run(_tool(ListTodosTool, backend).endpoint(namespace=MINE))
+    assert SHARED_READ_ONLY_MARK in _line_for(out, "uuid=todo-shared")
+    assert SHARED_READ_ONLY_MARK not in _line_for(out, "uuid=todo-mine")
+    assert "can read it but not close" in out
+
+
+def test_list_todos_marks_nothing_unscoped() -> None:
+    from menhir.core.tenancy import SHARED_READ_ONLY_MARK
+    from menhir.mcp.tools.ops.list_todos import ListTodosTool
+
+    backend = MagicMock()
+    backend.list_todos = AsyncMock(return_value=_LISTED)
+    assert SHARED_READ_ONLY_MARK not in asyncio.run(_tool(ListTodosTool, backend).endpoint())
+
+
+@pytest.mark.parametrize(("scope", "marked"), [(MINE, True), ("", False), (DEFAULT, False)])
+def test_get_todo_marks_a_shared_todo_for_a_scoped_caller(scope: str, marked: bool) -> None:
+    from menhir.core.tenancy import SHARED_READ_ONLY_MARK
+    from menhir.mcp.tools.ops.get_todo import GetTodoTool
+
+    backend = MagicMock()
+    backend.get_todo = AsyncMock(return_value={"uuid": "todo-shared", "namespace": DEFAULT,
+                                               "status": "open", "content": "x"})
+    out = asyncio.run(_tool(GetTodoTool, backend).endpoint(uuid="todo-shared", namespace=scope))
+    assert (SHARED_READ_ONLY_MARK in _line_for(out, "namespace:")) is marked
+
+
+@pytest.mark.parametrize(("pin", "marked"), [(MINE, True), (None, False), ("", False)])
+def test_hook_marks_shared_todos_only_for_a_pinned_client(pin, marked: bool) -> None:
+    """Keyed on the pin: an unpinned agent's tools can still change a shared todo, even when the
+    hook read a workspace namespace."""
+    from menhir.cli.hook import _fetch_hook_fast_path
+
+    adapter = MagicMock()
+    adapter.fetch_flagged_memories.return_value = []
+    adapter.list_todos.return_value = [dict(row) for row in _LISTED]
+    adapter.list_temporal_in_window.return_value = []
+    svc = SimpleNamespace(graph_adapter=adapter)
+    _flagged, todos, _temporal = _fetch_hook_fast_path(
+        svc, workspace="ws", pin=pin, read_namespace=pin or "ws"
+    )
+    by_uuid = {t["uuid"]: t for t in todos}
+    assert bool(by_uuid["todo-shared"].get("shared_read_only")) is marked
+    assert not by_uuid["todo-mine"].get("shared_read_only")
+
+
+def test_hook_bootstrap_renders_the_shared_mark() -> None:
+    from menhir.cli.output import format_hook_output
+    from menhir.core.tenancy import SHARED_READ_ONLY_MARK
+
+    todos = [{"uuid": "todo-shared", "content": "everyone's", "shared_read_only": True},
+             {"uuid": "todo-mine", "content": "mine"}]
+    out = format_hook_output([], todos=todos)
+    assert SHARED_READ_ONLY_MARK in _line_for(out, "everyone's")
+    assert SHARED_READ_ONLY_MARK not in _line_for(out, "- [NORMAL] — mine")

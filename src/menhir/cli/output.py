@@ -379,7 +379,9 @@ def _render_list_sections(
         # work when it already has a prior attempt behind it.
         n_prior = todo.get("supersedes_count") or 0
         prior = f" (refile of {n_prior})" if n_prior else ""
-        todo_lines.append(f"- [{tag}]{ref_part} {snippet}{prior}")
+        # Set by the hook for a pinned client (#941): listed, but its tools refuse to change it.
+        shared = " [shared: read-only here]" if todo.get("shared_read_only") else ""
+        todo_lines.append(f"- [{tag}]{ref_part} {snippet}{prior}{shared}")
 
     pinned_lines = [_format_item(item) for item in flagged]
     pinned_lines = [line for line in pinned_lines if line]

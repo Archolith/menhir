@@ -6,7 +6,7 @@ import logging
 from typing import Any, Awaitable, Callable
 
 from menhir.core.backend_client import BackendClient
-from menhir.domain.namespace import normalize_namespace
+from menhir.core.tenancy import SHARED_READ_ONLY_MARK, read_only_for_scope
 from menhir.domain.utils import excerpt
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.todo_repository import TODO_STALE_AFTER_DAYS
@@ -212,11 +212,9 @@ class ReviewInboxTool(BaseTextTool):
             # A scoped read includes the shared default silo, but a scoped write needs the todo
             # in exactly the caller's namespace (#941), so the action hint below would only be
             # refused for a shared one. Say which items it does not apply to.
-            shared = bool(ns) and (
-                normalize_namespace(row.get("namespace")) != normalize_namespace(ns)
-            )
+            shared = read_only_for_scope(row.get("namespace"), ns)
             shared_shown = shared_shown or shared
-            mark = " [shared: read-only here]" if shared else ""
+            mark = f" {SHARED_READ_ONLY_MARK}" if shared else ""
             items.append(
                 f"  uuid={row.get('uuid') or '?'}{age_str}{mark} - {_label(row.get('content'))}"
             )

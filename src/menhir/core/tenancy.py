@@ -205,6 +205,24 @@ _UNSCOPED_NEXT_STEP = (
 )
 
 
+def read_only_for_scope(stored_namespace: object, scope: str | None) -> bool:
+    """Whether a caller scoped to *scope* can see this object but not change it (#941).
+
+    True only for a scoped caller and an object stored in another namespace: in a scoped read
+    that is a shared default-silo object, which :func:`foreign_object_write_refusal` refuses to
+    change. Listings use it to mark such rows, so an agent is not offered a write it will be
+    refused. The same normalization as that guard, so the two cannot disagree.
+    """
+    target = (scope or "").strip()
+    if not target:
+        return False
+    return normalize_namespace(stored_namespace) != normalize_namespace(target)
+
+
+#: The mark a listing puts on a row :func:`read_only_for_scope` is true for.
+SHARED_READ_ONLY_MARK = "[shared: read-only here]"
+
+
 async def require_own_object(
     *,
     uuid: str,
