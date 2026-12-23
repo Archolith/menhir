@@ -333,6 +333,11 @@ def reconcile(
                 )
     if not result.ok:
         raise typer.Exit(EXIT_DIGEST_MISMATCH)
+    if any(
+        str((record.get("outcome") or {}).get("reason") or "").startswith("apply_error:")
+        for record in result.skipped
+    ):
+        raise typer.Exit(EXIT_UNAVAILABLE)
 
 
 @artifacts_app.command("relocate")

@@ -206,7 +206,9 @@ class RegisterMixin(ABC):
                     "props": props,
                 },
             )
-        except self._CONSTRAINT_ERRORS:
+        except Exception as exc:
+            if not self._is_constraint_error(exc):
+                raise
             # The locator uniqueness constraint is the final race fence when a
             # different artifact claims the destination concurrently.
             return {"applied": False, "reason": "destination_already_claimed"}

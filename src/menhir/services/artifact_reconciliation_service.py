@@ -12,12 +12,15 @@ can only ever be applied to the state it was approved against.
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
 
 from menhir.domain.artifact_reconciliation import (
     ActionKind,
@@ -387,9 +390,19 @@ class ArtifactReconciliationService:
                 continue
             if action.kind not in SAFE_ACTION_KINDS:
                 continue  # NOOP: nothing to do and nothing to report
-            outcome = self._apply_one(
-                action, observed_commit=report.observed_commit, now=now, run_id=run_id
-            )
+            try:
+                outcome = self._apply_one(
+                    action, observed_commit=report.observed_commit, now=now, run_id=run_id
+                )
+            except Exception as exc:
+                logger.warning(
+                    "artifact reconciliation _apply_one failed for %s (%s): %s",
+                    action.kind,
+                    action.path or action.old_path,
+                    type(exc).__name__,
+                    exc_info=True,
+                )
+                outcome = {"applied": False, "reason": f"apply_error:{type(exc).__name__}"}
             record = {**action.as_dict(), "outcome": outcome}
             if outcome.get("applied"):
                 result.applied.append(record)
