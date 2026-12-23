@@ -144,6 +144,7 @@ def test_approve_falls_back_to_the_repository_root(
 
 def test_approve_says_when_a_file_is_kept_local(repo: Path) -> None:
     (repo / "config.yaml").write_text("port: 1\n")
+    _git(repo, "add", "config.yaml")
     result = runner.invoke(app, ["sync", "--approve", str(repo / "config.yaml")])
     assert result.exit_code == 0, result.output
     assert "keeps it on this machine" in result.output

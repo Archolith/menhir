@@ -338,9 +338,9 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-By default a sync sends only what the structure scanner reads: source files, dependency and build
-manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files and the like),
-READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other docs, a tracked
+By default a sync sends only what the structure scanner reads: code (but not shell scripts),
+dependency and build manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files
+and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other docs, a tracked
 `.env` -- stay on your machine and are listed in the preview as kept. To send more, list them in a
 `.menhir-sync` file at the repository root, one pattern per line, matched as `.gitignore` matches:
 `*.yaml` matches that name in any directory, `deploy/*.json` matches from the root without
@@ -360,6 +360,10 @@ the file again until you look at it and approve it once more. Commit `.menhir-sy
 see every approval. To send a matched file once without recording anything, add
 `--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
 A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
+
+The content check is a backstop, not a guarantee: it recognises the common ways a key or token is
+written, but not every encoding. What you add to `.menhir-sync` is the real decision, so list
+config or data only when you know what is in it.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

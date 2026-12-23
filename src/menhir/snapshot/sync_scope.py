@@ -4,13 +4,15 @@ Issue #814. The archive used to carry every tracked file a name rule did not ref
 was only as safe as the list of secret names was complete, and every review of that list found
 another way a credential is stored. The default is now an allowlist instead.
 
-**The default is what the structure scanner reads.** The server builds the structure graph from
-source files, dependency and build manifests and README-style descriptions, and checks whether a
-few build files exist (`gradlew`). Other files -- config, data, fixtures, other docs -- appear in
-that graph as file rows only, and they are where most credentials live. So by default they stay
-on the machine and are declared in the manifest as ``not_selected``, which a snapshot treats as an
-omission, never as a deletion. A snapshot's graph therefore lists fewer files than a local scan of
-the same checkout; its symbols, imports, stack and test runners are the same.
+**The default is what the structure scanner reads, plus code.** The server builds the structure
+graph from source files, dependency and build manifests and README-style descriptions, and checks
+whether a few build files exist (`gradlew`). Code in a language the scanner does not parse
+(`.rb`, `.php`, `.sql`) is sent too, because it becomes a file row and can carry a test runner.
+Other files -- config, data, other docs -- appear in that graph as file rows only, and they are
+where most credentials live. So by default they stay on the machine and are declared in the
+manifest as ``not_selected``, which a snapshot treats as an omission, never as a deletion. A
+snapshot's graph therefore lists fewer file rows than a local scan of the same checkout; its
+symbols, imports, stack and test runners are the same.
 
 **The project adds to it with `.menhir-sync`.** One pattern per line at the repository root,
 matched one path segment at a time as `.gitignore` does:
@@ -40,6 +42,7 @@ the committed file, so a reviewer sees each one.
 from __future__ import annotations
 
 import fnmatch
+import functools
 import os
 import posixpath
 import re
@@ -49,6 +52,7 @@ from pathlib import Path
 
 from menhir.infrastructure.polyglot_treesitter_core import EXT_TO_LANG
 from menhir.infrastructure.project_scanner_core import _MANIFEST_PATTERN, _STACK_SIGNALS
+from menhir.infrastructure.project_scanner_dependencies import _EXTENSION_FAMILY
 
 __all__ = [
     "SYNC_LIST_NAME",
@@ -66,8 +70,18 @@ SYNC_LIST_NAME = ".menhir-sync"
 MAX_SYNC_LIST_BYTES = 64 * 1024
 MAX_SYNC_LIST_PATTERNS = 1000
 
-#: Files the scanner parses for symbols, imports and routes.
-_SOURCE_SUFFIXES = frozenset({".py", *EXT_TO_LANG})
+#: Files the scanner parses for symbols, imports and routes, the extensions it maps to a test-runner
+#: family, and other code it keeps as file rows. Config, data and shell scripts (deploy scripts
+#: often export credentials) are deliberately absent; `.menhir-sync` can add them.
+_SOURCE_SUFFIXES = frozenset(
+    {".py", *EXT_TO_LANG, *_EXTENSION_FAMILY}
+    | {
+        ".c", ".cc", ".cjs", ".clj", ".cpp", ".cs", ".cts", ".cxx", ".dart", ".ex", ".exs",
+        ".fs", ".go", ".groovy", ".h", ".hh", ".hpp", ".hs", ".java", ".jl", ".js", ".jsx",
+        ".kt", ".kts", ".lua", ".m", ".mjs", ".ml", ".mts", ".php", ".pl", ".r", ".rb",
+        ".rs", ".scala", ".sql", ".svelte", ".swift", ".ts", ".tsx", ".vue", ".zig",
+    }
+)
 #: Build and dependency manifests: read for dependencies and test runners, or their presence
 #: decides the stack, so leaving one out would change the graph.
 _MANIFEST_NAMES = frozenset(
@@ -103,13 +117,21 @@ def scanner_reads(path: str) -> bool:
 
 
 def _match_segments(pattern: list[str], parts: list[str]) -> bool:
-    """`fnmatch` per segment, with `**` standing for zero or more whole segments."""
-    if not pattern:
-        return not parts
-    head, rest = pattern[0], pattern[1:]
-    if head == "**":
-        return any(_match_segments(rest, parts[i:]) for i in range(len(parts) + 1))
-    return bool(parts) and fnmatch.fnmatchcase(parts[0], head) and _match_segments(rest, parts[1:])
+    """`fnmatch` per segment, with `**` standing for zero or more whole segments.
+
+    Memoised on (pattern index, path index), so a list of many `**` segments costs
+    pattern length x path depth steps rather than growing exponentially (#814 review round 7).
+    """
+
+    @functools.cache
+    def match(i: int, j: int) -> bool:
+        if i == len(pattern):
+            return j == len(parts)
+        if pattern[i] == "**":
+            return match(i + 1, j) or (j < len(parts) and match(i, j + 1))
+        return j < len(parts) and fnmatch.fnmatchcase(parts[j], pattern[i]) and match(i + 1, j + 1)
+
+    return match(0, 0)
 
 
 def _matches(pattern: str, path: str) -> bool:
@@ -117,6 +139,8 @@ def _matches(pattern: str, path: str) -> bool:
     directory_only = pattern.endswith("/")
     anchored = "/" in pattern.rstrip("/")
     segments = [s for s in pattern.rstrip("/").split("/") if s]
+    # `a/**/**/b` means `a/**/b`.
+    segments = [s for k, s in enumerate(segments) if not (s == "**" and k and segments[k - 1] == "**")]
     parts = path.split("/")
     if not anchored:
         # No slash: the name may sit at any depth, as a file or as one of the directories.

@@ -113,8 +113,9 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
         for refusal in plan.refusals[:3]:
             # Relative to where the command is typed, which is how --approve reads it.
             echo(f"  menhir sync --approve {_shell_path(plan.root / refusal.path)}")
-        echo("An approval covers those exact bytes; any edit voids it. Use --allow-path")
-        echo("instead to send it on one run without recording anything.")
+        echo("An approval covers those exact bytes; any edit voids it. To send a file on one")
+        echo("run without recording anything, add --allow-path with its path from the")
+        echo(f"repository root instead, such as --allow-path {plan.refusals[0].path}")
 
 
 def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:

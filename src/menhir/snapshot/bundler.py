@@ -347,33 +347,66 @@ def _approval_targets(
     ]
 
 
+@dataclass(frozen=True)
+class _ApprovalContext:
+    root_resolved: Path
+    scope: SyncScope
+    policy: SelectionPolicy
+    #: Tracked path -> index entry, and case-folded path -> tracked spellings.
+    tracked: dict[str, _IndexEntry]
+    folded: dict[str, list[str]]
+
+
+def _tracked_spelling(raw: str | os.PathLike[str], path: str, ctx: _ApprovalContext) -> str:
+    """Git's own spelling of *path*, so an approval typed in other case still applies."""
+    if path in ctx.tracked:
+        return path
+    spellings = ctx.folded.get(path.casefold(), [])
+    if len(spellings) == 1:
+        return spellings[0]
+    raise BundlerError(
+        ERR_APPROVE_PATH,
+        f"{os.fspath(raw)} is not tracked by git, so a sync never sends it; nothing approved.",
+    )
+
+
 def _approval_for(
-    raw: str | os.PathLike[str],
-    absolute: Path,
-    root_resolved: Path,
-    scope: SyncScope,
-    max_file_bytes: int,
+    raw: str | os.PathLike[str], absolute: Path, ctx: _ApprovalContext
 ) -> ApprovalResult:
     try:
-        path = normalize_bundle_path(absolute.relative_to(root_resolved).as_posix())
-        oversize = absolute.lstat().st_size > max_file_bytes
-        data = b"" if oversize else _read_contained(root_resolved, absolute)
+        typed = normalize_bundle_path(absolute.relative_to(ctx.root_resolved).as_posix())
+        size = absolute.lstat().st_size
     except (ValueError, OSError) as exc:
         raise BundlerError(
             ERR_APPROVE_PATH,
             f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
         ) from exc
-    if oversize:
+    path = _tracked_spelling(raw, typed, ctx)
+    if size > ctx.policy.max_file_bytes:
         raise BundlerError(
             ERR_APPROVE_PATH,
-            f"{os.fspath(raw)} is over the {max_file_bytes}-byte per-file limit, so it is never "
-            "sent and needs no approval; nothing approved.",
+            f"{os.fspath(raw)} is over the {ctx.policy.max_file_bytes}-byte per-file limit, so it "
+            "is never sent and needs no approval; nothing approved.",
         )
+    verdict = ctx.policy.classify(path, size)
+    if ctx.tracked[path].mode in {"120000", "160000"} or verdict.decision is Decision.OMIT:
+        reason = verdict.explanation or "it is a symlink or a submodule."
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is never sent: {reason} Nothing approved.",
+        )
+    try:
+        data = _read_contained(ctx.root_resolved, absolute)
+    except OSError as exc:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
+        ) from exc
     matched = secret_risk_label(path) or secret_content_label(data)
     return ApprovalResult(
         path=path,
         sha256=sha256_hex(data) if matched else None,
-        in_scope=bool(matched) or scope.includes(path),
+        in_scope=bool(matched) or ctx.scope.includes(path),
     )
 
 
@@ -388,8 +421,9 @@ def approve_secret_paths(
 
     *paths* are relative to *cwd* (default: the current directory), or failing that to the
     repository root, so the path a refusal printed works from anywhere in the repository. They must
-    be regular files under the per-file limit inside one repository, the one holding the first of
-    them. A file no secret rule matches needs no approval and gets none (``sha256`` is None).
+    be files git tracks that a sync would otherwise send (under the per-file limit, outside the
+    directories the scanner skips), in one repository, the one holding the first of them. An
+    approval is recorded in git's spelling of the path, whatever case was typed. A file no secret rule matches needs no approval and gets none (``sha256`` is None).
     Nothing is written unless every path is valid.
     """
     base = Path(os.path.abspath(cwd if cwd is not None else os.getcwd()))
@@ -404,11 +438,18 @@ def approve_secret_paths(
         scope = SyncScope.load(repo_root)
     except SyncListError as exc:
         raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
-    root_resolved = repo_root.resolve()
-    results = [
-        _approval_for(raw, absolute, root_resolved, scope, max_file_bytes)
-        for raw, absolute in targets
-    ]
+    tracked = {entry.path: entry for entry in _list_index(runner or _default_runner(str(repo_root)))}
+    folded: dict[str, list[str]] = {}
+    for tracked_path in tracked:
+        folded.setdefault(tracked_path.casefold(), []).append(tracked_path)
+    ctx = _ApprovalContext(
+        root_resolved=repo_root.resolve(),
+        scope=scope,
+        policy=SelectionPolicy(max_file_bytes=max_file_bytes),
+        tracked=tracked,
+        folded=folded,
+    )
+    results = [_approval_for(raw, absolute, ctx) for raw, absolute in targets]
     approved = {r.path: r.sha256 for r in results if r.sha256 is not None}
     if approved:
         try:

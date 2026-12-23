@@ -489,6 +489,81 @@ def test_token_prefixes_alone_are_not_flagged(body: bytes) -> None:
     assert secret_content_label(body) is None
 
 
+# --- review round 7 -----------------------------------------------------------------------------
+
+_CERT = ("-----BEGIN " + "CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIU\n-----END " + "CERTIFICATE-----\n")
+
+
+@pytest.mark.parametrize("prefix", [b"", b"x", b"xy", _CERT.encode()])
+def test_a_private_key_encoded_after_other_bytes_is_detected(prefix: bytes) -> None:
+    import base64
+
+    value = base64.b64encode(prefix + PEM_KEY)
+    assert secret_content_label(b"tls.pem: " + value + b"\n") == "file contains a private key"
+
+
+def test_a_wrapped_encoded_key_is_detected() -> None:
+    import base64
+
+    value = base64.encodebytes(_CERT.encode() + PEM_KEY)  # wrapped at 76 characters
+    assert secret_content_label(b"data: |\n" + value) == "file contains a private key"
+
+
+def test_an_encoded_certificate_alone_is_not_flagged() -> None:
+    import base64
+
+    assert secret_content_label(b"ca.crt: " + base64.b64encode(_CERT.encode()) + b"\n") is None
+
+
+def test_many_double_star_segments_match_quickly() -> None:
+    import time
+
+    from menhir.snapshot.sync_scope import SyncScope
+
+    scope = SyncScope(patterns=("**/" * 40 + "nomatch", "a/" + "*/**/" * 20 + "z"))
+    started = time.monotonic()
+    assert not scope.includes("a/" + "/".join(["d"] * 30) + "/x.yaml")
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize("path", ["app/models/user.rb", "src/test/groovy/FooSpec.groovy", "db/schema.sql"])
+def test_code_the_scanner_keeps_as_file_rows_is_in_the_default_scope(path: str) -> None:
+    from menhir.snapshot.sync_scope import SyncScope
+
+    assert SyncScope().includes(path)
+
+
+def test_approve_refuses_an_untracked_file(repo: Path) -> None:
+    from menhir.snapshot.bundler import BundlerError, approve_secret_paths
+
+    _write(repo, "tests/new.pem", PEM_KEY)
+    with pytest.raises(BundlerError, match="not tracked"):
+        approve_secret_paths([str(repo / "tests/new.pem")])
+
+
+def test_approve_refuses_a_file_a_sync_leaves_out(repo: Path) -> None:
+    from menhir.snapshot.bundler import BundlerError, approve_secret_paths
+
+    _commit(repo, "node_modules/pkg/key.pem", PEM_KEY)
+    with pytest.raises(BundlerError, match="never sent"):
+        approve_secret_paths([str(repo / "node_modules/pkg/key.pem")])
+
+
+def test_an_approval_takes_gits_spelling_of_the_path(tmp_path: Path) -> None:
+    from menhir.snapshot.bundler import _ApprovalContext, _IndexEntry, _tracked_spelling
+    from menhir.snapshot.sync_scope import SyncScope
+
+    tracked = {"tests/Fixtures/key.pem": _IndexEntry(mode="100644", path="tests/Fixtures/key.pem")}
+    ctx = _ApprovalContext(
+        root_resolved=tmp_path,
+        scope=SyncScope(),
+        policy=SelectionPolicy(max_file_bytes=100),
+        tracked=tracked,
+        folded={"tests/fixtures/key.pem": ["tests/Fixtures/key.pem"]},
+    )
+    assert _tracked_spelling("x", "tests/fixtures/key.pem", ctx) == "tests/Fixtures/key.pem"
+
+
 @pytest.mark.parametrize(
     ("pattern", "path", "expected"),
     [

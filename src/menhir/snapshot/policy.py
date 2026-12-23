@@ -39,7 +39,6 @@ its content hash in `.menhir-sync` (see ``snapshot.sync_scope``); any edit voids
 from __future__ import annotations
 
 import base64
-import binascii
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -188,7 +187,25 @@ _PRIVATE_KEY_BLOCK = re.compile(
 #: A whole armored key that was base64-encoded again, as a Kubernetes Secret's `tls.key` or a
 #: kubeconfig's `client-key-data` holds it. `LS0tLS1CRUdJTi` is `-----BEGIN ` encoded; the run is
 #: decoded to confirm that a private key, not a certificate, follows.
-_ENCODED_PEM = re.compile(rb"LS0tLS1CRUdJTi[A-Za-z0-9+/]{20,}")
+def _base64_forms(needle: bytes) -> tuple[bytes, ...]:
+    """The base64 characters *needle* always produces, at each of the three byte offsets.
+
+    A needle encoded inside a longer value lands at offset 0, 1 or 2 of a 3-byte group; the
+    characters touched only by the needle's own bits are the same whatever surrounds it.
+    """
+    forms = []
+    for offset in range(3):
+        encoded = base64.b64encode(b"\0" * offset + needle)
+        forms.append(encoded[-(-8 * offset // 6) : 8 * (offset + len(needle)) // 6])
+    return tuple(forms)
+
+
+#: `PRIVATE KEY` base64-encoded at any offset: a key encoded alone, after a certificate in one
+#: combined bundle, or with other bytes before its header (#814 review round 7).
+_ENCODED_PRIVATE_KEY = re.compile(b"|".join(_base64_forms(b"PRIVATE KEY")))
+#: Line breaks inside an encoded value, real or written as escapes, so a wrapped value still reads
+#: as one run.
+_ENCODED_BREAKS = re.compile(rb"\s+|\\[nr]")
 #: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
 #: Bounded by "not an id character" rather than `\b`, so `KEY_AKIA...` and `AKIA..._prod` match.
 _AWS_ACCESS_KEY_ID = re.compile(
@@ -316,16 +333,9 @@ def secret_risk_label(path: str) -> str | None:
 
 
 def _holds_encoded_private_key(data: bytes) -> bool:
-    for match in _ENCODED_PEM.finditer(data):
-        run = match.group(0)[:200]
-        run = run[: len(run) - len(run) % 4]
-        try:
-            decoded = base64.b64decode(run, validate=True)
-        except (ValueError, binascii.Error):
-            continue
-        if b"PRIVATE KEY" in decoded:
-            return True
-    return False
+    if _ENCODED_PRIVATE_KEY.search(data):
+        return True
+    return _ENCODED_PRIVATE_KEY.search(_ENCODED_BREAKS.sub(b"", data)) is not None
 
 
 def redact_secret_text(text: str) -> str:
