@@ -166,6 +166,80 @@ def test_name_embedding_scrub_failure_is_best_effort_and_logs_uuid(
 
 
 @pytest.mark.unit
+def test_group5_candidate_and_todo_writers_scrub_source_type_and_strength() -> None:
+    """S4.1.1 F02 & S4.3.5 F09: scrub source/type/evidence_strength on Neo4j+Falkor candidates and todos."""
+    from menhir.infrastructure.candidate_repository import normalize_candidate_inputs
+    from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import FalkorCandidateRepository
+    from menhir.infrastructure.falkor_backend.todos_and_artifacts_todo_create import (
+        FalkorTodoCreateMixin,
+    )
+    from menhir.infrastructure.todo_repository_create import TodoCreateMixin
+
+    secret = "ghp_1234567890abcdef1234567890abcdef1234"
+    norm = normalize_candidate_inputs(
+        content="ok",
+        source=f"src-{secret}",
+        cluster_id="c1",
+        label="lbl",
+        type=f"type-{secret}",
+        evidence_strength=f"strong-{secret}",
+        now="2026-12-22T00:00:00Z",
+    )
+    assert secret not in norm.source
+    assert secret not in norm.type
+    assert secret not in norm.evidence_strength
+
+    falkor_cand_params: list[dict[str, Any]] = []
+
+    class _FalkorCandRepo:
+        def execute(self, _q, params=None):
+            falkor_cand_params.append(params or {})
+            return []
+
+    FalkorCandidateRepository(_FalkorCandRepo()).create_candidate(
+        content="ok", source=f"src-{secret}", cluster_id="c1", label="lbl"
+    )
+    assert secret not in str(falkor_cand_params[0]["source"])
+
+    neo4j_params: list[dict[str, Any]] = []
+
+    class _Neo4j:
+        def execute(self, _q, params=None):
+            neo4j_params.append(params or {})
+            return []
+
+    class _Neo4jTodo(TodoCreateMixin):
+        def __init__(self) -> None:
+            self.neo4j = _Neo4j()
+
+        def _known_projects(self, _ns):
+            return frozenset()
+
+        def _write_locations(self, *_a, **_k):
+            return [], []
+
+    _Neo4jTodo().create_todo(content="check", source=f"src-{secret}")
+    assert secret not in str(neo4j_params[0]["source"])
+
+    falkor_params: list[dict[str, Any]] = []
+
+    class _FalkorRepo:
+        def execute(self, _q, params=None):
+            falkor_params.append(params or {})
+            return []
+
+    class _FalkorTodo(FalkorTodoCreateMixin):
+        def __init__(self) -> None:
+            self._repo = _FalkorRepo()
+
+        def _write_locations(self, *_a, **_k):
+            return [], []
+
+    _FalkorTodo().create_todo("check", source=f"src-{secret}")
+    assert secret not in str(falkor_params[0]["source"])
+
+
+@pytest.mark.unit
 def test_approve_carries_namespace_into_contradiction_check() -> None:
     adapter = _FakeAdapter(
         candidate={"uuid": "c1", "content": "x", "name": "n", "namespace": "tenant-a"}

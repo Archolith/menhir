@@ -133,6 +133,7 @@ class FalkorTodoCreateMixin:
     ) -> dict[str, Any]:
         clean = ensure_scrubbed((content or "").strip())
         code_ref = ensure_scrubbed(code_ref)
+        source = str(ensure_scrubbed(source) or "claude-code")
         if not clean:
             raise ValueError("Todo content must be non-empty")
         prio = priority if priority in _VALID_PRIORITIES else "normal"
