@@ -607,6 +607,71 @@ class TestIngest:
         assert resp.status_code == 400
         fake_backend.queue_episode.assert_not_awaited()
 
+    def test_ingest_rejects_bad_namespace_in_body(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "namespace": "my.project"},
+        )
+        assert resp.status_code == 400
+        assert "my.project" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    def test_ingest_rejects_bad_namespace_in_header(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello"},
+            headers={"x-menhir-namespace": "my.project"},
+        )
+        assert resp.status_code == 400
+        assert "my.project" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    def test_ingest_rejects_padded_namespace_with_suggestion(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "namespace": " team-notes "},
+        )
+        assert resp.status_code == 400
+        assert "Did you mean" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("body_namespace", "expected_namespace"),
+        [("team-notes", "team-notes"), ("default", "default"), (None, None)],
+    )
+    def test_ingest_forwards_good_namespace_unchanged(
+        self, client, fake_backend, body_namespace, expected_namespace
+    ):
+        payload: dict[str, object] = {"episode": "user said hello"}
+        if body_namespace is not None:
+            payload["namespace"] = body_namespace
+        resp = client.post("/api/memory", json=payload)
+        assert resp.status_code == 200
+        assert fake_backend.queue_episode.await_args.kwargs["namespace"] == expected_namespace
+
+    def test_ingest_rejects_unparseable_occurred_at(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "occurred_at": "last tuesday"},
+        )
+        assert resp.status_code == 400
+        assert "ISO-8601" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "occurred_at",
+        ["2026-03-04T09:30:00Z", "2026-03-04", ""],
+    )
+    def test_ingest_accepts_iso_occurred_at_and_forwards_it(
+        self, client, fake_backend, occurred_at
+    ):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "occurred_at": occurred_at},
+        )
+        assert resp.status_code == 200
+        assert fake_backend.queue_episode.await_args.kwargs["occurred_at"] == occurred_at
+
 
 class TestDeleteAndFlag:
     def test_delete_memory(self, client, fake_backend):
@@ -663,6 +728,17 @@ class TestTurnEvidence:
         assert kwargs["hook_version"] == "menhir-turn-evidence-hook-v1"
         assert kwargs["metadata"]["git_branch"] == "main"
         assert kwargs["metadata"]["project_root"] == "/repo"
+
+    def test_dotted_capture_namespace_is_still_accepted(self, client, fake_runtime_ctx):
+        """Capture hooks send raw folder names; a 400 here would lose the capture."""
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.",
+            "role": "user", "session_id": "s1", "namespace": "cth.mcp.delegate",
+        })
+        assert resp.status_code == 200
+        assert self._record_mock(fake_runtime_ctx).call_args.kwargs["namespace"] == (
+            "cth.mcp.delegate"
+        )
 
     def test_accepts_replay_world_time(self, client, fake_runtime_ctx):
         self._record_mock(fake_runtime_ctx).return_value = {
