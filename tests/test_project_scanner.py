@@ -261,6 +261,47 @@ class TestProjectScanner:
 # Import parsing
 # ---------------------------------------------------------------------------
 
+class TestPythonDependencies:
+    def _deps(self, tmp_path: Path, pyproject: str) -> list[str]:
+        _write(tmp_path, "pyproject.toml", pyproject)
+        return ProjectScanner().scan(tmp_path).dependencies
+
+    def test_extras_do_not_end_a_multi_line_list(self, tmp_path):
+        deps = self._deps(tmp_path, textwrap.dedent("""\
+            [project]
+            name = "shop-api"
+            dependencies = [
+              "fastapi>=0.110",
+              "uvicorn[standard]>=0.29",
+              'psycopg[binary,pool]~=3.1',
+              # "celery[redis]",
+              "ruamel.yaml>=0.18",
+              "tomli>=2.0; python_version < '3.11'",
+              "internal-auth @ git+https://example.com/auth.git",
+            ]
+
+            [project.optional-dependencies]
+            dev = ["pytest"]
+        """))
+        assert deps == ["fastapi", "uvicorn", "psycopg", "ruamel.yaml", "tomli", "internal-auth"]
+
+    def test_poetry_table_is_still_read(self, tmp_path):
+        deps = self._deps(tmp_path, textwrap.dedent("""\
+            [tool.poetry]
+            name = "shop-api"
+
+            [tool.poetry.dependencies]
+            python = "^3.12"
+            httpx = {version = "^0.27", extras = ["http2"]}
+        """))
+        assert deps == ["python", "httpx"]
+
+    def test_invalid_toml_falls_back_to_requirements(self, tmp_path):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        assert self._deps(tmp_path, '[project]\ndependencies = ["httpx"\n') == ["requests"]
+
+
+@pytest.mark.unit
 class TestImportParsing:
     def test_python_from_import(self, tmp_path):
         root = _make_python_project(tmp_path)
