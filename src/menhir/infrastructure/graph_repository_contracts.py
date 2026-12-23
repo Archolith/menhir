@@ -882,6 +882,7 @@ class ConsolidationRepositoryContract(Protocol):
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]: ...
     def list_conflict_pairs(
         self, *, status: str | None = "unresolved", limit: int = 25

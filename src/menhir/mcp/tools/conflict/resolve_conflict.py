@@ -7,6 +7,7 @@ import logging
 from itertools import combinations
 from typing import Any
 
+from menhir.core.backend_protocol import MemoryBackend
 from menhir.mcp.formatters import _coerce_conflict_members, _count_unresolved_members
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
@@ -18,7 +19,7 @@ _CONFLICT_LOOKUP_LIMIT = 200
 
 
 async def _lookup_conflict_group(
-    backend: Any, group_id: str, scope: dict[str, Any]
+    backend: MemoryBackend, group_id: str, scope: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Fetch one conflict group directly by group_id (works even with >200 open groups)."""
     try:

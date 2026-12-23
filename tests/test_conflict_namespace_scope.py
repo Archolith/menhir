@@ -150,8 +150,8 @@ def test_resolve_forwards_namespace_to_lookup_mutation_and_readback() -> None:
     backend = MagicMock()
     backend.list_conflict_groups = AsyncMock(side_effect=[[group], []])
     backend.resolve_conflict_group = AsyncMock(return_value={
-        "member_uuids": ["tenant-a-1", "tenant-a-2"],
-        "resolved": 2,
+        "member_uuids": ["tenant-a-1"],
+        "resolved": 1,
         "removed_uuids": [],
         "bridged_edges": 0,
     })
@@ -173,8 +173,8 @@ def test_resolve_forwards_namespace_to_lookup_mutation_and_readback() -> None:
         namespace="tenant_a",
     )
     assert backend.list_conflict_groups.await_args_list == [
-        call(status=None, limit=5000, namespace="tenant_a"),
-        call(status=None, limit=5000, namespace="tenant_a"),
+        call(status=None, limit=1, group_id="grp-mixed", namespace="tenant_a"),
+        call(status=None, limit=1, group_id="grp-mixed", namespace="tenant_a"),
     ]
 
 
