@@ -195,17 +195,24 @@ def sync_verifiers(
         # `ensure_verified_edge` or `stamp_verifier`, a lost lease) lost the flag PERMANENTLY:
         # next sync sees prev["value"] == res.value, `changed` is False, and nothing retries.
         #
-        # Flagging first inverts that. `flag_referencing_beliefs` needs only `vid` -- it
-        # traverses the ALREADY-DURABLE (reg)-[:VERIFIED_BY]->(v) edge and never reads the
-        # register's value -- so it does not depend on this sync's write. If anything below
-        # fails, `prev` is untouched, the next sync recomputes `changed` as True, and the flag
-        # is reissued. The SET is idempotent, so a retry costs nothing.
+        # Flagging first inverts that. Before flagging, ensure any pre-existing register
+        # (`prev["uuid"]`) already carries its `(reg)-[:VERIFIED_BY]->(v)` edge (#1451): a
+        # verifier attached to an existing counter has no edge on `prev` yet, so without linking
+        # `prev` first, `flag_referencing_beliefs` would match nothing before `record_counter`
+        # supersedes `prev`. If linking or recording fails, `prev` is untouched, the next sync
+        # recomputes `changed` as True, and the flag is reissued. The SET is idempotent, so a
+        # retry costs nothing.
         #
         # The transient state this admits is beliefs flagged for review slightly before the
         # register shows the new value. That is the fail-safe direction: a belief flagged early
         # is corrected on read, a belief never flagged is silently stale forever.
+        prev_uuid = str(prev.get("uuid") or "") if isinstance(prev, dict) else ""
         flagged = 0
         if changed:
+            if prev_uuid and repo.ensure_verified_edge(register_uuid=prev_uuid, verifier_uuid=vid) is False:
+                _stamp_probe(repo, vid, "error")
+                results.append({"verifier": vid, "kind": kind, "status": "error", "error": "register link unconfirmed"})
+                continue
             flagged = repo.flag_referencing_beliefs(
                 verifier_uuid=vid, new_value=res.value, display=res.display, at=now
             )
