@@ -145,6 +145,33 @@ async def require_own_object(
         raise PermissionError(refusal)
 
 
+#: Operations whose `namespace` is the TARGET of a whole-silo mutation, with the verb each uses
+#: in its refusal. Every surface that injects the pin -- the MCP tool contract and the internal
+#: backend dispatch -- must refuse a foreign value for these instead of forcing the pin onto it
+#: (#1380, #1642). The backend methods refuse too, but only the caller's ORIGINAL value can be
+#: checked, and a surface that rewrites it first hands the backend the caller's own silo.
+NAMESPACE_TARGET_OPERATIONS: dict[str, str] = {
+    "delete_namespace": "delete",
+    "reset_namespace": "reset",
+    "promote_namespace_scope": "promote",
+}
+
+
+def namespace_target_refusal(requested: str | None, *, pin: str, action: str) -> str | None:
+    """The refusal for a pinned caller that named another namespace as a mutation target.
+
+    Returns None when the target is allowed: unpinned, unnamed, or the caller's own silo. Takes
+    the pin as an argument so each surface can resolve it the way the rest of that surface does.
+    """
+    target = (requested or "").strip()
+    if pin and target and target != pin:
+        return (
+            f"Refused: this client is pinned to namespace {pin!r} and cannot {action} "
+            f"namespace {target!r}."
+        )
+    return None
+
+
 def require_namespace_target(requested: str | None, *, action: str,
                              settings: MemorySettings | None = None) -> str:
     """Refuse a pinned caller that named a namespace other than its own, and return the target.
@@ -163,11 +190,9 @@ def require_namespace_target(requested: str | None, *, action: str,
     """
     target = (requested or "").strip()
     pin = pinned_namespace(settings)
-    if pin and target and target != pin:
-        raise PermissionError(
-            f"Refused: this client is pinned to namespace {pin!r} and cannot {action} "
-            f"namespace {target!r}."
-        )
+    refusal = namespace_target_refusal(target, pin=pin, action=action)
+    if refusal:
+        raise PermissionError(refusal)
     # A pinned caller that named nothing gets its own silo rather than a server-wide default.
     return target or pin
 
