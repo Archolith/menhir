@@ -123,8 +123,15 @@ class WorkArtifactsMixin:
             repo_path, repository=repository, from_commit=from_commit,
             namespace=namespace,
         )
-        limit = max(1, min(int(conflict_limit), 100))
+        try:
+            if isinstance(conflict_limit, bool):
+                raise TypeError("conflict_limit must be an int")
+            parsed_limit = int(conflict_limit)
+        except (TypeError, ValueError):
+            parsed_limit = 50
+        limit = max(1, min(parsed_limit, 100))
         conflicts = report.conflicts
+        contradictions = report.contradictions
         return {
             "repository": report.repository,
             "observed_commit": report.observed_commit,
@@ -135,7 +142,8 @@ class WorkArtifactsMixin:
             "counts": dict(report.counts),
             "conflicts": [c.as_dict() for c in conflicts[:limit]],
             "conflicts_truncated": max(0, len(conflicts) - limit),
-            "contradictions": [c.as_dict() for c in report.contradictions[:limit]],
+            "contradictions": [c.as_dict() for c in contradictions[:limit]],
+            "contradictions_truncated": max(0, len(contradictions) - limit),
         }
 
     def relocate_artifact_source(
