@@ -13,6 +13,7 @@ from menhir.infrastructure.base.graph_writes import (
     REPLAY_TURN_INSTANTS,
     map_replay_instants,
 )
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.falkor_backend.core import _encode_replay_seed_instant
 
 class TimelineReplayMixin:
@@ -117,7 +118,7 @@ class TimelineReplayMixin:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         rows = self._store.execute(
-            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} AND NOT n:{ERASED_RETRY_KEY_LABEL} "
             "RETURN labels(n) AS labels, properties(n) AS node",
             params=tenant_scope_params(namespace),
         )

@@ -54,6 +54,7 @@ from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-ex
 )
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 from menhir.infrastructure.erasure_receipts import Store
+from menhir.infrastructure import erased_key_records
 from menhir.infrastructure.falkor_instant import decode_instant
 
 if TYPE_CHECKING:
@@ -162,6 +163,20 @@ class ErasureFenceRepository:
             params={"uuids": sorted(erased), "sep": "\x1f"},
         )
         return {str(row["uuid"]) for row in rows if row.get("uuid")} - erased
+
+    def record_namespace_keys(
+        self, attempt: ErasureAttempt, group_id: str, namespace: str | None
+    ) -> int:
+        """Record the retry keys a namespace erase is about to delete."""
+        return erased_key_records.record_namespace_keys(self._store, attempt, group_id, namespace)
+
+    def record_memory_keys(
+        self, attempt: ErasureAttempt, uuids: list[str], caller_namespace: str | None
+    ) -> int:
+        """Record the retry keys a memory erase of ``uuids`` is about to delete."""
+        return erased_key_records.record_memory_keys(
+            self._store, attempt, uuids, caller_namespace
+        )
 
 
 def _is_falkor(neo4j: Any) -> bool:

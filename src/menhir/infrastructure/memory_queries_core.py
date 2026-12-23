@@ -31,6 +31,10 @@ from menhir.infrastructure.erasure_attempt_guard import (
 )
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor import repair_key_expression
+from menhir.infrastructure.namespace_erase_scope import (
+    _NAMESPACE_ERASE_START,
+    _NAMESPACE_SILO,
+)
 from menhir.infrastructure.neo4j import Neo4jRepository
 
 
@@ -52,23 +56,7 @@ ADMISSION_NO_TURNS = "no_turns"
 
 _OPAQUE_DIGEST_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 _DIGEST_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-# Single source of truth for what a namespace erase removes directly (over variable `n`, params
-# $group_id and $namespace_key). Delete, count and uuid capture all use it so they cannot drift.
-# Membership is the normalized silo key (``silo_key_cypher``: coalesce(namespace, group_id, ''),
-# trimmed, '' -> 'default'), so legacy rows with namespace NULL/''/'default' belong to the
-# default scope exactly as ``tenant_scope_cypher`` spells them, and a NULL namespace never
-# compares UNKNOWN against the erased key. $namespace_key is None only for an unscoped count,
-# where the namespace terms must contribute nothing (only the $group_id partition counts).
-_NAMESPACE_SILO = silo_key_cypher("n")
-_NAMESPACE_ERASE_START = f"""n.group_id = $group_id
-               OR (n:Episodic AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedAssertion AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedAssertionHead AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:ScalarConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TurnEvidence AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:EventConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedEventAssertion AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:DerivedRederiveRepair AND {_NAMESPACE_SILO} = $namespace_key)"""
+# The predicate's first part and its comment live in namespace_erase_scope.
 _NAMESPACE_ERASE_END = f"""
                OR (n:Todo AND {_NAMESPACE_SILO} = $namespace_key)
                OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)"""

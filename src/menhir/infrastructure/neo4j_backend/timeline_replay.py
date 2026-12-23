@@ -26,6 +26,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -192,7 +193,7 @@ class TimelineReplayMixin:
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            WHERE {tenant_scope_cypher("n")}
+            WHERE {tenant_scope_cypher("n")} AND NOT n:{ERASED_RETRY_KEY_LABEL}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,
@@ -399,7 +400,7 @@ class TimelineReplayMixin:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         rows = self._store.execute(
-            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} AND NOT n:{ERASED_RETRY_KEY_LABEL} "
             "RETURN labels(n) AS labels, properties(n) AS node",
             params=tenant_scope_params(namespace),
         )

@@ -56,8 +56,8 @@ def write_turn_evidence(
     namespace fence or when an ErasureMarker exists for the turn already stored under this key.
 
     Not refused: a retry with the same turn_key AFTER an erase finished. The erased turn node is
-    gone and erasing_ops is empty, so nothing is left to match; the turn is recreated. Closing that
-    needs a turn_key tombstone recorded by the erase saga (not built yet)."""
+    gone and erasing_ops is empty, so nothing is left to match; the turn is recreated. The erase
+    records the key (``ErasedRetryKey``, ADR 0028), but this write does not check it yet."""
     return execute(
         f"""
         MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
