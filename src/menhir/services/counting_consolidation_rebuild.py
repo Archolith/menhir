@@ -166,19 +166,24 @@ def sweep_counting_flag_state(
     match: bool = False,
     limit: int = 50,
     subject_limit: int = 500,
+    rebuilds_failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, int]:
     """Rebuild Views for namespaces whose counting flag marker disagrees with the current flag
     or match fold mode. Subjects are paged (`subject_limit` per page) until exhausted; the marker
     is set only after every page rebuilt, so a crash leaves it for the next pass. Makes no LLM
-    calls. With match off every graph call is exactly as before (the defaults mean match off)."""
+    calls. With match off every graph call is exactly as before (the defaults mean match off).
+    `rebuilds_failed` is kept as in `_rebuild_subjects`; a namespace that stopped before all its
+    subjects were tried is one more entry, with an empty subject."""
     swept = 0
     rebuilt = 0
     failed = 0
+    unrebuilt = set() if rebuilds_failed is None else rebuilds_failed
     match = bool(match and enabled)
     match_kwargs: dict[str, Any] = {"match": True} if match else {}
     targets = graph_adapter.counting_flag_sweep_targets(
         enabled=enabled, namespaces=namespaces, limit=limit, **match_kwargs)
     for namespace in targets:
+        unrebuilt.add((namespace, ""))
         try:
             svc = graph_adapter.scalar_state_service(
                 scalar_history_enabled=scalar_history_enabled, counting_enabled=enabled,
@@ -189,6 +194,7 @@ def sweep_counting_flag_state(
                 subjects = graph_adapter.counting_sweep_subjects(
                     namespace, limit=subject_limit, after=after)
                 for subject in subjects:
+                    unrebuilt.add((namespace, subject))
                     try:
                         result = _rebuild_subject(
                             svc, subject, namespace, history=scalar_history_enabled)
@@ -200,10 +206,12 @@ def sweep_counting_flag_state(
                     if _rebuild_incomplete(result):
                         ns_failed += 1
                     else:
+                        unrebuilt.discard((namespace, subject))
                         rebuilt += 1
                 if len(subjects) < subject_limit:
                     break
                 after = subjects[-1]
+            unrebuilt.discard((namespace, ""))
             if ns_failed:
                 # A View built under the old flag may remain: leave the marker so the next pass retries.
                 failed += 1

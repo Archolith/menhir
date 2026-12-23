@@ -72,8 +72,10 @@ def run_counting_consolidation(
     call_budget: int | None,
     embed: Callable[[str], list[float] | None] | None,
     config: CountingConsolidationConfig,
+    rebuilds_failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Run the counting lane over turns the scalar lane has finished, sharing the run's budget."""
+    """Run the counting lane over turns the scalar lane has finished, sharing the run's budget.
+    `rebuilds_failed` carries in the flag sweep's failures, which this lane may still rebuild."""
 
     from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
     from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
@@ -101,7 +103,7 @@ def run_counting_consolidation(
     fenced = 0
     batches = 0
     #: (namespace, subject) whose latest rebuild in this pass did not complete.
-    rebuilds_failed: set[tuple[str, str]] = set()
+    rebuilds_failed = set() if rebuilds_failed is None else rebuilds_failed
     targets: list[str] = []
     #: listed only because rows wait for a decision (no new turns).
     pending_only: set[str] = set()

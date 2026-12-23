@@ -263,6 +263,15 @@ def test_scalar_the_latest_rebuild_of_a_subject_decides_the_count(
 
 
 @pytest.mark.unit
+def test_scalar_a_repair_rebuild_that_raised_is_counted(monkeypatch, caplog):
+    # The repair step reports a raise as `rebuild: None` and logged it itself.
+    out = _scalar_run(monkeypatch, _ScalarGraph(prior=[]), {"results": []}, repair=[
+        {"subject_uuid": "s1", "namespace": "ns", "rebuild": None}])
+    assert out["scalar_rebuilds_failed"] == 1
+    assert "rebuild incomplete" not in caplog.text
+
+
+@pytest.mark.unit
 def test_scalar_a_deferred_rebuild_is_not_an_attempt():
     from menhir.services.scalar_consolidation import _note_rebuilds
 

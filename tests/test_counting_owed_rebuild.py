@@ -89,7 +89,8 @@ class _Graph(_RevGraph):
         return {ns: s for ns, s in self.watermarks.items() if s}
 
 
-def _run(graph, *, match=False, call_budget=None, max_namespaces=50, spent=0, namespaces=None):
+def _run(graph, *, match=False, call_budget=None, max_namespaces=50, spent=0, namespaces=None,
+         swept=None):
     llm = _Llm()
     llm.calls = spent
     out = run_counting_consolidation(
@@ -97,7 +98,8 @@ def _run(graph, *, match=False, call_budget=None, max_namespaces=50, spent=0, na
         threshold=1.0, call_budget=call_budget, embed=None,
         config=CountingConsolidationConfig(
             perceiver_version="cv1", scalar_perceiver_version="sv1", batch_size=500, match=match,
-            max_namespaces=max_namespaces))
+            max_namespaces=max_namespaces),
+        rebuilds_failed=swept)
     return out, llm.calls - spent
 
 
@@ -204,6 +206,12 @@ def test_a_failed_page_rebuild_is_counted_and_logged(perception, caplog, mode):
     out, _ = _run(graph, namespaces=["q"])
     assert out["counting_rebuilds_failed"] == 1 and out["counting_namespaces_processed"] == 1
     assert [r for r in caplog.records if "page rebuild" in r.getMessage() and "s1" in r.getMessage()]
+
+
+def test_the_lane_keeps_the_sweeps_failures_until_it_rebuilds_the_subject(perception):
+    graph = _Graph(owed={"q": ["s1"]})
+    out, _ = _run(graph, swept={("q", "s1"), ("q", "s2")})
+    assert out["counting_rebuilds_failed"] == 1      # s1 was rebuilt here, s2 was not
 
 
 def test_a_subject_rebuilt_later_in_the_same_pass_is_not_reported(perception):

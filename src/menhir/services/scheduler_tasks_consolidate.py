@@ -140,6 +140,8 @@ async def consolidate_personal_memory(
             return eps
 
         result: dict[str, object] = {"llm_calls": counting_llm.calls}
+        #: (namespace, subject) the flag sweep left unrebuilt; the counting lane may still clear them.
+        sweep_unrebuilt: set[tuple[str, str]] = set()
 
         # Scalar consolidation is independently dirty-tracked but shares this run's counting LLM,
         # so the configured budget remains global across the scalar and counting phases.
@@ -181,10 +183,13 @@ async def consolidate_personal_memory(
                 namespaces=namespaces,
                 scalar_history_enabled=scalar_history_enabled,
                 match=bool(enable_counting and counting_match),
+                rebuilds_failed=sweep_unrebuilt,
             )
             # Keys only when the sweep did something, so the counting-off payload is unchanged.
             if any(sweep.values()):
                 result.update(sweep)
+            if sweep_unrebuilt:  # the counting lane, when on, replaces this with its own total
+                result["counting_rebuilds_failed"] = len(sweep_unrebuilt)
         # The counting lane builds on scalars: it runs after the scalar phase, only over
         # turns the scalar cursor has passed, and shares the budget (scalars first, counting last).
         # Off: no calls, no counting watermark, no counting_* result keys.
@@ -213,6 +218,7 @@ async def consolidate_personal_memory(
                         reconcile_subject=scalar_reconcile_subject,
                         lease_seconds=counting_lease_seconds,
                     ),
+                    rebuilds_failed=sweep_unrebuilt,
                 )
             )
         # Erasure leaves ViewProjectionRepair receipts for Views it retired; rebuild those of the
