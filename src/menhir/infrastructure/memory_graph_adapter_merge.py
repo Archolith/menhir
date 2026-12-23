@@ -58,10 +58,9 @@ class MergeMixin:
         absorbed_uuid: str,
         *,
         read_epoch: int,
-        anchor_uuids: Iterable[str],
     ) -> str | None:
         return self._correlation.merge_copy_refusal(
-            survivor_uuid, absorbed_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+            survivor_uuid, absorbed_uuid, read_epoch=read_epoch
         )
 
     def undo_copy_refusal(

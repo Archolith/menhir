@@ -25,7 +25,7 @@ import hashlib
 import json
 import logging
 import uuid as uuidlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from typing import Any, Protocol
@@ -38,7 +38,6 @@ from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services import auto_mutation_policy as amp
 from menhir.services.saga_writer_heartbeat import owned_mutation
-from menhir.infrastructure.graph_operations_erasure_watermark import merge_episode_uuids
 from menhir.services.saga_writer_outcomes import (
     COMPLETED_BY_OTHER_OWNER,
     close_after_failed_mutation,
@@ -92,8 +91,7 @@ class MergeGraphAdapter(Protocol):
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]: ...
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None: ...
     def merge_copy_refusal(
-        self, survivor_uuid: str, absorbed_uuid: str, *, read_epoch: int,
-        anchor_uuids: Iterable[str],
+        self, survivor_uuid: str, absorbed_uuid: str, *, read_epoch: int
     ) -> str | None: ...
     def merge_entity(
         self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float, read_epoch: int,
@@ -326,7 +324,6 @@ class MergeCoordinator:
         refusal = self.graph_adapter.merge_copy_refusal(
             survivor_uuid, absorbed_uuid,
             read_epoch=-1 if epoch is None else epoch,
-            anchor_uuids=merge_episode_uuids(row.get("before_snapshot_json")),
         )
         observed = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
         observed_fp = merge_state_fingerprint(observed, op_id=op_id)
