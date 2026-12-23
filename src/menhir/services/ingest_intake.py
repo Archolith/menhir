@@ -15,6 +15,7 @@ from uuid import uuid4
 import httpx
 
 from menhir.domain import IngestResult, IngestStatus, MemorySession
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.ingest import (
     EXTRACTION_MODE_STORE_ONLY,
     IDEMPOTENCY_CONFLICT_MESSAGE,
@@ -349,12 +350,12 @@ class IngestIntakeMixin:
                         prompt_id=ingest_key or episode_uuid,
                     )
                     agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
-                    if agent_quoted_turn_id is None:
-                        logger.warning(
-                            "agent_quoted turn evidence was not recorded for session=%s "
-                            "(erase in progress or turn erased); memory proceeds without it",
-                            session.session_id,
-                        )
+                except ErasedWriteRefusedError as exc:
+                    logger.warning(
+                        "agent_quoted turn evidence refused for session=%s reason=%s; "
+                        "memory proceeds without it",
+                        session.session_id, exc.reason,
+                    )
                 except Exception:
                     logger.warning(
                         "Failed to record agent_quoted turn evidence for session=%s; "

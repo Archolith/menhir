@@ -232,7 +232,7 @@ class FalkorTurnEvidenceRepository:
                 "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
-        row = rows[0] if rows else {}
+        row = rows[0]
         return {
             "turn_id": str(row.get("turn_id") or ""),
             "created": bool(row.get("created")),

@@ -33,20 +33,19 @@ def evaluation_receipt_cypher_falkor(te_in_keys: str) -> str:
 
 
 def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[str, Any]]:
-    now = falkor_now()
     occ = _norm_instant(params.get("occurred_at"))
     out_params = {
         **params,
-        "now": now,
         "turn_id": uuid4().hex,
         "occurred_at": occ,
     }
     return write_turn_evidence(
-        repo.execute,
+        repo,
         now_expression="$now",
         turn_id_expression="$turn_id",
         occurred_at_expression="$occurred_at",
         params=out_params,
+        stamp=lambda: {"now": falkor_now()},
     )
 
 

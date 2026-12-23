@@ -1,7 +1,7 @@
 """Offline contract tests for write_turn_evidence under the erasure fence.
 
-The offline part asserts the generated Cypher refuses an in-flight erase and a marked turn, and that
-evidence_generation is stamped only on ON CREATE. The online neighbours (live Neo4j/FalkorDB) are
+The offline part asserts the write admission refuses an in-flight erase, the generated Cypher refuses
+a marked turn, and evidence_generation is stamped only on ON CREATE. The online neighbours (live Neo4j/FalkorDB) are
 marked ``online`` and run only with --run-online.
 """
 
@@ -12,6 +12,8 @@ from uuid import uuid4
 
 import pytest
 
+from menhir.domain.erased_keys import TURN_KEY, erased_record_key
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
 from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher, marker_native_match_cypher
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
@@ -43,22 +45,36 @@ _BASE_PARAMS: dict[str, Any] = {
 }
 
 
+_WRITE = "MERGE (t:TurnEvidence"
+
+
 class _FakeExecute:
-    def __init__(self, rows: list[dict[str, Any]] | None = None) -> None:
+    """The store: ``rows`` answer the turn write, ``erasing`` the admission's fence recheck."""
+
+    def __init__(self, rows: list[dict[str, Any]] | None = None, *, erasing: int = 0) -> None:
         self.rows = list(rows or [])
+        self.erasing = erasing
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def execute(
         self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
     ) -> list[dict[str, Any]]:
         self.calls.append((query, params or {}))
-        return list(self.rows)
+        if _WRITE in query:
+            return list(self.rows)
+        return [{"erasing_ops": self.erasing}] if "erasing_ops" in query else []
+
+    def execute_write(self, work: Any) -> Any:
+        return work(self)
+
+    def writes(self) -> list[str]:
+        return [query for query, _ in self.calls if _WRITE in query]
 
 
 def _call_write(fake: _FakeExecute, rows: list[dict[str, Any]] | None = None) -> _FakeExecute:
-    fake.rows = list(rows or [])
+    fake.rows = list(rows or [{"turn_id": "t"}])
     write_turn_evidence(
-        fake.execute,
+        fake,
         now_expression="datetime()",
         turn_id_expression="randomUuid()",
         occurred_at_expression="CASE WHEN $occurred_at IS NULL THEN null ELSE datetime($occurred_at) END",
@@ -75,20 +91,19 @@ def _create_segment(query: str) -> str:
     return query[query.index("ON CREATE SET"):query.index("ON MATCH SET")]
 
 
-def test_query_refuses_an_in_flight_erase() -> None:
-    fake = _call_write(_FakeExecute([]))
-    query, _ = fake.calls[0]
-    assert fake.rows == []
-    assert fence_idle_cypher("f") in query
-    assert "WHERE coalesce(size(f.erasing_ops), 0) = 0" in query
+def test_admission_refuses_an_in_flight_erase_before_the_write() -> None:
+    fake = _FakeExecute(erasing=1)
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        _call_write(fake)
+    assert (refused.value.code, refused.value.permanent) == ("erase_in_progress", False)
+    assert fake.writes() == []
+    query = _call_write(_FakeExecute()).writes()[0]
+    assert fence_idle_cypher("f") not in query
     assert "SET f.lock_nonce" in query
-    assert query.index("SET f.lock_nonce") < query.index("WHERE")
 
 
 def test_query_refuses_a_marked_turn() -> None:
-    fake = _call_write(_FakeExecute([]))
-    query, _ = fake.calls[0]
-    assert fake.rows == []
+    query = _call_write(_FakeExecute()).writes()[0]
     assert "OPTIONAL MATCH (t0:TurnEvidence {turn_key: $turn_key})" in query
     assert "WITH f, t0" in query
     assert marker_native_match_cypher("t0", "_em", id_prop="turn_id") in query
@@ -103,19 +118,33 @@ def test_query_refuses_a_marked_turn() -> None:
     )
 
 def test_record_turn_evidence_writes_nothing_while_erase_in_flight() -> None:
+    fake = _FakeExecute(erasing=1)
+    with pytest.raises(ErasedWriteRefusedError):
+        TurnEvidenceRepository(fake).record_turn_evidence(
+            text="I own three lenses", namespace="default"
+        )
+    assert fake.writes() == []
+
+
+def test_admission_checks_the_stored_turn_key_against_erased_records() -> None:
+    fake = _FakeExecute()
+    _call_write(fake)
+    [looked_up] = [p["record_keys"] for _, p in fake.calls if "record_keys" in p]
+    assert looked_up == [erased_record_key(TURN_KEY, _BASE_PARAMS["turn_key"])]
+
+
+def test_a_write_that_returns_no_row_is_a_permanent_refusal() -> None:
     fake = _FakeExecute([])
-    result = TurnEvidenceRepository(fake).record_turn_evidence(
-        text="I own three lenses", namespace="default"
-    )
-    assert result == {"turn_id": "", "created": False, "recorded_at": "", "occurred_at": None}
-    query, _ = fake.calls[0]
-    assert "WHERE coalesce(size(f.erasing_ops), 0) = 0" in query
-    assert "ErasureMarker" in query
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        TurnEvidenceRepository(fake).record_turn_evidence(
+            text="I own three lenses", namespace="default"
+        )
+    assert (refused.value.reason, refused.value.permanent) == ("source_marked", True)
+    assert "ErasureMarker" in fake.writes()[0]
 
 
 def test_re_record_keeps_original_evidence_generation() -> None:
-    fake = _call_write(_FakeExecute([]))
-    query, _ = fake.calls[0]
+    query = _call_write(_FakeExecute()).writes()[0]
     assert "t.evidence_generation = f.generation" in _create_segment(query)
     assert "t.evidence_generation = f.generation" not in _on_match_segment(query)
 
@@ -158,9 +187,6 @@ def _turn_rows(repo: Any, namespace: str) -> list[dict[str, Any]]:
     )
 
 
-_EMPTY = {"turn_id": "", "created": False, "recorded_at": "", "occurred_at": None}
-
-
 @pytest.mark.online
 def test_erase_in_flight_refuses_write(evidence_repo: Any) -> None:
     namespace = f"fence-{uuid4().hex}"
@@ -168,8 +194,9 @@ def test_erase_in_flight_refuses_write(evidence_repo: Any) -> None:
         "CREATE (f:EvidenceNamespaceFence {namespace_key: $namespace, generation: 0, erasing_ops: [$op]})",
         {"namespace": namespace, "op": "erase-1"},
     )
-    result = _record(evidence_repo, text="must not persist", namespace=namespace)
-    assert result == _EMPTY
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        _record(evidence_repo, text="must not persist", namespace=namespace)
+    assert not refused.value.permanent
     assert _turn_rows(evidence_repo, namespace) == []
 
 
@@ -188,10 +215,9 @@ def test_marked_turn_re_record_refused_and_text_unchanged(evidence_repo: Any) ->
     evidence_repo.execute(
         "CREATE (:ErasureMarker {subject_uuid: $s})", {"s": turn_id_x}
     )
-    result = _record(
-        evidence_repo, text="must not replace", namespace=namespace, turn_key=turn_key
-    )
-    assert result == _EMPTY
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        _record(evidence_repo, text="must not replace", namespace=namespace, turn_key=turn_key)
+    assert refused.value.permanent
     rows = _turn_rows(evidence_repo, namespace)
     assert len(rows) == 1
     assert rows[0]["turn_id"] == turn_id_x

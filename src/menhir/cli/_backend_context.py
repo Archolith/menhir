@@ -29,7 +29,14 @@ class BackendContextBuilder:
                 json=payload,
                 headers=self._headers(),
             )
-            resp.raise_for_status()
+            try:
+                resp.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                # Imported on failure only: the hooks' fast path must not load the client.
+                from menhir.core.backend_client import _raise_erased_write_refusal
+
+                _raise_erased_write_refusal(exc.response)
+                raise
             return resp.json()
 
     def fetch_flagged_memories(

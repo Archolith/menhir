@@ -40,6 +40,7 @@ class _Graph:
         self.erased: set[str] = set()
         self.statements: list[str] = []
         self.locks = 0
+        self.held = False
         self.written: list[str] = []
 
     def execute(self, query: str, params: dict[str, Any] | None = None, **_: Any) -> list[dict]:
@@ -47,6 +48,7 @@ class _Graph:
         self.statements.append(query)
         if query.startswith("MERGE (f:EvidenceNamespaceFence"):
             self.locks += 1
+            self.held = True
             return []
         if "AS erasing_ops" in query:
             marked = [u for u in params["sources"] if u in self.marked]
@@ -58,6 +60,7 @@ class _Graph:
         raise AssertionError(f"unexpected statement: {query}")
 
     def work(self, _tx: Any) -> str:
+        assert self.held, "the write ran outside the fence lock"
         self.written.append("text")
         return "done"
 
@@ -70,7 +73,10 @@ class _Neo4j:
         return self.graph.execute(query, params)
 
     def execute_write(self, work: Any) -> Any:
-        return work(self.graph)
+        try:
+            return work(self.graph)
+        finally:
+            self.graph.held = False
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -89,7 +95,11 @@ def rig(request, tmp_path, monkeypatch) -> Iterator[tuple[Any, _Graph]]:
     def counting_hold(keys: Any) -> Iterator[None]:
         graph.locks += 1
         with held(keys):
-            yield
+            graph.held = True
+            try:
+                yield
+            finally:
+                graph.held = False
 
     monkeypatch.setattr(store.fence_locks, "hold", counting_hold)
     yield store, graph
@@ -176,6 +186,45 @@ def test_new_text_needs_no_epoch_but_waits_out_a_running_erase(rig) -> None:
     _refused(rig, "erasing_ops", NEW_TEXT)
 
 
+def test_falkor_reads_the_turn_clock_while_the_lock_is_held(tmp_path, monkeypatch) -> None:
+    """A stamp read before the wait can land behind the consolidation cursor."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend import _turn_evidence_cypher_evidence as evidence
+    from menhir.infrastructure.falkor_backend.turn_evidence import FalkorTurnEvidenceRepository
+
+    store = FalkorLiteRepository(tmp_path / "unused.rdb")
+    held: list[Any] = []
+    written: list[dict[str, Any]] = []
+    real_hold = store.fence_locks.hold
+
+    @contextmanager
+    def hold(keys: Any) -> Iterator[None]:
+        with real_hold(keys):
+            held.append(keys)
+            try:
+                yield
+            finally:
+                held.pop()
+
+    def execute(query: str, params: dict[str, Any] | None = None, **_: Any) -> list[dict]:
+        if "MERGE (t:TurnEvidence" not in query:
+            return []
+        written.append(params or {})
+        return [{"turn_id": "t", "created": True}]
+
+    def clock() -> str:
+        assert held, "the clock was read outside the fence lock"
+        return "2026-12-23T00:00:00.000000Z"
+
+    monkeypatch.setattr(store.fence_locks, "hold", hold)
+    monkeypatch.setattr(store, "execute", execute)
+    monkeypatch.setattr(evidence, "falkor_now", clock)
+
+    FalkorTurnEvidenceRepository(store).record_turn_evidence(text="x", namespace=NS)
+
+    assert [params["now"] for params in written] == ["2026-12-23T00:00:00.000000Z"]
+
+
 def test_an_approval_with_no_stored_epoch_writes_nothing() -> None:
     result = write_approved_candidate(
         object(), candidate_uuid="c", approval_token="t", namespace=NS, subject_uuid="s",
@@ -191,7 +240,7 @@ def test_the_resolve_refusal_says_what_still_works() -> None:
         assert resolve_refusal_detail(reason) == f"{reason}; retry after the erasure finishes"
 
 
-def test_only_the_repair_job_skips_the_flag_and_no_writer_claims_new_text_yet() -> None:
+def test_only_the_repair_job_skips_the_flag_and_only_turn_capture_claims_new_text() -> None:
     src = Path(publish_fence.__file__).resolve().parents[1]
     repairs: set[str] = set()
     new_text: set[str] = set()
@@ -204,4 +253,4 @@ def test_only_the_repair_job_skips_the_flag_and_no_writer_claims_new_text_yet() 
             if "NEW_TEXT" in names:
                 new_text.add(path.name)
     assert repairs == {"memory_queries_rederive.py"}
-    assert new_text == {"publish_fence.py"}
+    assert new_text == {"publish_fence.py", "graph_writes.py"}

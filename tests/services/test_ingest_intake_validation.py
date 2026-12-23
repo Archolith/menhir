@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.domain import IngestResult, IngestStatus, MemorySession
+from menhir.domain.erased_write import erased_write_refusal
 from menhir.domain.ingest import (
     IDEMPOTENCY_KEY_MAX_CHARS,
     episode_ingest_key,
@@ -211,11 +212,11 @@ async def test_user_statement_at_limit_is_accepted() -> None:
 
 @pytest.mark.asyncio
 async def test_refused_agent_quoted_evidence_warns_without_text_and_memory_proceeds(caplog) -> None:
-    """Catches an empty turn id (erase in flight) being dropped silently, or the text being logged."""
+    """Catches a refusal failing the memory, being dropped silently, or logging text or a traceback."""
     import logging
 
     adapter = _adapter()
-    adapter.record_turn_evidence.return_value = {"turn_id": ""}
+    adapter.record_turn_evidence.side_effect = erased_write_refusal("erasing_ops")
     secret = "my private statement"
     with caplog.at_level(logging.WARNING, logger="menhir.services.ingest_intake"):
         result = await _Intake(adapter).queue_episode_for_enrichment(
@@ -223,7 +224,9 @@ async def test_refused_agent_quoted_evidence_warns_without_text_and_memory_proce
         )
     assert result.status == IngestStatus.QUEUED
     adapter.create_pending_episode.assert_called_once()
-    assert "was not recorded" in caplog.text
+    [warning] = [r for r in caplog.records if "agent_quoted" in r.getMessage()]
+    assert "reason=erasing_ops" in warning.getMessage()
+    assert warning.levelno == logging.WARNING and warning.exc_info is None
     assert secret not in caplog.text
 
 

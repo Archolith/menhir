@@ -197,14 +197,9 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_turn_evidence",
-        "new turn text for a turn_key", Gate.UNFENCED,
-        "P5 lane G G-9: enforced now: fence lock, refusal while erasing_ops is non-empty (erase in "
-        "flight), refusal when the existing turn carries an ErasureMarker, evidence_generation "
-        "stamped only ON CREATE. Missing: turn_key tombstone and created_epoch, so a retry after the "
-        "erase finished recreates the erased text (the saga must record turn_key; it deletes "
-        "TurnEvidence at turn_evidence_repository_purge.py:219 and "
-        "falkor_backend/_turn_evidence_cypher_purge.py:283, called from "
-        "erasure_coordinator.py:747)",
+        "new turn text for a turn_key", Gate.G_COPY,
+        "Write admission with NEW_TEXT and the stored turn_key: refused while an erase is listed, "
+        "when an erase recorded the key, or when the turn under it carries an ErasureMarker",
     ),
     CopierEntry(
         _I + "typed_assertion_models", "_record_cypher",

@@ -189,13 +189,6 @@ async def record_turn_evidence(request: Request, body: TurnEvidenceRequest) -> T
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not str(result.get("turn_id") or "").strip():
-        # The write was refused (erase in flight, or the turn was erased): not a success.
-        raise HTTPException(
-            status_code=503,
-            headers={"Retry-After": "5"},
-            detail="turn was not recorded: an erase is in progress or the turn was erased",
-        )
     return TurnEvidenceResponse(
         turn_id=result["turn_id"],
         created=result["created"],

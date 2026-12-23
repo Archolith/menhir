@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from menhir.api.routes import router
+from menhir.api.server_support import register_exception_handlers
+from menhir.domain.erased_write import erased_write_refusal
 from menhir.domain.recall import InvalidQueryPresetError
 
 
@@ -714,17 +716,29 @@ class TestTurnEvidence:
         assert self._record_mock(fake_runtime_ctx).call_args.kwargs["declarant"] == "user"
 
     def test_refused_write_is_503_with_retry_after(self, client, fake_runtime_ctx):
-        """Catches a refused write (empty turn_id) being reported as 200 success."""
-        self._record_mock(fake_runtime_ctx).return_value = {
-            "turn_id": "", "created": False, "recorded_at": "", "occurred_at": None,
-        }
+        """Catches a write refused by a running erase not answering 503 with Retry-After."""
+        register_exception_handlers(client.app)
+        self._record_mock(fake_runtime_ctx).side_effect = erased_write_refusal("erasing_ops")
         resp = client.post("/api/turn-evidence", json={
             "text": "I have 25 movies on my watch list.", "role": "user", "namespace": "proj",
         })
         assert resp.status_code == 503
         assert resp.headers["Retry-After"] == "5"
-        assert "not recorded" in resp.json()["detail"]
+        assert "not stored" in resp.json()["detail"]
         assert "movies" not in resp.json()["detail"]
+        assert resp.json()["code"] == "erase_in_progress"
+        assert resp.json()["reason"] == "erasing_ops"
+
+    def test_erased_write_is_410_without_retry_after(self, client, fake_runtime_ctx):
+        register_exception_handlers(client.app)
+        self._record_mock(fake_runtime_ctx).side_effect = erased_write_refusal("retry_key_erased")
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.", "role": "user", "namespace": "proj",
+        })
+        assert resp.status_code == 410
+        assert "Retry-After" not in resp.headers
+        assert (resp.json()["code"], resp.json()["reason"]) == ("erased", "retry_key_erased")
+        assert "movies" not in resp.text and "proj" not in resp.text
 
 
 class TestStats:

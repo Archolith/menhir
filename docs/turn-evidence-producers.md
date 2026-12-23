@@ -139,6 +139,19 @@ Producers never block the host agent. Menhir unreachable, a non-2xx response, a 
 malformed input all result in a local log entry (error + prompt length, **never** the prompt text) and a
 clean exit. Disabling capture (`MENHIR_TURN_EVIDENCE_ENABLED=0`) is a silent no-op.
 
+## After an erase
+
+The server can refuse a capture because of a privacy erase. The body carries a `code` and a
+`reason`:
+
+| Status | `code` | What a producer does |
+|--------|--------|----------------------|
+| 410 | `erased` | Stop. The content was erased; do not retry it. |
+| 503 (`Retry-After: 5`) | `erase_in_progress` | An erase is running. Retry later. |
+
+A producer that sends neither `prompt_id` nor `turn_key` gets a key made from the text. After an
+erase, the same text repeated in the same session, source and directory is therefore refused.
+
 ## How to disable
 
 - Per session/shell: `MENHIR_TURN_EVIDENCE_ENABLED=0`.
