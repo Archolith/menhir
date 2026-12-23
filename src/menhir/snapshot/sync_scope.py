@@ -40,6 +40,7 @@ the committed file, so a reviewer sees each one.
 from __future__ import annotations
 
 import fnmatch
+import os
 import posixpath
 import re
 from collections.abc import Mapping
@@ -133,14 +134,9 @@ class SyncScope:
     patterns: tuple[str, ...] = ()
     #: Path -> the sha256 its bytes must have for a secret match to be sent anyway.
     approvals: Mapping[str, str] = field(default_factory=dict)
-    #: Send every file a policy rule does not stop: the behaviour before #814, kept for callers
-    #: that test enumeration rather than scope.
-    everything: bool = False
     _cache: dict[str, bool] = field(default_factory=dict, compare=False, repr=False)
 
     def includes(self, path: str) -> bool:
-        if self.everything:
-            return True
         cached = self._cache.get(path)
         if cached is None:
             cached = (
@@ -196,15 +192,19 @@ def parse_sync_list(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
                 raise SyncListError(
                     f"{SYNC_LIST_NAME} has an approval that is not `approve sha256:<hex> <path>`"
                 )
-            approvals[_check_path(match.group(2).replace("\\", "/"))] = match.group(1)
+            approvals[_check_path(match.group(2))] = match.group(1)
             continue
         if line.startswith("!"):
             raise SyncListError(
                 f"{SYNC_LIST_NAME} only adds files; use .gitignore to leave one out"
             )
-        pattern = line.replace("\\", "/")
+        if "\\" in line:
+            # `.gitignore` reads a backslash as an escape, so treating it as a separator would
+            # change what a copied pattern means. Refuse it rather than guess.
+            raise SyncListError(f"{SYNC_LIST_NAME} patterns separate directories with /, not \\")
+        pattern = line[2:] if line.startswith("./") else line
         segments = [segment for segment in pattern.split("/") if segment]
-        if not segments or ".." in segments or segments == ["."]:
+        if not segments or ".." in segments or "." in segments:
             raise SyncListError(f"{SYNC_LIST_NAME} has a pattern outside the repository")
         patterns.append(pattern)
     if len(patterns) + len(approvals) > MAX_SYNC_LIST_PATTERNS:
@@ -221,16 +221,25 @@ def write_approvals(repo_root: Path, approved: Mapping[str, str]) -> Path:
     list_path = Path(repo_root) / SYNC_LIST_NAME
     if list_path.is_symlink():
         raise SyncListError(f"{SYNC_LIST_NAME} must be a regular file")
-    existing = list_path.read_text(encoding="utf-8") if list_path.exists() else ""
+    try:
+        existing = list_path.read_text(encoding="utf-8") if list_path.exists() else ""
+    except UnicodeDecodeError as exc:
+        raise SyncListError(f"{SYNC_LIST_NAME} is not UTF-8 text") from exc
     kept: list[str] = []
     for raw in existing.splitlines():
         match = _APPROVAL.match(raw.strip())
-        if match and match.group(2).replace("\\", "/") in approved:
+        if match and match.group(2) in approved:
             continue
         kept.append(raw)
     for path in sorted(approved):
         kept.append(approval_line(_check_path(path), approved[path]))
     body = "\n".join(kept).strip("\n") + "\n"
     parse_sync_list(body)
-    list_path.write_text(body, encoding="utf-8")
+    if len(body.encode("utf-8")) > MAX_SYNC_LIST_BYTES:
+        raise SyncListError(f"{SYNC_LIST_NAME} would be over {MAX_SYNC_LIST_BYTES} bytes")
+    # Written beside the list and renamed over it, so an interrupted write cannot leave a
+    # half-written list that stops every later sync.
+    staged = list_path.with_name(f"{SYNC_LIST_NAME}.tmp")
+    staged.write_text(body, encoding="utf-8")
+    os.replace(staged, list_path)
     return list_path

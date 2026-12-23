@@ -381,6 +381,55 @@ def test_an_approval_does_not_cover_another_file(repo: Path) -> None:
     assert {r.path for r in plan.refusals} == {"src/b.py"}
 
 
+def test_an_approved_file_over_the_size_limit_is_omitted_before_it_is_read(repo: Path) -> None:
+    _approve(repo, "id_rsa_work")
+    policy = SelectionPolicy(max_file_bytes=4)
+
+    plan = build_plan(repo, policy=policy)
+
+    assert "id_rsa_work" in {o.path for o in plan.manifest.omissions if o.reason == "oversize"}
+
+
+def test_approve_refuses_a_file_over_the_size_limit(repo: Path) -> None:
+    from menhir.snapshot.bundler import BundlerError, approve_secret_paths
+
+    with pytest.raises(BundlerError, match="per-file limit"):
+        approve_secret_paths([str(repo / "id_rsa_work")], max_file_bytes=4)
+    assert not (repo / ".menhir-sync").exists()
+
+
+def test_writing_approvals_refuses_a_list_that_is_not_utf8(tmp_path: Path) -> None:
+    from menhir.snapshot.sync_scope import SyncListError, write_approvals
+
+    (tmp_path / ".menhir-sync").write_bytes(b"# caf\xe9\n")
+    with pytest.raises(SyncListError, match="UTF-8"):
+        write_approvals(tmp_path, {"a.py": "0" * 64})
+
+
+def test_writing_approvals_refuses_to_pass_the_size_cap(tmp_path: Path) -> None:
+    from menhir.snapshot import sync_scope
+
+    approvals = {f"tests/{'x' * 200}/{n}.py": "0" * 64 for n in range(300)}
+    with pytest.raises(sync_scope.SyncListError, match="bytes"):
+        sync_scope.write_approvals(tmp_path, approvals)
+    assert not (tmp_path / ".menhir-sync").exists()
+
+
+@pytest.mark.parametrize("line", ["deploy\\*.json", "./deploy/./x.json"])
+def test_patterns_with_backslashes_or_dot_segments_are_rejected(line: str) -> None:
+    from menhir.snapshot.sync_scope import SyncListError, parse_sync_list
+
+    with pytest.raises(SyncListError):
+        parse_sync_list(line + "\n")
+
+
+def test_a_leading_dot_slash_is_dropped() -> None:
+    from menhir.snapshot.sync_scope import SyncScope, parse_sync_list
+
+    patterns, _ = parse_sync_list("./deploy/*.json\n")
+    assert SyncScope(patterns=patterns).includes("deploy/app.json")
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -536,6 +585,19 @@ def test_redaction_cannot_leave_a_match_behind() -> None:
 
     text = "AIza" + "B" * 35 + "ghp_" + "c" * 36
     assert not secret_text_found(redact_secret_text(text))
+
+
+def test_redaction_never_lengthens_text() -> None:
+    import re
+
+    from menhir.snapshot.policy import _TEXT_SECRET_PATTERNS, REDACTED_SECRET
+
+    parser = getattr(re, "_parser", None)
+    if parser is None:  # pragma: no cover - private module moved
+        pytest.skip("re._parser unavailable")
+    for pattern in _TEXT_SECRET_PATTERNS:
+        shortest = parser.parse(pattern.pattern, pattern.flags).getwidth()[0]
+        assert shortest >= len(REDACTED_SECRET), pattern.pattern
 
 
 @pytest.mark.parametrize(

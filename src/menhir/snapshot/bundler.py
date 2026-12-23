@@ -56,6 +56,7 @@ from menhir.snapshot.protocol import (
 )
 
 __all__ = [
+    "ApprovalResult",
     "approve_secret_paths",
     "BundlePlan",
     "BundlerError",
@@ -103,6 +104,17 @@ class Refusal:
 
     path: str
     label: str
+
+
+@dataclass(frozen=True)
+class ApprovalResult:
+    """One path given to :func:`approve_secret_paths`."""
+
+    path: str
+    #: The approved digest, or None when no secret rule matches the file.
+    sha256: str | None
+    #: Whether a sync sends the file. An approved file always is; another may be kept local.
+    in_scope: bool
 
 
 @dataclass(frozen=True)
@@ -310,47 +322,94 @@ def _read_contained(root_resolved: Path, absolute: Path) -> bytes:
         os.close(fd)
 
 
+def _approval_targets(
+    paths: Sequence[str | os.PathLike[str]], base: Path, runner: GitRunner | None
+) -> list[tuple[str | os.PathLike[str], Path]]:
+    """Each path as an absolute location: from *base*, else from *base*'s repository root."""
+    base_root: list[Path | None] = []
+
+    def candidate_for(raw: str | os.PathLike[str]) -> Path:
+        if os.path.isabs(raw) or os.path.lexists(base / raw):
+            return base / raw
+        if not base_root:
+            try:
+                base_root.append(resolve_repo_root(base, runner=runner))
+            except BundlerError:
+                base_root.append(None)
+        root = base_root[0]
+        return (root if root is not None else base) / raw
+
+    # Resolve each parent only, so a symlinked file is refused by the read, not followed.
+    return [
+        (raw, Path(os.path.realpath(candidate.parent)) / candidate.name)
+        for raw in paths
+        for candidate in [candidate_for(raw)]
+    ]
+
+
+def _approval_for(
+    raw: str | os.PathLike[str],
+    absolute: Path,
+    root_resolved: Path,
+    scope: SyncScope,
+    max_file_bytes: int,
+) -> ApprovalResult:
+    try:
+        path = normalize_bundle_path(absolute.relative_to(root_resolved).as_posix())
+        oversize = absolute.lstat().st_size > max_file_bytes
+        data = b"" if oversize else _read_contained(root_resolved, absolute)
+    except (ValueError, OSError) as exc:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
+        ) from exc
+    if oversize:
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} is over the {max_file_bytes}-byte per-file limit, so it is never "
+            "sent and needs no approval; nothing approved.",
+        )
+    matched = secret_risk_label(path) or secret_content_label(data)
+    return ApprovalResult(
+        path=path,
+        sha256=sha256_hex(data) if matched else None,
+        in_scope=bool(matched) or scope.includes(path),
+    )
+
+
 def approve_secret_paths(
     paths: Sequence[str | os.PathLike[str]],
     *,
     cwd: str | os.PathLike[str] | None = None,
     runner: GitRunner | None = None,
-) -> list[tuple[str, str | None]]:
+    max_file_bytes: int = PROVISIONAL_LIMITS.max_file_bytes,
+) -> list[ApprovalResult]:
     """Approve each file a secret rule matches for exactly its current bytes, in `.menhir-sync`.
 
-    *paths* are relative to *cwd* (default: the current directory) and must be regular files
-    inside one repository, the one holding the first of them. Returns ``(repo_path, sha256)`` for each file approved and
-    ``(repo_path, None)`` for one no secret rule matches, which needs no approval and gets none.
+    *paths* are relative to *cwd* (default: the current directory), or failing that to the
+    repository root, so the path a refusal printed works from anywhere in the repository. They must
+    be regular files under the per-file limit inside one repository, the one holding the first of
+    them. A file no secret rule matches needs no approval and gets none (``sha256`` is None).
     Nothing is written unless every path is valid.
     """
     base = Path(os.path.abspath(cwd if cwd is not None else os.getcwd()))
-    # Resolve each parent only, so a symlinked file is refused by the read, not followed.
-    targets = [
-        (raw, Path(os.path.realpath(candidate.parent)) / candidate.name)
-        for raw in paths
-        for candidate in [Path(raw) if os.path.isabs(raw) else base / raw]
-    ]
+    targets = _approval_targets(paths, base, runner)
     if not targets:
         return []
     first_dir = targets[0][1].parent
     if not first_dir.is_dir():
         raise BundlerError(ERR_APPROVE_PATH, f"{os.fspath(targets[0][0])} is not in a directory.")
     repo_root = resolve_repo_root(first_dir, runner=runner)
+    try:
+        scope = SyncScope.load(repo_root)
+    except SyncListError as exc:
+        raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
     root_resolved = repo_root.resolve()
-    results: list[tuple[str, str | None]] = []
-    for raw, absolute in targets:
-        try:
-            relative = absolute.relative_to(root_resolved).as_posix()
-            path = normalize_bundle_path(relative)
-            data = _read_contained(root_resolved, absolute)
-        except (ValueError, OSError) as exc:
-            raise BundlerError(
-                ERR_APPROVE_PATH,
-                f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
-            ) from exc
-        matched = secret_risk_label(path) or secret_content_label(data)
-        results.append((path, sha256_hex(data) if matched else None))
-    approved = {path: digest for path, digest in results if digest is not None}
+    results = [
+        _approval_for(raw, absolute, root_resolved, scope, max_file_bytes)
+        for raw, absolute in targets
+    ]
+    approved = {r.path: r.sha256 for r in results if r.sha256 is not None}
     if approved:
         try:
             write_approvals(repo_root, approved)
@@ -446,9 +505,14 @@ def build_plan(
         # A `.menhir-sync` approval binds a secret match to exact bytes, so a name match it
         # covers is read and hashed before it is decided (#814, owner decision Dec 23, 2026).
         approved_digest = scope.approvals.get(path)
-        if verdict.decision is Decision.REFUSE and approved_digest is None:
-            refusals.append(Refusal(path=path, label=verdict.explanation))
-            continue
+        if verdict.decision is Decision.REFUSE:
+            if approved_digest is None:
+                refusals.append(Refusal(path=path, label=verdict.explanation))
+                continue
+            if stat_result.st_size > active_policy.max_file_bytes:
+                # `classify` refused before its size check; keep invariant 6 for approved files.
+                omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
+                continue
 
         # Counted only for files that would be bundled, so excluded, oversized and name-refused
         # paths past the limit neither trip it nor hide a later secret-name refusal. Files past

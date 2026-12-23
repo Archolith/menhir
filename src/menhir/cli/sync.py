@@ -6,6 +6,7 @@ contain sensitive project names. Keep both out of server telemetry.
 
 from __future__ import annotations
 
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -110,7 +111,8 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
         echo("repository, or, if it is genuinely safe to send (a test fixture, say), approve")
         echo("its current contents in .menhir-sync with:")
         for refusal in plan.refusals[:3]:
-            echo(f"  menhir sync --approve {refusal.path}")
+            # Relative to where the command is typed, which is how --approve reads it.
+            echo(f"  menhir sync --approve {_shell_path(plan.root / refusal.path)}")
         echo("An approval covers those exact bytes; any edit voids it. Use --allow-path")
         echo("instead to send it on one run without recording anything.")
 
@@ -278,6 +280,17 @@ def _observation(
     )
 
 
+def _shell_path(absolute: Path) -> str:
+    """*absolute* as the user would type it from here, quoted if the shell would split it."""
+    import shlex
+
+    try:
+        shown = os.path.relpath(absolute)
+    except ValueError:  # another drive on Windows
+        shown = os.fspath(absolute)
+    return shlex.quote(shown)
+
+
 def _approve(paths: list[str], cwd: Path) -> None:
     try:
         results = approve_secret_paths(paths, cwd=cwd)
@@ -285,12 +298,17 @@ def _approve(paths: list[str], cwd: Path) -> None:
         typer.echo(f"{exc}", err=True)
         raise typer.Exit(code=1) from exc
     approved = 0
-    for repo_path, digest in results:
-        if digest is None:
-            typer.echo(f"{repo_path}: no secret rule matches it, so it needs no approval.")
-        else:
+    for result in results:
+        if result.sha256 is not None:
             approved += 1
-            typer.echo(f"approved {repo_path}  sha256:{digest}")
+            typer.echo(f"approved {result.path}  sha256:{result.sha256}")
+        elif result.in_scope:
+            typer.echo(f"{result.path}: no secret rule matches it, so it needs no approval.")
+        else:
+            typer.echo(
+                f"{result.path}: no secret rule matches it, so it needs no approval, but a sync "
+                "keeps it on this machine. Add a pattern for it to .menhir-sync to send it."
+            )
     if approved:
         typer.echo(
             f"Wrote {approved} approval(s) to .menhir-sync. Commit it so reviewers see each one; "

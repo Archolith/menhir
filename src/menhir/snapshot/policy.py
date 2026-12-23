@@ -221,12 +221,12 @@ _TEXT_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
         re.DOTALL,
     ),
-    re.compile(r"LS0tLS1CRUdJTi[A-Za-z0-9+/=]*"),
+    re.compile(r"LS0tLS1CRUdJTi[A-Za-z0-9+/=]{6,}"),
     re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}(?![A-Z0-9])"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}"),
     re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{30,}"),
     re.compile(r"\b(?:glpat|gldt|glft|glsoat|glrt)-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{12,}"),
     re.compile(r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}"),
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,}"),
     re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"),
@@ -234,6 +234,8 @@ _TEXT_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 _TEXT_SECRET_PATTERN = re.compile(
     "|".join(f"(?:{pattern.pattern})" for pattern in _TEXT_SECRET_PATTERNS), re.DOTALL
 )
+#: No longer than any pattern's shortest match (a test pins this), so redacting a cell can never
+#: push it past its length cap and make an otherwise valid observation invalid.
 REDACTED_SECRET = "[redacted secret]"
 
 
@@ -362,10 +364,10 @@ class SelectionPolicy:
     """Applies the rules above, with explicit per-path secret overrides.
 
     ``allowed_secret_paths`` is supplied per invocation rather than persisted. That is the
-    conservative branch of the plan's open decision 3 -- a stored override silently re-authorizes
-    every future sync, and re-typing it is cheap next to uploading a key nobody meant to send.
-    Making it persistent later is a one-line change; making an already-uploaded secret unsent is
-    not.
+    conservative branch of the plan's open decision 3 -- a stored path override silently
+    re-authorizes every future sync, and re-typing it is cheap next to uploading a key nobody meant
+    to send. What does persist is a `.menhir-sync` approval, and only for one file's exact bytes:
+    the bundler checks the digest, so an edit is refused again rather than re-authorized.
     """
 
     max_file_bytes: int

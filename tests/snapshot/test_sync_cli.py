@@ -87,8 +87,11 @@ def _list_dotenv(repo: Path) -> None:
     _git(repo, "add", "-f", ".env", ".menhir-sync")
 
 
-def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
+def test_secret_risk_blocks_and_explains_the_override(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _list_dotenv(repo)
+    monkeypatch.chdir(repo)
     result = runner.invoke(app, ["sync", str(repo), "--check"])
     assert result.exit_code == 1
     assert "REFUSED" in result.output
@@ -114,6 +117,36 @@ def test_approve_records_the_contents_and_then_sends(repo: Path) -> None:
     check = runner.invoke(app, ["sync", str(repo), "--check"])
     assert check.exit_code == 0, check.output
     assert "sent anyway" in check.output
+
+
+def test_the_suggested_approve_command_works_from_a_subdirectory(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _list_dotenv(repo)
+    monkeypatch.chdir(repo / "src")
+    check = runner.invoke(app, ["sync", "--check"])
+    (hint,) = [line.strip() for line in check.output.splitlines() if "--approve" in line]
+    assert hint == "menhir sync --approve ../.env"
+
+    assert runner.invoke(app, ["sync", "--approve", "../.env"]).exit_code == 0
+    assert runner.invoke(app, ["sync", "--check"]).exit_code == 0
+
+
+def test_approve_falls_back_to_the_repository_root(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _list_dotenv(repo)
+    monkeypatch.chdir(repo / "src")
+    result = runner.invoke(app, ["sync", "--approve", ".env"])
+    assert result.exit_code == 0, result.output
+    assert "approved .env" in result.output
+
+
+def test_approve_says_when_a_file_is_kept_local(repo: Path) -> None:
+    (repo / "config.yaml").write_text("port: 1\n")
+    result = runner.invoke(app, ["sync", "--approve", str(repo / "config.yaml")])
+    assert result.exit_code == 0, result.output
+    assert "keeps it on this machine" in result.output
 
 
 def test_editing_an_approved_file_voids_the_approval(repo: Path) -> None:

@@ -23,8 +23,8 @@ the start says nothing about the entry being written a minute later.
 **Secret names and contents are checked again (#814).** The client refuses or leaves out such
 files before upload, but this side cannot assume the bundle came from a current client. A content
 path a secret rule matches is refused unless the manifest's `allowed_secret_paths` names it, which
-is how a user's one-run `--allow-path` reaches here. This stops an old or careless client, not a
-hostile one: a sender can declare anything allowed, and its own secrets are its own to send.
+is how a user's approval (`.menhir-sync`, bound to the file's contents, or one-run `--allow-path`)
+reaches here. This stops an old or careless client, not a hostile one: a sender can declare anything allowed, and its own secrets are its own to send.
 
 **A failure leaves no root.** A half-written extraction that survives is indistinguishable from a
 complete one to whatever finds it next, which is how a partial snapshot becomes a believed one.

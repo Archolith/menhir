@@ -85,8 +85,8 @@ SNAPSHOT_PROTOCOL_VERSION = 1
 #: after the fact -- two bundles with the same `tree_digest` but different policy versions were
 #: produced by different rules and only coincidentally agree.
 #:
-#: 2 (#814): more credential names, secret directories and a content check for private keys and
-#: AWS access key ids.
+#: 2 (#814): more credential names, secret directories, a content check for private keys, AWS
+#: access key ids and common access tokens, the sync scope, and approvals bound to file contents.
 BUNDLE_POLICY_VERSION = 2
 
 MANIFEST_NAME = "snapshot.json"
@@ -310,8 +310,8 @@ class SnapshotManifest:
     protocol_version: int = SNAPSHOT_PROTOCOL_VERSION
     policy_version: int = BUNDLE_POLICY_VERSION
     deleted_count: int = 0
-    #: Paths the sender sent although a secret rule matched them, because the user named each one
-    #: with `--allow-path` for this run (#814). The server's own secret check honours these and
+    #: Paths the sender sent although a secret rule matched them, because the user approved each
+    #: one, for its exact contents in `.menhir-sync` or for one run with `--allow-path` (#814). The server's own secret check honours these and
     #: refuses any other match. Only paths of bundled files are kept.
     allowed_secret_paths: tuple[str, ...] = ()
     _tree_digest: str = field(default="", repr=False, compare=False)
