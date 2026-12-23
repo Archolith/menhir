@@ -14,6 +14,9 @@ import pytest
 
 from menhir.domain import IngestResult
 from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.ingest import episode_ingest_key
+from menhir.domain.namespace import normalize_namespace
+from menhir.services.reingest_after_erase import queue_under_reingest_key
 from tests.test_erased_key_records_online import _Rig
 from tests.test_idempotent_episode_submit import _Intake, _session
 
@@ -95,8 +98,16 @@ def test_the_identical_call_after_a_namespace_erase_is_refused_for_good(memories
 def test_the_identical_call_after_a_memory_erase_is_refused_for_good(memories) -> None:
     episode_id = _submit(memories).episode_id
 
-    memories.coord.erase_memory(episode_id)
-    assert _stored(memories) == []
+    assert memories.coord.erase_memory(episode_id)["reason"] == "erased"
+    # A still-queued episode keeps an empty tombstone: no text and no key left on it.
+    [row] = memories.repo.execute(
+        "MATCH (n:Episodic {namespace: $ns}) RETURN n.uuid AS uuid, n.content AS content, "
+        "n.ingest_key AS ingest_key, n.ingest_request_sha256 AS digest",
+        {"ns": memories.ns},
+    )
+    assert dict(row) == {
+        "uuid": episode_id, "content": None, "ingest_key": None, "digest": None,
+    }
 
     _assert_erased(memories)
 
@@ -150,6 +161,47 @@ def test_a_reset_after_an_erase_does_not_lift_the_refusal(memories) -> None:
     memories.coord.erase_namespace(memories.ns, reset=True)
 
     _assert_erased(memories)
+
+
+def _reingest(rig: _Rig) -> IngestResult:
+    """One document ingest: the shared walk over the real intake."""
+    return asyncio.run(
+        queue_under_reingest_key(
+            lambda key: _Intake(rig.adapter).queue_episode_for_enrichment(
+                "I own three lenses",
+                _session(),
+                "document-ingest",
+                namespace=rig.ns,
+                idempotency_key=key,
+            ),
+            "document-ingest:h",
+        )
+    )
+
+
+def _stored_keys(rig: _Rig) -> list[str]:
+    rows = rig.repo.execute(
+        "MATCH (n:Episodic {namespace: $ns}) RETURN n.ingest_key AS key", {"ns": rig.ns}
+    )
+    return [row["key"] for row in rows]
+
+
+def test_a_re_ingest_after_each_erase_is_stored_under_the_next_key(memories) -> None:
+    keys: list[str] = []
+    for _ in range(3):
+        stored = _reingest(memories)
+        assert stored.idempotent_replay is False
+        replayed = _reingest(memories)
+        assert (replayed.episode_id, replayed.idempotent_replay) == (stored.episode_id, True)
+        [key] = _stored_keys(memories)
+        keys.append(key)
+        assert memories.coord.erase_namespace(memories.ns)["reason"] == "erased"
+        assert _stored(memories) == []
+
+    namespace = normalize_namespace(memories.ns)
+    assert keys == [
+        episode_ingest_key(f"document-ingest:h{suffix}", namespace) for suffix in ("", ":r1", ":r2")
+    ]
 
 
 class _BothMiss:

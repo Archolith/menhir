@@ -7,6 +7,7 @@ from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
+from menhir.domain.erased_write import ERASED_CODE, ErasedWriteRefusedError
 from menhir.domain.ingest import (
     IDEMPOTENCY_CONFLICT_MESSAGE,
     IdempotencyKeyConflict,
@@ -45,6 +46,21 @@ def idempotency_conflict_refusal(exc: ValueError) -> McpToolRefusal | None:
         "only for a different memory.",
         code="idempotency_conflict",
     )
+
+
+def queue_refusal(exc: ValueError | ErasedWriteRefusedError) -> McpToolRefusal | None:
+    """The refusal for a queue_episode error: a write an erase forbids, or a reused key.
+
+    Built from the code, so it reads the same in local and HTTP mode."""
+    if not isinstance(exc, ErasedWriteRefusedError):
+        return idempotency_conflict_refusal(exc)
+    advice = (
+        "the content was erased. Do not retry this call; use a new idempotency_key only if the "
+        "user wants it stored again."
+        if exc.code == ERASED_CODE
+        else "an erase is in progress. Try the same call again later."
+    )
+    return McpToolRefusal(f"Cannot store memory: it was not stored, {advice}", code=exc.code)
 
 
 def idempotent_replay_note(result: dict) -> str:
@@ -216,8 +232,8 @@ class AddMemoryTool(BaseTextTool):
                 turn_evidence_uuid=turn_evidence_uuid or None,
                 **scope_kwargs,
             )
-        except ValueError as exc:
-            refusal = idempotency_conflict_refusal(exc)
+        except (ValueError, ErasedWriteRefusedError) as exc:
+            refusal = queue_refusal(exc)
             if refusal is not None:
                 raise refusal from exc
             raise

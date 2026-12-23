@@ -8,10 +8,15 @@ import json
 import logging
 import os
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.contracts import ToolScope
+from menhir.services.reingest_after_erase import (
+    queue_under_reingest_key,
+    reingest_refusal_detail,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,18 +120,23 @@ class IngestDocumentTool(BaseTextTool):
         episode_status = "episode queue pending"
         if narrative:
             try:
-                ep_result = await asyncio.wait_for(
-                    backend.queue_episode(
+                def queue(key: str):
+                    return backend.queue_episode(
                         narrative,
                         user_id=session.user_id,
                         session_id=session.session_id,
                         source="document-ingest",
-                        # Document-derived and free of occurred_at, so a re-run of the same
-                        # document replays the existing episode instead of adding a second.
-                        idempotency_key="document-ingest:"
-                        + hashlib.sha256(narrative.encode("utf-8")).hexdigest(),
+                        idempotency_key=key,
                         # Forwarded only when set: byte-identical call when unpinned.
                         **({"namespace": namespace} if namespace else {}),
+                    )
+
+                ep_result = await asyncio.wait_for(
+                    # Document-derived and free of occurred_at, so a re-run of the same
+                    # document replays the existing episode instead of adding a second.
+                    queue_under_reingest_key(
+                        queue,
+                        "document-ingest:" + hashlib.sha256(narrative.encode("utf-8")).hexdigest(),
                     ),
                     timeout=10,
                 )
@@ -151,6 +161,13 @@ class IngestDocumentTool(BaseTextTool):
                     "episode queue outcome unknown (timed out; the episode may already be "
                     "saved). Re-running the ingest is safe: it will not create a duplicate"
                 )
+            except ErasedWriteRefusedError as exc:
+                # A refusal is never a success: the structural entity above was still written.
+                raise McpToolRefusal(
+                    f"Ingested {os.path.basename(path)}: the document entity was written, but "
+                    f"{reingest_refusal_detail(exc, rerun=' by running the ingest again')}.",
+                    code=exc.code,
+                ) from exc
             except Exception as exc:
                 logger.warning("ingest_document episode queue failed: %s", type(exc).__name__)
                 episode_status = f"episode queue error ({type(exc).__name__}); see the server log"
