@@ -42,6 +42,10 @@ def resolve_conflict_group_falkor(
     overlap_fn: Any,
     refused_exc_cls: type[Exception],
 ) -> dict[str, Any]:
+    _VALID_ACTIONS = {"keep_both", "replace", "discard_new"}
+    if action not in _VALID_ACTIONS:
+        raise ValueError(f"Invalid action {action!r}; must be one of {_VALID_ACTIONS}")
+
     ns = str(namespace).strip() if namespace is not None else ""
     namespace_value = ns or None
     namespace_predicate = tenant_scope_cypher("n")

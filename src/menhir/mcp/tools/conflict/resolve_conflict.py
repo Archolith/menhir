@@ -14,7 +14,22 @@ from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 logger = logging.getLogger(__name__)
 
-_CONFLICT_LOOKUP_LIMIT = 5000
+_CONFLICT_LOOKUP_LIMIT = 200
+
+
+async def _lookup_conflict_group(
+    backend: Any, group_id: str, scope: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Fetch one conflict group directly by group_id (works even with >200 open groups)."""
+    try:
+        rows = await backend.list_conflict_groups(
+            status=None, limit=1, group_id=group_id, **scope
+        )
+    except TypeError:
+        rows = await backend.list_conflict_groups(
+            status=None, limit=_CONFLICT_LOOKUP_LIMIT, **scope
+        )
+    return next((row for row in rows if str(row.get("group_id") or "") == group_id), None)
 
 
 async def resolve_conflict(
@@ -93,10 +108,7 @@ class ResolveConflictTool(BaseJsonTool):
             # create homogeneous groups, but legacy data can contain a mixed group; a scoped
             # lookup alone must never authorize mutation or disclosure of its foreign members.
             scope = {"namespace": namespace} if namespace else {}
-            rows = await backend.list_conflict_groups(
-                status=None, limit=_CONFLICT_LOOKUP_LIMIT, **scope
-            )
-            group_row = next((row for row in rows if str(row.get("group_id") or "") == normalized_group), None)
+            group_row = await _lookup_conflict_group(backend, normalized_group, scope)
             if group_row is None:
                 raise McpToolRefusal(f"Conflict group not found: {normalized_group}", code="not_found")
 
@@ -114,7 +126,7 @@ class ResolveConflictTool(BaseJsonTool):
                             "action": "keep_both",
                             "nodes_resolved": len(member_uuids),
                             "nodes_gone": 0,
-                            "group_clear_count": 1,
+                            "group_clear_count": 1 if member_uuids else 0,
                             "bridge_count_estimate": 0,
                         }
                     )
@@ -125,10 +137,11 @@ class ResolveConflictTool(BaseJsonTool):
                     allow_promoted_removal=allow_promoted_removal,
                     **scope,
                 )
-                # Record suppression for all member pairs (keep_both = blanket)
+                # Record suppression for all decided member pairs.
                 result_uuids = result.get("member_uuids") or []
+                suppression_failures = 0
                 for ua, ub in combinations(result_uuids, 2):
-                    await _record_suppression(
+                    ok = await _record_suppression(
                         backend,
                         ua,
                         ub,
@@ -137,26 +150,27 @@ class ResolveConflictTool(BaseJsonTool):
                         "keep_both",
                         "user",
                     )
-                refreshed_rows = await backend.list_conflict_groups(
-                    status=None, limit=_CONFLICT_LOOKUP_LIMIT, **scope
-                )
-                refreshed = next(
-                    (row for row in refreshed_rows if str(row.get("group_id") or "") == normalized_group),
-                    None,
-                )
-                return self.render_json(
-                    {
-                        "group_id": normalized_group,
-                        "action": normalized_action,
-                        "resolved": int(result.get("resolved") or 0),
-                        "removed_uuids": result.get("removed_uuids") or [],
-                        "bridged_edges": int(result.get("bridged_edges") or 0),
-                        "bridge_skipped_hubs": list(result.get("bridge_skipped_hubs") or []),
-                        "group_cleared": refreshed is None,
-                        "remaining_unresolved_in_group": _count_unresolved_members(refreshed),
-                        "journal_op_id": None,
-                    }
-                )
+                    if not ok:
+                        suppression_failures += 1
+                resolved_count = int(result.get("resolved") or 0)
+                if member_uuids and resolved_count >= len(member_uuids):
+                    refreshed = None
+                else:
+                    refreshed = await _lookup_conflict_group(backend, normalized_group, scope)
+                payload: dict[str, Any] = {
+                    "group_id": normalized_group,
+                    "action": normalized_action,
+                    "resolved": resolved_count,
+                    "removed_uuids": result.get("removed_uuids") or [],
+                    "bridged_edges": int(result.get("bridged_edges") or 0),
+                    "bridge_skipped_hubs": list(result.get("bridge_skipped_hubs") or []),
+                    "group_cleared": refreshed is None,
+                    "remaining_unresolved_in_group": _count_unresolved_members(refreshed),
+                    "journal_op_id": None,
+                }
+                if suppression_failures:
+                    payload["suppression_failures"] = suppression_failures
+                return self.render_json(payload)
 
             if keep is None:
                 raise McpToolRefusal(f"action={normalized_action} requires keep_uuid.")
@@ -169,11 +183,21 @@ class ResolveConflictTool(BaseJsonTool):
 
             would_remove = [remove] if remove else sorted(uuid for uuid in member_uuids if uuid != keep)
             if dry_run:
+                member_by_uuid = {str(m.get("uuid") or ""): m for m in members if m.get("uuid")}
+                promoted_targets = [
+                    u for u in would_remove
+                    if str((member_by_uuid.get(u) or {}).get("scope") or "") == "PROMOTED"
+                ]
+                refusal_reason: str | None = None
+                if not would_remove:
+                    refusal_reason = "no_removable_members"
+                elif promoted_targets and not allow_promoted_removal:
+                    refusal_reason = "promoted_removal_requires_override"
                 # The real eligible-neighbour counts, with the same filters the bridge uses. A
                 # backend without the estimate reports "unavailable", never a made-up number.
                 estimator = getattr(backend, "estimate_bridges_for_nodes", None)
                 bridge_estimate: dict[str, Any] | None = None
-                if callable(estimator):
+                if callable(estimator) and refusal_reason is None:
                     # An older server (unknown operation) or an adapter without the estimate
                     # raises; the preview then says "unavailable" instead of failing.
                     try:
@@ -187,32 +211,34 @@ class ResolveConflictTool(BaseJsonTool):
                             "resolve_conflict dry run: bridge estimate unavailable", exc_info=True
                         )
                         bridge_estimate = None
-                return self.render_json(
-                    {
-                        "dry_run": True,
-                        "group_id": normalized_group,
-                        "action": normalized_action,
-                        "keep_uuid": keep,
-                        "nodes_resolved": max(0, len(member_uuids) - len(would_remove)),
-                        "nodes_gone": len(would_remove),
-                        "group_clear_count": 1,
-                        "bridge_count_estimate": (
-                            int(bridge_estimate.get("estimated_edges") or 0)
-                            if bridge_estimate is not None else None
-                        ),
-                        "bridge_over_cap_hubs": (
-                            list(bridge_estimate.get("over_cap") or [])
-                            if bridge_estimate is not None else []
-                        ),
-                        "bridge_neighbour_counts": (
-                            dict(bridge_estimate.get("neighbour_counts") or {})
-                            if bridge_estimate is not None else {}
-                        ),
-                        "bridge_estimate_available": bridge_estimate is not None,
-                        "would_remove_uuids": would_remove,
-                        "allow_promoted_removal": allow_promoted_removal,
-                    }
-                )
+                preview: dict[str, Any] = {
+                    "dry_run": True,
+                    "group_id": normalized_group,
+                    "action": normalized_action,
+                    "keep_uuid": keep,
+                    "nodes_resolved": 0 if refusal_reason else max(0, len(member_uuids) - len(would_remove)),
+                    "nodes_gone": 0 if refusal_reason else len(would_remove),
+                    "group_clear_count": 0 if refusal_reason else 1,
+                    "bridge_count_estimate": (
+                        int(bridge_estimate.get("estimated_edges") or 0)
+                        if bridge_estimate is not None else None
+                    ),
+                    "bridge_over_cap_hubs": (
+                        list(bridge_estimate.get("over_cap") or [])
+                        if bridge_estimate is not None else []
+                    ),
+                    "bridge_neighbour_counts": (
+                        dict(bridge_estimate.get("neighbour_counts") or {})
+                        if bridge_estimate is not None else {}
+                    ),
+                    "bridge_estimate_available": bridge_estimate is not None,
+                    "would_remove_uuids": would_remove,
+                    "allow_promoted_removal": allow_promoted_removal,
+                }
+                if refusal_reason is not None:
+                    preview["would_refuse"] = True
+                    preview["refusal_reason"] = refusal_reason
+                return self.render_json(preview)
 
             result = await backend.resolve_conflict_group(
                 normalized_group,
@@ -224,8 +250,9 @@ class ResolveConflictTool(BaseJsonTool):
                 **scope,
             )
             # Record suppression for the keep/remove pair(s)
+            suppression_failures = 0
             for removed in result.get("removed_uuids") or []:
-                await _record_suppression(
+                ok = await _record_suppression(
                     backend,
                     keep,
                     removed,
@@ -234,29 +261,31 @@ class ResolveConflictTool(BaseJsonTool):
                     normalized_action,
                     "user",
                 )
-            refreshed_rows = await backend.list_conflict_groups(
-                status=None, limit=_CONFLICT_LOOKUP_LIMIT, **scope
-            )
-            refreshed = next(
-                (row for row in refreshed_rows if str(row.get("group_id") or "") == normalized_group),
-                None,
-            )
+                if not ok:
+                    suppression_failures += 1
+            removed_uuids = list(result.get("removed_uuids") or [])
+            if len(removed_uuids) >= max(1, len(member_uuids) - 1):
+                refreshed = None
+            else:
+                refreshed = await _lookup_conflict_group(backend, normalized_group, scope)
             implicit_keep_one = remove is None and normalized_action in {"replace", "discard_new"}
             payload = {
                 "group_id": normalized_group,
                 "action": normalized_action,
                 "keep_uuid": keep,
                 "resolved": int(result.get("resolved") or 0),
-                "removed_uuids": result.get("removed_uuids") or [],
+                "removed_uuids": removed_uuids,
                 "bridged_edges": int(result.get("bridged_edges") or 0),
                 "bridge_skipped_hubs": list(result.get("bridge_skipped_hubs") or []),
                 "group_cleared": refreshed is None,
                 "remaining_unresolved_in_group": _count_unresolved_members(refreshed),
                 "journal_op_id": None,
             }
+            if suppression_failures:
+                payload["suppression_failures"] = suppression_failures
             if implicit_keep_one:
                 payload["confirmation"] = (
-                    f"Removed {len(result.get('removed_uuids') or [])} node(s) as non-keep members of group."
+                    f"Removed {len(removed_uuids)} node(s) as non-keep members of group."
                 )
             return self.render_json(payload)
         except McpToolRefusal:
@@ -279,15 +308,17 @@ async def _record_suppression(
     group_id: str,
     action: str,
     reviewed_by: str,
-) -> None:
-    """Best-effort write of a conflict suppression row to SQLite."""
+) -> bool:
+    """Best-effort write of a conflict suppression row to SQLite. Returns True on success."""
     if not uuid_a or not uuid_b:
-        return
+        return True
     try:
         await backend.record_conflict_resolution(
             uuid_a=uuid_a, uuid_b=uuid_b,
             status=status, group_id=group_id,
             action=action, reviewed_by=reviewed_by,
         )
+        return True
     except Exception:
-        logger.debug("Failed to record suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)
+        logger.warning("Failed to record suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)
+        return False

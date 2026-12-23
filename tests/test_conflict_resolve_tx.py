@@ -644,3 +644,41 @@ async def test_the_resolve_reports_the_hubs_it_did_not_bridge() -> None:
     ))
 
     assert out["bridge_skipped_hubs"] == ["t1"]
+
+
+def test_falkor_resolve_conflict_group_validates_action_and_normalizes_namespace() -> None:
+    """S4.2.4 F01/F06: Falkor resolve_conflict_group rejects invalid actions and strips namespace."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from menhir.infrastructure.falkor_backend._consolidation_cypher_resolve import (
+        resolve_conflict_group_falkor,
+    )
+
+    seen_params: list[dict[str, Any]] = []
+    repo = SimpleNamespace(
+        fence_locks=SimpleNamespace(hold=lambda _k: nullcontext()),
+        execute=lambda _q, params=None: (seen_params.append(params or {}), [{"resolved": 2, "member_uuids": ["a", "b"]}])[1],
+    )
+
+    with pytest.raises(ValueError, match="Invalid action"):
+        resolve_conflict_group_falkor(
+            repo,
+            "g1",
+            "bogus_action",
+            summary_sha256_fn=summary_sha256,
+            overlap_fn=lambda _a, _b: 0.0,
+            refused_exc_cls=RuntimeError,
+        )
+
+    out = resolve_conflict_group_falkor(
+        repo,
+        "g1",
+        "keep_both",
+        namespace="   ",
+        summary_sha256_fn=summary_sha256,
+        overlap_fn=lambda _a, _b: 0.0,
+        refused_exc_cls=RuntimeError,
+    )
+    assert out["resolved"] == 2
+    assert seen_params[0]["tenant_namespaces"] is None

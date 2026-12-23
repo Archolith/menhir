@@ -74,6 +74,7 @@ def list_conflict_groups_falkor(
     created_before: datetime | None = None,
     oldest_first: bool = False,
     include_all_members: bool = False,
+    group_id: str | None = None,
 ) -> list[dict[str, Any]]:
     safe_limit = max(1, min(limit, 200))
     ns = str(namespace).strip() if namespace is not None else ""
@@ -82,6 +83,10 @@ def list_conflict_groups_falkor(
         "limit": safe_limit,
         **tenant_scope_params(ns or None),
     }
+    group_clause = ""
+    if group_id is not None:
+        params["group_id"] = group_id
+        group_clause = "\n              AND n.conflict_group_id = $group_id"
     cutoff_clause = ""
     if created_before is not None:
         params["created_before"] = encode_instant(created_before)
@@ -92,7 +97,7 @@ def list_conflict_groups_falkor(
         group_rows = repo.execute(
             f"""
             MATCH (n:Entity)
-            WHERE n.conflict_group_id IS NOT NULL
+            WHERE n.conflict_group_id IS NOT NULL{group_clause}
               AND ($status IS NULL OR n.conflict_status = $status)
               AND {tenant_scope_cypher("n")}
               AND {non_derived_view_cypher("n")}
@@ -145,7 +150,7 @@ def list_conflict_groups_falkor(
     return repo.execute(
         f"""
         MATCH (n:Entity)
-        WHERE n.conflict_group_id IS NOT NULL
+        WHERE n.conflict_group_id IS NOT NULL{group_clause}
           AND ($status IS NULL OR n.conflict_status = $status)
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}

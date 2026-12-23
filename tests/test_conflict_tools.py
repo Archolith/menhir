@@ -230,3 +230,63 @@ def test_single_member_group_not_counted_cleared_when_resolve_updates_zero() -> 
 
     did_clear = asyncio.run(_Svc(resolved_count=1).confirm_pending_conflicts(limit=5))
     assert did_clear["cleared"] == 1
+
+
+@pytest.mark.unit
+def test_list_conflicts_promoted_safe_suggestion() -> None:
+    """S4.2.3 F02: never suggest removing PROMOTED and handle 3+ member groups."""
+    from menhir.mcp.tools.conflict.list_conflicts import ListConflictsTool
+
+    row = _group_row(
+        members=[
+            {"uuid": "newer", "name": "N", "content": "n", "scope": "PERSISTENT"},
+            {"uuid": "older-promoted", "name": "P", "content": "p", "scope": "PROMOTED"},
+            {"uuid": "third", "name": "T", "content": "t", "scope": "PERSISTENT"},
+        ]
+    )
+    backend = MagicMock()
+    backend.list_conflict_groups = AsyncMock(return_value=[row])
+    tool = _make_tool(ListConflictsTool, backend)
+
+    data = json.loads(asyncio.run(tool.endpoint()))
+    group = data["groups"][0]
+    assert group["suggested_resolution"]["keep_uuid"] == "older-promoted"
+    assert "remove_uuid" not in group["suggested_resolution"]
+
+
+@pytest.mark.unit
+def test_resolve_conflict_dry_run_predicts_promoted_refusal_and_direct_group_lookup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """S4.2.3 F03/F04/F06/F08: direct group_id lookup bypasses 200 cap; dry-run predicts refusal; suppression failure warns."""
+    import logging
+
+    from menhir.mcp.tools.conflict.resolve_conflict import ResolveConflictTool
+
+    row = _group_row(
+        members=[
+            {"uuid": "keep", "name": "K", "content": "k", "scope": "PERSISTENT", "status": "unresolved"},
+            {"uuid": "prom", "name": "P", "content": "p", "scope": "PROMOTED", "status": "unresolved"},
+        ]
+    )
+    backend = MagicMock()
+    backend.list_conflict_groups = AsyncMock(return_value=[row])
+    tool = _make_tool(ResolveConflictTool, backend)
+
+    preview = json.loads(
+        asyncio.run(tool.endpoint(group_id="g1", action="replace", keep_uuid="keep", dry_run=True))
+    )
+    assert preview["would_refuse"] is True
+    assert preview["refusal_reason"] == "promoted_removal_requires_override"
+    assert preview["nodes_gone"] == 0
+    assert preview["group_clear_count"] == 0
+    assert backend.list_conflict_groups.call_args.kwargs["group_id"] == "g1"
+    assert backend.list_conflict_groups.call_args.kwargs["limit"] == 1
+
+    backend.resolve_conflict_group = AsyncMock(return_value={"resolved": 2, "member_uuids": ["keep", "prom"]})
+    backend.record_conflict_resolution = AsyncMock(side_effect=RuntimeError("sqlite locked"))
+    with caplog.at_level(logging.WARNING):
+        res = json.loads(asyncio.run(tool.endpoint(group_id="g1", action="keep_both")))
+    assert res["suppression_failures"] == 1
+    assert "Failed to record suppression" in caplog.text
+    assert backend.list_conflict_groups.await_count == 2
