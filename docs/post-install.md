@@ -340,14 +340,17 @@ uncommitted edits show up and ignored files never do.
 
 By default a sync sends only what the structure scanner reads: code (but not shell scripts),
 dependency and build manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files
-and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other docs, a tracked
-`.env` -- stay on your machine and are listed in the preview as kept. To send more, list them in a
+and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other
+docs, a tracked `.env` -- stay on your machine and are listed in the preview as kept. Only files
+git tracks are ever sent; listing a tracked file in `.gitignore` does not keep it local, so to
+keep one of the default files out, stop tracking it with `git rm --cached`. To send more, list them in a
 `.menhir-sync` file at the repository root, one pattern per line in `.gitignore` syntax. Git
 itself matches them, so they mean exactly what they would in a `.gitignore`: `*.yaml` matches
 that name in any directory, `deploy/*.json` matches from the root without crossing into
 subdirectories, `deploy/**` takes everything under `deploy/`, `docs/` takes everything under any
 `docs/` directory, and `/config.yaml` (or `./config.yaml`) only the root file. A `!` line is
-refused, because the list only adds files, and a pattern may hold at most eight `**`.
+refused, because the list only adds files, a pattern may hold at most eight `**`, and one file may
+have only one approval line.
 
 Every file that would be sent is still checked. A private key, a cloud or Git credential file,
 Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,

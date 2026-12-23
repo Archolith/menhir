@@ -23,8 +23,10 @@ content. Git's 100755/100644 is the same on every host.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
+import tempfile
 import subprocess
 import zipfile
 from collections.abc import Callable, Sequence
@@ -241,7 +243,7 @@ def _list_index(run: GitRunner, select: Sequence[str] = ()) -> list[_IndexEntry]
     to a subdirectory would be joined onto the root, every file would miss, and the snapshot would
     arrive looking like a repository whose entire contents had just been deleted.
 
-    With *select* (``--exclude=`` arguments), only the tracked paths those patterns match are
+    With *select* (``--exclude-from=`` and similar), only the tracked paths those patterns match are
     listed, which is how `.menhir-sync` is matched by git's own `.gitignore` rules.
 
     A non-zero stage means an unmerged path. Bundling one would upload a conflicted half-state and
@@ -329,9 +331,18 @@ def _with_listed(scope: SyncScope, run: GitRunner) -> SyncScope:
     """*scope* with the tracked paths its patterns select, as git matches them."""
     if not scope.patterns or scope.listed:
         return scope
-    return scope.with_listed(
-        frozenset(entry.path for entry in _list_index(run, scope.git_exclude_args()))
-    )
+    # Through a file, not one `--exclude=` argument per pattern: a long list would pass the
+    # 32,767-character Windows command-line limit. mkstemp creates the file exclusively in the
+    # system temp directory, outside the repository.
+    fd, list_path = tempfile.mkstemp(prefix="menhir-sync-", suffix=".patterns")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("".join(f"{pattern}\n" for pattern in scope.patterns))
+        entries = _list_index(run, [f"--exclude-from={list_path}"])
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(list_path)
+    return scope.with_listed(frozenset(entry.path for entry in entries))
 
 
 def _approval_targets(
@@ -556,8 +567,10 @@ def build_plan(
         try:
             stat_result = absolute.lstat()
         except OSError:
-            # Tracked but absent: an upstream deletion, which the snapshot must express.
-            deleted.append(path)
+            # Tracked but absent: an upstream deletion, which the snapshot must express -- unless
+            # a sync would never have sent it, in which case it is no deletion of anything sent.
+            if scope.includes(path) or path in active_policy.allowed_secret_paths:
+                deleted.append(path)
             continue
         if _is_redirect(stat_result):
             omissions.append(Omission(path=path, reason=OmissionReason.SYMLINK))

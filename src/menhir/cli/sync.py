@@ -25,7 +25,7 @@ from menhir.snapshot.bundler import (
     write_bundle,
 )
 from menhir.snapshot.policy import SelectionPolicy
-from menhir.snapshot.sync_scope import approval_line
+from menhir.snapshot.sync_scope import approval_line, literal_pattern
 from menhir.snapshot.observation_envelope import (
     EnvelopeError,
     default_host_label,
@@ -117,7 +117,7 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
             echo(f"  menhir sync --approve {_shell_path(plan.root / refusal.path)}")
         echo("An approval covers those exact bytes; any edit voids it. To send a file on one")
         echo("run without recording anything, add --allow-path with its path from the")
-        echo(f"repository root instead, such as --allow-path {shlex.quote(plan.refusals[0].path)}")
+        echo(f"repository root instead, such as --allow-path {_shell_quote(plan.refusals[0].path)}")
 
 
 def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
@@ -293,9 +293,21 @@ def _shell_path(absolute: Path) -> str:
         shown = Path(os.path.relpath(absolute)).as_posix()
     except ValueError:  # another drive on Windows
         shown = absolute.as_posix()
+    return _shell_quote(shown)
+
+
+def _shell_quote(text: str) -> str:
+    """*text* as one argument for the shell the user is likely in.
+
+    POSIX shells get `shlex.quote`. Windows shells do not read single quotes, so there a word that
+    needs quoting gets double quotes. `%` (cmd) and `$` or a backtick (PowerShell) still expand
+    inside those, so such a path is shown with a note rather than as a command that would break.
+    """
     if os.name != "nt":
-        return shlex.quote(shown)
-    return f'"{shown}"' if any(ch in shown for ch in ' &|<>^%()"') else shown
+        return shlex.quote(text)
+    if any(ch in text for ch in '%$`"'):
+        return f"{text}  (type this path by hand: it holds a character your shell expands)"
+    return f'"{text}"' if any(ch in text for ch in " &|<>^()'") else text
 
 
 def _approve(paths: list[str], cwd: Path) -> None:
@@ -312,8 +324,8 @@ def _approve(paths: list[str], cwd: Path) -> None:
             typer.echo(f"{result.path}: no secret rule matches it, so it needs no approval.")
         if not result.in_scope:
             typer.echo(
-                f"{result.path}: a sync keeps it on this machine. To send it, also add a "
-                f"pattern for it, such as {result.path}"
+                f"{result.path}: a sync keeps it on this machine. To send it, also add this "
+                f"pattern line to .menhir-sync: {literal_pattern(result.path)}"
             )
     if lines:
         typer.echo("")

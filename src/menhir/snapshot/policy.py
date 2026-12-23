@@ -139,13 +139,19 @@ _SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 #: Extensions that mark a source or text file named after a key type (`id_rsa.go`,
 #: `id_ed25519_test.py`) rather than a renamed key. Such a file is still content-checked below,
 #: so a real key saved as `id_rsa.txt` is refused for its contents.
-_KEY_NAMED_SOURCE_EXTENSIONS = frozenset(
+#: Code extensions. `sync_scope` builds its default scope from this list too, and a test checks that
+#: everything that scope sends is here, so a key-named source file is never refused by name.
+SOURCE_CODE_SUFFIXES = frozenset(
     {
-        # Source.
         ".c", ".cc", ".cjs", ".clj", ".cpp", ".cs", ".cts", ".cxx", ".dart", ".ex", ".exs",
-        ".fs", ".go", ".groovy", ".h", ".hh", ".hpp", ".hs", ".java", ".jl", ".js", ".jsx",
-        ".kt", ".kts", ".lua", ".m", ".mjs", ".ml", ".mts", ".php", ".pl", ".ps1", ".py",
-        ".r", ".rb", ".rs", ".scala", ".sh", ".svelte", ".swift", ".ts", ".tsx", ".vue", ".zig",
+        ".fs", ".go", ".groovy", ".h", ".hh", ".hpp", ".hs", ".hxx", ".java", ".jl", ".js",
+        ".jsx", ".kt", ".kts", ".lua", ".m", ".mjs", ".ml", ".mts", ".php", ".pl", ".ps1",
+        ".py", ".r", ".rb", ".rs", ".scala", ".sh", ".sql", ".svelte", ".swift", ".ts", ".tsx",
+        ".vue", ".zig",
+    }
+)
+_KEY_NAMED_SOURCE_EXTENSIONS = SOURCE_CODE_SUFFIXES | frozenset(
+    {
         # Docs, markup and config.
         ".adoc", ".cfg", ".csv", ".html", ".ini", ".json", ".md", ".rst", ".toml", ".txt",
         ".xml", ".yaml", ".yml",

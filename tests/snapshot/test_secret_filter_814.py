@@ -606,6 +606,111 @@ def test_an_approval_takes_gits_spelling_of_the_path(tmp_path: Path) -> None:
     assert _tracked_spelling("x", "tests/fixtures/key.pem", ctx) == "tests/Fixtures/key.pem"
 
 
+# --- review round 10 ----------------------------------------------------------------------------
+
+
+def test_gitignore_does_not_keep_a_tracked_default_file_local(repo: Path) -> None:
+    """Pins what the docs now say: only `git rm --cached` keeps a tracked default file out."""
+    _commit(repo, ".gitignore", b"src/settings.py\n")
+    _commit(repo, "src/settings.py", b'PASSWORD = "not-matched"\n')
+
+    assert "src/settings.py" in {f.path for f in build_plan(repo).manifest.files}
+
+
+def test_a_byte_order_mark_does_not_swallow_the_first_line(repo: Path) -> None:
+    from menhir.snapshot.protocol import sha256_hex
+    from menhir.snapshot.sync_scope import approval_line
+
+    _commit(repo, "src/t.py", b'K = "' + AWS_KEY_ID + b'"\n')
+    line = approval_line("src/t.py", sha256_hex((repo / "src/t.py").read_bytes()))
+    _commit(repo, ".menhir-sync", ("\ufeff" + line + "\n").encode())
+
+    assert not build_plan(repo).blocked
+
+
+@pytest.mark.parametrize(
+    ("path", "pattern"),
+    [
+        ("fixture.json", "/fixture.json"),
+        pytest.param(
+            "a/[x]*.json",
+            "/a/\\[x]\\*.json",
+            marks=pytest.mark.skipif(
+                __import__("sys").platform == "win32", reason="no * in Windows file names"
+            ),
+        ),
+        ("!keys.json", "/!keys.json"),
+        ("#notes.txt", "/#notes.txt"),
+    ],
+)
+def test_the_suggested_pattern_selects_exactly_one_file(
+    tmp_path: Path, path: str, pattern: str
+) -> None:
+    from menhir.snapshot.sync_scope import literal_pattern
+
+    assert literal_pattern(path) == pattern
+    assert _selected_by(tmp_path, pattern, path)
+
+
+def test_the_suggested_pattern_escapes_a_trailing_space() -> None:
+    # A bundle path cannot end in a space, but the helper must still not lose one.
+    from menhir.snapshot.sync_scope import literal_pattern
+
+    assert literal_pattern("trail ") == "/trail\\ "
+
+
+def test_a_suggested_root_pattern_does_not_reach_into_subdirectories(tmp_path: Path) -> None:
+    root = tmp_path / "anchored"
+    root.mkdir()
+    _git(root, "init", "--quiet")
+    for rel in ("fixture.json", "deploy/fixture.json"):
+        _write(root, rel, b"{}\n")
+    _write(root, ".menhir-sync", b"/fixture.json\n")
+    _git(root, "add", "-f", "fixture.json", "deploy/fixture.json", ".menhir-sync")
+
+    files = {f.path for f in build_plan(root).manifest.files}
+    assert "fixture.json" in files
+    assert "deploy/fixture.json" not in files
+
+
+def test_a_long_sync_list_is_passed_to_git_through_a_file(repo: Path) -> None:
+    patterns = "".join(f"/generated/{'x' * 50}{n}.yaml\n" for n in range(900))
+    _commit(repo, ".menhir-sync", (patterns + "config/\n").encode())
+
+    plan = build_plan(repo)
+
+    assert "config/settings.yaml" in {r.path for r in plan.refusals} | {
+        f.path for f in plan.manifest.files
+    }
+
+
+def test_a_missing_out_of_scope_file_is_not_counted_as_deleted(repo: Path) -> None:
+    (repo / "config/settings.yaml").unlink()
+
+    assert build_plan(repo).manifest.deleted_count == 0
+
+
+def test_a_missing_in_scope_file_is_counted_as_deleted(repo: Path) -> None:
+    (repo / "src/main.py").unlink()
+
+    assert build_plan(repo).manifest.deleted_count == 1
+
+
+def test_a_second_approval_for_one_path_is_refused() -> None:
+    from menhir.snapshot.sync_scope import SyncListError, approval_line, parse_sync_list
+
+    body = approval_line("a.py", "1" * 64) + "\n" + approval_line("a.py", "2" * 64) + "\n"
+    with pytest.raises(SyncListError, match="twice"):
+        parse_sync_list(body)
+
+
+def test_everything_the_default_scope_sends_counts_as_source_for_key_names() -> None:
+    from menhir.snapshot import policy, sync_scope
+
+    assert sync_scope._SOURCE_SUFFIXES <= policy._KEY_NAMED_SOURCE_EXTENSIONS
+    assert secret_risk_label("db/id_rsa_rotation.sql") is None
+
+
 @pytest.mark.parametrize(
     ("pattern", "path", "expected"),
     [

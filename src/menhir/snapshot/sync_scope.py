@@ -15,7 +15,7 @@ snapshot's graph therefore lists fewer file rows than a local scan of the same c
 symbols, imports, stack and test runners are the same.
 
 **The project adds to it with `.menhir-sync`.** One pattern per line at the repository root, in
-`.gitignore` syntax, and matched by git itself (`git ls-files --cached --ignored --exclude=...`),
+`.gitignore` syntax, and matched by git itself (`git ls-files --cached --ignored --exclude-from=...`),
 so the semantics are git's own rather than a reimplementation: ``*.yaml`` at any depth,
 ``deploy/*.json`` from the root, ``deploy/**``, ``docs/`` for a directory, ``/docs`` anchored. Four
 review rounds each found a bug in the hand-written matcher this replaced, which is why it is
@@ -23,7 +23,9 @@ gone (#814 round 8). A leading ``./`` is read as the anchoring ``/`` it means.
 
 Blank lines and lines starting with ``#`` are ignored. A listed file is still checked for secret
 names and contents and refused like any other; listing it widens what may be sent, never what may
-be sent unchecked. There is no way to remove a default file here: `.gitignore` already does that.
+be sent unchecked. There is no way to remove a default file here, and `.gitignore` does not do it
+either: a sync only considers files git tracks, and ignoring a tracked file does not untrack it.
+To keep a default file local, stop tracking it (`git rm --cached`).
 
 **Approvals are tied to content.** A line ``approve sha256:<hex> <path>`` (printed by
 `menhir sync --approve <path>` for the user to add) lets that file past the secret checks as long
@@ -47,6 +49,7 @@ from pathlib import Path
 from menhir.infrastructure.polyglot_treesitter_core import EXT_TO_LANG
 from menhir.infrastructure.project_scanner_core import _MANIFEST_PATTERN, _STACK_SIGNALS
 from menhir.infrastructure.project_scanner_dependencies import _EXTENSION_FAMILY
+from menhir.snapshot.policy import SOURCE_CODE_SUFFIXES
 
 __all__ = [
     "SYNC_LIST_NAME",
@@ -54,6 +57,7 @@ __all__ = [
     "SyncScope",
     "approvable",
     "approval_line",
+    "literal_pattern",
     "parse_sync_list",
     "scanner_reads",
 ]
@@ -69,13 +73,7 @@ MAX_DOUBLE_STARS = 8
 #: family, and other code it keeps as file rows. Config, data and shell scripts (deploy scripts
 #: often export credentials) are deliberately absent; `.menhir-sync` can add them.
 _SOURCE_SUFFIXES = frozenset(
-    {".py", *EXT_TO_LANG, *_EXTENSION_FAMILY}
-    | {
-        ".c", ".cc", ".cjs", ".clj", ".cpp", ".cs", ".cts", ".cxx", ".dart", ".ex", ".exs",
-        ".fs", ".go", ".groovy", ".h", ".hh", ".hpp", ".hs", ".java", ".jl", ".js", ".jsx",
-        ".kt", ".kts", ".lua", ".m", ".mjs", ".ml", ".mts", ".php", ".pl", ".r", ".rb",
-        ".rs", ".scala", ".sql", ".svelte", ".swift", ".ts", ".tsx", ".vue", ".zig",
-    }
+    {".py", *EXT_TO_LANG, *_EXTENSION_FAMILY} | (SOURCE_CODE_SUFFIXES - {".sh", ".ps1"})
 )
 #: Build and dependency manifests: read for dependencies and test runners, or their presence
 #: decides the stack, so leaving one out would change the graph.
@@ -128,10 +126,6 @@ class SyncScope:
     def with_listed(self, listed: frozenset[str]) -> SyncScope:
         return replace(self, listed=listed)
 
-    def git_exclude_args(self) -> list[str]:
-        """``--exclude=`` arguments that make ``git ls-files -c -i`` list what *patterns* select."""
-        return [f"--exclude={pattern}" for pattern in self.patterns]
-
     @classmethod
     def load(cls, repo_root: Path) -> SyncScope:
         """Read `.menhir-sync` from the working tree, or the default when there is none."""
@@ -143,7 +137,8 @@ class SyncScope:
                 return cls()
             if list_path.stat().st_size > MAX_SYNC_LIST_BYTES:
                 raise SyncListError(f"{SYNC_LIST_NAME} is over {MAX_SYNC_LIST_BYTES} bytes")
-            text = list_path.read_text(encoding="utf-8")
+            # `utf-8-sig`: a Windows editor's byte-order mark must not swallow the first line.
+            text = list_path.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError as exc:
             raise SyncListError(f"{SYNC_LIST_NAME} is not UTF-8 text") from exc
         except OSError as exc:
@@ -193,6 +188,18 @@ def approval_line(path: str, sha256: str) -> str:
     return f"approve sha256:{sha256} {path}"
 
 
+def literal_pattern(path: str) -> str:
+    """A `.menhir-sync` pattern that selects exactly the file at *path* and nothing else.
+
+    Anchored with a leading `/`, so `fixture.json` does not also select `deploy/fixture.json`, and
+    with `.gitignore`'s special characters escaped, so a name holding `*` or `[` stays literal.
+    """
+    escaped = "".join(f"\\{ch}" if ch in "\\*?[" else ch for ch in path)
+    if escaped.endswith(" "):
+        escaped = escaped[:-1] + "\\ "
+    return "/" + escaped
+
+
 def parse_sync_list(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
     """The patterns (in order, `/`-separated) and approvals in a `.menhir-sync` body."""
     patterns: list[str] = []
@@ -209,7 +216,13 @@ def parse_sync_list(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
                 raise SyncListError(
                     f"{SYNC_LIST_NAME} has an approval that is not `approve sha256:<hex> <path>`"
                 )
-            approvals[_check_path(match.group(2))] = match.group(1)
+            approved_path = _check_path(match.group(2))
+            if approved_path in approvals:
+                # Two digests for one file: which one counts would depend on line order.
+                raise SyncListError(
+                    f"{SYNC_LIST_NAME} approves {approved_path} twice; keep only the current line"
+                )
+            approvals[approved_path] = match.group(1)
             continue
         if line.startswith("!"):
             raise SyncListError(
