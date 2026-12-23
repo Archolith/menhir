@@ -63,7 +63,8 @@ class ExtensionViewRepository(ViewRepository):
     """The View repository a materializer gets for one work token.
 
     It reads the erase fence of the token's namespace when it is built, before the materializer
-    reads its rows, so ``record`` obeys an erase (ADR 0028) without the extension passing an epoch.
+    reads its rows, so ``record`` and the built-in ``record_*`` methods obey an erase (ADR 0028)
+    without the extension passing an epoch.
     """
 
     def __init__(
@@ -74,19 +75,64 @@ class ExtensionViewRepository(ViewRepository):
         gate = self.read_gate_fence(namespace)
         self._token_epoch, self.erase_open = gate.epoch, bool(gate.erasing_ops)
 
-    def record(  # type: ignore[override]  # read_epoch is optional here: the token supplies it
+    def _epoch(self, namespace: str | None, read_epoch: int | NewText | None) -> int | NewText:
+        if read_epoch is not None:
+            return read_epoch
+        if normalize_namespace(namespace) != self._token_namespace:
+            raise ValueError(
+                "an extension may record a View only in its work token's namespace; "
+                "pass read_epoch to write in another one"
+            )
+        return self._token_epoch
+
+    # read_epoch is optional in these overrides: the token supplies it.
+    def record(  # type: ignore[override]
         self, kind_name: str, *, subject: str, namespace: str | None = None,
         read_epoch: int | NewText | None = None, **payload: object,
     ) -> dict[str, Any]:
-        if read_epoch is None:
-            if normalize_namespace(namespace) != self._token_namespace:
-                raise ValueError(
-                    "an extension may record a View only in its work token's namespace; "
-                    "pass read_epoch to write in another one"
-                )
-            read_epoch = self._token_epoch
         return super().record(
-            kind_name, subject=subject, namespace=namespace, read_epoch=read_epoch, **payload,
+            kind_name, subject=subject, namespace=namespace,
+            read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_timeline(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_timeline(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_counter(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_counter(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_scalar_state(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_scalar_state(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_scalar_history(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_scalar_history(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_metric(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_metric(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
         )
 
 

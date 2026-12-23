@@ -577,11 +577,52 @@ def _units(stmts: list[ast.stmt], mod: _Mod, res: _Resolver, cls: str) -> list[t
 
 
 _STMT_FENCE_PARTS = ("__CALL_fence_idle_cypher__", "erasure_epoch", "$read_epoch")
+_STMT_FENCE_LOCK = "MERGE (f:EvidenceNamespaceFence"
+# Statements of a G_STMT writer that write no memory text, matched whole (whitespace collapsed).
+_TOUCH = "MATCH (n:__X__ {uuid:$u}) SET n.last_accessed=__X__, n += $refresh"
+_STMT_FENCE_EXEMPT: dict[str, frozenset[str]] = {
+    "ViewWriteVersionMixin._write_version": frozenset({
+        _TOUCH,  # FalkorDB; the unchanged-value METRIC touch: lifecycle stamps and a receipt id
+        _TOUCH + " RETURN n.uuid",  # Neo4j; the same touch
+        # A clause of the checked create statement, resolved again as its own unit. It stores an id.
+        "FOREACH (_ IN CASE WHEN turn_ref_live THEN [1] ELSE [] END | "
+        "SET n.turn_evidence_uuid = $guarded_turn)",
+    }),
+}
 
 
-def _evidence(
-    stmts: list[ast.stmt], text: str, units: list[tuple[str, int]] = (),
-) -> tuple[str, ...]:
+def _text_writes(
+    text: str, func_bind: dict[str, set[str]],
+) -> list[tuple[str, str, int]]:
+    """``(label, prop, char_offset)`` for every write of inventoried text in one statement."""
+    local = _bindings(text)
+    return [
+        (lab, prop, off)
+        for var, label, prop, off in _writes(text)
+        for lab in sorted({label} if label else (local.get(var) or func_bind.get(var) or {"?"}))
+        if _is_text(lab, prop)
+    ]
+
+
+def _stmt_fenced(
+    qualname: str, units: list[tuple[str, int]], func_bind: dict[str, set[str]],
+) -> bool:
+    """Every statement that writes text locks the fence and checks it before its first text write."""
+    exempt = _STMT_FENCE_EXEMPT.get(qualname, frozenset())
+    checked = False
+    for text, _line in units:
+        writes = _text_writes(text, func_bind)
+        if not writes or " ".join(text.split()) in exempt:
+            continue
+        before = _blank_strings(text)[:min(off for _lab, _prop, off in writes)]
+        lock = before.find(_STMT_FENCE_LOCK)
+        if lock < 0 or not all(part in before[lock:] for part in _STMT_FENCE_PARTS):
+            return False
+        checked = True
+    return checked
+
+
+def _evidence(stmts: list[ast.stmt], text: str, *, stmt_fenced: bool = False) -> tuple[str, ...]:
     # Python identifiers plus resolved query units. Raw source includes comments
     # and docstrings, which can describe a missing gate as easily as a real one.
     names = set()
@@ -608,11 +649,7 @@ def _evidence(
         ev.append("g_q")
     if ("fence_lock_cypher" in both or "EvidenceNamespaceFence" in both) and "created_epoch" in both:
         ev.append("g_create")
-    # Per statement, not pooled: one checked statement must not cover an unchecked one.
-    locking = [
-        _blank_strings(t) for t, _ in units if "MERGE (f:EvidenceNamespaceFence" in t
-    ]
-    if locking and all(part in t for t in locking for part in _STMT_FENCE_PARTS):
+    if stmt_fenced:  # per statement, not pooled: a checked one must not cover an unchecked one
         ev.append("stmt_fence")
     return tuple(ev)
 
@@ -627,22 +664,18 @@ def _scan_unit_set(
         for var, labs in _bindings(text).items():
             func_bind[var] |= labs
     all_text = "\n".join(t for t, _ in units)
-    evidence = _evidence(stmts, all_text, units)
+    evidence = _evidence(
+        stmts, all_text, stmt_fenced=_stmt_fenced(qualname, units, func_bind))
     sites: list[Site] = []
     seen: set[tuple[str, str, int]] = set()
     for text, line in units:
-        local = _bindings(text)
-        for var, label, prop, off in _writes(text):
-            labels = {label} if label else (local.get(var) or func_bind.get(var) or {"?"})
-            for lab in sorted(labels):
-                if not _is_text(lab, prop):
-                    continue
-                ln = line + text.count("\n", 0, off)
-                key = (lab, prop, ln)
-                if key in seen:
-                    continue
-                seen.add(key)
-                sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
+        for lab, prop, off in _text_writes(text, func_bind):
+            ln = line + text.count("\n", 0, off)
+            key = (lab, prop, ln)
+            if key in seen:
+                continue
+            seen.add(key)
+            sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
     return sites
 
 
@@ -1048,8 +1081,9 @@ def guarded(neo):
     }
 
 
-@pytest.mark.parametrize("missing", ["", "idle", "epoch", "param", "second"])
-def test_statement_fence_evidence_needs_every_part_in_every_locking_statement(
+@pytest.mark.parametrize(
+    "missing", ["", "idle", "epoch", "param", "second", "unlocked", "late"])
+def test_statement_fence_evidence_needs_every_part_in_every_text_statement(
     tmp_path, missing,
 ) -> None:
     where = " AND ".join(part for name, part in (
@@ -1057,16 +1091,20 @@ def test_statement_fence_evidence_needs_every_part_in_every_locking_statement(
         ("epoch", "coalesce(f.erasure_epoch, 0) = 0"),
         ("param", "$read_epoch IS NULL"),
     ) if name != missing)
-    statement = (
-        'f"MERGE (f:EvidenceNamespaceFence {{namespace_key: $k}}) WITH f WHERE '
-        + where + ' MATCH (n:Entity) SET n.content = $c"'
-    )
+    lock = "MERGE (f:EvidenceNamespaceFence {{namespace_key: $k}}) WITH f "
+    write = "MATCH (n:Entity) SET n.content = $c "
+    if missing == "late":  # the check follows the write it should guard
+        statement = f'f"{lock}{write}WITH f WHERE {where} RETURN f"'
+    else:
+        statement = f'f"{lock}WHERE {where} {write}"'
     body = f"def w(neo):\n    neo.execute({statement})\n"
     if missing == "second":
         body += (
             "    neo.execute('MERGE (f:EvidenceNamespaceFence {namespace_key: $k}) "
             "WITH f MATCH (n:Entity) SET n.content = $c')\n"
         )
+    if missing == "unlocked":
+        body += "    neo.execute('MATCH (n:Entity) SET n.content = $c')\n"
     sites = collect_text_writers([_write_tree(tmp_path, body)])
     assert sites
     assert all(("stmt_fence" in s.gate_evidence) is (missing == "") for s in sites)

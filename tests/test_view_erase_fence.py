@@ -331,11 +331,17 @@ def _quiet(caplog) -> None:
     assert not [r for r in caplog.records if r.exc_info]
 
 
-def _refuse() -> None:
+def _refuse(exc: Exception | None = None) -> None:
     try:
         raise RuntimeError(_SECRET)
     except RuntimeError as cause:
-        raise CopyFenced("erasing_ops") from cause
+        raise (exc or CopyFenced("erasing_ops")) from cause
+
+
+_REFUSALS = pytest.mark.parametrize(
+    ("refusal", "reason"),
+    [(CopyFenced("erasing_ops"), "erasing_ops"), (ViewWriteConflict(_SECRET), "ViewWriteConflict")],
+    ids=["fenced", "conflict"])
 
 
 def test_deletion_repair_counts_a_refusal_and_goes_on(caplog) -> None:
@@ -450,7 +456,9 @@ class _Verifiers:
         return 0
 
 
-def test_verifier_sync_reports_a_refused_register_and_runs_the_next(caplog) -> None:
+@_REFUSALS
+def test_verifier_sync_reports_a_refused_register_and_runs_the_next(
+        caplog, refusal, reason) -> None:
     caplog.set_level(logging.INFO)
     written: list[str] = []
 
@@ -458,7 +466,7 @@ def test_verifier_sync_reports_a_refused_register_and_runs_the_next(caplog) -> N
         def record_counter(self, *, subject, read_epoch, **_):
             assert read_epoch is NEW_TEXT
             if subject == "v1":
-                _refuse()
+                _refuse(refusal)
             written.append(subject)
             return {"uuid": "reg"}
 
@@ -468,7 +476,8 @@ def test_verifier_sync_reports_a_refused_register_and_runs_the_next(caplog) -> N
         executors={"fixed": lambda params, ctx: verifier_sync.VerifierResult(
             ok=True, value=1.0, display="1")})
     assert written == ["v2"]
-    assert [r["status"] for r in results if r["verifier"] == "v1"] == ["error"]
+    assert [(r["status"], r["error"]) for r in results if r["verifier"] == "v1"] == [
+        ("error", f"register write refused: {reason}")]
     assert [s for v, s in repo.stamps if v == "v1"][-1] == "error"
     _quiet(caplog)
 
@@ -495,6 +504,25 @@ def test_a_refused_metric_write_closes_its_row_so_the_counter_can_be_written_aga
     assert coord.journal.list_by_state("PREPARED") == []
     (row,) = coord.journal.list_by_state("FAILED")
     assert "not applied" in row["last_error"]
+    assert coord.journal.get(_tally(coord)["op_id"])["state"] == "COMMITTED"
+
+
+@pytest.mark.parametrize(
+    "exc", [CopyFenced("erasing_ops"), ViewWriteConflict("lost")], ids=["fenced", "conflict"])
+def test_a_metric_write_refused_after_the_erase_deleted_the_counter_closes_its_row(
+        coord, monkeypatch, exc) -> None:  # noqa: F811
+    _tally(coord)
+
+    def erase_then_refuse(**_: Any) -> None:
+        coord.graph_adapter.metrics.clear()
+        raise exc
+
+    with monkeypatch.context() as patch:
+        patch.setattr(coord.graph_adapter, "record_metric", erase_then_refuse)
+        with pytest.raises(type(exc)):
+            coord.record_run_tally(subject="s", counter="c", value=5.0, namespace="ns")
+    assert coord.journal.list_by_state("PREPARED") == []
+    assert len(coord.journal.list_by_state("FAILED")) == 1
     assert coord.journal.get(_tally(coord)["op_id"])["state"] == "COMMITTED"
 
 
@@ -617,11 +645,12 @@ def test_a_refused_temporal_audit_keeps_the_reminder(caplog) -> None:
     _quiet(caplog)
 
 
+@_REFUSALS
 @pytest.mark.parametrize("bridge", ["failure", "instability"])
-def test_a_refused_counter_does_not_stop_the_next(caplog, bridge) -> None:
+def test_a_refused_counter_does_not_stop_the_next(caplog, bridge, refusal, reason) -> None:
     caplog.set_level(logging.INFO)
     store, coordinator = MagicMock(), MagicMock()
-    coordinator.record_telemetry_absolute.side_effect = [CopyFenced("erasing_ops"), {}]
+    coordinator.record_telemetry_absolute.side_effect = [refusal, {}]
     if bridge == "failure":
         store.fold_failures_bounded.return_value = {"cutoff_id": 1, "groups": [
             {"operation": o, "error_type": "e", "count": 1} for o in ("a", "b")]}
@@ -631,6 +660,7 @@ def test_a_refused_counter_does_not_stop_the_next(caplog, bridge) -> None:
             {"node_uuid": n, "field": "content", "count": 1} for n in ("a", "b")]}
         out = sync_instability_counters(store=store, coordinator=coordinator)
     assert len(out) == 1 and coordinator.record_telemetry_absolute.call_count == 2
+    assert reason in caplog.text
     _quiet(caplog)
 
 
@@ -703,6 +733,40 @@ def test_an_extension_must_name_an_epoch_to_write_in_another_namespace(monkeypat
 
     with pytest.raises(ValueError, match="work token's namespace"):
         _worker(monkeypatch, materialize)(_Graph(), _token())
+
+
+@pytest.mark.parametrize("record", [_counter, _state, _history, _timeline, _metric])
+def test_the_built_in_record_methods_take_the_epoch_of_the_work_token(monkeypatch, record) -> None:
+    seen: list[Any] = []
+
+    def write(self: ViewRepository, **kwargs: Any) -> dict[str, Any]:
+        seen.append(kwargs["read_epoch"])
+        return {"uuid": "v", "view_key": "k", "created": True, "superseded": False}
+
+    monkeypatch.setattr(ViewRepository, "_write_version", write)
+
+    def materialize(views: ViewRepository, _token: Any) -> str:
+        record(views)
+        record(views, read_epoch=2)
+        return "hash"
+
+    assert _worker(monkeypatch, materialize)(_Graph(epoch=4), _token()) == "hash"
+    assert seen == [4, 2]
+    with pytest.raises(ValueError, match="work token's namespace"):
+        _worker(monkeypatch, materialize)(_Graph(epoch=4), _token("other"))
+
+
+@pytest.mark.parametrize("record", [_counter, _timeline])
+def test_a_built_in_record_method_is_refused_when_an_erase_ran_since(monkeypatch, record) -> None:
+    graph = _Graph(epoch=4)
+
+    def materialize(views: ViewRepository, _token: Any) -> str:
+        graph.epoch += 2
+        record(views)
+        return "hash"
+
+    with pytest.raises(CopyFenced, match="epoch_moved"):
+        _worker(monkeypatch, materialize)(graph, _token())
 
 
 async def test_a_projection_held_by_an_erase_does_not_stop_the_other_namespaces() -> None:

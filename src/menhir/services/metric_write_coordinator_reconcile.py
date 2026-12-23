@@ -160,6 +160,15 @@ class MetricReconcileMixin:
         ):
             return self._apply_owned(request, owner_token=owner_token)
 
+    def _not_applied(self, key: str, expected_before: str | None, *, refused: bool) -> bool:
+        """Whether the graph shows that a failed write of ``key`` left nothing behind."""
+        if expected_before is None:
+            return False
+        state = self.graph_adapter.fetch_metric_state(view_key=key)
+        if refused and state is None:
+            return True  # the erase that refused the write also deleted the counter
+        return state_fingerprint(state, view_key=key) == expected_before
+
     def _apply_owned(self, request: dict[str, Any], *, owner_token: str) -> dict[str, Any]:
         """Preconditioned, idempotent graph mutation for a PREPARED request (plan E3).
 
@@ -247,11 +256,8 @@ class MetricReconcileMixin:
                 owner_token=owner_token,
                 exc=exc,
                 refused=refused,
-                prove_before=lambda: expected_before is not None
-                and state_fingerprint(
-                    self.graph_adapter.fetch_metric_state(view_key=key), view_key=key
-                )
-                == expected_before,
+                prove_before=lambda: self._not_applied(
+                    key, expected_before, refused=refused is not None),
             )
             raise
 

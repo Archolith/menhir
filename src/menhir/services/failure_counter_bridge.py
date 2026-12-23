@@ -19,6 +19,7 @@ import logging
 from typing import Any, Protocol
 
 from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.view_write_repository_core import ViewWriteConflict
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +68,9 @@ def sync_failure_counters(
                 namespace=namespace,
                 source="failure-telemetry",
             )
-        except CopyFenced as fenced:  # an erase lists the namespace; see the next counter
-            logger.info("failure counter %s refused (namespace=%s): %s",
-                        counter, namespace, fenced.reason)
+        except (CopyFenced, ViewWriteConflict) as exc:  # nothing written; the next sync recounts
+            logger.info("failure counter %s refused (namespace=%s): %s", counter, namespace,
+                        exc.reason if isinstance(exc, CopyFenced) else type(exc).__name__)
             continue
         res.update({"counter": counter, "count": group["count"]})
         results.append(res)
