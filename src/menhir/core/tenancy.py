@@ -135,9 +135,19 @@ async def foreign_object_write_refusal(
 
     So this does one UNSCOPED lookup and compares the stored namespace itself, rather than trusting
     a scoped lookup whose widening it cannot see. One round trip also closes the window between
-    the two that `foreign_object_refusal` documents. The lookup must return the object's
-    ``namespace``; a result without one reads as the default silo, so it is refused for a caller
-    pinned elsewhere rather than admitted.
+    the two that `foreign_object_refusal` documents.
+
+    The lookup must return the object's ``namespace``. A result without one, or with a blank one
+    (a legacy row from before namespaces were normalized), is refused for every scoped caller,
+    the caller scoped to ``default`` included. That is the answer ``transition_status`` gives the
+    same row, since it compares ``a.namespace = $namespace`` exactly.
+
+    **Where the lookup is not unscoped.** In remote mode `BackendClient.get_artifact` goes through
+    `/api/internal/backend`, which forces a pinned caller's namespace onto it, so the lookup comes
+    back as the widened read. A shared object is still found and refused; another silo's object
+    reads as absent and passes this guard. It does not reach the write: the same route refuses a
+    pinned caller every operation without a ``namespace`` parameter, which includes each write
+    this guard protects (``tests/test_artifact_write_ownership.py`` records that).
 
     ``None`` means proceed: the caller is unscoped, the object is exactly theirs, or it does not
     exist anywhere (absent is not an ownership violation, as above).
@@ -148,10 +158,16 @@ async def foreign_object_write_refusal(
     found = await lookup(uuid)
     if found is None:
         return None
-    owner = normalize_namespace(
+    stored = (
         found.get("namespace") if isinstance(found, dict) else getattr(found, "namespace", None)
     )
     mine = normalize_namespace(ns)
+    if not str(stored if stored is not None else "").strip():
+        return (
+            f"Refused: {label} {uuid} has no recorded namespace, so a caller scoped to "
+            f"namespace {mine} cannot change it. Nothing was changed."
+        )
+    owner = normalize_namespace(stored)
     if owner == mine:
         return None
     if owner == DEFAULT_NAMESPACE:

@@ -16,9 +16,10 @@ every operation that takes no namespace. It binds a real request session pinned 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
 from fastapi import HTTPException
@@ -98,14 +99,21 @@ def test_a_client_pinned_to_default_owns_default() -> None:
     assert _write_refusal("shared-1", namespace=DEFAULT) is None
 
 
-def test_a_result_without_a_namespace_is_refused_not_admitted() -> None:
+@pytest.mark.parametrize("stored", ["absent", None, "", "  "])
+@pytest.mark.parametrize("scope", [MINE, DEFAULT])
+def test_a_result_without_a_namespace_is_refused_not_admitted(stored, scope) -> None:
+    """Fail closed, as `transition_status`'s exact match does for the same legacy row -- even for
+    a caller scoped to default, which `normalize_namespace` would otherwise equate with blank."""
+
     async def lookup(u: str, **kw: Any) -> dict[str, Any]:
-        return {"artifact_uuid": u}
+        return {"artifact_uuid": u} if stored == "absent" else {"artifact_uuid": u,
+                                                                  "namespace": stored}
 
     refusal = asyncio.run(
-        foreign_object_write_refusal(uuid="x", namespace=MINE, lookup=lookup, label="artifact")
+        foreign_object_write_refusal(uuid="x", namespace=scope, lookup=lookup, label="artifact")
     )
     assert refusal is not None
+    assert "no recorded namespace" in refusal
 
 
 def test_unscoped_never_looks_up() -> None:
@@ -266,7 +274,11 @@ async def test_dispatch_refuses_a_pinned_client_these_writes(pinned, operation: 
     first, or a pinned client reaches every silo's artifacts there."""
     from menhir.core.backend_impl import RuntimeProvider
 
-    backend = MagicMock(spec=RuntimeProvider)
+    # Autospec, not `MagicMock(spec=...)`: the route decides by reading the method's signature,
+    # and a plain spec'd child reports `(*args, **kwargs)` whatever the real method declares, so
+    # this would pass even after someone gave the method a `namespace` parameter.
+    backend = create_autospec(RuntimeProvider, instance=True)
+    assert "namespace" not in inspect.signature(getattr(backend, operation)).parameters
     with pytest.raises(HTTPException) as caught:
         await backend_invoke_impl(
             object(),
