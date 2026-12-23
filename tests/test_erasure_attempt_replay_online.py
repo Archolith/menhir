@@ -7,6 +7,7 @@ per-test SQLite journal. Neo4j through ``test_neo4j_repo``; FalkorDBLite through
 
 from __future__ import annotations
 
+import contextvars
 import sqlite3
 import time
 import uuid as uuidlib
@@ -236,7 +237,14 @@ _REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
 
 
 def _finish_as_b(rig: _Rig) -> dict[str, Any]:
-    """A second process takes A's row as if A were dead, and finishes the erase."""
+    """A second process takes A's row as if A were dead, and finishes the erase.
+
+    In an empty context: B must not inherit the check that stops A once A's claim is lost.
+    """
+    return contextvars.Context().run(_take_and_finish, rig)
+
+
+def _take_and_finish(rig: _Rig) -> dict[str, Any]:
     [(rig.op_id,)] = rig.sql("SELECT op_id FROM graph_operations")
     rig.sql(
         "UPDATE graph_operations SET owner_token = ?, "
