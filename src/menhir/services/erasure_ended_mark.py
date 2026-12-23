@@ -10,10 +10,11 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
@@ -33,6 +34,20 @@ _PENDING: set[tuple[str, str, str]] = set()
 #: The kept marks that must not add to the retry count when written (failed re-sends).
 _UNCOUNTED: set[tuple[str, str, str]] = set()
 _PENDING_LOCK = threading.Lock()
+
+#: ``claim_route`` of a row whose owner marked its attempt ended.
+ENDED = "ENDED"
+
+
+def claim_route(row: Mapping[str, Any]) -> str:
+    """How a retry may claim ``row``: ``ENDED``, or else its ownership classification.
+
+    Only ``ENDED`` and ``ABANDONED`` allow a claim.
+    """
+    owner = row.get("owner_token")
+    if owner and row.get("erasure_attempt_ended_token") == owner:
+        return ENDED
+    return oo.classify_ownership(row)
 
 
 class ErasureUnfinishedError(RuntimeError):

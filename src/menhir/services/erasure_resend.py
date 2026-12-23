@@ -32,8 +32,10 @@ from menhir.infrastructure.graph_operations_model import (
     UnresolvedOperationError,
 )
 from menhir.services.erasure_ended_mark import (
+    ENDED,
     NO_MARK_ERRORS,
     EraseRefusedError,
+    claim_route,
     flush_pending_ended_marks,
     marking_ended,
     row_owned,
@@ -177,11 +179,12 @@ def _stored_scope(row: Mapping[str, Any], group_id: str) -> str | None:
 
 def _claim(journal: GraphOperationsJournal, row: Mapping[str, Any], token: str) -> bool:
     """Take the row only if its owner marked the attempt ended or is proven gone."""
-    op_id, owner = row["op_id"], row.get("owner_token")
+    op_id = row["op_id"]
     try:
-        if owner and row.get("erasure_attempt_ended_token") == owner:
+        route = claim_route(row)
+        if route == ENDED:
             return journal.claim_ended_erasure(op_id, owner_token=token, ignore_delay=True)
-        if oo.classify_ownership(row) == oo.ABANDONED:
+        if route == oo.ABANDONED:
             return journal.claim_abandoned_operation(
                 op_id, owner_token=token, check_writes_allowed=True
             )

@@ -53,7 +53,7 @@ def erasure_retry_delay_seconds(failures: int) -> int:
 _MAX_READABLE_RETRY_COUNT = 1_000_000
 
 
-def _readable_retry_count(value: object) -> int:
+def readable_retry_count(value: object) -> int:
     """The stored retry count as a non-negative int; anything unreadable counts as 0.
 
     NULL, text, a blob, infinity, NaN and a negative number are damage, not a reason to raise: a
@@ -380,7 +380,7 @@ class _GraphOperationsOwnershipMixin:
                     # The outgoing attempt ended without marking itself, so nobody counted it yet.
                     # A marked one was counted by its mark: counting again would double it.
                     count_sql = ", erasure_retry_count = ?"
-                    count_params = (_readable_retry_count(stored_count) + 1,)
+                    count_params = (readable_retry_count(stored_count) + 1,)
 
             cursor = conn.execute(
                 "UPDATE graph_operations "
@@ -470,7 +470,7 @@ class _GraphOperationsOwnershipMixin:
             if ended_token == token:
                 conn.rollback()
                 return True
-            new_count = _readable_retry_count(stored_count) + int(count_failure)
+            new_count = readable_retry_count(stored_count) + int(count_failure)
             now_dt = _parse_iso(now)
             next_retry = (
                 now_dt + timedelta(seconds=erasure_retry_delay_seconds(new_count))

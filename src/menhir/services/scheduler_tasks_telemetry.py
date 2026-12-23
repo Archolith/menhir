@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from menhir.services.scheduler_tasks_core import logger
 
@@ -114,6 +115,15 @@ async def erasure_fence_orphans(graph_adapter: object) -> dict[str, object]:
         return {"released": list(released)}
 
     return await asyncio.to_thread(_run)
+
+
+async def erasure_retry(
+    graph_adapter: object, *, should_stop: Callable[[], bool]
+) -> dict[str, object]:
+    """Retry unfinished erases (ADR 0028 decision 6), off the event loop."""
+    from menhir.services.erasure_retry import run_erasure_retries
+
+    return await asyncio.to_thread(run_erasure_retries, graph_adapter, should_stop=should_stop)
 
 
 async def sidecar_compaction() -> dict[str, object]:
