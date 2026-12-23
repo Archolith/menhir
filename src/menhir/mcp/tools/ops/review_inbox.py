@@ -224,7 +224,7 @@ class ReviewInboxTool(BaseTextTool):
         if shared_shown:
             hint += (
                 " (your own namespace's TODOs only; a shared one can be changed only by a "
-                "client that is not pinned to a namespace)"
+                "client in the default namespace or one not pinned to a namespace)"
             )
         items.append(hint)
         if page_full:

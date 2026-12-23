@@ -458,8 +458,8 @@ def _todo_call(name: str, todo_uuid: str):
     }[name]
 
 
-TODO_TOOLS = ["close_todo", "supersede_todo", "resolve_todo", "reopen_todo",
-              "link_memory_to_todo"]
+TODO_TOOLS = ["close_todo", "supersede_todo", "resolve_todo", "reopen_todo"]
+ALL_TODO_TOOLS = [*TODO_TOOLS, "link_memory_to_todo"]
 
 
 @pytest.mark.parametrize("name", TODO_TOOLS)
@@ -472,7 +472,7 @@ def test_tool_refuses_to_change_a_shared_todo(name: str) -> None:
     getattr(backend, name).assert_not_awaited()
 
 
-@pytest.mark.parametrize("name", TODO_TOOLS)
+@pytest.mark.parametrize("name", ALL_TODO_TOOLS)
 def test_tool_still_refuses_another_silos_todo(name: str) -> None:
     backend = _todo_backend()
     tool_cls, kwargs = _todo_call(name, "todo-theirs")
@@ -483,7 +483,7 @@ def test_tool_still_refuses_another_silos_todo(name: str) -> None:
     getattr(backend, name).assert_not_awaited()
 
 
-@pytest.mark.parametrize("name", TODO_TOOLS)
+@pytest.mark.parametrize("name", ALL_TODO_TOOLS)
 def test_tool_still_changes_the_callers_own_todo(name: str) -> None:
     backend = _todo_backend()
     tool_cls, kwargs = _todo_call(name, "todo-mine")
@@ -499,7 +499,7 @@ class _TodoAdapter:
         return _widened_get_todo(uuid, namespace=namespace)
 
     def __getattr__(self, name: str):
-        if name in TODO_TOOLS:
+        if name in ALL_TODO_TOOLS:
             def write(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
                 self.writes.append(name)
                 return {"applied": True}
@@ -522,9 +522,9 @@ _BACKEND_TODO_CALLS = {
     "supersede_todo": lambda t: {"old_uuid": t, "new_uuid": "todo-mine-2"},
     "resolve_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m"},
     "reopen_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m"},
-    "link_memory_to_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m",
-                                      "relation": "mentions"},
 }
+
+_LINK = lambda t: {"todo_uuid": t, "memory_uuid": "m", "relation": "mentions"}  # noqa: E731
 
 
 @pytest.mark.asyncio
@@ -572,3 +572,22 @@ async def test_backend_supersede_todo_may_point_at_a_shared_replacement(pinned) 
     adapter = _TodoAdapter()
     await _TodoRuntime(adapter).supersede_todo(old_uuid="todo-mine", new_uuid="todo-shared")
     assert adapter.writes == ["supersede_todo"]
+
+
+def test_tool_lets_an_own_memory_point_at_a_shared_todo() -> None:
+    """link_memory_to_todo sets nothing on the todo (the edge runs from the memory), and the
+    repository lets a memory point at a shared todo, so the todo keeps the read rule."""
+    backend = _todo_backend()
+    tool_cls, kwargs = _todo_call("link_memory_to_todo", "todo-shared")
+    asyncio.run(_tool(tool_cls, backend).execute(**kwargs, namespace=MINE))
+    backend.link_memory_to_todo.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_backend_link_memory_to_todo_keeps_the_read_rule(pinned) -> None:
+    adapter = _TodoAdapter()
+    await _TodoRuntime(adapter).link_memory_to_todo(**_LINK("todo-shared"))
+    assert adapter.writes == ["link_memory_to_todo"]
+    with pytest.raises(PermissionError, match="outside namespace"):
+        await _TodoRuntime(adapter).link_memory_to_todo(**_LINK("todo-theirs"))
+    assert adapter.writes == ["link_memory_to_todo"]

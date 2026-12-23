@@ -462,11 +462,12 @@ plus the shared bucket — so a client pinned via `MENHIR_CLIENT_NAMESPACES` see
 rather than nothing. `get_todo` is a direct uuid lookup, so it enforces the filter only when one
 is given and always reports the TODO's namespace.
 
-Writes are exact (#941). Closing, deleting, superseding, resolving, reopening or linking a todo
-under a namespace requires the todo to be in exactly that namespace, as `close_stale_todos`
+Writes are exact (#941). Closing, deleting, superseding, resolving or reopening a todo under a
+namespace requires the todo to be in exactly that namespace, as `close_stale_todos`
 already required, so a pinned client can read shared todos but not change them. Artifact writes
 (`supersede_artifact`, `link_artifacts` source, `relocate_artifact_source`) follow the same rule,
-as `transition_artifact_status` already did.
+as `transition_artifact_status` already did. A record the write only points at (a link's
+target or todo, a supersession's replacement) may still be shared.
 
 `group_id` is empty string on pre-2026-08-02 nodes and is vestigial — not written, not read.
 

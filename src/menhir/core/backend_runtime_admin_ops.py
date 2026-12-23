@@ -817,7 +817,7 @@ class RuntimeProviderAdminOpsMixin:
         ``exact`` is the write rule (#941), for a todo the call changes: a shared default-silo
         todo is refused too, because `get_todo` widens a scoped read to the shared silo and
         closing a shared todo closes it for every client. ``exact=False`` is the read rule,
-        for a todo the call only points at (a supersession's replacement).
+        for a todo the call only points at (a supersession's replacement, a memory link's todo).
         """
         await require_own_object(
             uuid=todo_uuid,
@@ -857,7 +857,8 @@ class RuntimeProviderAdminOpsMixin:
     async def link_memory_to_todo(
         self, memory_uuid: str, todo_uuid: str, relation: str
     ) -> dict[str, Any]:
-        await self._require_own_todo(todo_uuid)
+        # The edge runs from the memory and sets nothing on the todo, which may be shared.
+        await self._require_own_todo(todo_uuid, exact=False)
         await self._require_own_memory(memory_uuid)
         return _to_jsonable(
             await self._off_loop(

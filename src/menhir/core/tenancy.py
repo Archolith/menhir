@@ -151,7 +151,14 @@ async def foreign_object_write_refusal(
     the default silo, through ``normalize_namespace``: ``''`` is a spelling of the default silo
     (``namespace_spellings``), and todo readers already treat an absent property as default. So
     such an object is refused for every caller scoped elsewhere, and is the own object of a
-    caller scoped to ``default``, never admitted to anyone else.
+    caller scoped to ``default``, never admitted to anyone else. The scoped reads and
+    ``transition_status`` compare the raw value instead, so they miss such a row; that only
+    matters for rows no current writer makes (artifact and todo writes stamp
+    ``normalize_namespace``'s value, and the 2026-08 migration rewrote NULL to ``default``).
+
+    A shared object's refusal uses the same ``outside_namespace`` code as another silo's: for a
+    write, both mean "not yours to change". Its message names the shared namespace, so a caller
+    can tell the two apart.
 
     **Where the lookup is not unscoped.** In remote mode `BackendClient.get_artifact` goes through
     `/api/internal/backend`, which forces a pinned caller's namespace onto it, so the lookup comes
