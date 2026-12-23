@@ -54,12 +54,16 @@ AWS_KEY_ID = ("AKIA" + "Q3EGRZ2XHNM7UWTP").encode()
         "infra/prod.tfvars.json",
         "infra/terraform.tfstate",
         "infra/terraform.tfstate.backup",
+        "infra/terraform.tfstate.1700000000.backup",
         "vpn/office.ovpn",
         "id_rsa_work",
         "keys/id_ed25519.old",
         "id_rsa.bak",
         "id_ecdsa_deploy",
         "id_rsa-backup",
+        "id_rsa~",
+        "id_rsa2",
+        "id_rsa (copy)",
         ".ssh/id_ed25519.pub",
         ".secrets/token.txt",
         ".ssh/config",
@@ -85,6 +89,7 @@ def test_credential_names_and_directories_are_refused(path: str) -> None:
         "src/id_rsa_parser.tsx",
         "pkg/id_rsa.scala",
         "id_rsa.pub.bak",
+        "id_rsa2.pub",
         "src/config/gcloud.py",
         "src/kube/config",
         "config.json",
@@ -154,11 +159,22 @@ def _split_literals(block: bytes) -> bytes:
         lambda block: b'{"k": "' + block.replace(
             b"\n", b"\\nProc-Type: 4,ENCRYPTED\\nDEK-Info: AES-128-CBC,0011AABB\\n\\n", 1
         ).replace(b"\n", b"\\n") + b'"}',
+        lambda block: b'KEY = "' + block.replace(b"\n", b"") + b'"\n',
+        lambda block: b'{"outer": "{\\"k\\": \\"' + block.replace(b"\n", b"\\\\n") + b'\\"}"}',
+        lambda block: b'KEY = "' + block.replace(b"\n", b"\\n\\\n", 1) + b'"\n',
+        lambda block: block.replace(b"\n", b"\n" + b" " * 60, 1),
     ],
-    ids=["split-string-literals", "one-line-with-spaces", "encrypted-json"],
+    ids=[
+        "split-string-literals", "one-line-with-spaces", "encrypted-json", "no-line-breaks",
+        "json-inside-json", "backslash-continuation", "deep-indent",
+    ],
 )
 def test_other_ways_of_writing_a_key_are_detected(build) -> None:
     assert secret_content_label(build(PEM_KEY)) is not None
+
+
+def test_a_long_run_of_spaces_after_a_header_does_not_hang() -> None:
+    assert secret_content_label(_PEM_HEADER.encode() + b" " * 200_000 + b"!") is None
 
 
 def test_an_aws_id_inside_a_longer_token_is_not_flagged() -> None:
@@ -264,14 +280,66 @@ def test_an_observation_listing_a_secret_directory_is_refused() -> None:
     _validate_paths({**base, "directories": [[".env", "other"]]})
 
 
-def test_the_structure_scanner_leaves_out_a_file_holding_a_key(tmp_path: Path) -> None:
-    """An observation carries signatures and docstrings, so the scanner applies the content rule
-    too, or a key in source would reach the server through `--send-observation`."""
+def test_the_observation_scan_leaves_out_a_file_holding_a_key(tmp_path: Path) -> None:
+    """An observation carries signatures and docstrings, so its scan applies the content rule,
+    or a key in source would reach the server through `--send-observation`."""
     from menhir.infrastructure.project_scanner_selection import SelectionRules
 
     _write(tmp_path, "src/aws.py", b'def connect(key_id="' + AWS_KEY_ID + b'"):\n    pass\n')
     _write(tmp_path, "src/main.py", b"print('hello')\n")
-    rules = SelectionRules(tmp_path, None)
+    rules = SelectionRules(tmp_path, None, check_secret_content=True)
 
     assert not rules.file_selected(str(tmp_path / "src/aws.py"), "src/aws.py")
     assert rules.file_selected(str(tmp_path / "src/main.py"), "src/main.py")
+
+
+def test_local_ingest_keeps_indexing_a_file_holding_a_fixture_key(tmp_path: Path) -> None:
+    """Nothing leaves the machine on local ingest, so a test file with a fixture key stays in
+    the structure graph."""
+    from menhir.infrastructure.project_scanner_selection import SelectionRules
+
+    _write(tmp_path, "tests/test_rsa.py", b'KEY = """' + PEM_KEY + b'"""\n')
+    rules = SelectionRules(tmp_path, None)
+
+    assert rules.file_selected(str(tmp_path / "tests/test_rsa.py"), "tests/test_rsa.py")
+
+
+def test_an_unreadable_file_fails_the_observation_scan(tmp_path: Path, monkeypatch) -> None:
+    """Absence must not authorize pruning: a file the content check cannot read stops the scan
+    instead of quietly dropping out of it."""
+    import builtins
+
+    from menhir.infrastructure.project_scanner_core import ScanReadError
+    from menhir.infrastructure.project_scanner_selection import SelectionRules
+
+    _write(tmp_path, "src/main.py", b"print('hello')\n")
+    rules = SelectionRules(tmp_path, None, check_secret_content=True)
+    real_open = builtins.open
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith("main.py"):
+            raise PermissionError("locked")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", refuse)
+    with pytest.raises(ScanReadError):
+        rules.file_selected(str(tmp_path / "src/main.py"), "src/main.py")
+
+
+def test_scan_observation_turns_the_content_check_on(tmp_path: Path, monkeypatch) -> None:
+    from menhir.snapshot import observation_scan
+
+    seen: list[bool] = []
+
+    class _Scanner:
+        def __init__(self, *, check_secret_content: bool = False) -> None:
+            seen.append(check_secret_content)
+
+        def scan(self, root):
+            raise ValueError("stop here")
+
+    monkeypatch.setattr(observation_scan, "ProjectScanner", _Scanner)
+    monkeypatch.setattr(observation_scan, "_checked_root", lambda path: path)
+    with pytest.raises(observation_scan.ObservationScanError):
+        observation_scan.scan_observation(tmp_path)
+    assert seen == [True]

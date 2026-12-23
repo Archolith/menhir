@@ -241,6 +241,12 @@ __all__ = [
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
+    def __init__(self, *, check_secret_content: bool = False) -> None:
+        #: Leave out files whose bytes hold a private key or an AWS key id (#814). On for the
+        #: observation scan, whose result leaves the machine; off for local ingest, where a
+        #: test fixture key should stay indexed.
+        self.check_secret_content = check_secret_content
+
     def scan(self, root: str | Path, name: str | None = None) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection)."""
         root = Path(root).resolve()
@@ -258,7 +264,9 @@ class ProjectScanner:
 
         project_name = name or root.name
         git = read_git_candidates(root)
-        rules = SelectionRules(root, git)
+        rules = SelectionRules(
+            root, git, check_secret_content=getattr(self, "check_secret_content", False)
+        )
         # Git mode lets Git decide what is ignored; walk mode applies the root's own .gitignore.
         gitignore_patterns = _load_gitignore(root) if git is None else []
         binding_before = _read_git_binding(root, ignore=_is_beacon_root_artifact)

@@ -126,6 +126,9 @@ _SECRET_EXTENSIONS = frozenset(
 #: Name endings the single-extension check above cannot see.
 _SECRET_NAME_SUFFIXES = (".tfstate.backup", ".tfvars.json")
 
+#: Terraform state under any name: `terraform.tfstate.1700000000.backup` from `state mv`/`rm`.
+_SECRET_NAME_INFIXES = (".tfstate.",)
+
 #: SSH private keys, including renamed copies (`id_rsa_work`, `id_ed25519.old`). The public half
 #: ends in `.pub` and is fine to share.
 _SECRET_KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
@@ -161,16 +164,19 @@ _SECRET_DIR_NAMES = frozenset({".ssh", ".aws", ".azure", ".gnupg", ".secrets"})
 _SECRET_DIR_PATHS = (".config/gcloud", ".config/gh")
 
 #: An armored private key with a body: the header, then base64 after only what can sit between
-#: them in a real file. That is whitespace and line breaks (also written as a backslash and `n`
-#: inside a JSON string), quotes and `+` from a key split across string literals, and the
-#: `Proc-Type:`, `DEK-Info:`, `Version:` and `Comment:` lines of an encrypted or PGP key. Source
-#: that only spells the header, or puts a placeholder after it (a test, a parser), does not match.
+#: them in a real file. That is runs of whitespace and line breaks of any length, line breaks
+#: written as escapes at any depth (`\n` in JSON, `\\n` in JSON inside JSON), a backslash
+#: line continuation, quotes and `+` from a key split across string literals, and the
+#: `Proc-Type:`, `DEK-Info:`, `Version:` and `Comment:` lines of an encrypted or PGP key. Nothing
+#: at all may sit between them either (a key with its line breaks removed). Source that only
+#: spells the header, or puts a placeholder after it (a test, a parser), does not match. The
+#: runs are possessive, so a long line of spaces cannot make the search backtrack.
 _PEM_SEPARATOR = (
-    rb"(?:[ \t\r\n\"'`+,;(]|\\[rn]"
-    rb"|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\\"]*)"
+    rb"(?:[ \t\r\n\"'`+,;(]++|\\++[rn]|\\++(?=[\r\n])"
+    rb"|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\\"]*+)"
 )
 _PRIVATE_KEY_BLOCK = re.compile(
-    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----" + _PEM_SEPARATOR + rb"{1,40}?"
+    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----" + _PEM_SEPARATOR + rb"{0,40}?"
     rb"[A-Za-z0-9+/=]{40,}"
 )
 #: AWS access key ids. AWS documents ids ending in EXAMPLE for use in examples, so those pass.
@@ -210,7 +216,9 @@ def _is_ssh_key_name(lowered: str) -> bool:
     for prefix in _SECRET_KEY_PREFIXES:
         if lowered == prefix:
             return True
-        if lowered.startswith(prefix) and lowered[len(prefix)] in "_-.":
+        # Anything but a letter after the key type is a renamed copy: `id_rsa_work`, `id_rsa.old`,
+        # `id_rsa~`, `id_rsa2`, `id_rsa (copy)`. A letter makes another word (`id_rsax`).
+        if lowered.startswith(prefix) and not lowered[len(prefix)].isalpha():
             # `.pub` anywhere after the key type is a public key, also as `id_rsa.pub.bak`.
             if ".pub" in lowered[len(prefix):]:
                 return False
@@ -235,7 +243,11 @@ def secret_risk_label(path: str) -> str | None:
     if lowered.startswith(_SERVICE_ACCOUNT_PREFIXES) and lowered.endswith(".json"):
         return "credential file"
     suffix = posixpath.splitext(lowered)[1]
-    if suffix in _SECRET_EXTENSIONS or lowered.endswith(_SECRET_NAME_SUFFIXES):
+    if (
+        suffix in _SECRET_EXTENSIONS
+        or lowered.endswith(_SECRET_NAME_SUFFIXES)
+        or any(infix in lowered for infix in _SECRET_NAME_INFIXES)
+    ):
         return "private key or keystore material"
     lowered_path = path.lower()
     if any(lowered_path == tail or lowered_path.endswith("/" + tail)

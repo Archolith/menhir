@@ -22,7 +22,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from menhir.infrastructure.git_binding import run_git, run_git_strict
-from menhir.infrastructure.project_scanner_core import _MAX_FILE_BYTES, _is_dir_link
+from menhir.infrastructure.project_scanner_core import (
+    _MAX_FILE_BYTES,
+    ScanReadError,
+    _is_dir_link,
+)
 from menhir.snapshot.policy import Decision, SelectionPolicy
 from menhir.snapshot.protocol import BundlePathError, collision_key, normalize_bundle_path
 
@@ -136,9 +140,12 @@ def read_git_candidates(root: Path) -> GitCandidates | None:
 class SelectionRules:
     """Per-entry rules for one scan; counts the files it omits."""
 
-    def __init__(self, root: Path, git: GitCandidates | None) -> None:
+    def __init__(
+        self, root: Path, git: GitCandidates | None, *, check_secret_content: bool = False
+    ) -> None:
         self.root = root
         self.git = git
+        self.check_secret_content = check_secret_content
         self.policy = SelectionPolicy(max_file_bytes=_MAX_FILE_BYTES)
         self.omitted = 0
         self._listings: dict[Path, dict[str, int]] = {}
@@ -200,15 +207,22 @@ class SelectionRules:
         verdict = self.policy.classify(normalized, os.path.getsize(full))
         if verdict.decision is not Decision.INCLUDE:
             return False
-        # A file that holds a private key or an AWS key id is left out too (#814). An
-        # observation carries signatures, defaults and docstring lines, so a key in one would
-        # otherwise reach the server even though the archive refuses the same file.
+        if not self.check_secret_content:
+            return True
+        # Observation scans only (#814): an observation carries signatures, defaults and
+        # docstring lines, so a key in a file would otherwise reach the server even though the
+        # archive refuses the same file. Unreadable is a scan failure, not an omission: absence
+        # must not authorize pruning.
         try:
             with open(full, "rb") as handle:
                 data = handle.read()
-        except OSError:
-            return False
-        return self.policy.classify_content(normalized, data).decision is Decision.INCLUDE
+        except OSError as error:
+            raise ScanReadError(f"Project scan could not read {full}: {error}") from error
+        content = self.policy.classify_content(normalized, data)
+        if content.decision is Decision.INCLUDE:
+            return True
+        _LOG.warning("observation scan left out %s: %s", normalized, content.explanation)
+        return False
 
     def omitted_files(self, selected: int) -> int:
         """Files the project holds that the scan does not index, counted the same on both paths.
