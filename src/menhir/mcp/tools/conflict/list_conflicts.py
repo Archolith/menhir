@@ -132,13 +132,32 @@ class ListConflictsTool(BaseJsonTool):
                     ],
                 }
                 if len(members) >= 2:
-                    group_payload["suggested_resolution"] = {
-                        "tool": "resolve_conflict",
-                        "group_id": group_id or None,
-                        "action": "replace",
-                        "keep_uuid": members[0].get("uuid"),
-                        "remove_uuid": members[1].get("uuid"),
-                    }
+                    promoted_members = [
+                        m for m in members if str(m.get("scope") or "") == "PROMOTED"
+                    ]
+                    non_promoted = [
+                        m for m in members if str(m.get("scope") or "") != "PROMOTED"
+                    ]
+                    if len(promoted_members) >= 2 or not non_promoted:
+                        group_payload["suggested_resolution"] = {
+                            "tool": "resolve_conflict",
+                            "group_id": group_id or None,
+                            "action": "keep_both",
+                        }
+                    else:
+                        keep_member = promoted_members[0] if promoted_members else members[0]
+                        removable = [
+                            m for m in non_promoted if m.get("uuid") != keep_member.get("uuid")
+                        ]
+                        suggestion: dict[str, object] = {
+                            "tool": "resolve_conflict",
+                            "group_id": group_id or None,
+                            "action": "replace",
+                            "keep_uuid": keep_member.get("uuid"),
+                        }
+                        if len(removable) == 1:
+                            suggestion["remove_uuid"] = removable[0].get("uuid")
+                        group_payload["suggested_resolution"] = suggestion
                 groups.append(group_payload)
 
             return self.render_json(

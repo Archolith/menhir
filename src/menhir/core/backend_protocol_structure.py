@@ -61,9 +61,9 @@ class StructureBackend(Protocol):
 
     async def list_conflict_groups(
         self, *, status: str | None = None, limit: int = 25,
-        namespace: str | None = None,
+        namespace: str | None = None, group_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List conflict groups, optionally filtered by status and namespace."""
+        """List conflict groups, optionally filtered by status, namespace and group_id."""
         ...
 
     async def resolve_conflict_group(
