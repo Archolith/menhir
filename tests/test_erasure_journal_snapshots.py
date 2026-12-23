@@ -20,6 +20,7 @@ from menhir.services.erasure_coordinator import (
     RESIDUAL_CONTENT,
     ErasureCoordinator,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = [pytest.mark.unit]
 
@@ -268,8 +269,13 @@ def test_own_row_last_error_is_cleared_after_replay(tmp_path):
             "SELECT op_id, last_error FROM graph_operations "
             "WHERE operation_kind = 'EXPLICIT_ERASURE'"
         ).fetchone()
-    assert secret in last_error  # precondition: the attempt really stored it
+    assert last_error == "RuntimeError" and secret not in last_error
+    with sqlite3.connect(db) as conn:  # a row written by an older version holds the text
+        conn.execute(
+            "UPDATE graph_operations SET last_error = ? WHERE op_id = ?", (secret, op_id)
+        )
 
+    claim_for_retry(coord.journal)
     outcome, _ = coord.replay_prepared_row(
         {"op_id": op_id, "operation_kind": "EXPLICIT_ERASURE"},
         owner_token=_row_token(db, op_id),
@@ -440,6 +446,7 @@ def test_absorbed_entity_snapshot_is_purged_when_first_erase_stays_prepared(
         ).fetchone()
     assert state == "PREPARED"  # precondition: the first erase did not finish
 
+    claim_for_retry(coord.journal)
     outcome, _ = coord.replay_prepared_row(
         {"op_id": op_id, "operation_kind": "EXPLICIT_ERASURE"},
         owner_token=_row_token(db, op_id),

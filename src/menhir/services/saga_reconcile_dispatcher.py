@@ -38,6 +38,7 @@ from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services.erasure_coordinator import ERASURE_KIND
+from menhir.services.erasure_ended_mark import NO_MARK_ERRORS, write_ended_mark
 from menhir.services.saga_reconcile_dispatcher_routing import (
     LEGACY_UNMERGE_DISPOSITION,
     NonReplayableKind,
@@ -319,7 +320,10 @@ class SagaReconcileDispatcher:
                     owner_token=claim_token,
                 )
                 return DRIFTED, {"observed_error": handler.reason, "non_replayable": True}
-            return handler.replay_prepared_row(row, owner_token=claim_token)
+            outcome, diagnostics = handler.replay_prepared_row(row, owner_token=claim_token)
+            if outcome == FAILED:
+                self._mark_erase_ended(kind, op_id, claim_token)
+            return outcome, diagnostics
         except StaleTransitionError as exc:
             # CF-271: the row moved under us after the claim (a stale writer or another reconciler).
             # Not a healthy peer, and possibly after graph work, so it blocks readiness (#404 F-4).
@@ -331,7 +335,14 @@ class SagaReconcileDispatcher:
                 "saga reconcile: handler for %s raised on op %s: %s",
                 kind, op_id, self._log_detail(kind, exc),
             )
+            if not isinstance(exc, NO_MARK_ERRORS):
+                self._mark_erase_ended(kind, op_id, claim_token)
             return FAILED, {"observed_error": self._raised_error(kind, exc)}
+
+    def _mark_erase_ended(self, kind: str, op_id: str, claim_token: str) -> None:
+        """An erase whose replay ended unfinished is marked, after its last graph call."""
+        if kind == ERASURE_KIND:
+            write_ended_mark(self.journal, op_id, owner_token=claim_token)
 
     @staticmethod
     def _log_detail(kind: object, exc: BaseException) -> str:

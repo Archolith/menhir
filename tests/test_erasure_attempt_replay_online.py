@@ -24,6 +24,7 @@ from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.saga_operator import ERASURE_KIND, complete_erasure
 from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
+from tests.erasure_retry_claim import claim_for_retry
 
 SHAPES = ["memory", "namespace"]
 
@@ -96,6 +97,7 @@ class _Rig:
         return row
 
     def replay(self, token: str | None = None) -> str:
+        claim_for_retry(self.journal)
         row = self.row()
         return self.coord.replay_prepared_row(row, owner_token=token or row["owner_token"])[0]
 

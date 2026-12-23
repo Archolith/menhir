@@ -31,6 +31,7 @@ from menhir.services.erasure_coordinator import (
     ErasureCoordinator,
     MembershipCaptureFailedError,
 )
+from tests.erasure_retry_claim import claim_for_retry
 from tests.test_erasure_attempt_guard import _GuardStore
 
 pytestmark = [pytest.mark.unit]
@@ -220,6 +221,7 @@ class _Rig:
         return self.coord.erase_namespace(KEY)
 
     def replay(self) -> str:
+        claim_for_retry(self.coord.journal)
         row = self.row()
         return self.coord.replay_prepared_row(row, owner_token=row["owner_token"])[0]
 

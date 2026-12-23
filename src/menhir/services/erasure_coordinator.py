@@ -53,6 +53,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     namespace_bounds_missing_tables,
     purge_content,
 )
+from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
 from menhir.services.saga_reconcile_outcomes import (
     DRIFTED,
     REPLAYED,
@@ -398,7 +399,12 @@ class ErasureCoordinator:
                 "diagnostics": {"error": type(exc).__name__},
             }
 
-        with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=token):
+        with marking_ended(
+            self.journal,
+            op_id,
+            owner_token=token,
+            before_mark=partial(self._note_unfinished, attempt_fence, op_id),
+        ), owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=token):
             return self._erase_and_verify(
                 op_id=op_id,
                 owner_token=token,
@@ -409,6 +415,24 @@ class ErasureCoordinator:
                 attempt_fence=attempt_fence,
                 relist=relist,
             )
+
+    def _note_unfinished(
+        self, fence: ErasureFenceRepository | None, op_id: str, exc: Exception
+    ) -> None:
+        """Attach the caller's text to a failed first attempt, from the fence as it is now."""
+        blocked = False
+        if fence is not None:
+            try:
+                blocked = fence.lists_op(op_id)
+            except Exception as read_error:  # noqa: BLE001
+                # Unknown is not blocked: the text must not claim what was not read.
+                logger.warning(
+                    "erasure %s: fence unreadable: %s", op_id, type(read_error).__name__
+                )
+        logger.warning("erasure %s did not finish: %s", op_id, type(exc).__name__)
+        if isinstance(exc, PermissionError) and not blocked:
+            return  # a tenancy refusal at the seal: the caller keeps its 403, not a retry notice
+        exc.erasure_notice = unfinished_message(op_id, writes_blocked=blocked)  # type: ignore[attr-defined]
 
     def _erasure_fence(self) -> ErasureFenceRepository | None:
         backend = getattr(self.graph_adapter, "backend", None)
@@ -682,7 +706,7 @@ class ErasureCoordinator:
         except Exception as exc:  # noqa: BLE001
             self.journal.record_attempt(
                 op_id,
-                error=f"{type(exc).__name__}: {exc}",
+                error=type(exc).__name__,
                 owner_token=owner_token,
             )
             raise

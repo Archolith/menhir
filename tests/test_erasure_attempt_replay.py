@@ -21,6 +21,7 @@ from menhir.infrastructure.namespace_erase_members import (
 )
 from menhir.services import saga_operator as ops
 from menhir.services.erasure_coordinator import ErasureCoordinator
+from tests.erasure_retry_claim import claim_for_retry
 from tests.test_erasure_attempt_wiring import SHAPES, _Fences, _Graph, _Rig, _fail
 
 pytestmark = [pytest.mark.unit]
@@ -84,6 +85,7 @@ class _ReplayRig(_Rig):
         return self.row()["op_id"]
 
     def outcome(self, **kwargs: Any) -> str:
+        claim_for_retry(self.coord.journal)
         row = self.row()
         return self.coord.replay_prepared_row(row, owner_token=row["owner_token"], **kwargs)[0]
 

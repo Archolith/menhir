@@ -26,6 +26,7 @@ from tests.test_consolidate_personal_memory import (
     _eps,
     _ScalarGraph,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 
 class EvidenceAdapter:
@@ -121,6 +122,7 @@ def test_crash_before_the_turn_delete_is_replayed_for_the_turn(tmp_path) -> None
     assert state == "PREPARED"
 
     adapter.fail_delete.clear()
+    claim_for_retry(coord.journal)
     outcome, _diagnostics = coord.replay_prepared_row(
         {"op_id": op_id}, owner_token=coord.journal.get(op_id)["owner_token"]
     )
