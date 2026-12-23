@@ -25,7 +25,7 @@ import hashlib
 import json
 import logging
 import uuid as uuidlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from typing import Any, Protocol
@@ -33,10 +33,12 @@ from typing import Any, Protocol
 from menhir.domain import merge_eligibility as me
 from menhir.domain import merge_snapshot as ms
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.correlation_queries_merge import MERGE_REFUSED_BY_FENCE
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services import auto_mutation_policy as amp
 from menhir.services.saga_writer_heartbeat import owned_mutation
+from menhir.infrastructure.graph_operations_erasure_watermark import merge_episode_uuids
 from menhir.services.saga_writer_outcomes import (
     COMPLETED_BY_OTHER_OWNER,
     close_after_failed_mutation,
@@ -44,6 +46,7 @@ from menhir.services.saga_writer_outcomes import (
     quarantine_after_graph_work,
 )
 from menhir.services.saga_reconcile_outcomes import (
+    CLOSED_UNAPPLIED,
     DRIFTED,
     FAILED,
     REPLAYED,
@@ -60,6 +63,7 @@ from menhir.clock import utc_now_iso as _utc_now_iso
 from menhir.services.saga_erasure_epoch import (
     EPOCH_KEY,
     ERASED_SINCE_PREPARE,
+    REFUSED_BY_FENCE,
     epoch_moved,
     stored_epoch,
 )
@@ -87,6 +91,10 @@ class MergeGraphAdapter(Protocol):
     ) -> dict[str, Any]: ...
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]: ...
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None: ...
+    def merge_copy_refusal(
+        self, survivor_uuid: str, absorbed_uuid: str, *, read_epoch: int,
+        anchor_uuids: Iterable[str],
+    ) -> str | None: ...
     def merge_entity(
         self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float, read_epoch: int,
         operation_id: str | None = ..., expected_fact_uuids: list[str] | None = ...,
@@ -312,6 +320,14 @@ class MergeCoordinator:
         expected_after = row.get("expected_after_sha256")
         expected_before = request.get("expected_before_sha256")
 
+        # The refusal is read BEFORE the state: a seal moves the epoch under the same lock as the
+        # write, so a state read after "epoch moved" includes any write that got in first.
+        epoch = stored_epoch(request)
+        refusal = self.graph_adapter.merge_copy_refusal(
+            survivor_uuid, absorbed_uuid,
+            read_epoch=-1 if epoch is None else epoch,
+            anchor_uuids=merge_episode_uuids(row.get("before_snapshot_json")),
+        )
         observed = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
         observed_fp = merge_state_fingerprint(observed, op_id=op_id)
 
@@ -336,9 +352,10 @@ class MergeCoordinator:
         if (
             observed.get("survivor_present")
             and not observed.get("lineage_recorded")
-            and epoch_moved(self.graph_adapter, request, survivor_uuid)
+            and refusal == "epoch_moved"
         ):
             diag["observed_error"] = ERASED_SINCE_PREPARE
+            diag["fence_reason"] = refusal
             return (WOULD_FAIL, diag)
 
         # No frozen precondition -> fail closed, matching the sibling coordinators (CF-21). The
@@ -358,6 +375,11 @@ class MergeCoordinator:
                 f"expected_after={expected_after} state={observed}"
             )
             return (WOULD_NEEDS_REVIEW, diag)
+
+        if refusal is not None:
+            diag["observed_error"] = f"{REFUSED_BY_FENCE} ({refusal})"
+            diag["fence_reason"] = refusal
+            return (WOULD_FAIL, diag)
 
         return (WOULD_REPLAY, diag)
 
@@ -436,7 +458,12 @@ class MergeCoordinator:
             self.journal.mark_failed(
                 op_id, reason=diag["observed_error"], owner_token=owner_token
             )
-            return {"merged": 0, "reason": MERGE_ERASED_SINCE_PREPARE, "op_id": op_id}
+            erased = diag["observed_error"] == ERASED_SINCE_PREPARE
+            return {
+                "merged": 0,
+                "reason": MERGE_ERASED_SINCE_PREPARE if erased else MERGE_REFUSED_BY_FENCE,
+                "op_id": op_id,
+            }
 
         # Neither expected state -> quarantine. A background replay must never paper over a graph
         # that some other writer changed.
@@ -682,6 +709,9 @@ class MergeCoordinator:
             if result.get("completed_by_other_owner"):
                 # The row moved under this claim (#404 F-4): not a clean replay.
                 return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
+            reason = result.get("reason")
+            if reason in (MERGE_REFUSED_BY_FENCE, MERGE_ERASED_SINCE_PREPARE):
+                return CLOSED_UNAPPLIED, {"observed_error": reason}
             return REPLAYED, {}
         except StaleTransitionError as exc:
             logger.warning("merge saga: op %s moved under the replay (stale): %s", op_id, exc)
@@ -703,6 +733,7 @@ class MergeCoordinator:
         replayed = 0
         drifted = 0
         failed = 0
+        closed = 0
         scanned = 0
         outcomes: list[dict[str, Any]] = []
         for row in self.journal.list_by_state("PREPARED", limit=limit):
@@ -730,7 +761,11 @@ class MergeCoordinator:
                 drifted += 1
             elif outcome == FAILED:
                 failed += 1
+            elif outcome == CLOSED_UNAPPLIED:
+                closed += 1
         result: dict[str, Any] = {"replayed": replayed, "drifted": drifted, "failed": failed}
+        if closed:
+            result["closed_unapplied"] = closed
         if dry_run:
             # replayed/drifted/failed stay 0 in dry-run: they count actions PERFORMED, and a
             # dry-run performs none. The forecast lives in counts/outcomes instead.

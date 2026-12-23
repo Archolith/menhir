@@ -14,7 +14,7 @@ import pytest
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.services.merge_coordinator import MergeCoordinator
-from menhir.services.saga_reconcile_outcomes import REPLAYED
+from menhir.services.saga_reconcile_outcomes import CLOSED_UNAPPLIED
 from menhir.services.unmerge_coordinator import (
     UNMERGE_REFUSED_BY_ERASE,
     UnmergeCoordinator,
@@ -153,6 +153,15 @@ def test_a_listed_erase_refuses_the_merge_write(case: SimpleNamespace) -> None:
     assert _state(case, _only_op(case, "ENTITY_MERGE")) == "FAILED"
 
 
+def test_a_marked_peer_does_not_refuse_the_merge(case: SimpleNamespace) -> None:
+    """The self entity is recreated under its old uuid, and its marker is permanent."""
+    case.store.execute("CREATE (:ErasureMarker {subject_uuid: $u})", params={"u": case.p})
+
+    assert _merge(case)["merged"] == 1
+
+    assert not _present(case, case.a)
+
+
 def test_an_erase_finishing_before_the_undo_write_refuses_it(case: SimpleNamespace) -> None:
     merge_op = _merge(case)["op_id"]
     _before_write(case, "restore_merge_snapshot", lambda: _finish_an_erase(case))
@@ -190,6 +199,6 @@ def test_a_prepared_merge_replayed_after_an_erase_fails(case: SimpleNamespace) -
     row = case.journal.get(op_id)
     outcome, _ = case.merger.replay_prepared_row(row, owner_token=str(row["owner_token"]))
 
-    assert outcome == REPLAYED
+    assert outcome == CLOSED_UNAPPLIED
     assert _state(case, op_id) == "FAILED"
     assert _present(case, case.a)
