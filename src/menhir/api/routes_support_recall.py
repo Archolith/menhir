@@ -162,6 +162,7 @@ class SourceMemoryResponse(BaseModel):
     rank: int | None = None
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
+    is_session_neighbor: bool = False
 
 
 class CompactProfileRelationResponse(BaseModel):

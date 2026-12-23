@@ -137,6 +137,7 @@ async def _build_source_memories(
                 reference_time=row.get("reference_time") or None,
                 cosine=float(row.get("cosine") or 0.0),
                 source=row.get("source") or None,
+                is_session_neighbor=bool(row.get("_is_neighbor")),
             ))
         # Rank by relevance before the chronological display sort, so consumers that must
         # cut the section (build_context's budget) keep the best matches. The sort is stable,

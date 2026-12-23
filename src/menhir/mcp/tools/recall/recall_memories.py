@@ -45,11 +45,12 @@ def _bound_source_memories(entries: list) -> tuple[list, bool]:
 
 
 def _is_session_neighbor(entry: object) -> bool:
-    """Session-window neighbors are the lane's only entries projected with cosine exactly 0.0."""
-    if not isinstance(entry, dict):
-        return False
-    cosine = entry.get("cosine")
-    return isinstance(cosine, int | float) and float(cosine) == 0.0
+    """Only explicitly marked session neighbors are exempt from the direct-hit count cap.
+
+    Older servers omit the marker; conservatively count those entries as direct hits.
+    A real search hit can have cosine 0.0, so similarity is not evidence of expansion.
+    """
+    return isinstance(entry, dict) and entry.get("is_session_neighbor") is True
 
 
 def _compact_sources(entries: list, limit: int) -> dict:

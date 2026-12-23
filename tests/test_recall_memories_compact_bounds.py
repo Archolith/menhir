@@ -300,7 +300,7 @@ async def test_session_window_neighbors_stay_additive_in_compact_mode(params) ->
     direct = _sources(params.get("source_memory_limit", 5) + 2, 100)
     neighbors = [
         {"content": "n" * 1500, "cosine": 0.0, "reference_time": "2026-07-22T00:00:00Z",
-         "source": "claude-code", "uuid": f"nb-{i}"}
+         "source": "claude-code", "uuid": f"nb-{i}", "is_session_neighbor": True}
         for i in range(2)
     ]
     payload, _ = await _recall(direct + neighbors, compact=True, **params)
@@ -316,8 +316,26 @@ async def test_session_window_neighbors_stay_additive_in_compact_mode(params) ->
 async def test_neighbors_alone_never_count_as_a_count_cut() -> None:
     sources = _sources(5, 100) + [
         {"content": "n", "cosine": 0.0, "reference_time": "2026-07-22T00:00:00Z",
-         "source": "claude-code", "uuid": "nb-0"},
+         "source": "claude-code", "uuid": "nb-0", "is_session_neighbor": True},
     ]
     payload, _ = await _recall(sources, compact=True)
     assert len(payload["source_memories"]) == 6
     assert "source_memories_note" not in payload
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_zero_cosine_direct_hits_count_toward_compact_limit(legacy) -> None:
+    direct = _sources(3, 100)
+    direct[1]["cosine"] = direct[2]["cosine"] = 0.0
+    if not legacy:
+        for entry in direct:
+            entry["is_session_neighbor"] = False
+    neighbor = {
+        "uuid": "nb", "content": "neighbor", "cosine": 0.0,
+        "is_session_neighbor": True,
+    }
+    payload, _ = await _recall(direct + [neighbor], compact=True, source_memory_limit=2)
+    assert [m["uuid"] for m in payload["source_memories"]] == ["src-0", "src-1", "nb"]
+    assert "at most 2 source memories" in payload["source_memories_note"]
