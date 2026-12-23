@@ -278,7 +278,21 @@ would break the version chain and its links to evidence that remains.
   The worst case is Neo4j with eight writers in one namespace, where the p99 varied from 310 to
   1,528 ms between repeats. A write also waits for as long as an erase holds the fence lock. The runs
   used embedded FalkorDBLite, no vector indexes, synthetic erased-key records and a host that was not
-  guaranteed quiet. The typed-assertion path is still to be measured, when step 3 changes it.
+  guaranteed quiet.
+- Recording a typed assertion takes the same lock. Measured on 2026-12-23 before (`07d30878`) and after
+  (`04ddff36`) the typed-assertion part of step 3, 44,000 writes, none failed, p50 / p99 in ms:
+
+  | Engine, writers | assertion before | after |
+  |---|---|---|
+  | FalkorDB, 1 | 6.5 / 10.6 | 7.5 / 12.1 |
+  | FalkorDB, 8 in one namespace | 56.4 / 132.0 | 73.3 / 86.4 |
+  | FalkorDB, 8 in 8 namespaces | 72.0 / 91.4 | 72.5 / 92.7 |
+  | Neo4j, 1 | 9.0 / 14.2 | 12.4 / 19.1 |
+  | Neo4j, 8 in one namespace | 21.1 / 169.3 | 58.9 / 508.1 |
+  | Neo4j, 8 in 8 namespaces | 15.2 / 172.0 | 29.9 / 257.5 |
+
+  The conditions were the same as above. The FalkorDB medians overlap between repeats; the Neo4j ones
+  do not. The single epoch read before each batch of rows is not included.
 - `add_memory` is refused, and can be retried, while an erase holds its namespace. Before the
   admission covered it, it was accepted.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
