@@ -5,8 +5,16 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.erased_keys import TURN_KEY
 from menhir.domain.erased_write import erased_write_refusal
+from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
 from menhir.infrastructure.erasure_fence_cypher import marker_native_match_cypher
-from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, execute_copy_fenced
+from menhir.infrastructure.publish_fence import (
+    NEW_TEXT,
+    ClaimFence,
+    CopyFenced,
+    GateFence,
+    execute_copy_fenced,
+    run_fenced,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence_attempts import FenceExecutor, FenceStore
@@ -31,20 +39,34 @@ def map_replay_instants(
 
 
 def write_edge_facts(
-    execute: Callable[..., list[dict[str, Any]]], updates: list[dict[str, str]]
+    store: "FenceStore",
+    updates: list[dict[str, str]],
+    *,
+    claim: ClaimFence | None = None,
+    gate: GateFence | None = None,
 ) -> int:
+    """Write facts the caller holds in memory. Returns the number of edges written.
+
+    With ``claim`` the write shares one fenced step with the claim and epoch check, and raises
+    ``FenceLost`` without writing when either moved. ``gate`` must have been read before the facts
+    were. A fact an erase flagged ``rederive_pending`` is skipped: its text is rebuilt elsewhere.
+    ``claim`` is None only for callers that predate publish protocol 2.
+    """
     if not updates:
         return 0
-    rows = execute(
-        """
+    # Typed so the uuid index serves it (#1244): this runs while the namespace fence is held.
+    query = f"""
         UNWIND $updates AS update
-        MATCH ()-[r]->()
-        WHERE r.uuid = update.uuid
+        MATCH ()-[r:RELATES_TO]->()
+        WHERE r.uuid = update.uuid AND {FACT_NOT_REDERIVE_PENDING}
         SET r.fact = update.fact, r.fact_source = update.fact_source
         RETURN count(r) AS updated
-        """,
-        params={"updates": updates},
-    )
+        """
+    params = {"updates": updates}
+    if claim is None:
+        rows = store.execute(query, params=params)
+    else:
+        (rows,) = run_fenced(store, claim, gate, [(query, params)])
     return int(rows[0].get("updated", 0)) if rows else 0
 
 

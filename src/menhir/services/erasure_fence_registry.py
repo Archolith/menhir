@@ -181,8 +181,9 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_edge_facts",
-        "in-memory fact of every extracted edge, pre-checked by _fence_check only", Gate.UNFENCED,
-        "P5 lane G G-3 (not an R2 row): no rederive_pending guard, no lock; check-then-act",
+        "in-memory fact of every extracted or resumed edge", Gate.G_FENCED,
+        "P5 lane G G-3: written under run_fenced with the gate epoch read before the facts, and "
+        "NOT rederive_pending; claim is None has 0 production constructors",
     ),
     CopierEntry(
         _I + "correlation_queries_merge", "CorrelationMergeMixin.merge_entity",
