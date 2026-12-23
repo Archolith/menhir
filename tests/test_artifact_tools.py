@@ -262,6 +262,27 @@ def test_get_artifact_relationships_forwards_namespace() -> None:
 
 
 @pytest.mark.unit
+def test_get_provenance_forwards_namespace_end_to_end() -> None:
+    """S4.1.5 F03: get_provenance, BackendClient, and RuntimeProvider accept and forward namespace."""
+    import inspect
+
+    from menhir.core.backend_client import BackendClient
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.mcp.tools.ops.get_provenance import GetProvenanceTool
+
+    assert "namespace" in inspect.signature(BackendClient.fetch_node_receipts).parameters
+    assert "namespace" in inspect.signature(RuntimeProvider.fetch_node_receipts).parameters
+
+    tool, backend = _tool(
+        GetProvenanceTool,
+        fetch_memory_by_uuid={"uuid": "n1", "namespace": "work"},
+        fetch_node_receipts={"uuid": "n1", "name": "N", "episodes": [], "evidence": [], "anchor_paths": []},
+    )
+    _run(tool.endpoint(node_uuid="n1", namespace="work"))
+    backend.fetch_node_receipts.assert_awaited_once_with("n1", namespace="work")
+
+
+@pytest.mark.unit
 def test_provenance_and_falkor_todo_created_from_apply_tenant_scope() -> None:
     """S4.1.6 F01 & S4.3.5 F14: provenance joins and Falkor CREATED_FROM enforce tenant scope."""
     import inspect
