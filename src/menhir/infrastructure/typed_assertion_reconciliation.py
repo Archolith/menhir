@@ -53,8 +53,9 @@ class TypedAssertionReconciliationMixin:
         the journal rows and move. A check before the lock proves nothing. No assertion to move =>
         nothing is locked (no fence node is created), no row, ``{"rebound": 0, "source_keys": []}``.
 
-        OLD RECEIPT: a move also sets this op+namespace's completed :ScalarReconcile receipt back to
-        'pending', in the same statement. A downstream op replayed after its receipt was written is
+        OLD RECEIPT: a move also sets this op's completed :ScalarReconcile receipt for this
+        namespace (with ``namespace=None``: for every namespace) back to 'pending', in the same
+        statement. A downstream op replayed after its receipt was written is
         unfinished again until the caller retires and rebuilds; otherwise a failure there would be
         skipped by the repair pass for good. The new :AssertionRebind rows keep the op discoverable.
 
@@ -117,7 +118,9 @@ class TypedAssertionReconciliationMixin:
                 MERGE (s)-[:HAS_ASSERTION]->(m))
             // a move makes this op's completed receipt untrue until the survivor is rebuilt
             WITH refused_keys, moved, source_keys
-            OPTIONAL MATCH (rc:ScalarReconcile {{receipt_key: $receipt_key}})
+            // (an unscoped move takes rows of every silo, so it reopens every silo's receipt)
+            OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: 'ENTITY_MERGE'}})
+            WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key
             FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
                 SET rc.status = 'pending', rc.reopened_at = {self._instant_expression(None)})
             // scope head moves to EXACTLY the moved assertions' source_keys (the head identity)

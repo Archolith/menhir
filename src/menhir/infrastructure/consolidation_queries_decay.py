@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from menhir.domain.namespace import tenant_scope_params, verified_memory_scope_cypher
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import (
@@ -220,15 +221,19 @@ class DecayMixin:
             if row.get("uuid")
         }
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
         """What a rehydrate reads from the node, in one statement.
 
         ``content``, ``original_content`` and the summary digest are null when the node is
-        ``rederive_pending``; the fence key and epoch are read with them.
+        ``rederive_pending``; the fence key and epoch are read with them. A node outside
+        ``namespace``, when one is given, reads as not found.
         """
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity {{uuid: $node_uuid}})
+            WHERE {verified_memory_scope_cypher("n")}
             RETURN CASE WHEN coalesce(n.rederive_pending, false) THEN null ELSE n.content END AS content,
                    CASE WHEN coalesce(n.rederive_pending, false) THEN null
                         ELSE n.original_content END AS original_content,
@@ -243,7 +248,7 @@ class DecayMixin:
                    true AS found,
                    coalesce(n.rederive_pending, false) AS rederive_pending
             """,
-            params={"node_uuid": node_uuid},
+            params={"node_uuid": node_uuid, **tenant_scope_params(namespace)},
         )
         if not rows:
             return {"content": None, "original_content": None, "compressed_summary_sha256": None,
@@ -260,8 +265,12 @@ class DecayMixin:
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
         read_epoch: int | None = None,
+        namespace: str | None = None,
     ) -> bool:
         """Transition a PERSISTENT COMPRESSED node back to ACTIVE.
+
+        A node outside ``namespace``, when one is given, is neither locked nor changed. The
+        text-copying path still takes the fence lock of the node's own silo first.
 
         With ``updated_content`` (an LLM merge of the compression's replaced body and new context,
         or that body restored as it was) the write runs under G-copy with the node and
@@ -279,16 +288,19 @@ class DecayMixin:
             "read_summary": read_summary,
             "read_base": read_base,
             "updated_content": updated_content,
+            **tenant_scope_params(namespace),
         }
 
         # Lock, then decide: the MATCH reads without a lock and Neo4j does not re-check a WHERE
-        # after a write waits for one.
+        # after a write waits for one. The scope test before the lock keeps a foreign node unwritten.
         query = f"""
             MATCH (n:Entity {{uuid: $node_uuid}})
+            WHERE {verified_memory_scope_cypher("n")}
             SET n._decay_compress_lock = true
             REMOVE n._decay_compress_lock
             WITH n
             WHERE n.scope = 'PERSISTENT' AND n.freshness = 'COMPRESSED'
+              AND {verified_memory_scope_cypher("n")}
               AND {lifecycle_mutation_protection_cypher("n")}
               AND NOT coalesce(n.rederive_pending, false)
               AND ($updated_content IS NULL OR (

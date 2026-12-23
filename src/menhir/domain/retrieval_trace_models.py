@@ -192,7 +192,8 @@ class RetrievalTrace:
 
     def __post_init__(self) -> None:
         # Keep the public Python containers but detach the published snapshot from
-        # caller-owned builders, including nested facet/combiner fields.
+        # caller-owned builders, including nested facet/combiner fields. The copy's inner
+        # containers stay ordinary lists and dicts: callers serialise them, ranking never reads them.
         for field_name in ("phases", "candidates", "assertion_shadow", "facet_shadow",
                            "facet_active", "ranking"):
             value = getattr(self, field_name)

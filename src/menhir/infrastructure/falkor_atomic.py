@@ -372,12 +372,16 @@ CALL {{ WITH {previous}
 
 #: Upper bound on the text of one composed command: the query plus the CYPHER parameter header
 #: the client sends in front of it. FalkorDB has no per-query memory quota (``QUERY_MEM_CAPACITY``
-#: defaults to unlimited) and ignores write timeouts by default, so the bound must be ours.
+#: defaults to unlimited), so the bound must be ours.
 MAX_COMMAND_BYTES = 32 * 1024 * 1024
 
 #: The error a zero ``range()`` step raises; ``is_postcondition_abort`` matches it. Checked by the
 #: live tests against the pinned falkordblite, so a new wording fails loudly instead of silently.
 POSTCONDITION_ABORT_TEXT = "step argument to range() can't be 0"
+
+#: The error for a statement past its time limit; ``is_statement_timeout`` matches it. Checked
+#: by the live tests too.
+STATEMENT_TIMEOUT_TEXT = "Query timed out"
 
 _RETURN_CLAUSE = re.compile(r"\bRETURN\b", re.IGNORECASE)
 _PROJECTION_MODIFIERS = re.compile(r"\b(?:ORDER|SKIP|LIMIT|DISTINCT)\b", re.IGNORECASE)
@@ -638,3 +642,12 @@ class FalkorCommandPlan:
 def is_postcondition_abort(error: BaseException) -> bool:
     """Whether ``error`` is the server's rollback for a failed ``compose()`` postcondition."""
     return type(error).__name__ == "ResponseError" and POSTCONDITION_ABORT_TEXT in str(error)
+
+
+def is_statement_timeout(error: BaseException) -> bool:
+    """Whether ``error`` is the server stopping a statement at its time limit.
+
+    The server undoes the statement before it replies. A client-side socket timeout has another
+    type and proves nothing, because the server may still be running the statement.
+    """
+    return type(error).__name__ == "ResponseError" and str(error) == STATEMENT_TIMEOUT_TEXT

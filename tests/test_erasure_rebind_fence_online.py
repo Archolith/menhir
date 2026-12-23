@@ -233,6 +233,27 @@ def test_a_move_reopens_the_old_receipt_and_an_empty_or_refused_call_does_not(ri
     assert complete(rig.ns)
 
 
+def test_an_unscoped_move_reopens_the_receipts_of_every_namespace(rig: _Rig) -> None:
+    op, absorbed = f"{rig.tag}-op", f"{rig.tag}-absorbed"
+    repo = TypedAssertionRepository(rig.repo)
+
+    def complete(namespace: str, operation_id: str) -> bool:
+        return repo.reconcile_complete(
+            operation_id, operation_kind="ENTITY_MERGE", namespace=namespace)
+
+    for operation_id, namespace in ((op, rig.ns), (op, rig.open_ns), (f"{op}-other", rig.ns)):
+        repo.record_reconcile_receipt(
+            operation_id=operation_id, operation_kind="ENTITY_MERGE", namespace=namespace)
+    _seed_assertion(rig, rig.ns, "x1", absorbed)
+    _seed_assertion(rig, rig.open_ns, "x2", absorbed)
+
+    moved = _rebind(rig, namespace=None, op=op)
+
+    assert moved["rebound"] == 2
+    assert not complete(rig.ns, op) and not complete(rig.open_ns, op)
+    assert complete(rig.ns, f"{op}-other")                 # another op's receipt still counts
+
+
 class _NoViews:
     def __init__(self) -> None:
         self.fail_for: str | None = None
@@ -308,9 +329,12 @@ def _blocked_query_seen(driver: Any, database: str, marker: str) -> bool:
     return False
 
 
-@pytest.mark.parametrize("meanwhile", ["an-erase-seals", "a-late-arrival-elsewhere"])
+@pytest.mark.parametrize(
+    ("meanwhile", "scoped"),
+    [("an-erase-seals", False), ("an-erase-seals", True), ("a-late-arrival-elsewhere", False)],
+)
 def test_a_rebind_that_waited_on_the_fence_creates_nothing(
-    test_neo4j_repo: Any, request: Any, meanwhile: str
+    test_neo4j_repo: Any, request: Any, meanwhile: str, scoped: bool
 ) -> None:
     neo4j = pytest.importorskip("neo4j")
     rig = _Rig(test_neo4j_repo, "neo4j")
@@ -340,7 +364,7 @@ def test_a_rebind_that_waited_on_the_fence_creates_nothing(
         try:
             outcome["rows"] = TypedAssertionRepository(rig.repo).rebind_assertions(
                 absorbed_uuid=absorbed, survivor_uuid=f"{rig.tag}-survivor",
-                merge_op_id=f"{rig.tag}-op", namespace=None)
+                merge_op_id=f"{rig.tag}-op", namespace=rig.ns if scoped else None)
         except Exception as exc:  # noqa: BLE001 - surfaced by the assertions below
             outcome["error"] = exc
 

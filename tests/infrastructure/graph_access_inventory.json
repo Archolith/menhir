@@ -418,7 +418,7 @@
     "query": 10
   },
   "src/menhir/infrastructure/consolidation_queries_maintenance.py": {
-    "driver": 4,
+    "driver": 5,
     "query": 3
   },
   "src/menhir/infrastructure/consolidation_queries_resolve.py": {

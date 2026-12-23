@@ -349,6 +349,58 @@ class TestRecall:
         assert context.json()["bootstrap_verified"] is True
         assert context.json()["recent"][0]["uuid"] == "recent-1"
 
+    def test_bootstrap_context_recent_limit_zero_skips_recent_fetch(
+        self, client, fake_backend
+    ):
+        fake_backend.fetch_recent_memories.reset_mock()
+        flagged = client.get(
+            "/api/bootstrap/flagged", headers={"X-Menhir-Namespace": "alpha"},
+            params={"reader_id": "zero-recent-reader", "workspace": "alpha"},
+        )
+        assert flagged.status_code == 200
+        context = client.post(
+            "/api/bootstrap/context", headers={"X-Menhir-Namespace": "alpha"},
+            json={
+                "reader_id": "zero-recent-reader",
+                "workspace": "alpha",
+                "namespace": "alpha",
+                "recent_limit": 0,
+            },
+        )
+        assert context.status_code == 200
+        assert context.json()["recent"] == []
+        fake_backend.fetch_recent_memories.assert_not_awaited()
+
+    def test_context_forwards_warden_status_and_notice(self, client, fake_backend):
+        fake_backend.build_context.return_value = {
+            "query": "status check",
+            "context": "ctx",
+            "token_estimate": 10,
+            "memory_count": 1,
+            "memory_ids": ["m1"],
+            "truncated": False,
+            "preset": "knowledge",
+            "warden_status": {"state": "executed", "refused": 0},
+            "warden_notice": "1 memory flagged",
+        }
+        resp = client.post(
+            "/api/context",
+            json={"query": "status check", "include_warden_status": True},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["warden_status"] == {"state": "executed", "refused": 0}
+        assert body["warden_notice"] == "1 memory flagged"
+
+        resp_without = client.post(
+            "/api/context",
+            json={"query": "status check", "include_warden_status": False},
+        )
+        assert resp_without.status_code == 200
+        body_without = resp_without.json()
+        assert "warden_status" not in body_without
+        assert body_without["warden_notice"] == "1 memory flagged"
+
     def test_bootstrap_context_defensively_excludes_legacy_structure(
         self, client, fake_backend
     ):

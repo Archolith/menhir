@@ -1,8 +1,9 @@
 """Ordered off-loop writer for append-only observability telemetry (#527).
 
 A telemetry write called on an event-loop thread, or on a worker thread a coroutine waits for, is
-handed to one FIFO writer thread instead of opening SQLite while the caller waits. Readers drain the queue first (``McpTelemetryStore._connect``),
-and erasure drains strictly before it purges, so neither can miss a write submitted earlier.
+handed to one FIFO writer thread instead of opening SQLite while the caller waits. Readers drain
+the queue first (``McpTelemetryStore._connect``), and erasure drains strictly before it purges, so
+neither can miss a write submitted earlier.
 A full queue makes the caller write synchronously: back-pressure, never a dropped event.
 """
 
