@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from menhir.mcp.ownership import foreign_object_refusal
+from menhir.mcp.ownership import foreign_object_refusal, foreign_object_write_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -41,7 +41,9 @@ class ReopenTodoTool(BaseTextTool):
         self, todo_uuid: str, memory_uuid: str, namespace: str = ""
     ) -> str:
         backend = self.get_backend()
-        refusal = await foreign_object_refusal(
+        # Exact, not "visible to the caller" (#941): this changes the todo, and a scoped
+        # read also admits shared default-silo todos, which this would change for every client.
+        refusal = await foreign_object_write_refusal(
             uuid=todo_uuid,
             namespace=namespace,
             lookup=lambda uuid, **kw: backend.get_todo(uuid, **kw),

@@ -207,7 +207,11 @@ def test_close_todo_refuses_a_todo_in_another_silo() -> None:
     from menhir.mcp.tools.ops.close_todo import CloseTodoTool
 
     backend = MagicMock()
-    backend.get_todo = AsyncMock(side_effect=lambda uuid, **kw: None if kw.get("namespace") else {"uuid": uuid})
+    backend.get_todo = AsyncMock(
+        side_effect=lambda uuid, **kw: (
+            None if kw.get("namespace") else {"uuid": uuid, "namespace": "tenant_b"}
+        )
+    )
     backend.close_todo = AsyncMock(return_value=True)
 
     result = asyncio.run(_stub(CloseTodoTool, backend).execute(uuid="t-1", namespace="tenant_a"))
@@ -223,7 +227,7 @@ def test_close_todo_still_closes_the_callers_own_todo() -> None:
     from menhir.mcp.tools.ops.close_todo import CloseTodoTool
 
     backend = MagicMock()
-    backend.get_todo = AsyncMock(return_value={"uuid": "t-1"})
+    backend.get_todo = AsyncMock(return_value={"uuid": "t-1", "namespace": "tenant_a"})
     backend.close_todo = AsyncMock(return_value=True)
 
     result = asyncio.run(_stub(CloseTodoTool, backend).endpoint(uuid="t-1", namespace="tenant_a"))

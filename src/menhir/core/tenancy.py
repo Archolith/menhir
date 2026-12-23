@@ -24,9 +24,8 @@ methods, and the check runs there.
 **Two guards: one for reads, one for writes.** `foreign_object_refusal` asks whether the caller
 may SEE an object, and is what the next two paragraphs describe. `foreign_object_write_refusal`
 asks whether the caller may CHANGE it: one unscoped lookup, and the stored namespace must be
-exactly the caller's, so it also refuses shared default-silo objects and rows with no recorded
-namespace (#941). Artifact and todo reads widen to the shared silo, so the read guard admits
-every shared object; a write must not.
+exactly the caller's, so it also refuses shared default-silo objects (#941). Artifact and todo
+reads widen to the shared silo, so the read guard admits every shared object; a write must not.
 
 **Two lookups, and the second one is the point** (the read guard). Refusing whenever an object
 is not found IN the caller's namespace would also refuse when it is not in the graph AT ALL --
@@ -138,8 +137,9 @@ async def foreign_object_write_refusal(
     the shared default silo (artifacts and todos: ``lookup(uuid, namespace=ns)`` matches ``ns``
     OR ``default``) the answer includes every shared object. That is right for a read and wrong
     for a write: a client pinned to ``a`` that supersedes a shared artifact moves its status for
-    every client (#941). The artifact repository already states the write rule, in
-    ``transition_status``: scoped exactly, not requested-plus-default.
+    every client (#941). The repositories already state the write rule, in artifact
+    ``transition_status`` and todo ``close_stale_todos``: scoped exactly, not
+    requested-plus-default.
 
     So this does one UNSCOPED lookup and compares the stored namespace itself, rather than trusting
     a scoped lookup whose widening it cannot see. One round trip removes the gap between
@@ -147,10 +147,11 @@ async def foreign_object_write_refusal(
     guards: the artifact writes do not re-check the namespace in their own query, so a namespace
     change between the two is not caught (``transition_status`` does match it in the query).
 
-    The lookup must return the object's ``namespace``. A result without one, or with a blank one
-    (a legacy row from before namespaces were normalized), is refused for every scoped caller,
-    the caller scoped to ``default`` included. That is the answer ``transition_status`` gives the
-    same row, since it compares ``a.namespace = $namespace`` exactly.
+    The lookup should return the object's ``namespace``. A missing, NULL or blank value reads as
+    the default silo, through ``normalize_namespace``: ``''`` is a spelling of the default silo
+    (``namespace_spellings``), and todo readers already treat an absent property as default. So
+    such an object is refused for every caller scoped elsewhere, and is the own object of a
+    caller scoped to ``default``, never admitted to anyone else.
 
     **Where the lookup is not unscoped.** In remote mode `BackendClient.get_artifact` goes through
     `/api/internal/backend`, which forces a pinned caller's namespace onto it, so the lookup comes
@@ -174,11 +175,6 @@ async def foreign_object_write_refusal(
         else getattr(found, "namespace", None)
     )
     mine = normalize_namespace(ns)
-    if not str(stored if stored is not None else "").strip():
-        return (
-            f"Refused: {label} {uuid} has no recorded namespace, so a caller scoped to "
-            f"namespace {mine} cannot change it. Nothing was changed. {_UNSCOPED_NEXT_STEP}"
-        )
     owner = normalize_namespace(stored)
     if owner == mine:
         return None
@@ -225,8 +221,7 @@ async def require_own_object(
 
     ``exact`` selects :func:`foreign_object_write_refusal`, the rule for a write: the object must
     be in the pinned namespace itself, not the shared default silo the family's reads widen to
-    (#941). Artifact writes use it. Todo writes do not yet; they still admit a shared todo, which
-    ``tests/core/test_todo_close_delete_ownership.py`` pins as intended.
+    (#941). Artifact and todo writes use it.
     """
     ns = pinned_namespace(settings)
     if not ns:

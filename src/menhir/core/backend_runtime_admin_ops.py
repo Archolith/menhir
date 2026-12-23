@@ -800,7 +800,7 @@ class RuntimeProviderAdminOpsMixin:
         await self._require_own_todo(uuid)
         return bool(await self._off_loop(self.built.graph_adapter.close_todo, uuid))
 
-    async def _require_own_todo(self, todo_uuid: str) -> None:
+    async def _require_own_todo(self, todo_uuid: str, *, exact: bool = True) -> None:
         """Refuse a pinned caller that named another silo's todo.
 
         Here rather than only in the MCP tools for the reason `_require_own_memory`
@@ -813,16 +813,23 @@ class RuntimeProviderAdminOpsMixin:
         The in-query namespace rule is not a substitute: it is RELATIVE (it stops
         linking ACROSS silos) and is equally satisfied by two todos that both belong
         to someone else.
+
+        ``exact`` is the write rule (#941), for a todo the call changes: a shared default-silo
+        todo is refused too, because `get_todo` widens a scoped read to the shared silo and
+        closing a shared todo closes it for every client. ``exact=False`` is the read rule,
+        for a todo the call only points at (a supersession's replacement).
         """
         await require_own_object(
             uuid=todo_uuid,
             lookup=lambda uuid, **kw: self.get_todo(uuid, **kw),
             label="todo",
+            exact=exact,
         )
 
     async def supersede_todo(self, old_uuid: str, new_uuid: str) -> dict[str, Any]:
         await self._require_own_todo(old_uuid)
-        await self._require_own_todo(new_uuid)
+        # Only pointed at; the domain lets the replacement be shared.
+        await self._require_own_todo(new_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_todo, old_uuid, new_uuid

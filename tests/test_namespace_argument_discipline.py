@@ -62,7 +62,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("mcp/tools/ingest/unflag_memory.py", "unflag_memory"):
         "CF-64 two-lookup ownership guard on node_uuid runs first",
     ("mcp/tools/ops/close_todo.py", "close_todo"):
-        "foreign_object_refusal ownership guard on the todo uuid runs first",
+        "foreign_object_write_refusal ownership guard on the todo uuid runs first",
     ("mcp/tools/ops/link_artifacts.py", "link_artifacts"):
         "foreign_object_write_refusal on the source and foreign_object_refusal on the target "
         "run first",

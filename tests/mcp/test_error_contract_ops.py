@@ -128,7 +128,7 @@ async def test_link_memory_to_todo_unsupported_relation() -> None:
 async def test_link_memory_to_todo_outside_namespace(which: str) -> None:
     backend = _foreign_backend()
     if which == "memory":
-        backend.get_todo = AsyncMock(return_value={"uuid": "t"})
+        backend.get_todo = AsyncMock(return_value={"uuid": "t", "namespace": NS})
     out = await _run(
         LinkMemoryToTodoTool(), backend,
         memory_uuid="m", todo_uuid="t", relation="mentions", namespace=NS,

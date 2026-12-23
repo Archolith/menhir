@@ -1,11 +1,12 @@
-"""#941: an artifact WRITE must be the pinned caller's own exactly, not a shared one it can read.
+"""#941: an artifact or todo WRITE must be the caller's own exactly, not a shared one it can read.
 
 `get_artifact(uuid, namespace=ns)` widens to `ns` plus the shared default silo, which is right for
 a read. The ownership guards on `supersede_artifact`, `link_artifacts` and
 `relocate_artifact_source` used that read as their check, so a client pinned to `mine` could
 supersede two shared artifacts and move the old one to SUPERSEDED for every client. The rule the
 artifact repository already states for `transition_status` -- scoped exactly, not
-requested-plus-default -- now holds for these writes too.
+requested-plus-default -- now holds for these writes too, and for the todo writes (close,
+delete, supersede, resolve, reopen, link), as `close_stale_todos` already applied it.
 
 Three layers are covered: the MCP tools; the generic dispatch at `/api/internal/backend`, which
 refuses a pinned client these namespace-less writes outright; and the backend methods, which
@@ -108,20 +109,21 @@ def test_a_client_pinned_to_default_owns_default() -> None:
 
 
 @pytest.mark.parametrize("stored", ["absent", None, "", "  "])
-@pytest.mark.parametrize("scope", [MINE, DEFAULT])
-def test_a_result_without_a_namespace_is_refused_not_admitted(stored, scope) -> None:
-    """Fail closed, as `transition_status`'s exact match does for the same legacy row -- even for
-    a caller scoped to default, which `normalize_namespace` would otherwise equate with blank."""
+def test_a_missing_or_blank_namespace_reads_as_default(stored) -> None:
+    """`normalize_namespace`'s reading, and todo readers': blank and absent mean the default silo.
+    So a caller scoped elsewhere is refused, and a caller scoped to default owns it."""
 
     async def lookup(u: str, **kw: Any) -> dict[str, Any]:
         return {"artifact_uuid": u} if stored == "absent" else {"artifact_uuid": u,
                                                                   "namespace": stored}
 
-    refusal = asyncio.run(
-        foreign_object_write_refusal(uuid="x", namespace=scope, lookup=lookup, label="artifact")
-    )
-    assert refusal is not None
-    assert "no recorded namespace" in refusal
+    def refusal(scope: str) -> str | None:
+        return asyncio.run(
+            foreign_object_write_refusal(uuid="x", namespace=scope, lookup=lookup, label="artifact")
+        )
+
+    assert "shared default namespace" in (refusal(MINE) or "")
+    assert refusal(DEFAULT) is None
 
 
 def test_unscoped_never_looks_up() -> None:
@@ -401,3 +403,172 @@ async def test_backend_leaves_an_unpinned_caller_alone(unpinned, operation, body
     await getattr(_Runtime(adapter), operation)(**body)
     assert adapter.writes == [operation]
     assert adapter.lookups == [], "an unpinned call performed a lookup it never used to perform"
+
+
+# ---------------------------------------------------------------------------
+# Todos: the same rule (#941, chosen for both families)
+# ---------------------------------------------------------------------------
+
+TODO_OWNERS = {"todo-mine": MINE, "todo-mine-2": MINE, "todo-shared": DEFAULT,
+               "todo-theirs": THEIRS}
+
+
+def _widened_get_todo(uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
+    owner = TODO_OWNERS.get(uuid)
+    if owner is None:
+        return None
+    if namespace and owner not in (namespace, DEFAULT):
+        return None
+    return {"uuid": uuid, "namespace": owner}
+
+
+def _own_memory(uuid: str, *, namespace: str | None = None) -> dict[str, Any]:
+    return {"uuid": uuid, "namespace": MINE}
+
+
+def _todo_backend() -> MagicMock:
+    backend = MagicMock()
+    backend.get_todo = AsyncMock(side_effect=_widened_get_todo)
+    backend.fetch_memory_by_uuid = AsyncMock(side_effect=_own_memory)
+    backend.close_todo = AsyncMock(return_value=True)
+    backend.supersede_todo = AsyncMock(return_value={"applied": True})
+    backend.resolve_todo = AsyncMock(return_value={"applied": True})
+    backend.reopen_todo = AsyncMock(return_value={"applied": True})
+    backend.link_memory_to_todo = AsyncMock(return_value={"linked": True})
+    return backend
+
+
+def _todo_call(name: str, todo_uuid: str):
+    """(tool class, kwargs, backend write method) for each todo write tool."""
+    from menhir.mcp.tools.ops.close_todo import CloseTodoTool
+    from menhir.mcp.tools.ops.link_memory_to_todo import LinkMemoryToTodoTool
+    from menhir.mcp.tools.ops.reopen_todo import ReopenTodoTool
+    from menhir.mcp.tools.ops.resolve_todo import ResolveTodoTool
+    from menhir.mcp.tools.ops.supersede_todo import SupersedeTodoTool
+
+    return {
+        "close_todo": (CloseTodoTool, {"uuid": todo_uuid}),
+        "supersede_todo": (SupersedeTodoTool, {"old_uuid": todo_uuid, "new_uuid": "todo-mine-2"}),
+        "resolve_todo": (ResolveTodoTool, {"todo_uuid": todo_uuid, "memory_uuid": "m"}),
+        "reopen_todo": (ReopenTodoTool, {"todo_uuid": todo_uuid, "memory_uuid": "m"}),
+        "link_memory_to_todo": (
+            LinkMemoryToTodoTool,
+            {"todo_uuid": todo_uuid, "memory_uuid": "m", "relation": "mentions"},
+        ),
+    }[name]
+
+
+TODO_TOOLS = ["close_todo", "supersede_todo", "resolve_todo", "reopen_todo",
+              "link_memory_to_todo"]
+
+
+@pytest.mark.parametrize("name", TODO_TOOLS)
+def test_tool_refuses_to_change_a_shared_todo(name: str) -> None:
+    backend = _todo_backend()
+    tool_cls, kwargs = _todo_call(name, "todo-shared")
+    result = asyncio.run(_tool(tool_cls, backend).execute(**kwargs, namespace=MINE))
+    error_of(result, code="outside_namespace")
+    assert "todo todo-shared is in the shared default namespace" in text_of(result)
+    getattr(backend, name).assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", TODO_TOOLS)
+def test_tool_still_refuses_another_silos_todo(name: str) -> None:
+    backend = _todo_backend()
+    tool_cls, kwargs = _todo_call(name, "todo-theirs")
+    error_of(
+        asyncio.run(_tool(tool_cls, backend).execute(**kwargs, namespace=MINE)),
+        code="outside_namespace",
+    )
+    getattr(backend, name).assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", TODO_TOOLS)
+def test_tool_still_changes_the_callers_own_todo(name: str) -> None:
+    backend = _todo_backend()
+    tool_cls, kwargs = _todo_call(name, "todo-mine")
+    asyncio.run(_tool(tool_cls, backend).execute(**kwargs, namespace=MINE))
+    getattr(backend, name).assert_awaited_once()
+
+
+class _TodoAdapter:
+    def __init__(self) -> None:
+        self.writes: list[str] = []
+
+    def get_todo(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
+        return _widened_get_todo(uuid, namespace=namespace)
+
+    def __getattr__(self, name: str):
+        if name in TODO_TOOLS:
+            def write(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+                self.writes.append(name)
+                return {"applied": True}
+            return write
+        raise AttributeError(name)
+
+
+class _TodoRuntime(RuntimeProviderAdminOpsMixin):
+    def __init__(self, adapter: _TodoAdapter) -> None:
+        self.built = SimpleNamespace(graph_adapter=adapter)
+
+    async def _off_loop(self, fn, *args: object, **kwargs: object) -> object:
+        return fn(*args, **kwargs)
+
+    async def _require_own_memory(self, _uuid: str) -> None:
+        """The memory side is the read rule and its own mixin; out of scope here."""
+
+
+_BACKEND_TODO_CALLS = {
+    "supersede_todo": lambda t: {"old_uuid": t, "new_uuid": "todo-mine-2"},
+    "resolve_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m"},
+    "reopen_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m"},
+    "link_memory_to_todo": lambda t: {"todo_uuid": t, "memory_uuid": "m",
+                                      "relation": "mentions"},
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", sorted(_BACKEND_TODO_CALLS))
+async def test_backend_refuses_a_pinned_write_to_a_shared_todo(pinned, operation: str) -> None:
+    """close_todo and delete_todo are covered in tests/core/test_todo_close_delete_ownership.py."""
+    adapter = _TodoAdapter()
+    with pytest.raises(PermissionError, match="shared default namespace"):
+        await getattr(_TodoRuntime(adapter), operation)(
+            **_BACKEND_TODO_CALLS[operation]("todo-shared")
+        )
+    assert adapter.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", sorted(_BACKEND_TODO_CALLS))
+async def test_backend_runs_a_pinned_write_to_its_own_todo(pinned, operation: str) -> None:
+    adapter = _TodoAdapter()
+    await getattr(_TodoRuntime(adapter), operation)(**_BACKEND_TODO_CALLS[operation]("todo-mine"))
+    assert adapter.writes == [operation]
+
+
+def test_supersede_todo_may_point_an_own_todo_at_a_shared_replacement() -> None:
+    """Only the old todo is changed; the new one keeps the read rule, as a link target does."""
+    from menhir.mcp.tools.ops.supersede_todo import SupersedeTodoTool
+
+    backend = _todo_backend()
+    asyncio.run(_tool(SupersedeTodoTool, backend).execute(
+        old_uuid="todo-mine", new_uuid="todo-shared", namespace=MINE,
+    ))
+    backend.supersede_todo.assert_awaited_once()
+
+    backend = _todo_backend()
+    error_of(
+        asyncio.run(_tool(SupersedeTodoTool, backend).execute(
+            old_uuid="todo-mine", new_uuid="todo-theirs", namespace=MINE,
+        )),
+        code="outside_namespace",
+    )
+    backend.supersede_todo.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_backend_supersede_todo_may_point_at_a_shared_replacement(pinned) -> None:
+    adapter = _TodoAdapter()
+    await _TodoRuntime(adapter).supersede_todo(old_uuid="todo-mine", new_uuid="todo-shared")
+    assert adapter.writes == ["supersede_todo"]
