@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 from menhir.domain.namespace import (
+    normalize_namespace,
     same_memory_scope_cypher,
     same_memory_scope_params,
     tenant_scope_cypher,
@@ -48,6 +49,28 @@ _PROFILE_FACT_ORDER = (
 )
 #: Raised when a listing cursor's anchor row no longer exists (erased between pages). A ``ValueError`` so routes and MCP tools already map it to a client error.
 _LIST_CURSOR_EXPIRED_MESSAGE = "cursor expired; list again from the start"
+
+
+def _parse_surface_keys(surface: str) -> dict[str, Any]:
+    """The ``s`` name, ``b`` band and ``c`` reasons of one encoded MENTIONS surface.
+
+    Bad JSON, non-dict JSON and wrong types each fall back to ``None`` for that key, so a
+    malformed surface drops only itself.
+    """
+    try:
+        data = json.loads(surface)
+    except (TypeError, ValueError):
+        return {"s": None, "b": None, "c": None}
+    if not isinstance(data, dict):
+        return {"s": None, "b": None, "c": None}
+    name = data.get("s")
+    band = data.get("b")
+    reasons = data.get("c")
+    return {
+        "s": name if isinstance(name, str) else None,
+        "b": band if isinstance(band, str) and band else None,
+        "c": reasons if isinstance(reasons, list) else None,
+    }
 
 
 class ListCursorExpired(ValueError):
@@ -656,6 +679,200 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             return None
         proposed = data.get("p")
         return proposed if isinstance(proposed, str) and proposed else None
+
+    def fetch_identity_proposals(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Identity proposals recorded on the MENTIONS ``p`` keys of visible ``person`` entities.
+
+        Bounded read: the newest ``limit`` live MENTIONS edges whose surfaces carry a ``p`` key,
+        filtered so BOTH the mentioning episode and the mentioned entity are served (I5/I7). Each
+        proposal becomes a row ``{entity_uuid, proposed_uuid, namespace, episode_uuid, name, b, c}``
+        parsed in Python; a self-pair, or a proposed entity that is not a visible ``person`` in the
+        caller's silo, is dropped. With ``namespace=None`` the two nodes' normalised namespaces are
+        compared explicitly so no cross-namespace pair is ever returned (I5).
+
+        ``entity_uuids`` (optional) restricts the read to the mentioning entities named, so a caller
+        asking about one exact pair finds its proposal even when the unbounded newest-edge window
+        would push it past ``limit``.
+        """
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return (self._backend or build_graph_backend(self.neo4j)).fetch_identity_proposals(
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
+    def _fetch_identity_proposals_impl(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Newest ``limit`` proposal-bearing MENTIONS edges of visible ``person`` entities.
+
+        Same eligibility predicate as ``fetch_mention_bands`` (reused helpers), plus the entity side
+        of ``_visible_entity_match`` and the episode side of ``_live_mentions_match``, so an
+        unserved entity or episode is filtered here rather than in Python. The surface predicate is
+        the exact ``"p":`` key fragment the ingest writer serialises (``SurfaceRecorder`` writes
+        canonical JSON with ``sort_keys=True``), built once in Python and passed as a parameter,
+        matching ``find_entities_by_relation_said`` for ``r``. One extra edge is read to detect that
+        the cap was hit.
+
+        ``entity_uuids``, when given, adds ``n.uuid IN $entity_uuids`` (parameterised) so a caller
+        resolving one exact pair is not bounded by the newest-edge window.
+        """
+        cap = max(1, int(limit))
+        native = self._dialect.native
+        needle = '"p":'
+        person_kind = "person"
+        entity_scope = ""
+        params: dict[str, Any] = {"needle": needle, "person_kind": person_kind}
+        if entity_uuids is not None:
+            uuid_list = list(entity_uuids)
+            entity_scope = " AND n.uuid IN $entity_uuids"
+            params["entity_uuids"] = uuid_list
+            if not uuid_list:
+                # No entity named -> no proposal can match; skip the read (still ``sampled`` False).
+                return {"proposals": [], "sampled": False}
+        entity_predicate = (
+            f"{non_derived_view_cypher('n')} "
+            f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
+            f"AND {entity_not_withheld_cypher('n')} AND n.entity_kind = $person_kind"
+            f"{entity_scope}"
+        )
+        # An Episodic has no mentioning episodes, so the retired helper never emits a pattern
+        # comprehension that would shadow this query's own ``e`` bound in MATCH (both engines
+        # reject that shadowing); ``[]`` mirrors ``find_entities_by_relation_said``.
+        retired_e = memory_retired_cypher('e', native=native, mentioning_episodes="[]")
+        episode_predicate = f"{tenant_scope_cypher('e')} AND {entity_not_withheld_cypher('e')}"
+        surface_predicate = "any(s IN coalesce(m.surfaces, []) WHERE s CONTAINS $needle)"
+        if native:
+            retired_n = memory_retired_cypher(
+                'n', native=True, mentioning_episodes="[(re:Episodic)-[:MENTIONS]->(n) | re]"
+            )
+            # FalkorDB cannot use either retired check (pattern comprehensions) inside WHERE:
+            # project both first, then filter.
+            visible = (
+                "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
+                f"WHERE {entity_predicate} "
+                "AND coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
+                "AND coalesce(n.freshness, 'ACTIVE') <> 'GONE' "
+                f"AND {episode_predicate} AND {surface_predicate}\n"
+                f"WITH e, n, m, NOT {retired_e} AS _e_active, NOT {retired_n} AS _n_active\n"
+                "WHERE _e_active AND _n_active"
+            )
+        else:
+            visible = (
+                "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
+                f"WHERE {entity_predicate} "
+                f"AND {default_recall_visibility_cypher('n', include_retired=False, native=False)} "
+                f"AND {episode_predicate} AND NOT {retired_e} AND {surface_predicate}"
+            )
+        query = (
+            f"{visible}\n"
+            f"{row_erasure_gate_cypher('e', 'e, n, m')}{row_erasure_gate_cypher('n', 'e, n, m')}"
+            "RETURN e.uuid AS episode_uuid, n.uuid AS entity_uuid, n.entity_kind AS entity_kind, "
+            "coalesce(n.namespace, n.group_id, '') AS entity_namespace, m['surfaces'] AS surfaces\n"
+            "ORDER BY e.valid_at IS NULL, e.valid_at DESC, e.uuid\n"
+            "LIMIT $edge_limit"
+        )
+        rows = self.neo4j.execute(
+            query,
+            params={
+                **params,
+                "edge_limit": cap + 1,  # one edge over the cap detects a sampled read
+                **tenant_scope_params(namespace),
+            },
+        )
+        sampled = len(rows) > cap
+        candidates: list[tuple[str, str, str, str, str]] = []
+        proposed_uuids: list[str] = []
+        for row in rows[:cap]:
+            episode_uuid = str(row.get("episode_uuid") or "")
+            entity_uuid = str(row.get("entity_uuid") or "")
+            if not episode_uuid or not entity_uuid:
+                continue
+            for surface in row.get("surfaces") or []:
+                proposed = self._proposed_uuid(str(surface))
+                if proposed is None or proposed == entity_uuid:
+                    continue
+                candidates.append(
+                    (entity_uuid, proposed, str(row.get("entity_namespace") or ""),
+                     episode_uuid, str(surface))
+                )
+                proposed_uuids.append(proposed)
+        visible_proposed = self._visible_person_uuids(proposed_uuids, namespace=namespace)
+        return {
+            "proposals": self._parse_proposals(candidates, visible_proposed),
+            "sampled": sampled,
+        }
+
+    def _visible_person_uuids(
+        self, uuids: list[str], *, namespace: str | None
+    ) -> dict[str, str]:
+        """Which of ``uuids`` are visible ``person`` entities, keyed by uuid to normalised namespace.
+
+        One bounded existence read (capped at 1000 distinct uuids). Non-``person`` and unserved
+        rows are simply absent, so a proposed entity that is not a visible person is dropped by the
+        caller.
+        """
+        wanted = list(dict.fromkeys(uuid for uuid in uuids if uuid))[:1000]
+        if not wanted:
+            return {}
+        query = (
+            f"{self._visible_entity_match('n.uuid IN $uuids AND n.entity_kind = $person_kind')}"
+            "RETURN n.uuid AS uuid, coalesce(n.namespace, n.group_id, '') AS ns"
+        )
+        rows = self.neo4j.execute(
+            query,
+            params={
+                "uuids": wanted,
+                "person_kind": "person",
+                **tenant_scope_params(namespace),
+            },
+        )
+        result: dict[str, str] = {}
+        for row in rows or []:
+            uuid = row.get("uuid")
+            if uuid:
+                result[str(uuid)] = str(row.get("ns") or "")
+        return result
+
+    @staticmethod
+    def _parse_proposals(
+        candidates: list[tuple[str, str, str, str, str]],
+        visible_proposed: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        """Turn ``(entity, proposed, entity_ns, episode, surface)`` tuples into proposal rows.
+
+        A surface is dropped when its proposed entity is not a visible person, or when the two
+        nodes' normalised namespaces differ (I5: no cross-namespace pair is ever listed). The
+        surface JSON is parsed for ``s``/``b``/``c``; a bad surface drops only itself.
+        """
+        out: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for entity_uuid, proposed_uuid, entity_ns, episode_uuid, surface in candidates:
+            if proposed_uuid not in visible_proposed:
+                continue
+            if normalize_namespace(entity_ns) != normalize_namespace(
+                visible_proposed[proposed_uuid]
+            ):
+                continue
+            key = (entity_uuid, proposed_uuid, episode_uuid)
+            if key in seen:
+                continue
+            parsed = _parse_surface_keys(surface)
+            row: dict[str, Any] = {
+                "entity_uuid": entity_uuid,
+                "proposed_uuid": proposed_uuid,
+                "namespace": normalize_namespace(entity_ns),
+                "episode_uuid": episode_uuid,
+                "name": parsed.get("s"),
+                "b": parsed.get("b"),
+                "c": parsed.get("c"),
+            }
+            seen.add(key)
+            out.append(row)
+        return out
 
     def _existing_entity_uuids(self, uuids: list[str], *, namespace: str) -> list[str]:
         """Which of ``uuids`` currently exist as visible entities (one bounded read)."""

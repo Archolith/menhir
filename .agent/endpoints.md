@@ -371,6 +371,26 @@ Approve or reject one candidate (operator tier, #431).
   it again.
 - A candidate that is already approved, rejected or missing reads as not found.
 
+### `review_merge`
+Concept id: `mcp.tool.review_merge`
+
+Answer one identity proposal (operator tier). Menhir records when two people may be the same
+entity, from a `merge_proposal` pending action and/or an ingest-time `p` proposal on a MENTIONS
+surface; `review_inbox` lists these under "Possible duplicate people".
+- **`keep_uuid`** (str): The uuid of the person to keep (the survivor).
+- **`merge_uuid`** (str): The uuid of the person absorbed into `keep_uuid`.
+- **`decision`** (str): `approve` | `keep_separate` | `clear`.
+- **`namespace`** (str, optional): Silo. Both entities must be visible `person` entities in one
+  silo; a pair the caller's silo cannot see is refused (`not_found`). The backend op is scoped in
+  the same statement, so the read is never the authority.
+- `approve` requires an open proposal for this exact pair right now; it runs the journaled merge
+  saga and reports the operation id. `keep_separate` records a durable decision so the pair is
+  never merged (it also reports an in-flight or already-committed op id rather than implying the
+  pair is now safe). `clear` removes the stored decision and works even when one entity has since
+  gone.
+- A merge can be undone with `scripts/unmerge.py` (list reversible merges, then reverse one by
+  op id).
+
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`
 
@@ -883,18 +903,23 @@ One read-only view of everything waiting on the owner's decision.
   and questions include the shared default silo (the header says `<ns>+default`); conflicts,
   failed enrichments and candidates are that silo only.
 - **`per_category`** (int, optional): Items per section (default 5, clamped to 1..25).
-- Sections: unresolved conflicts, failed enrichments, candidates, stale open TODOs, open
-  artifact questions. Each has a count, items, and an `Act with:` line. Conflicts, failed
-  enrichments, candidates and questions fetch one more row than the cap, so `N+` means more
-  than `N` exist.
+- Sections: unresolved conflicts, failed enrichments, candidates, possible duplicate people,
+  stale open TODOs, open artifact questions. Each has a count, items, and an `Act with:` line.
+  Conflicts, failed enrichments, candidates, questions and merge proposals fetch one more row
+  than the cap, so `N+` means more than `N` exist.
 - Stale TODOs differ: they are filtered from one page of the first 200 open TODOs, ordered by
   priority then age. Below a full page the count is exact (`N+` past the cap, as above). On a
   full page stale TODOs can sit beyond it, so the count reads `at least N`, and a page with
   none stale reads `unknown` and points at `list_todos` rather than claiming `none`.
-- Each section's read is bounded at 20s. A failing or hung section renders
-  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render.
-- The candidates section opens with a line marking its text as unreviewed and untrusted, and
-  points at `review_candidate` to act.
+- Possible duplicate people also differ: its scan is capped, so when the cap is hit the count
+  reads `at least N`, and a capped scan that found nothing reads `unknown` rather than `none`.
+- Each section's read is bounded at 16s. A failing or hung section renders
+  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render. A
+  server without the merge-proposal op shows only the "Possible duplicate people" section as
+  unavailable.
+- The candidates and possible-duplicate-people sections each open with a line marking their text
+  as unreviewed and untrusted. Candidates points at `review_candidate`; possible duplicate
+  people points at `review_merge` to act.
 
 ### `get_artifact_relationships`
 Concept id: `mcp.tool.get_artifact_relationships`

@@ -43,6 +43,7 @@ PARENTS: dict[str, list[str]] = {
         "ingest_project",
         "add_candidate",
         "review_candidate",
+        "review_merge",
         "host_repository",
         "unhost_repository",
     ],

@@ -177,3 +177,22 @@ class BackendTemporalCandidateMixin:
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         return await self._request("approve_candidate", self._candidate_payload(uuid, namespace))
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Namespace sent only when set, like the candidate ops: an older server still answers an
+        # unscoped call. A pinned client has its silo forced onto the operation server-side.
+        payload: dict[str, Any] = {
+            "keep_uuid": keep_uuid,
+            "merge_uuid": merge_uuid,
+            "decision": decision,
+        }
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("decide_merge_proposal", payload)

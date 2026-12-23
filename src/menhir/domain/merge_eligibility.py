@@ -53,6 +53,11 @@ SOURCE_RETENTION_PROTECTED = "SOURCE_RETENTION_PROTECTED"
 PROTECTED_CONFLICT = "PROTECTED_CONFLICT"
 MEMORY_RETIRED = "MEMORY_RETIRED"
 PREVIOUSLY_UNMERGED = "PREVIOUSLY_UNMERGED"
+#: An operator recorded keep_separate for this pair (or across the two merged trees). Unlike the
+#: eligibility vetoes above, this decision is read from the durable pair-decision store, not the
+#: graph, so it lives in merge_coordinator's gates -- but the code sits here beside its sibling
+#: PREVIOUSLY_UNMERGED because both are "an operator already ruled on this split" refusals.
+KEPT_SEPARATE = "KEPT_SEPARATE"
 
 #: Freshness values that hard-veto a merge. Retained because the reason code and its telemetry
 #: are named for them, and because the veto message reports which value offended.
@@ -173,11 +178,20 @@ class NodeSignals:
 
 @dataclass(frozen=True)
 class MergeEligibility:
-    """The eligibility decision. ``allowed`` iff ``reason_code == ELIGIBLE``."""
+    """The eligibility decision. ``allowed`` iff ``reason_code == ELIGIBLE``.
+
+    ``survivor_lineage`` / ``absorbed_lineage`` carry each node's transitive ``merged_from`` set PLUS
+    the node's own uuid, and are filled on ALLOWED results only. They let the coordinator ask the
+    durable pair-decision store whether an operator kept two sub-identities of these trees apart,
+    without a second graph read: the same single read that decided eligibility already gathered them.
+    Empty on a veto -- a refused pair never reaches the lineage gate.
+    """
 
     allowed: bool
     reason_code: str
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    survivor_lineage: tuple[str, ...] = ()
+    absorbed_lineage: tuple[str, ...] = ()
 
 
 def _veto(reason: str, **diag: Any) -> MergeEligibility:
@@ -280,4 +294,11 @@ def evaluate(survivor: NodeSignals, absorbed: NodeSignals) -> MergeEligibility:
     if bad_scope:
         return _veto(UNMERGEABLE_SCOPE, offenders=bad_scope)
 
-    return MergeEligibility(allowed=True, reason_code=ELIGIBLE)
+    return MergeEligibility(
+        allowed=True,
+        reason_code=ELIGIBLE,
+        # Each node's own uuid plus everything it has absorbed. The node itself is included so a
+        # keep_separate row naming THIS node is caught by the same lineage read.
+        survivor_lineage=(survivor.uuid, *survivor.merged_from),
+        absorbed_lineage=(absorbed.uuid, *absorbed.merged_from),
+    )

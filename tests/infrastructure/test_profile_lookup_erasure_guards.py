@@ -26,6 +26,15 @@ _SURFACE = json.dumps(
 )
 
 
+def _proposal_surface(proposed_uuid: str) -> str:
+    """A surface carrying the ``p`` identity-proposal key, exactly as the ingest writer encodes it."""
+    return json.dumps(
+        {"k": "person", "p": proposed_uuid, "s": "Adam Kin"},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 @pytest.fixture(params=["neo4j", "falkor"])
 def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
     if request.param == "neo4j":
@@ -63,7 +72,7 @@ def graph(store: Any) -> Iterator[dict[str, str]]:
                                  group_id:$ns, valid_at:$at, created_at:$at,
                                  episodes:[$episode]}]->(o)
         """,
-        params={**ids, "at": _T, "surfaces": [_SURFACE]},
+        params={**ids, "at": _T, "surfaces": [_SURFACE, _proposal_surface(ids["other"])]},
     )
     yield ids
     store.execute("MATCH (n) WHERE n.test_tag = $t DETACH DELETE n", params={"t": tag})
@@ -131,11 +140,18 @@ def _bands(store: Any, ids: dict[str, str]) -> bool:
     )["mentions"])
 
 
+def _proposals(store: Any, ids: dict[str, str]) -> bool:
+    """The identity-proposal read filters BOTH the mentioned entity and the episode (I5/I7)."""
+    return bool(build_graph_backend(store).fetch_identity_proposals(
+        namespace=ids["ns"], limit=50
+    )["proposals"])
+
+
 _ENTITY_GUARDED: list[_Lookup] = [
-    _entity, _kinds, _listed, _facts, _by_relation, _approval_mentions,
+    _entity, _kinds, _listed, _facts, _by_relation, _approval_mentions, _proposals,
 ]
 _EPISODE_GUARDED: list[_Lookup] = [
-    _by_relation, _approval_mentions, _mentions, _identity, _bands,
+    _by_relation, _approval_mentions, _mentions, _identity, _bands, _proposals,
 ]
 _GUARDED = [
     *((lookup, "entity") for lookup in _ENTITY_GUARDED),

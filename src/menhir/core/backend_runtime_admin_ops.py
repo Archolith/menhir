@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.config import redact_uri_credentials
 from menhir.core.tenancy import pinned_namespace, require_own_object
@@ -19,6 +19,10 @@ from menhir.services.embedding_identity import (
 )
 
 from .backend_shared import _to_jsonable
+
+if TYPE_CHECKING:
+    from menhir.infrastructure import MemoryGraphAdapter
+    from menhir.services.merge_coordinator import MergeCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -1052,3 +1056,64 @@ class RuntimeProviderAdminOpsMixin:
         return _to_jsonable(
             await self.built.candidate_service.approve(uuid, evidence_tier=tier, **scope)
         )
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the proposal service, which owns the visibility/kind gate and the decision table.
+        # The coordinator is the correlation service's own merge_coordinator property -- the one
+        # every confirmed merge already goes through -- never a second MergeCoordinator built here.
+        # Resolve the namespace exactly as list_merge_proposals does; the client pin is forced
+        # upstream (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.merge_proposal_service import decide_merge_proposal
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("merge proposal decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._merge_coordinator_for(adapter)
+        # The decision store write, journal reads and the merge saga are blocking; run them off
+        # the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_merge_proposal,
+                adapter,
+                coordinator,
+                keep_uuid=keep_uuid,
+                merge_uuid=merge_uuid,
+                decision=decision,
+                namespace=namespace,
+            )
+        )
+
+    def _merge_coordinator_for(self, adapter: MemoryGraphAdapter) -> MergeCoordinator:
+        """The correlation service's own ``merge_coordinator`` property for this graph adapter.
+
+        The coordinator is never built here directly: it is read off a ``CorrelationService`` (the
+        one the pipeline already uses for pair classification), so its ``merge_coordinator``
+        property is the single owner of the decision store, snapshot ceiling and journal vetoes.
+        The service is built the same way ``LifecycleService._build_correlation_service`` builds it
+        and cached on this provider, so two decisions in one runtime share one coordinator. The
+        Graphiti client and LLM come from the built artifacts when present; a test or a read-only
+        runtime that lacks them still resolves a coordinator over the adapter.
+        """
+        from menhir.services.correlation_service import CorrelationService
+
+        service = getattr(self, "_merge_correlation_service", None)
+        if service is None:
+            built = self.built
+            service = getattr(built, "correlation_service", None)
+            if service is None:
+                service = CorrelationService(
+                    adapter,
+                    getattr(built, "graphiti_client", None),
+                    llm=getattr(built, "llm", None),
+                )
+            self._merge_correlation_service = service
+        return service.merge_coordinator

@@ -189,6 +189,16 @@ class MemoryReadsMixin:
             node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
         )
 
+    def fetch_identity_proposals(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+        return MemoryQueryRepository(self._store)._fetch_identity_proposals_impl(  # noqa: SLF001 - composed read mixin, same package
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 

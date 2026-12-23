@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import pytest
 
+from menhir.domain import merge_eligibility as me
 from menhir.infrastructure import neo4j as n4
 from menhir.infrastructure import operation_owner as oo
 from menhir.services.delete_coordinator import DeleteCoordinator
@@ -131,6 +132,11 @@ class _MergeAdapter(_RevocationProbe):
     def __init__(self):
         super().__init__()
         self.state = dict(_BOTH_PRESENT)
+
+    def evaluate_merge_eligibility(self, s, a):
+        # Gate 2 re-reads eligibility before mutating; this stub is always allowed with no lineage
+        # crossing, so the merge proceeds exactly as the wired test intends.
+        return me.MergeEligibility(allowed=True, reason_code=me.ELIGIBLE)
 
     def fetch_merge_state(self, s, a):
         return dict(self.state)

@@ -140,3 +140,19 @@ class TemporalBackend(Protocol):
     ) -> dict[str, Any]:
         """Approve via the service path: embed the name, promote, then the contradiction check."""
         ...
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Answer an identity proposal for ``(keep_uuid, merge_uuid)``: approve, keep apart or clear.
+
+        ``keep_uuid`` is the survivor to keep, ``merge_uuid`` the node absorbed. Both must be
+        visible ``person`` entities in one silo and in scope, else the call refuses
+        (``reason = "not_found"``). Returns a ``{"status": ...}`` dict; diagnostics are uuids and
+        codes only. Nothing changes by default: the caller invokes it explicitly."""
+        ...

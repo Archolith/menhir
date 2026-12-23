@@ -51,7 +51,8 @@ class _Graph:
         self.capture_calls = 0
 
     def evaluate_merge_eligibility(self, survivor_uuid, absorbed_uuid):
-        return SimpleNamespace(allowed=True, reason_code=None, diagnostics={})
+        return SimpleNamespace(allowed=True, reason_code=None, diagnostics={},
+                               survivor_lineage=(), absorbed_lineage=())
 
     def capture_merge_snapshot(self, survivor_uuid, absorbed_uuid, *, similarity=None):
         self.capture_calls += 1

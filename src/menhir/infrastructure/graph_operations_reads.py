@@ -149,6 +149,34 @@ class _GraphOperationsReadsMixin:
             ).fetchall()
         return [str(r[0]) for r in rows]
 
+    def merge_rows_for_pair(
+        self, target_key: str, *, states: tuple[str, ...] = ("PREPARED", "NEEDS_REVIEW", "COMMITTED"),
+        limit: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """ENTITY_MERGE rows for ``target_key`` in ``states``, newest first, bounded by ``limit``.
+
+        There is deliberately no unbounded listing: the caller reads the tail (newest) and never the
+        whole history, so a large backlog of unrelated merged pairs cannot hide a pair's own rows.
+        Newest-first is what lets a caller report the LATEST in-flight or committed op for a pair.
+        Only ``op_id`` and ``state`` are returned -- this is a decision input, not a data surface.
+        """
+        self._ensure_ready()
+        wanted = tuple(str(s) for s in states)
+        if not wanted:
+            return []
+        placeholders = ", ".join("?" for _ in wanted)
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
+            rows = conn.execute(
+                "SELECT op_id, state FROM graph_operations "
+                "WHERE operation_kind = 'ENTITY_MERGE' AND target_key = ? "
+                f"AND state IN ({placeholders}) "
+                "ORDER BY created_at DESC, op_id DESC LIMIT ?",
+                (target_key, *wanted, max(1, int(limit))),
+            ).fetchall()
+        return [{"op_id": str(r["op_id"]), "state": str(r["state"])} for r in rows]
+
     def list_committed_merges(self, *, page_size: int = 5000) -> list[dict[str, Any]]:
         """Read-only merge-lineage source for the ScalarStateView C.4.4 repair passes: ALL COMMITTED
         ENTITY_MERGE ops as ``[{op_id, absorbed_uuid, survivor_uuid}]``, oldest first (chain order).

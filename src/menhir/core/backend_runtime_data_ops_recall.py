@@ -227,6 +227,28 @@ class RecallReadsMixin:
         )
         return _to_jsonable(result)
 
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        from menhir.services.merge_proposal_service import list_merge_proposals
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("merge proposal list unavailable: no graph adapter")
+        # Resolve the namespace exactly as list_entities does, so an omitted or alias namespace
+        # means the same silo on both reads. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        namespace = optional_recall_namespace(namespace)
+        # The pending_actions scan, journal and per-side profile reads are blocking; run them off
+        # the event loop as the neighbours do (I7: read-only and bounded).
+        result = await self._off_loop(
+            list_merge_proposals, adapter, namespace=namespace, limit=limit,
+        )
+        return _to_jsonable(result)
+
     async def view_entropy(
         self,
         *,

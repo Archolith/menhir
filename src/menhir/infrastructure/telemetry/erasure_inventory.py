@@ -423,6 +423,14 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("pending_actions", "action"),
         ("pending_actions", "created_at"),
         ("pending_actions", "failed_at"),
+        # merge_pair_decisions: a pair decision is uuids, a decision enum, an id and timestamps
+        # -- no names, text or scores. Registered like the pending_actions id columns.
+        ("merge_pair_decisions", "pair_key"),
+        ("merge_pair_decisions", "uuid_a"),
+        ("merge_pair_decisions", "uuid_b"),
+        ("merge_pair_decisions", "decision"),
+        ("merge_pair_decisions", "decision_id"),
+        ("merge_pair_decisions", "decided_at"),
         # migration_batches: the one-time Metric migration's manifest is a uuid list of
         # instrumentation nodes plus its SHA and state (migration_batches.py module docstring).
         ("migration_batches", "batch_id"),
