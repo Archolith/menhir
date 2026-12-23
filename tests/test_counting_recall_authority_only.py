@@ -507,7 +507,7 @@ async def test_recall_drops_only_the_memory_that_holds_the_replaced_value(
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     job, weight = stub_memory_graph_adapter.candidate_metadata
     job.update(namespace="proj", name="Harbor bakery", content="user works at the Harbor bakery")
-    weight.update(namespace="proj", name="body weight", content="user weighs 82 kg")
+    weight.update(namespace="proj", name="weight", content="user weighs 82 kg")
     row = {
         "subject_uuid": "me", "subject_display": "user", "attribute": "weight", "scope": "",
         "value_kind": "measurement", "unit": "kg", "stale_value": "82", "view_value": "78",

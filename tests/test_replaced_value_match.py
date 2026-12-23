@@ -31,6 +31,8 @@ WORK = _row("status", "Acme", "Globex", attribute="employer", unit="", span="I w
 VEGETARIAN = _row("boolean", True, False, attribute="is_vegetarian", unit="", span="I am vegetarian")
 RUN = _row("frequency", 3, 5, attribute="run_frequency", unit="per week", span="I run 3 times a week")
 
+RENT = _row("money", 1500, 1700, attribute="monthly_rent", unit="usd", span="my rent is $1,500")
+
 
 def _is_memory_of(query, text, row):
     return mark_replaced_value_rows(query, [row], {"m": text})[0]["is_replaced_value_memory"]
@@ -55,8 +57,10 @@ def _is_memory_of(query, text, row):
      _row("status", "senior engineer", "engineer", attribute="role", unit="", span="I am a senior engineer")),
     ("What is my league record today?", "The user's league record is 3-2",
      _row("status", "3-2", "5-2", attribute="league_record", unit="", span="our record is 3-2")),
-    # Other things in the memory do not matter when the question is not about them.
-    ("What is my weight now?", "user weighs 82 kg. Priya works at Acme.", _row()),
+    ("How often do I run now?", "User goes running three times per week", RUN),
+    ("What is my rent now?", "User pays $1,500 per month in rent", RENT),
+    ("Where does Priya work now?", "Priya works at Acme",
+     {**WORK, "subject_uuid": "p", "subject_display": "Priya", "stale_span": "Priya works at Acme"}),
 ])
 def test_memory_of_the_replaced_value(query, text, row):
     assert _is_memory_of(query, text, row) is True
@@ -71,25 +75,38 @@ def test_memory_of_the_replaced_value(query, text, row):
     # It also gives the current value.
     ("What is my weight now?", "user weighs 78 kg, down from 82 kg", _row()),
     ("Am I vegetarian now?", "user is no longer vegetarian", VEGETARIAN),
-    # The question is about another part of the memory.
+    # The memory says something else too, whatever the question's words are.
     ("Where do I work now?", "user weighs 82 kg and works at the Harbor bakery", _row()),
-    ("Where do I work now?", "user weighs 82 kg, works at the Harbor bakery", _row()),
-    ("How many cats do I have now?", "user weighs 82 kg. The user has two cats.", _row()),
-    # The question names the old value, or someone the memory names.
-    ("Do I still work at Acme now?", "user works at Acme", WORK),
-    ("What does Acme make now?", "Acme makes robots; the user works at Acme", WORK),
-    ("What is Priya doing now?", "Priya works at Acme with the user", WORK),
+    ("What is my current job?", "user weighs 82 kg and is a nurse", _row()),
+    ("What should I eat today, given my weight?", "user weighs 82 kg and is allergic to nuts", _row()),
+    ("What should I cook for dinner today?", "user is vegetarian and allergic to nuts", VEGETARIAN),
+    ("Who do I work with now?", "user works at Acme with Dana", WORK),
+    ("What is my weight now?", "user weighs 82 kg. Priya works at Acme.", _row()),
+    ("What is my weight now?", "user's goal weight is 82 kg", _row()),
+    ("What is my weight now?", "user weighs 82 kg, 21 percent of it fat", _row()),
+    ("How many cats do I have now?", "user has 3 cats for 2", CATS),
+    # It does not say that the value holds.
+    ("Where do I work now?", "user does not work at Acme", WORK),
+    ("Where do I work now?", "user wants to work at Acme", WORK),
     # Someone else's value, or another thing with the same value, that the message also mentioned.
     ("Where does my sister work now?", "user's sister works at Acme", WORK),
+    ("Where does Dana work now?", "Dana works at Acme",
+     {**WORK, "stale_span": "my friend Dana and I work at Acme"}),
+    ("Where does my sister work now?", "user's sister works at Acme",
+     {**WORK, "stale_span": "my sister and I work at Acme"}),
     ("Is my wife vegetarian now?", "The user's wife is vegetarian", VEGETARIAN),
     ("How often do I go to the gym now?", "user goes to the gym 3 times a week", RUN),
     ("How many dogs do I have now?", "user has 3 dogs", CATS),
-    # The question is not about the slot, so the rest of the memory may be what it needs.
-    ("What is my current job?", "user weighs 82 kg and is a nurse", _row()),
-    ("What medications am I on now?", "user weighs 82 kg; prescribed metformin 500 mg", _row()),
-    ("What should I cook for dinner today?", "user is vegetarian and allergic to nuts", VEGETARIAN),
-    ("What is my weight now?", "user weighs 82 kg. " + "x" * 2_000, _row()),
-    ("What is my weight now?", "user weighs 82 kg", _row(stale_value="[]")),
+    ("Which card do I use now?", "user uses 3 cards",
+     _row("count", 3, 1, attribute="cars_owned", unit="", span="I own 3 cars")),
+    # The question names the old value.
+    ("Do I still work at Acme now?", "user works at Acme", WORK),
+    ("What does Acme make now?", "user works at Acme", WORK),
+    ("Am I still at 82 kg now?", "user weighs 82 kg", _row()),
+    # Text that is too long to read, or no value at all.
+    ("What is my weight now?", "user weighs 82 kg" + " " * 2_000, _row()),
+    ("What is my weight now?" + " " * 2_000, "user weighs 82 kg", _row()),
+    ("What is my weight now?", "", _row(stale_value="[]")),
     # A number inside another number, or in another unit of time, is not the value.
     ("What is my weight now?", "user weighs 182 kg", _row()),
     ("When do I wake up now?", "user wakes at 7:30 pm",
@@ -102,14 +119,11 @@ def test_other_memories_are_kept(query, text, row):
     assert _is_memory_of(query, text, row) is False
 
 
-def test_memory_about_another_subject_with_the_same_number_is_kept():
-    mine = _row("count", 3, 1, attribute="cars_owned", unit="", span="I own 3 cars")
-    dads = {**mine, "subject_uuid": "dad", "subject_display": "dad", "view_value": "3"}
-    query = "How many cars do I own now?"
-    marked = mark_replaced_value_rows(query, [mine, dads], {"m": "dad owns 3 cars"})
-    assert marked[0]["is_replaced_value_memory"] is False
-    assert mark_replaced_value_rows(query, [mine, dads], {"m": "user and dad own 3 cars"})[0][
-        "is_replaced_value_memory"] is True
+def test_marking_reads_each_row_and_leaves_the_input_alone():
+    mine = _row("count", 3, 1, attribute="cars_owned", unit="", span="dad and I own 3 cars each")
+    dads = {**mine, "subject_uuid": "dad", "subject_display": "dad"}
+    marked = mark_replaced_value_rows("How many cars now?", [mine, dads], {"m": "dad owns 3 cars"})
+    assert [row["is_replaced_value_memory"] for row in marked] == [False, True]
     assert "is_replaced_value_memory" not in mine
 
 
@@ -132,7 +146,7 @@ async def _suppressed(query, rows, texts):
 async def test_recall_drops_the_stale_value_and_keeps_its_neighbours() -> None:
     rows = [_row(candidate_uuid=uuid) for uuid in ("weight", "job", "sister")]
     texts = {
-        "weight": ("body weight", "user weighs 82 kg"),
+        "weight": ("weight", "user weighs 82 kg"),
         "job": ("Harbor bakery", "user works at the Harbor bakery"),
         "sister": ("Priya", None),
     }

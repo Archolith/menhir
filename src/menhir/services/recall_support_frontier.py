@@ -483,8 +483,9 @@ class RecallFrontierMixin:
             for c in candidate_inputs
         }
         displays = {str(r.get("subject_uuid")): str(r.get("subject_display") or "") for r in rows}
+        rows = await asyncio.to_thread(mark_replaced_value_rows, query, rows, texts)
         plan = plan_view_suppression(
-            query, mark_replaced_value_rows(query, rows, texts), uuids,
+            query, rows, uuids,
             query_subjects=resolve_query_subjects(
                 query, namespace, displays, inferred_self=_inferred_self_on(self)),
         )

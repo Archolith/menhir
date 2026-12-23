@@ -9,7 +9,7 @@ The suppression source is provenance-linked ONLY (owner decision): a candidate m
 solely when it is the source episode of a superseded predecessor assertion whose current sibling
 carries a current View for the same slot. No fuzzy text/slot matching -- a candidate with no such
 provenance edge is never touched. A shared episode alone is not enough either (#568): the caller must
-also have found, from the candidate's own text, that it is a memory of the replaced value.
+also have found, from the candidate's own text, that it says nothing but the replaced value.
 
 Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue.
 A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
