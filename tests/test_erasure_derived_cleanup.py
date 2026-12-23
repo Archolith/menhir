@@ -400,6 +400,7 @@ def test_counterexample_merge_holding_the_entity_fails_prepare_and_deletes_nothi
             ),
             target_uuid=ids["entity"],
             target_key=f"{bystander}|{ids['entity']}",
+            erasure_watermark=journal.read_erasure_watermark(),
             op_id=uuidlib.uuid4().hex,
         )
 

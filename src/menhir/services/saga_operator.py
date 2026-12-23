@@ -21,6 +21,7 @@ from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
 from menhir.services.saga_reconcile_outcomes import (
     REPLAYED,
     SKIPPED,
+    WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
@@ -231,6 +232,8 @@ def _planned_close(
 ) -> dict[str, str]:
     if outcome == WOULD_MARK_ALREADY_APPLIED:
         return {"action": "COMMITTED", "reason": ""}
+    if outcome == WOULD_FAIL:
+        return {"action": "FAILED", "reason": f"operator {by} closed: {diag.get('observed_error')}"}
     if _is_before_state(kind, row, outcome, diag):
         return {"action": "FAILED", "reason": f"operator {by} closed: graph at before-state"}
     return {

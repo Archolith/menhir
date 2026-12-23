@@ -175,6 +175,9 @@ def test_source_flag_added_between_merge_preflight_and_mutation_abstains(
             self.delegate = delegate
             self.injected = False
 
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.delegate, name)
+
         def execute(
             self, query: str, params: dict[str, Any] | None = None, **kwargs: Any
         ):
@@ -189,7 +192,8 @@ def test_source_flag_added_between_merge_preflight_and_mutation_abstains(
 
     repo = CorrelationRepository(FlagAfterSnapshot(live_repo))
     result = repo.merge_entity(
-        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99
+        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99,
+        read_epoch=repo.read_merge_copy_epoch(tagged_graph["survivor"]) or 0,
     )
 
     assert result["merged"] == 0
@@ -213,7 +217,8 @@ def test_merge_does_not_propagate_cross_tenant_retention_edge(
     )
 
     result = CorrelationRepository(live_repo).merge_entity(
-        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99
+        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99,
+        read_epoch=CorrelationRepository(live_repo).read_merge_copy_epoch(tagged_graph["survivor"]) or 0,
     )
 
     assert result["merged"] == 1

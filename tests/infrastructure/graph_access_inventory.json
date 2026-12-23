@@ -443,7 +443,7 @@
     "query": 2
   },
   "src/menhir/infrastructure/correlation_queries_merge.py": {
-    "query": 2
+    "query": 3
   },
   "src/menhir/infrastructure/correlation_queries_merge_state.py": {
     "query": 3
@@ -838,7 +838,7 @@
   },
   "src/menhir/infrastructure/publish_fence.py": {
     "query": 22,
-    "transaction": 4
+    "transaction": 5
   },
   "src/menhir/infrastructure/realization_coverage_repository.py": {
     "construction": 1,

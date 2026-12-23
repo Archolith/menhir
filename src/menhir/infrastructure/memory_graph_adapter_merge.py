@@ -5,6 +5,7 @@ Part of MemoryGraphAdapter; composed by menhir.infrastructure.memory_graph_adapt
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 
@@ -17,12 +18,14 @@ class MergeMixin:
         absorbed_uuid: str,
         *,
         similarity: float,
+        read_epoch: int,
         operation_id: str | None = None,
         expected_fact_uuids: list[str] | None = None,
         expected_mention_surfaces: list[str] | None = None,
     ) -> dict[str, int]:
         return self._correlation.merge_entity(
-            survivor_uuid, absorbed_uuid, similarity=similarity, operation_id=operation_id,
+            survivor_uuid, absorbed_uuid, similarity=similarity, read_epoch=read_epoch,
+            operation_id=operation_id,
             expected_fact_uuids=expected_fact_uuids,
             expected_mention_surfaces=expected_mention_surfaces,
         )
@@ -44,6 +47,27 @@ class MergeMixin:
     ) -> dict[str, Any]:
         return self._correlation.capture_merge_snapshot(
             survivor_uuid, absorbed_uuid, similarity=similarity
+        )
+
+    def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None:
+        return self._correlation.read_merge_copy_epoch(survivor_uuid)
+
+    def merge_copy_refusal(
+        self,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        *,
+        read_epoch: int,
+    ) -> str | None:
+        return self._correlation.merge_copy_refusal(
+            survivor_uuid, absorbed_uuid, read_epoch=read_epoch
+        )
+
+    def undo_copy_refusal(
+        self, survivor_uuid: str, *, read_epoch: int, anchor_uuids: Iterable[str]
+    ) -> str | None:
+        return self._correlation.undo_copy_refusal(
+            survivor_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
         )
 
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]:

@@ -187,14 +187,15 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "correlation_queries_merge", "CorrelationMergeMixin.merge_entity",
-        "absorbed entity summary/content/merge_audit read in phase 1", Gate.UNFENCED,
-        "P5 lane G G-4 / plan 3.6 correlation merge needs G-copy; phase 2 re-checks neither "
-        "rederive_pending nor a marker",
+        "absorbed entity summary/content/merge_audit read in phase 1", Gate.G_COPY,
+        "ADR 0028 step 3: phase 2 runs under execute_copy_fenced with survivor and absorbed as "
+        "sources and the epoch the coordinator read before the snapshot",
     ),
     CopierEntry(
         _I + "correlation_queries_snapshots", "CorrelationSnapshotMixin.restore_merge_snapshot",
-        "merge snapshot (properties of absorbed node and moved edges)", Gate.UNFENCED,
-        "P5 lane G G-10 / plan 3.6 unmerge needs G-copy; refuses only an already-erased snapshot",
+        "merge snapshot (properties of absorbed node and moved edges)", Gate.G_COPY,
+        "ADR 0028 step 3: the restore runs under execute_copy_fenced with the survivor as source, "
+        "every uuid the snapshot mentions as anchors and the epoch read before the snapshot",
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_turn_evidence",

@@ -14,6 +14,8 @@ from typing import Any, Callable, TypeVar
 from menhir.infrastructure.erasure_fence import guard_fence_lock_query
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked as SagaOwnershipRevoked
 from menhir.infrastructure.graph_telemetry import log_graph_execution
+from menhir.infrastructure.saga_revocation import REVOCATION as _revocation
+from menhir.infrastructure.saga_revocation import raise_if_revoked
 
 
 class _Neo4jDriverUnavailable(Exception):
@@ -130,21 +132,6 @@ def _record_and_backoff(exc: Exception, attempt: int, *, label: str) -> None:
         label, attempt + 1, _TRANSIENT_RETRIES, wait, exc,
     )
     time.sleep(wait)
-
-
-#: Ambient revocation predicate for the saga mutation currently in flight on this context.
-#:
-#: A ContextVar rather than a parameter threaded through the adapter and repository layers, and that
-#: is a correctness argument, not a convenience one. Reaching `execute` from a coordinator means
-#: crossing eight signatures across three layers; every one of them is a place a future change can
-#: forget to forward the predicate, and a forgotten forward is a SILENT loss of protection that no
-#: test of that layer would notice. Set once at the coordinator boundary, the signal cannot be
-#: dropped by an intermediate layer that does not know it exists.
-#:
-#: Copied into worker threads by asyncio.to_thread (which copies the context), so a coordinator
-#: dispatched off the event loop still carries it. Deliberately NOT inherited by the heartbeat
-#: thread, which is started directly and must not be governed by its own predicate.
-_revocation: ContextVar[Any] = ContextVar("menhir_saga_revocation", default=None)
 
 
 @contextmanager
@@ -408,12 +395,11 @@ class Neo4jRepository:
             # Checked before EVERY attempt, including the first: ownership can be lost between the
             # caller's own check and this call, and the first statement is as capable of a
             # double-apply as the third.
-            revoked = should_continue if should_continue is not None else _revocation.get()
-            if revoked is not None and not revoked():
-                raise SagaOwnershipRevoked(
-                    "ownership was lost before attempt "
-                    f"{attempt + 1}/{_TRANSIENT_RETRIES}; refusing to dispatch further statements"
-                )
+            raise_if_revoked(
+                "ownership was lost before attempt "
+                f"{attempt + 1}/{_TRANSIENT_RETRIES}; refusing to dispatch further statements",
+                should_continue,
+            )
             try:
                 with self._get_driver().session(database=self.database) as session:
                     result = session.run(statement, **(params or {}))
@@ -478,12 +464,10 @@ class Neo4jRepository:
 
         last_exc: Exception | None = None
         for attempt in range(_TRANSIENT_RETRIES):
-            revoked = _revocation.get()
-            if revoked is not None and not revoked():
-                raise SagaOwnershipRevoked(
-                    "ownership was lost before transactional attempt "
-                    f"{attempt + 1}/{_TRANSIENT_RETRIES}; refusing to dispatch further statements"
-                )
+            raise_if_revoked(
+                "ownership was lost before transactional attempt "
+                f"{attempt + 1}/{_TRANSIENT_RETRIES}; refusing to dispatch further statements"
+            )
             try:
                 with self._get_driver().session(database=self.database) as session:
                     tx = session.begin_transaction(**options)

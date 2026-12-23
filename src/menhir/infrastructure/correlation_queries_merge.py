@@ -8,13 +8,49 @@ from __future__ import annotations
 from menhir.domain import merge_delta as md
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.publish_fence import (
+    COPY_NODE_KEY_CYPHER,
+    CopyFenced,
+    copy_refusal,
+    execute_copy_fenced,
+    read_copy_epoch,
+)
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.correlation_queries_core import (
-    logger, _PROVENANCE_GUARD_CYPHER, _moved_fact_where,
+    logger, merge_copy_sources, _PROVENANCE_GUARD_CYPHER, _moved_fact_where,
 )
+
+#: Abstention reason when the write admission refused the merge; ``fence_reason`` says why.
+MERGE_REFUSED_BY_FENCE = "MERGE_REFUSED_BY_ERASE_FENCE"
+
 
 class CorrelationMergeMixin:
     """Entity merge execution."""
+
+    def merge_copy_refusal(
+        self,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        *,
+        read_epoch: int,
+    ) -> str | None:
+        """Why the merge write would be refused now, or None. Reads only."""
+        return copy_refusal(
+            self._neo4j,
+            None,
+            read_epoch,
+            merge_copy_sources(survivor_uuid, absorbed_uuid),
+            key_from_uuid=survivor_uuid,
+        )
+
+    def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None:
+        """The erase epoch of the survivor's fence; None when the survivor is gone.
+
+        A merge or undo reads it before any text and passes it to its graph write.
+        """
+        found = self._neo4j.execute(COPY_NODE_KEY_CYPHER, {"uuid": survivor_uuid})
+        key = dict(found[0]).get("fence_key") if found else None
+        return None if key is None else read_copy_epoch(self._neo4j, str(key))
 
     def merge_entity(
         self,
@@ -22,6 +58,7 @@ class CorrelationMergeMixin:
         absorbed_uuid: str,
         *,
         similarity: float,
+        read_epoch: int,
         operation_id: str | None = None,
         expected_fact_uuids: list[str] | None = None,
         expected_mention_surfaces: list[str] | None = None,
@@ -55,6 +92,11 @@ class CorrelationMergeMixin:
         Part 3: Snapshot preserves uuid, all properties, and relationships so
         the absorbed node is fully recoverable from the merge_audit trail.
 
+        ``read_epoch`` is ``read_merge_copy_epoch(survivor_uuid)`` as read before the caller
+        read any text of the pair. The mutation runs under the write admission: after an
+        erase of either node, or of anything in the survivor's namespace since that read,
+        it abstains with ``MERGE_REFUSED_BY_FENCE``.
+
         Returns dict with keys: merged, edges_bridged, episodes_rebound, retention_sources_rebound,
         facts_moved, deleted (plus ``reason`` on abstention).
         """
@@ -62,6 +104,7 @@ class CorrelationMergeMixin:
         from datetime import datetime, timezone
 
         from menhir.domain import merge_eligibility as me
+        from menhir.infrastructure.telemetry import read_merge_audit_watermark, record_merge
 
         # Phase 0 (fail-closed precondition, plan invariant 7): recheck eligibility on CURRENT graph
         # state immediately before any mutation. Earlier candidate discovery is not authorization --
@@ -78,6 +121,10 @@ class CorrelationMergeMixin:
                 "merged": 0, "edges_bridged": 0, "episodes_rebound": 0, "deleted": 0,
                 "reason": eligibility.reason_code,
             }
+
+        # Read before any text, like the epoch: the audit row is written after the fence is
+        # released, when an erase may already have purged that table.
+        audit_watermark = read_merge_audit_watermark()
 
         # Phase 1 (read-only): snapshot the absorbed node's properties and relationships for the
         # audit trail. This Neo4j has no JSON function (no APOC) and a node property cannot hold a
@@ -218,7 +265,30 @@ class CorrelationMergeMixin:
         # between the read and the delete inside this one statement.
         dialect = dialect_for(self._neo4j)
         native = dialect.native
-        rows = self._neo4j.execute(
+        refused: list[str] = []
+
+        def admitted(query: str, *, params: dict, timeout_s: float) -> list:
+            """The one mutation statement, run only if no erase forbids it.
+
+            Markers on linked episodes and entities are not checked. The epoch covers every
+            erase in this namespace, and a marker is permanent: one on a kept tombstone or a
+            recreated self entity would refuse the merge for good.
+            """
+            try:
+                return execute_copy_fenced(
+                    self._neo4j,
+                    None,
+                    read_epoch,
+                    merge_copy_sources(survivor_uuid, absorbed_uuid),
+                    lambda tx: tx.execute(query, params, timeout_s=timeout_s),
+                    key_from_uuid=survivor_uuid,
+                    timeout_s=timeout_s,
+                )
+            except CopyFenced as exc:
+                refused.append(exc.reason)
+                return []
+
+        rows = admitted(
             (
             """
             MATCH (survivor:Entity {uuid: $survivor_uuid})
@@ -503,6 +573,15 @@ class CorrelationMergeMixin:
             # reason to require.
             timeout_s=SAGA_MUTATION_TIMEOUT_S,
         )
+        if refused:
+            logger.info(
+                "merge_entity ABSTAIN %s <- %s: write admission refused: %s",
+                survivor_uuid, absorbed_uuid, refused[0],
+            )
+            return {
+                "merged": 0, "edges_bridged": 0, "episodes_rebound": 0, "deleted": 0,
+                "reason": MERGE_REFUSED_BY_FENCE, "fence_reason": refused[0],
+            }
         if not rows:
             # The preflight passed but the mutation matched nothing: a concurrent writer changed a
             # material predicate (freshness/scope/flag/conflict/namespace) or one of the provenance
@@ -525,8 +604,6 @@ class CorrelationMergeMixin:
         # node it ever absorbed. This sidecar row outlives the graph, so an absorbed node
         # stays recoverable regardless of what later happens to its survivor.
         # Best-effort: telemetry must never break the merge.
-        from menhir.infrastructure.telemetry import record_merge
-
         row = rows[0]
         merge_namespace = str(row.get("merge_namespace") or "default")
         record_merge(
@@ -536,6 +613,7 @@ class CorrelationMergeMixin:
             snapshot_json=audit_entry,
             survivor_namespace=merge_namespace,
             absorbed_namespace=merge_namespace,
+            erasure_watermark=audit_watermark,
         )
 
         return {

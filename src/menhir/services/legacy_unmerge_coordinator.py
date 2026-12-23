@@ -32,6 +32,9 @@ from typing import Any
 from menhir.domain import legacy_snapshot as ls
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_erasure_watermark import snapshot_subject_uuids
+from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.services.saga_erasure_epoch import EPOCH_KEY, REFUSED_BY_FENCE
 from menhir.services.saga_writer_heartbeat import owned_mutation
 from menhir.services.saga_writer_outcomes import (
     COMPLETED_BY_OTHER_OWNER,
@@ -45,6 +48,7 @@ from menhir.services.merge_coordinator import (
     merge_state_fingerprint,
     pair_key,
 )
+from menhir.services.unmerge_coordinator import UNMERGE_REFUSED_BY_ERASE
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -76,6 +80,65 @@ class LegacyUnmergeCoordinator:
 
             self.telemetry_store = telemetry_store
 
+    def _load_entry(
+        self, absorbed_uuid: str
+    ) -> tuple[dict[str, Any] | None, str, dict[str, Any]]:
+        """One read of the audit entry: ``(refusal, raw snapshot, parsed entry)``."""
+        rows = self.telemetry_store.fetch_merge_audit(absorbed_uuid=absorbed_uuid, limit=1)
+        if not rows:
+            return {
+                "restored": 0, "exact": False, "reason": NO_LEGACY_SNAPSHOT,
+                "diagnostics": {
+                    "absorbed_uuid": absorbed_uuid,
+                    "note": "lineage-only: no snapshot exists, so this merge is NOT recoverable",
+                },
+            }, "", {}
+        try:
+            entry = ls.parse(rows[0]["snapshot_json"])
+        except ls.LegacySnapshotError as exc:
+            return {
+                "restored": 0, "exact": False, "reason": MALFORMED_SNAPSHOT,
+                "diagnostics": {"absorbed_uuid": absorbed_uuid, "error": str(exc)},
+            }, "", {}
+        return None, rows[0]["snapshot_json"], entry
+
+    def _preview(
+        self,
+        absorbed_uuid: str,
+        survivor_uuid: str,
+        read_epoch: int,
+        snapshot_json: str,
+        plan: dict[str, Any],
+        degradations: list[str],
+    ) -> dict[str, Any]:
+        """The result without acknowledgement: the plan, or the erase fence's refusal."""
+        fence_reason = self.graph_adapter.undo_copy_refusal(
+            survivor_uuid,
+            read_epoch=read_epoch,
+            anchor_uuids=snapshot_subject_uuids(
+                {"survivor_uuid": survivor_uuid, "absorbed_uuid": absorbed_uuid}, snapshot_json
+            ),
+        )
+        if fence_reason is not None:
+            return {
+                "restored": 0, "exact": False, "reason": UNMERGE_REFUSED_BY_ERASE,
+                "degradations": degradations,
+                "diagnostics": {"fence_reason": fence_reason},
+            }
+        return {
+            "restored": 0, "exact": False, "reason": DEGRADATION_NOT_ACKNOWLEDGED,
+            "degradations": degradations,
+            "would_restore": {
+                "absorbed_uuid": absorbed_uuid,
+                "survivor_uuid": survivor_uuid,
+                "labels": plan["absorbed_labels"],
+                "properties": sorted(plan["absorbed_properties"]),
+                "out_relationships": len(plan["out_rels"]),
+                "in_relationships": len(plan["in_rels"]),
+                "survivor_restored": False,
+            },
+        }
+
     # ------------------------------------------------------------------ public API
     def unmerge_legacy(
         self,
@@ -96,25 +159,25 @@ class LegacyUnmergeCoordinator:
                 "diagnostics": {"absorbed_uuid": absorbed_uuid},
             }
 
-        rows = self.telemetry_store.fetch_merge_audit(absorbed_uuid=absorbed_uuid, limit=1)
-        if not rows:
-            return {
-                "restored": 0, "exact": False, "reason": NO_LEGACY_SNAPSHOT,
-                "diagnostics": {
-                    "absorbed_uuid": absorbed_uuid,
-                    "note": "lineage-only: no snapshot exists, so this merge is NOT recoverable",
-                },
-            }
-
-        try:
-            entry = ls.parse(rows[0]["snapshot_json"])
-        except ls.LegacySnapshotError as exc:
-            return {
-                "restored": 0, "exact": False, "reason": MALFORMED_SNAPSHOT,
-                "diagnostics": {"absorbed_uuid": absorbed_uuid, "error": str(exc)},
-            }
-
+        # Read order (ADR 0028): the survivor's erase epoch and the erasure watermark first, then
+        # the audit entry the plan is built from. The first read only finds the survivor.
+        refusal, _, entry = self._load_entry(absorbed_uuid)
+        if refusal is not None:
+            return refusal
         survivor_uuid = str(entry["survivor_uuid"])
+        current_epoch = self.graph_adapter.read_merge_copy_epoch(survivor_uuid)
+        # -1 matches no epoch; a missing survivor is refused by the state check below.
+        read_epoch = -1 if current_epoch is None else current_epoch
+        watermark = self.journal.read_erasure_watermark()
+        refusal, snapshot_json, entry = self._load_entry(absorbed_uuid)
+        if refusal is not None:
+            return refusal
+        if str(entry["survivor_uuid"]) != survivor_uuid:
+            return {
+                "restored": 0, "exact": False, "reason": PREPARE_FAILED,
+                "diagnostics": {"error": "the merge audit entry changed while it was read"},
+            }
+
         degradations = ls.degradations(entry)
 
         state = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
@@ -167,19 +230,8 @@ class LegacyUnmergeCoordinator:
         }
 
         if not acknowledge_degraded:
-            return {
-                "restored": 0, "exact": False, "reason": DEGRADATION_NOT_ACKNOWLEDGED,
-                "degradations": degradations,
-                "would_restore": {
-                    "absorbed_uuid": absorbed_uuid,
-                    "survivor_uuid": survivor_uuid,
-                    "labels": plan["absorbed_labels"],
-                    "properties": sorted(plan["absorbed_properties"]),
-                    "out_relationships": len(out_rels),
-                    "in_relationships": len(in_rels),
-                    "survivor_restored": False,
-                },
-            }
+            return self._preview(absorbed_uuid, survivor_uuid, read_epoch, snapshot_json, plan,
+                                 degradations)
 
         op_id = uuidlib.uuid4().hex
         merged_fp = merge_state_fingerprint(
@@ -197,6 +249,7 @@ class LegacyUnmergeCoordinator:
             "degradations": degradations,
             "requested_at": _utc_now_iso(),
             "expected_before_sha256": merged_fp,
+            EPOCH_KEY: read_epoch,
         }
 
         token = oo.new_claim_token()
@@ -206,7 +259,8 @@ class LegacyUnmergeCoordinator:
                 request_json=_canonical(request),
                 target_uuid=absorbed_uuid,
                 target_key=pair_key(survivor_uuid, absorbed_uuid),
-                before_snapshot_json=rows[0]["snapshot_json"],
+                before_snapshot_json=snapshot_json,
+                erasure_watermark=watermark,
                 expected_after_sha256=restored_fp,
                 op_id=op_id,
                 owner_token=token,
@@ -239,8 +293,21 @@ class LegacyUnmergeCoordinator:
                     survivor_uuid=survivor_uuid,
                     absorbed_uuid=absorbed_uuid,
                     operation_id=op_id,
+                    read_epoch=read_epoch,
+                    anchor_uuids=snapshot_subject_uuids(request, snapshot_json),
                     **plan,
                 )
+            except CopyFenced as exc:
+                self.journal.mark_failed(
+                    op_id,
+                    reason=f"{REFUSED_BY_FENCE} ({exc.reason})",
+                    owner_token=token,
+                )
+                return {
+                    "restored": 0, "exact": False, "reason": UNMERGE_REFUSED_BY_ERASE,
+                    "op_id": op_id, "degradations": degradations,
+                    "diagnostics": {"fence_reason": exc.reason},
+                }
             except Exception as exc:  # noqa: BLE001
                 close_after_failed_mutation(
                     self.journal,

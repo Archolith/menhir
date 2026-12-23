@@ -173,6 +173,8 @@ _OP_BUCKET_TYPES: dict[str, tuple[str, ...]] = {
     "namespace": ("NAMESPACE",),
     "session": ("SESSION_ID",),
 }
+#: Subject types whose value is the uuid of a graph node or fact.
+NODE_SUBJECT_TYPES = _OP_BUCKET_TYPES["node"]
 
 
 @dataclass(frozen=True)

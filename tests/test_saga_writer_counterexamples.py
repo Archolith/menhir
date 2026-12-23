@@ -148,6 +148,15 @@ class _Graph:
             similarity=similarity,
         )
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
+    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch):
+        return None if read_epoch == 0 else "epoch_moved"
+
+    def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
+        return None if read_epoch == 0 else "epoch_moved"
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         if self.unreadable:
             raise RuntimeError("graph unreadable")
@@ -161,7 +170,7 @@ class _Graph:
         return set(uuids)
 
     # ---- mutations
-    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, operation_id=None,
+    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, read_epoch, operation_id=None,
                      expected_fact_uuids=None, expected_mention_surfaces=None):
         self.merge_calls += 1
         if self.before_landing is not None:
@@ -489,6 +498,7 @@ def test_escalation_is_refused_and_recorded_when_another_op_took_a_participant(j
             request_json=json.dumps({"survivor_uuid": "s", "absorbed_uuid": "third"}),
             target_key="s|third",
             owner_token="owner-X",
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
     graph.before_landing = _stall

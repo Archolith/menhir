@@ -59,6 +59,7 @@ def main() -> int:
     written = 0
     skipped = 0
     malformed = 0
+    not_stored = 0
 
     for row in rows:
         survivor = row["survivor_uuid"]
@@ -82,18 +83,25 @@ def main() -> int:
                 written += 1
                 continue
 
-            telemetry_store.record_merge(
+            if not telemetry_store.record_merge(
                 survivor_uuid=survivor,
                 absorbed_uuid=absorbed,
                 similarity=entry.get("similarity"),
                 snapshot_json=raw,
-            )
+            ):
+                not_stored += 1
+                continue
             existing.add((survivor, absorbed))
             written += 1
 
     verb = "would backfill" if args.dry_run else "backfilled"
     print(f"{verb}: {written}")
     print(f"already in sidecar (skipped): {skipped}")
+    if not_stored:
+        print(
+            "not stored (an erase covers an item, the entry has no namespace, "
+            f"or the sidecar write failed): {not_stored}"
+        )
     if malformed:
         print(f"malformed/unparseable entries: {malformed}")
     return 0
