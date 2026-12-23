@@ -340,8 +340,8 @@ def test_declared_self_survives_public_ingest_and_cannot_be_merged(
             try:
                 correlation = CorrelationRepository(repository)
                 refusals = (
-                    correlation.merge_entity(ordinary_uuid, canonical_uuid, similarity=0.999),
-                    correlation.merge_entity(canonical_uuid, ordinary_uuid, similarity=0.999),
+                    correlation.merge_entity(ordinary_uuid, canonical_uuid, similarity=0.999, read_epoch=correlation.read_merge_copy_epoch(ordinary_uuid) or 0),
+                    correlation.merge_entity(canonical_uuid, ordinary_uuid, similarity=0.999, read_epoch=correlation.read_merge_copy_epoch(canonical_uuid) or 0),
                 )
             finally:
                 repository.close()

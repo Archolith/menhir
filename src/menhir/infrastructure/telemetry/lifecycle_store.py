@@ -7,7 +7,7 @@ import logging
 import math
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 
 from menhir.infrastructure.telemetry.helpers import (
     _json_default,
@@ -16,6 +16,9 @@ from menhir.infrastructure.telemetry.helpers import (
     add_column_if_missing,
 )
 from menhir.infrastructure.telemetry.lifecycle_store_stats import TelemetryRetentionStatsMixin
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_operations_erasure_watermark import ErasureWatermark
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +248,16 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                 exc_info=True,
             )
 
+    def read_erasure_watermark(self) -> ErasureWatermark:
+        """Read before loading the text a merge will audit; pass it to ``record_merge``."""
+        from menhir.infrastructure.graph_operations_erasure_watermark import (
+            read_erasure_watermark,
+        )
+
+        self._ensure_ready()
+        with self._connect() as conn:
+            return read_erasure_watermark(conn)
+
     def record_merge(
         self,
         *,
@@ -254,6 +267,7 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
         snapshot_json: str,
         survivor_namespace: str | None = None,
         absorbed_namespace: str | None = None,
+        erasure_watermark: ErasureWatermark | None = None,
     ) -> None:
         """Persist a merge to the durable sidecar audit.
 
@@ -262,10 +276,27 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
         provenance). Unlike the graph property, this row survives deletion of the
         survivor, so an absorbed node stays recoverable even after decay or orphan
         cleanup removes the node that absorbed it.
+
+        Nothing is stored when an erase of anything the entry mentions is unfinished or ran
+        after ``erasure_watermark``: its purge would never see this row. Without a watermark,
+        any recorded erase of such an item refuses.
         """
+        from menhir.infrastructure.graph_operations_erasure_watermark import (
+            ErasedSubjectPrepareError,
+            ErasureWatermark,
+            refuse_erased_subjects,
+            snapshot_subject_uuids,
+        )
+
+        subjects = snapshot_subject_uuids({}, snapshot_json) | {survivor_uuid, absorbed_uuid}
         self._ensure_ready()
         try:
             with self._connect() as conn:
+                # The check and the insert share one write transaction, so no purge runs between.
+                conn.execute("BEGIN IMMEDIATE")
+                refuse_erased_subjects(
+                    conn, subjects, erasure_watermark or ErasureWatermark(0, frozenset())
+                )
                 conn.execute(
                     """
                     INSERT INTO merge_audit (
@@ -284,6 +315,8 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                     ),
                 )
                 conn.commit()
+        except ErasedSubjectPrepareError:
+            logger.info("Merge audit not stored: an erase covers an item it mentions")
         except sqlite3.Error:
             logger.warning(
                 "Failed to record merge audit survivor=%s absorbed=%s",

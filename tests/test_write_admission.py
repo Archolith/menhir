@@ -19,6 +19,7 @@ from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
 from menhir.infrastructure import publish_fence
 from menhir.infrastructure.candidate_write_repository import write_approved_candidate
 from menhir.infrastructure.fence_reasons import resolve_refusal_detail
+from menhir.infrastructure.neo4j import SagaOwnershipRevoked, revocation_scope
 from menhir.infrastructure.publish_fence import (
     NEW_TEXT,
     CopyFenced,
@@ -223,6 +224,45 @@ def test_falkor_reads_the_turn_clock_while_the_lock_is_held(tmp_path, monkeypatc
     FalkorTurnEvidenceRepository(store).record_turn_evidence(text="x", namespace=NS)
 
     assert [params["now"] for params in written] == ["2026-12-23T00:00:00.000000Z"]
+
+
+def test_a_timeout_reaches_the_transaction_or_the_statement(rig, monkeypatch) -> None:
+    repo, graph = rig
+    seen: list[Any] = []
+
+    if isinstance(repo, _Neo4j):
+        def execute_write(work: Any, **kwargs: Any) -> Any:
+            seen.append(kwargs)
+            graph.held = True
+            return work(graph)
+
+        monkeypatch.setattr(repo, "execute_write", execute_write)
+        execute_copy_fenced(repo, NS, EPOCH, (), graph.work, timeout_s=7.0)
+        execute_copy_fenced(repo, NS, EPOCH, (), graph.work)
+        assert seen == [{"timeout_s": 7.0}, {}]
+        return
+
+    def execute(query: str, params: dict[str, Any] | None = None, **kwargs: Any) -> list[dict]:
+        if query == "WRITE":
+            seen.append(kwargs)
+            return []
+        return graph.execute(query, params)
+
+    monkeypatch.setattr(repo, "execute", execute)
+    execute_copy_fenced(
+        repo, NS, EPOCH, (), lambda tx: tx.execute("WRITE", timeout_s=7.0), timeout_s=7.0
+    )
+    execute_copy_fenced(repo, NS, EPOCH, (), lambda tx: tx.execute("WRITE"))
+    assert seen == [{"timeout_s": 7.0}, {}]
+
+
+def test_a_claim_lost_while_waiting_for_the_lock_writes_nothing(rig) -> None:
+    graph = rig[1]
+    with revocation_scope(lambda: graph.locks == 0):
+        with pytest.raises(SagaOwnershipRevoked):
+            _admit(rig)
+    assert graph.locks == 1
+    assert graph.written == []
 
 
 def test_an_approval_with_no_stored_epoch_writes_nothing() -> None:

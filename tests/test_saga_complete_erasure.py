@@ -182,6 +182,7 @@ def test_wrong_kind_is_refused(journal, subjects):
         request_json=json.dumps({"survivor_uuid": "s", "absorbed_uuid": "a"}),
         target_key="s|a",
         owner_token=_REMOTE,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_needs_review(op_id, owner_token=_REMOTE, observed_error="x")
     res = ops.complete_erasure(journal, _handlers(subjects), op_id, by="me")
@@ -1007,6 +1008,7 @@ def test_clear_needs_review_allows_committed_for_non_erasure(journal):
         request_json=json.dumps({"survivor_uuid": "s", "absorbed_uuid": "a"}),
         target_key="s|a",
         owner_token=_REMOTE,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_needs_review(op_id, owner_token=_REMOTE, observed_error="x")
     journal.clear_needs_review(op_id, to_state="COMMITTED", operator="alice")

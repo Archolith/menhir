@@ -44,12 +44,20 @@ from menhir.domain.erasure import ERASED_MARKER
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_erasure_watermark import snapshot_subject_uuids
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.merge_coordinator import (
     MergeDrift,
     _canonical,
     merge_state_fingerprint,
     pair_key,
+)
+from menhir.services.saga_erasure_epoch import (
+    EPOCH_KEY,
+    ERASED_SINCE_PREPARE,
+    epoch_moved,
+    stored_epoch,
 )
 from menhir.services.saga_writer_heartbeat import owned_mutation
 from menhir.services.saga_writer_outcomes import (
@@ -65,6 +73,7 @@ from menhir.services.saga_reconcile_outcomes import (
     SKIP,
     STALE,
     SKIPPED,
+    WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_RESTORE,
@@ -83,6 +92,10 @@ SURVIVOR_CHANGED_SINCE_MERGE = "SURVIVOR_CHANGED_SINCE_MERGE"
 MISSING_PEER = "MISSING_PEER"
 PREPARE_FAILED = "PREPARE_FAILED"
 ALREADY_RESTORED = "ALREADY_RESTORED"
+UNMERGE_REFUSED_BY_ERASE = "UNMERGE_REFUSED_BY_ERASE"
+
+#: Fixed ``last_error`` of an undo row whose graph write the erase fence refused.
+REFUSED_BY_FENCE = "the erase fence refused the write; not applied"
 
 
 
@@ -116,12 +129,10 @@ class UnmergeCoordinator:
         except sqlite3.Error:
             return False
 
-    # ------------------------------------------------------------------ public API
-    def unmerge(self, merge_op_id: str, *, dry_run: bool = False) -> dict[str, Any]:
-        """Reverse a COMMITTED ENTITY_MERGE exactly. Abstains rather than approximating.
-
-        ``dry_run`` runs every guard and reports what WOULD be restored, without mutating.
-        """
+    def _load_merge(
+        self, merge_op_id: str
+    ) -> tuple[dict[str, Any] | None, str, dict[str, Any]]:
+        """One read of the merge row: ``(refusal, raw snapshot, snapshot body)``."""
         merge_row = self.journal.get(merge_op_id)
         if (
             merge_row is None
@@ -132,7 +143,7 @@ class UnmergeCoordinator:
             return {
                 "restored": 0, "reason": NOT_A_COMMITTED_MERGE,
                 "diagnostics": {"merge_op_id": merge_op_id, "state": state},
-            }
+            }, "", {}
 
         raw = merge_row.get("before_snapshot_json")
         if raw == ERASED_MARKER or (not raw and self._snapshot_was_erased(merge_op_id)):
@@ -142,14 +153,36 @@ class UnmergeCoordinator:
                     "this merge is permanently non-reversible: an erasure removed its snapshot"
                 ),
                 "diagnostics": {"merge_op_id": merge_op_id},
-            }
+            }, "", {}
         if not raw:
             return {"restored": 0, "reason": NO_SNAPSHOT,
-                    "diagnostics": {"merge_op_id": merge_op_id}}
+                    "diagnostics": {"merge_op_id": merge_op_id}}, "", {}
 
         # Version + checksum are validated here; an unsupported or corrupt snapshot fails CLOSED
         # rather than being reinterpreted (plan section 2).
-        body = ms.load_snapshot(ms.loads(raw))
+        return None, raw, ms.load_snapshot(ms.loads(raw))
+
+    # ------------------------------------------------------------------ public API
+    def unmerge(self, merge_op_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Reverse a COMMITTED ENTITY_MERGE exactly. Abstains rather than approximating.
+
+        ``dry_run`` runs every guard and reports what WOULD be restored, without mutating.
+
+        The snapshot the plan uses is read AFTER the survivor's erase epoch and the erasure
+        watermark, so an erase that finishes later is caught by PREPARE or by the graph write.
+        """
+        refusal, _, body = self._load_merge(merge_op_id)
+        if refusal is not None:
+            return refusal
+        current_epoch = self.graph_adapter.read_merge_copy_epoch(
+            ms.decode_node(body["survivor"])["uuid"]
+        )
+        # -1 matches no epoch; a missing survivor is refused by the state guard below.
+        read_epoch = -1 if current_epoch is None else current_epoch
+        watermark = self.journal.read_erasure_watermark()
+        refusal, raw, body = self._load_merge(merge_op_id)
+        if refusal is not None:
+            return refusal
         absorbed = ms.decode_node(body["absorbed"])
         survivor = ms.decode_node(body["survivor"])
         survivor_uuid, absorbed_uuid = survivor["uuid"], absorbed["uuid"]
@@ -234,6 +267,7 @@ class UnmergeCoordinator:
             "absorbed_uuid": absorbed_uuid,
             "requested_at": _utc_now_iso(),
             "expected_before_sha256": merged_fp,
+            EPOCH_KEY: read_epoch,
         }
 
         # --- PREPARED before any mutation (invariant 3). The forward merge is COMMITTED, so its pair
@@ -248,6 +282,7 @@ class UnmergeCoordinator:
                 before_snapshot_json=raw,  # carry the same snapshot, so this row is self-contained
                 expected_after_sha256=restored_fp,
                 reverses_op_id=merge_op_id,
+                erasure_watermark=watermark,
                 op_id=op_id,
                 owner_token=token,
             )
@@ -396,9 +431,8 @@ class UnmergeCoordinator:
         expected_after = row.get("expected_after_sha256")
         expected_before = request.get("expected_before_sha256")
 
-        observed_fp = merge_state_fingerprint(
-            self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid), op_id=op_id
-        )
+        observed = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
+        observed_fp = merge_state_fingerprint(observed, op_id=op_id)
 
         diagnostics = {
             "op_id": op_id,
@@ -412,6 +446,15 @@ class UnmergeCoordinator:
 
         if expected_after and observed_fp == expected_after:
             return (WOULD_MARK_ALREADY_APPLIED, diagnostics)
+        # Not applied, and an erase may have run since PREPARE: close the row unapplied rather
+        # than quarantine it, which would keep the erase unfinished.
+        if (
+            observed.get("survivor_present")
+            and observed.get("lineage_recorded")
+            and epoch_moved(self.graph_adapter, request, survivor_uuid)
+        ):
+            diagnostics["observed_error"] = ERASED_SINCE_PREPARE
+            return (WOULD_FAIL, diagnostics)
         if expected_before is None:
             diagnostics["observed_error"] = (
                 "request has no expected_before_sha256; cannot verify precondition"
@@ -445,6 +488,20 @@ class UnmergeCoordinator:
         ):
             return self._apply_owned(request, plan, owner_token=owner_token)
 
+    def _settle_applied(
+        self, op_id: str, merge_op_id: str, observed_fp: str, *, owner_token: str
+    ) -> dict[str, Any]:
+        """A previous attempt already restored it and crashed before COMMITTED."""
+        settled = commit_or_settle(
+            self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+            observed=f"unmerge already applied observed_fp={observed_fp}",
+        )
+        self._mark_merge_reversed(merge_op_id, owner_token=owner_token)
+        done = {"restored": 1, "replayed": True, "op_id": op_id}
+        if settled == COMPLETED_BY_OTHER_OWNER:
+            done["completed_by_other_owner"] = True
+        return done
+
     def _apply_owned(
         self, request: dict[str, Any], plan: dict[str, Any], *, owner_token: str
     ) -> dict[str, Any]:
@@ -457,16 +514,15 @@ class UnmergeCoordinator:
         observed_fp = diag["observed_fp"]
 
         if outcome == WOULD_MARK_ALREADY_APPLIED:
-            # A previous attempt already restored it and crashed before COMMITTED.
-            settled = commit_or_settle(
-                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
-                observed=f"unmerge already applied observed_fp={observed_fp}",
+            return self._settle_applied(
+                op_id, str(request["merge_op_id"]), observed_fp, owner_token=owner_token
             )
-            self._mark_merge_reversed(str(request["merge_op_id"]), owner_token=owner_token)
-            done = {"restored": 1, "replayed": True, "op_id": op_id}
-            if settled == COMPLETED_BY_OTHER_OWNER:
-                done["completed_by_other_owner"] = True
-            return done
+
+        if outcome == WOULD_FAIL:
+            self.journal.mark_failed(
+                op_id, reason=diag["observed_error"], owner_token=owner_token
+            )
+            return {"restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id}
 
         # --- GUARD 4: only the merge's exact before-state may be unmerged. A graph that drifted
         # since the snapshot is PRESERVED and routed to NEEDS_REVIEW, never overwritten (invariant 9).
@@ -488,13 +544,27 @@ class UnmergeCoordinator:
                 f"is in neither the expected before- nor after-state; NOT restoring"
             )
 
+        epoch = stored_epoch(request)
+        row = self.journal.get(op_id) or {}
         try:
             result = self.graph_adapter.restore_merge_snapshot(
                 survivor_uuid=survivor_uuid,
                 absorbed_uuid=absorbed_uuid,
                 operation_id=op_id,
+                read_epoch=-1 if epoch is None else epoch,
+                anchor_uuids=snapshot_subject_uuids(request, row.get("before_snapshot_json")),
                 **plan,
             )
+        except CopyFenced as exc:
+            self.journal.mark_failed(
+                op_id,
+                reason=f"{REFUSED_BY_FENCE} ({exc.reason})",
+                owner_token=owner_token,
+            )
+            return {
+                "restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id,
+                "diagnostics": {"fence_reason": exc.reason},
+            }
         except Exception as exc:  # noqa: BLE001
             def _prove_before() -> bool:
                 before_fp = merge_state_fingerprint(
@@ -752,4 +822,6 @@ __all__ = [
     "MISSING_PEER",
     "PREPARE_FAILED",
     "ALREADY_RESTORED",
+    "UNMERGE_REFUSED_BY_ERASE",
+    "REFUSED_BY_FENCE",
 ]

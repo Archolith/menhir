@@ -5,11 +5,13 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from math import isfinite
 from typing import Any
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
+from menhir.infrastructure.publish_fence import execute_copy_fenced
 from menhir.infrastructure.correlation_queries_core import (
     _DYNAMIC_RESTORE_REL_BLOCKS, _native_restore_rel_groups,
 )
@@ -48,6 +50,8 @@ class CorrelationSnapshotMixin:
         survivor_properties: dict[str, Any],
         rebound_episodes: list[str],
         operation_id: str,
+        read_epoch: int,
+        anchor_uuids: Iterable[str],
         rebound_retention_sources: list[str] | None = None,
         fact_out: list[dict[str, Any]] | None = None,
         fact_in: list[dict[str, Any]] | None = None,
@@ -62,6 +66,10 @@ class CorrelationSnapshotMixin:
         Neo4j 5.26 dynamic labels (``:$(...)``) and dynamic relationship types (``-[r:$(t)]->``) let
         this stay fully parameterized -- no string interpolation of graph identifiers, so a label or
         type from a snapshot cannot inject Cypher.
+
+        The statement is admitted as a copy of text (ADR 0028): ``read_epoch`` is the survivor's
+        erase epoch read before the snapshot, and ``anchor_uuids`` every item the snapshot
+        mentions. A refused write raises ``CopyFenced`` and changes nothing.
 
         What it does:
           * recreate the absorbed node with its EXACT labels and typed properties;
@@ -234,26 +242,35 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             .replace("__RESTORE_NAME_EMBEDDING__", restore_name_embedding)
             .replace("__REL_BLOCKS__", rel_blocks)
         )
-        rows = self._neo4j.execute(
-            query,
-            params={
-                **params,
-                "survivor": survivor_uuid,
-                "absorbed": absorbed_uuid,
-                # Mirrors merge_entity's json.dumps(default separators ": ") for the top-level field.
-                "absorbed_audit_marker": f'"absorbed_uuid": "{absorbed_uuid}"',
-                "absorbed_labels": absorbed_labels,
-                "absorbed_properties": absorbed_properties,
-                "out_rels": out_rels,
-                "in_rels": in_rels,
-                "survivor_properties": survivor_properties,
-                "rebound_episodes": rebound_episodes,
-                "rebound_retention_sources": rebound_retention_sources or [],
-                "fact_out": fact_out or [],
-                "fact_in": fact_in or [],
-                "mention_surface_drops": mention_surface_drops or [],
-                "operation_id": operation_id,
-            },
+        statement_params = {
+            **params,
+            "survivor": survivor_uuid,
+            "absorbed": absorbed_uuid,
+            # Mirrors merge_entity's json.dumps(default separators ": ") for the top-level field.
+            "absorbed_audit_marker": f'"absorbed_uuid": "{absorbed_uuid}"',
+            "absorbed_labels": absorbed_labels,
+            "absorbed_properties": absorbed_properties,
+            "out_rels": out_rels,
+            "in_rels": in_rels,
+            "survivor_properties": survivor_properties,
+            "rebound_episodes": rebound_episodes,
+            "rebound_retention_sources": rebound_retention_sources or [],
+            "fact_out": fact_out or [],
+            "fact_in": fact_in or [],
+            "mention_surface_drops": mention_surface_drops or [],
+            "operation_id": operation_id,
+        }
+
+        rows = execute_copy_fenced(
+            self._neo4j,
+            None,
+            read_epoch,
+            [survivor_uuid],
+            lambda tx: tx.execute(
+                query, params=statement_params, timeout_s=SAGA_MUTATION_TIMEOUT_S
+            ),
+            key_from_uuid=survivor_uuid,
+            anchor_uuids=anchor_uuids,
             timeout_s=SAGA_MUTATION_TIMEOUT_S,  # bounded for ownership ageing (CF-211)
         )
         if not rows:

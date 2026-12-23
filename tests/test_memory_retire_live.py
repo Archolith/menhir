@@ -715,7 +715,7 @@ def test_retired_entity_is_ineligible_for_merge_until_restored(env):
         # The statement-level guard (the form the mutation repeats) refuses it too.
         assert not mutation_predicate_allows()
         # And the real merge abstains without touching either node.
-        result = correlation.merge_entity(survivor, absorbed, similarity=0.99)
+        result = correlation.merge_entity(survivor, absorbed, similarity=0.99, read_epoch=correlation.read_merge_copy_epoch(survivor) or 0)
         assert result["merged"] == 0 and result.get("reason") == me.MEMORY_RETIRED, result
         assert env.exists(survivor) and env.exists(absorbed)
         assert env.restore(retired_one)["status"] == "restored"
@@ -724,7 +724,7 @@ def test_retired_entity_is_ineligible_for_merge_until_restored(env):
     again = correlation.evaluate_merge_eligibility(survivor, absorbed)
     assert (again.allowed, again.reason_code) == (True, me.ELIGIBLE)
     assert mutation_predicate_allows()
-    assert correlation.merge_entity(survivor, absorbed, similarity=0.99)["merged"] == 1
+    assert correlation.merge_entity(survivor, absorbed, similarity=0.99, read_epoch=correlation.read_merge_copy_epoch(survivor) or 0)["merged"] == 1
     assert env.exists(survivor) and not env.exists(absorbed)
 
 

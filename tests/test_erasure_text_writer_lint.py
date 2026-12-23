@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = (REPO / "src" / "menhir", REPO / "scripts")
 
 #: Recorded ceiling for UNFENCED registry entries (ratchet: lower it when R2 closes entries).
-UNFENCED_ALLOWLIST_MAX = 8  # seeded at 15 by the R1 census; R2 closed CF-332, CF-327, CF-338
+UNFENCED_ALLOWLIST_MAX = 6  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge and undo
 
 _PH = "__X__"
 

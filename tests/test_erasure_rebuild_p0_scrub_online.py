@@ -378,7 +378,7 @@ class _EraseAfterSnapshot:
         return getattr(self._inner, name)
 
 
-@P0
+# ADR 0028 step 3 made this pass (PREPARE and the merge write are checked against the erase).
 def test_t15_merge_snapshot_taken_before_erase_does_not_resurrect_text(test_neo4j_repo, tmp_path):
     """T15 (F3). The merge reads the absorbed entity (summary holds the canary), the erase of the
     memory that produced it then scrubs that shared entity, and the merge writes its pre-scrub

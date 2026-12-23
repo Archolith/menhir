@@ -42,6 +42,7 @@ def _prepare(journal, *, a="abs", s="sur"):
     return journal.prepare(
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": a, "survivor_uuid": s}),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 
@@ -312,6 +313,7 @@ def _abandoned_row(journal):
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "abs", "survivor_uuid": "sur"}),
         owner_token="instance-W:other-host:1:wwww",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     _expire(journal, op_id)
     assert journal.attest_owner_death(op_id, attested_by="operator") is True

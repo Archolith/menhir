@@ -98,6 +98,9 @@ class _Adapter:
         self.revocation_during_mutation: Any = "not-called"
         self.state_calls = 0
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]:
         self.state_calls += 1
         if self.state_calls == 1:

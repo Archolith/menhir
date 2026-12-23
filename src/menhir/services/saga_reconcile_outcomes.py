@@ -32,6 +32,10 @@ WOULD_MARK_ALREADY_APPLIED = "WOULD_MARK_ALREADY_APPLIED"
 #: request, a missing frozen precondition, or an unreplayable snapshot.
 WOULD_NEEDS_REVIEW = "WOULD_NEEDS_REVIEW"
 
+#: Live mode would close the row FAILED without writing: an erase may have run since a
+#: merge or unmerge was prepared.
+WOULD_FAIL = "WOULD_FAIL"
+
 #: The row belongs to a different saga type than the coordinator being asked. Today each
 #: reconciler filters by ``operation_kind``; this makes that filtering visible instead of silent.
 SKIP = "SKIP"
@@ -95,6 +99,7 @@ ALL_OUTCOMES: frozenset[str] = frozenset(
         WOULD_RESTORE,
         WOULD_MARK_ALREADY_APPLIED,
         WOULD_NEEDS_REVIEW,
+        WOULD_FAIL,
         SKIP,
         UNKNOWN_KIND,
         LIVE_OWNER,
@@ -109,6 +114,7 @@ CF20A_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
         WOULD_RESTORE,
         WOULD_MARK_ALREADY_APPLIED,
         WOULD_NEEDS_REVIEW,
+        WOULD_FAIL,
         SKIP,
         UNKNOWN_KIND,
     }
@@ -165,6 +171,7 @@ __all__ = [
     "WOULD_RESTORE",
     "WOULD_MARK_ALREADY_APPLIED",
     "WOULD_NEEDS_REVIEW",
+    "WOULD_FAIL",
     "SKIP",
     "UNKNOWN_KIND",
     "LIVE_OWNER",

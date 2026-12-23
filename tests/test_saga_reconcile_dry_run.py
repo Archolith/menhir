@@ -83,6 +83,9 @@ class _MergeAdapter:
         self.state = dict(state)
         self.mutations = 0
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         return dict(self.state)
 
@@ -135,6 +138,7 @@ def _prepare_merge(journal, op_id, *, expected_before, expected_after=None):
         "absorbed_uuid": f"a-{op_id}",
         "similarity": 0.99,
         "expected_before_sha256": expected_before,
+        "erasure_epoch": 0,
     }
     journal.prepare(
         operation_kind="ENTITY_MERGE",
@@ -142,6 +146,7 @@ def _prepare_merge(journal, op_id, *, expected_before, expected_after=None):
         target_key=f"pair-{op_id}",
         expected_after_sha256=expected_after,
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     return request
 
@@ -306,6 +311,7 @@ def test_unmerge_dry_run_mutates_no_durable_state(journal):
         request_json=json.dumps(request),
         target_key="pair-unmerge-1",
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     adapter = _MergeAdapter(_MERGED)
     coord = UnmergeCoordinator(graph_adapter=adapter, journal=journal)
@@ -342,6 +348,7 @@ def test_unmerge_dry_run_builds_the_restore_plan_and_forecasts_restore(journal):
         "absorbed_uuid": "a1",
         "merge_op_id": "m1",
         "expected_before_sha256": merge_state_fingerprint(_MERGED, op_id=op_id),
+        "erasure_epoch": 0,
     }
     journal.prepare(
         operation_kind="ENTITY_UNMERGE",
@@ -349,6 +356,7 @@ def test_unmerge_dry_run_builds_the_restore_plan_and_forecasts_restore(journal):
         target_key="pair-unmerge-ok",
         before_snapshot_json=ms.dumps(snapshot),
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     adapter = _MergeAdapter(_MERGED)
     coord = UnmergeCoordinator(graph_adapter=adapter, journal=journal)
@@ -396,6 +404,7 @@ def test_unclassifiable_old_row_does_not_hide_newer_rows(journal):
         request_json=json.dumps({"op_id": "merge-bad", "absorbed_uuid": "a"}),
         target_key="pair-bad",
         op_id="merge-bad",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     good = "merge-good"
     _prepare_merge(journal, good, expected_before=merge_state_fingerprint(_MERGED, op_id=good))

@@ -183,6 +183,7 @@ def test_merge_abstains_without_mutation_when_facts_drift(
     repo = CorrelationRepository(store)
     result = repo.merge_entity(
         pair["s"], pair["a"], similarity=0.97, expected_fact_uuids=["not-a-live-fact"],
+        read_epoch=repo.read_merge_copy_epoch(pair["s"]) or 0,
     )
 
     assert result["merged"] == 0
@@ -476,6 +477,7 @@ def test_drift_absorbed_surface_change_abstains(
     )
     result = repo.merge_entity(
         pair["s"], pair["a"], similarity=0.97, expected_mention_surfaces=tokens,
+        read_epoch=repo.read_merge_copy_epoch(pair["s"]) or 0,
     )
 
     assert result["merged"] == 0, result
@@ -505,6 +507,7 @@ def test_drift_surface_appearing_where_none_abstains(
     )
     result = repo.merge_entity(
         pair["s"], pair["a"], similarity=0.97, expected_mention_surfaces=tokens,
+        read_epoch=repo.read_merge_copy_epoch(pair["s"]) or 0,
     )
 
     assert result["merged"] == 0, result
@@ -534,6 +537,7 @@ def test_drift_survivor_shared_surface_change_abstains(
     )
     result = repo.merge_entity(
         pair["s"], pair["a"], similarity=0.97, expected_mention_surfaces=tokens,
+        read_epoch=repo.read_merge_copy_epoch(pair["s"]) or 0,
     )
 
     assert result["merged"] == 0, result
@@ -561,6 +565,7 @@ def test_drift_positive_control_correct_tokens_merge(
 
     result = repo.merge_entity(
         pair["s"], pair["a"], similarity=0.97, expected_mention_surfaces=tokens,
+        read_epoch=repo.read_merge_copy_epoch(pair["s"]) or 0,
     )
 
     assert result["merged"] == 1, result

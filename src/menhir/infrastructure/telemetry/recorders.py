@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .helpers import (
     _json_default,
@@ -15,6 +15,9 @@ from .helpers import (
     _utc_now_iso,
 )
 from .store import McpTelemetryStore, telemetry_store
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_operations_erasure_watermark import ErasureWatermark
 
 logger = logging.getLogger(__name__)
 
@@ -356,6 +359,17 @@ def record_lifecycle_action(
         _log_telemetry_persist_failure(f"record_lifecycle_action:{action}:{node_uuid}", exc)
 
 
+def read_merge_audit_watermark(
+    store: McpTelemetryStore = telemetry_store,
+) -> ErasureWatermark | None:
+    """The erase watermark ``record_merge`` needs; None (the strictest check) if unreadable."""
+    try:
+        return store.read_erasure_watermark()
+    except Exception as exc:  # telemetry must never break the merge
+        _log_telemetry_persist_failure("read_merge_audit_watermark", exc)
+        return None
+
+
 def record_merge(
     *,
     survivor_uuid: str,
@@ -364,6 +378,7 @@ def record_merge(
     snapshot_json: str,
     survivor_namespace: str | None = None,
     absorbed_namespace: str | None = None,
+    erasure_watermark: ErasureWatermark | None = None,
     store: McpTelemetryStore = telemetry_store,
 ) -> None:
     """Persist the durable merge audit with namespace lineage when derivable."""
@@ -386,6 +401,7 @@ def record_merge(
             snapshot_json=snapshot_json,
             survivor_namespace=survivor_ns,
             absorbed_namespace=absorbed_ns,
+            erasure_watermark=erasure_watermark,
         )
     except Exception as exc:  # pragma: no cover - telemetry must never break the caller
         _log_telemetry_persist_failure(

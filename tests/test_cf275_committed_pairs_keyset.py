@@ -15,7 +15,7 @@ from menhir.infrastructure.graph_operations import GraphOperationsJournal
 def _prep(journal, i, commit=True):
     op_id = journal.prepare(
         operation_kind="ENTITY_MERGE",
-        request_json=json.dumps({"absorbed_uuid": f"a{i}", "survivor_uuid": f"s{i}"}))
+        request_json=json.dumps({"absorbed_uuid": f"a{i}", "survivor_uuid": f"s{i}"}), erasure_watermark=journal.read_erasure_watermark())
     if commit:
         journal.mark_committed(op_id, owner_token=oo.process_owner_token())
     return op_id

@@ -63,6 +63,7 @@ from menhir.infrastructure.erasure_fence import (
     marker_absent_for_param_cypher,
 )
 from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
+from menhir.infrastructure.saga_revocation import raise_if_revoked
 
 logger = logging.getLogger(__name__)
 
@@ -852,10 +853,22 @@ def run_fenced(
 class _TxExecutor:
     """``neo4j.execute``-shaped view of a transaction, for writers that issue their own statements."""
 
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: Any, *, forward_timeout: bool = False) -> None:
+        # ``forward_timeout`` is for a ``tx`` that is the repository itself (the FalkorDB paths).
+        # A Neo4j transaction's budget is set by ``execute_write``, never per statement here.
         self._tx = tx
+        self._forward_timeout = forward_timeout
 
-    def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[Any]:
+    def execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        **_kw: Any,
+    ) -> list[Any]:
+        if self._forward_timeout and timeout_s is not None:
+            return list(self._tx.execute(query, dict(params or {}), timeout_s=timeout_s))
         return list(self._tx.execute(query, dict(params or {})))
 
 
@@ -876,7 +889,7 @@ def run_fenced_call(
             reason = _failed_check(rows[0] if rows else None, claim, gate)
             if reason is not None:
                 raise FenceLost(reason)
-            return call(_TxExecutor(neo4j))
+            return call(_TxExecutor(neo4j, forward_timeout=True))
 
     def work(tx: Any) -> Any:
         tx.execute(LOCK_CYPHER, _lock_params(claim))
@@ -1031,6 +1044,11 @@ _COPY_RECHECK_CYPHER_NATIVE = (
 )
 
 
+_REVOKED_WAITING_FOR_FENCE = (
+    "ownership was lost while waiting for the fence lock; refusing to write"
+)
+
+
 def execute_copy_fenced(
     neo4j: Any,
     namespace_key: str | None,
@@ -1042,6 +1060,7 @@ def execute_copy_fenced(
     anchor_uuids: Iterable[str] = (),
     retry_keys: Iterable[tuple[str, str]] = (),
     repairs_flagged: bool = False,
+    timeout_s: float | None = None,
 ) -> Any:
     """The write admission (ADR 0028 decision 1): run ``work`` only if no erase forbids it.
 
@@ -1065,6 +1084,11 @@ def execute_copy_fenced(
     first failed check: ``epoch_moved``, ``erasing_ops``, ``source_marked``, ``retry_key_erased``,
     ``source_rederive_pending``. Returns ``work``'s result. ``execute_write`` may re-run ``work``
     on a transient error, so it must be idempotent.
+
+    After the checks and before ``work``, a saga writer whose claim was lost while it waited for the
+    lock raises ``SagaOwnershipRevoked``. ``timeout_s`` bounds the whole Neo4j transaction, so
+    ``work`` may pass an equal or narrower budget to its statements; on FalkorDB the budget is the
+    one each statement passes to the executor.
     """
     if read_epoch is not NEW_TEXT and (
         not isinstance(read_epoch, int) or isinstance(read_epoch, bool)
@@ -1115,12 +1139,13 @@ def execute_copy_fenced(
             found = execute(COPY_FLAGGED_CYPHER, {"flag_uuids": flag_uuids})
             if found and int(dict(found[0]).get("flagged") or 0) > 0:
                 raise CopyFenced("source_rederive_pending")
+        raise_if_revoked(_REVOKED_WAITING_FOR_FENCE)
 
     if dialect_for(neo4j).native:
         key = _copy_key(neo4j.execute)
         with neo4j.fence_locks.hold([key]):
             _admit(neo4j.execute, _COPY_RECHECK_CYPHER_NATIVE, key)
-            return work(_TxExecutor(neo4j))
+            return work(_TxExecutor(neo4j, forward_timeout=True))
 
     def tx_work(tx: Any) -> Any:
         key = _copy_key(tx.execute)
@@ -1130,7 +1155,9 @@ def execute_copy_fenced(
         _admit(tx.execute, COPY_RECHECK_CYPHER, key)
         return work(tx)
 
-    return neo4j.execute_write(tx_work)
+    return neo4j.execute_write(
+        tx_work, **({} if timeout_s is None else {"timeout_s": timeout_s})
+    )
 
 
 def _log_publish_fenced(claim: ClaimFence, reason: str, state: str) -> None:

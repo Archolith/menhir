@@ -132,10 +132,13 @@ class _MergeAdapter(_RevocationProbe):
         super().__init__()
         self.state = dict(_BOTH_PRESENT)
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, s, a):
         return dict(self.state)
 
-    def merge_entity(self, s, a, *, similarity, operation_id=None, expected_fact_uuids=None,
+    def merge_entity(self, s, a, *, similarity, read_epoch, operation_id=None, expected_fact_uuids=None,
                      expected_mention_surfaces=None):
         self._observe()
         self.state = dict(_ABSORBED_GONE)
@@ -146,6 +149,7 @@ def _merge_request(op_id):
     return {
         "op_id": op_id, "survivor_uuid": "s", "absorbed_uuid": "a", "similarity": 0.9,
         "expected_before_sha256": merge_state_fingerprint(_BOTH_PRESENT, op_id=op_id),
+        "erasure_epoch": 0,
     }
 
 
@@ -184,6 +188,9 @@ class _UnmergeAdapter(_RevocationProbe):
         super().__init__()
         self.state = dict(_ABSORBED_GONE)
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, s, a):
         return dict(self.state)
 
@@ -201,6 +208,7 @@ def test_unmerge_publishes_the_revocation_predicate_across_its_mutation(kind_spy
     request = {
         "op_id": op_id, "survivor_uuid": "s", "absorbed_uuid": "a", "merge_op_id": "m",
         "expected_before_sha256": merge_state_fingerprint(_ABSORBED_GONE, op_id=op_id),
+        "erasure_epoch": 0,
     }
 
     UnmergeCoordinator(graph_adapter=adapter, journal=journal)._apply(request, {}, owner_token=_TOKEN)

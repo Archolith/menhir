@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests._erasure_fence_fakes import EPOCH, admit_copies
 from menhir.domain import merge_delta as md
 from menhir.domain import merge_eligibility as me
 from menhir.infrastructure.consolidation_queries import ConsolidationRepository
@@ -92,7 +93,8 @@ def _merge_statement():
     repo.evaluate_merge_eligibility = lambda s, a: SimpleNamespace(  # type: ignore[method-assign]
         allowed=True, reason_code=me.ELIGIBLE, diagnostics={}
     )
-    repo.merge_entity("s", "a", similarity=0.9)
+    admit_copies(neo)
+    repo.merge_entity("s", "a", similarity=0.9, read_epoch=EPOCH)
     return neo.calls[1]
 
 
@@ -120,11 +122,13 @@ def test_merge_owned_survivor_properties_do_not_include_retention():
 
 def _restore_statement(survivor_properties: dict[str, Any] | None = None):
     neo = _Capture([[{"out_restored": 0}]])
+    admit_copies(neo)
     CorrelationRepository(neo).restore_merge_snapshot(
         survivor_uuid="s", absorbed_uuid="a", absorbed_labels=["Entity"],
         # An old snapshot without scope/ttl_expires must still restore.
         absorbed_properties={"uuid": "a", "name": "a"}, out_rels=[], in_rels=[],
         survivor_properties=survivor_properties or {}, rebound_episodes=[], operation_id="op",
+        read_epoch=EPOCH, anchor_uuids=[],
     )
     return neo.calls[0]
 

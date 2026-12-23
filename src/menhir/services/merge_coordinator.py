@@ -50,12 +50,19 @@ from menhir.services.saga_reconcile_outcomes import (
     SKIP,
     SKIPPED,
     STALE,
+    WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
     summarize_outcomes,
 )
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.services.saga_erasure_epoch import (
+    EPOCH_KEY,
+    ERASED_SINCE_PREPARE,
+    epoch_moved,
+    stored_epoch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +70,8 @@ logger = logging.getLogger(__name__)
 #: Stable abstention reason code (invariant 15). Surfaced so observe-mode reporting can count
 #: high-degree hubs that would become unmergeable BEFORE the limit is enforced in anger.
 MERGE_SNAPSHOT_TOO_LARGE = "MERGE_SNAPSHOT_TOO_LARGE"
+#: A replayed merge closed unapplied because an erase may have run since PREPARE.
+MERGE_ERASED_SINCE_PREPARE = "MERGE_ERASED_SINCE_PREPARE"
 
 
 class MergeDrift(RuntimeError):
@@ -77,8 +86,9 @@ class MergeGraphAdapter(Protocol):
         self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float | None = ...
     ) -> dict[str, Any]: ...
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]: ...
+    def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None: ...
     def merge_entity(
-        self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float,
+        self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float, read_epoch: int,
         operation_id: str | None = ..., expected_fact_uuids: list[str] | None = ...,
         expected_mention_surfaces: list[str] | None = ...,
     ) -> dict[str, Any]: ...
@@ -194,6 +204,11 @@ class MergeCoordinator:
 
         op_id = uuidlib.uuid4().hex
 
+        # Both are read BEFORE any text of the pair (ADR 0028): the epoch admits the graph
+        # write, the watermark admits the journal row that stores the snapshot.
+        read_epoch = self.graph_adapter.read_merge_copy_epoch(survivor_uuid)
+        watermark = self.journal.read_erasure_watermark()
+
         # (2) Complete recovery snapshot BEFORE anything destructive. If it cannot be built or
         # serialized, abstain -- never truncate, never merge without a durable inverse.
         try:
@@ -226,6 +241,7 @@ class MergeCoordinator:
             "absorbed_uuid": absorbed_uuid,
             "similarity": float(similarity),
             "requested_at": _utc_now_iso(),
+            EPOCH_KEY: read_epoch,
             "expected_before_sha256": merge_state_fingerprint(before, op_id=op_id),
             # Durable with the snapshot: the merge moves only these facts, so a crash-replay hours
             # later cannot move facts the unmerge would not move back.
@@ -256,6 +272,7 @@ class MergeCoordinator:
                 expected_after_sha256=expected_after,
                 op_id=op_id,
                 owner_token=token,
+                erasure_watermark=watermark,
             )
         except Exception as exc:  # noqa: BLE001 -- includes GraphOperationError (pair fenced)
             logger.warning("merge %s <- %s abstained: PREPARE failed: %s",
@@ -312,6 +329,17 @@ class MergeCoordinator:
         # op's marker, so replaying is a no-op.
         if expected_after and observed_fp == expected_after:
             return (WOULD_MARK_ALREADY_APPLIED, diag)
+
+        # Not applied, and an erase may have run since PREPARE: the snapshot may hold erased
+        # text, so the row is closed unapplied. Decided before the before-state comparison,
+        # which would quarantine it and keep the erase unfinished.
+        if (
+            observed.get("survivor_present")
+            and not observed.get("lineage_recorded")
+            and epoch_moved(self.graph_adapter, request, survivor_uuid)
+        ):
+            diag["observed_error"] = ERASED_SINCE_PREPARE
+            return (WOULD_FAIL, diag)
 
         # No frozen precondition -> fail closed, matching the sibling coordinators (CF-21). The
         # before-state cannot be verified, so the row is quarantined; this is a missing precondition,
@@ -377,6 +405,17 @@ class MergeCoordinator:
         ):
             return self._apply_owned(request, owner_token=owner_token)
 
+    def _settle_applied(self, op_id: str, *, owner_token: str) -> dict[str, Any]:
+        """Commit a row whose merge is already in the graph."""
+        settled = commit_or_settle(
+            self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+            observed="merge already applied; survivor carries this op's marker",
+        )
+        done = {"merged": 1, "replayed": True, "op_id": op_id}
+        if settled == COMPLETED_BY_OTHER_OWNER:
+            done["completed_by_other_owner"] = True
+        return done
+
     def _apply_owned(self, request: dict[str, Any], *, owner_token: str) -> dict[str, Any]:
         """Mutate + verify for a PREPARED request. Used by BOTH the first attempt and replay, so a
         replay can never diverge from the original path."""
@@ -391,14 +430,13 @@ class MergeCoordinator:
         # Already applied by an attempt that crashed before COMMITTED: the survivor carries THIS
         # op's marker, so replaying is a no-op.
         if outcome == WOULD_MARK_ALREADY_APPLIED:
-            settled = commit_or_settle(
-                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
-                observed="merge already applied; survivor carries this op's marker",
+            return self._settle_applied(op_id, owner_token=owner_token)
+
+        if outcome == WOULD_FAIL:
+            self.journal.mark_failed(
+                op_id, reason=diag["observed_error"], owner_token=owner_token
             )
-            done = {"merged": 1, "replayed": True, "op_id": op_id}
-            if settled == COMPLETED_BY_OTHER_OWNER:
-                done["completed_by_other_owner"] = True
-            return done
+            return {"merged": 0, "reason": MERGE_ERASED_SINCE_PREPARE, "op_id": op_id}
 
         # Neither expected state -> quarantine. A background replay must never paper over a graph
         # that some other writer changed.
@@ -447,6 +485,8 @@ class MergeCoordinator:
         try:
             result = self.graph_adapter.merge_entity(
                 survivor_uuid, absorbed_uuid, similarity=float(request["similarity"]),
+                # -1 matches no epoch: a request without one is never admitted.
+                read_epoch=-1 if (epoch := stored_epoch(request)) is None else epoch,
                 operation_id=op_id, expected_fact_uuids=expected_facts,
                 expected_mention_surfaces=expected_surfaces,
             )
@@ -513,16 +553,6 @@ class MergeCoordinator:
         reason = str(result.get("reason") or "REPOSITORY_ABSTAINED")
         post = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
         post_fp = merge_state_fingerprint(post, op_id=op_id)
-        if post_fp == expected_before:
-            # Graph is exactly as it was: nothing to adjudicate and nothing to replay. FAILED is
-            # terminal and RELEASES the pair fence -- quarantining here would lock the pair out
-            # forever over a benign, non-destructive abstention.
-            self.journal.mark_failed(
-                op_id,
-                reason=f"repository abstained: {reason}",
-                owner_token=owner_token,
-            )
-            return {"merged": 0, "reason": reason, "op_id": op_id}
         if (
             expected_after and post_fp == expected_after
             # The fingerprint ignores the survivor's op stamp, so it cannot tell WHICH merge
@@ -539,6 +569,27 @@ class MergeCoordinator:
             if settled == COMPLETED_BY_OTHER_OWNER:
                 return {"merged": 1, "op_id": op_id, "completed_by_other_owner": True}
             return {"merged": 1, "replayed": True, "op_id": op_id}
+        fenced = result.get("fence_reason")
+        if (
+            post_fp == expected_before
+            # The write admission refused, or an erase ran and removed what the merge needed:
+            # nothing was written either way.
+            or fenced
+            or (
+                post.get("survivor_present")
+                and not post.get("lineage_recorded")
+                and epoch_moved(self.graph_adapter, request, survivor_uuid)
+            )
+        ):
+            # FAILED is terminal and RELEASES the pair fence -- quarantining here would lock the
+            # pair out forever over a benign, non-destructive abstention, and would keep an
+            # erase of either node unfinished.
+            self.journal.mark_failed(
+                op_id,
+                reason=f"repository abstained: {reason}" + (f" ({fenced})" if fenced else ""),
+                owner_token=owner_token,
+            )
+            return {"merged": 0, "reason": reason, "op_id": op_id}
         # It claimed to abstain but the graph moved: that is exactly the ambiguity NEEDS_REVIEW
         # exists for.
         self.journal.mark_needs_review(

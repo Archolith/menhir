@@ -60,10 +60,13 @@ class _Graph:
             survivor=node(survivor_uuid), absorbed=node(absorbed_uuid), similarity=similarity
         )
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         return {**self.state, "last_merge_op_id": self.stamp}
 
-    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, operation_id=None,
+    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, read_epoch, operation_id=None,
                      expected_fact_uuids=None, expected_mention_surfaces=None):
         self.merge_calls += 1
         self.state = dict(_GONE)

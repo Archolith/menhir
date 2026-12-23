@@ -259,9 +259,23 @@ would break the version chain and its links to evidence that remains.
 ## Consequences
 
 - One database-visible rule covers running writers, retries and repairs.
-- Writers in one namespace take the fence lock more often. The cost must be measured on the turn
-  capture, `add_memory` and typed-assertion paths before this is accepted as shipped. It has not
-  been measured yet.
+- Writers in one namespace take the fence lock more often. Measured on 2026-12-22 for `add_memory` and
+  turn capture, before (`738a2d76`) and after (`d8034f9e`) step 2, 88,000 writes, none failed. Values
+  are p50 / p99 in ms:
+
+  | Engine, writers | `add_memory` before | after | turn before | after |
+  |---|---|---|---|---|
+  | FalkorDB, 1 | 1.7 / 2.7 | 2.2 / 3.1 | 1.2 / 1.9 | 1.8 / 2.7 |
+  | FalkorDB, 8 in one namespace | 10.9 / 21.3 | 15.4 / 24.7 | 4.9 / 24.3 | 15.3 / 19.9 |
+  | FalkorDB, 8 in 8 namespaces | 10.7 / 21.1 | 12.6 / 36.2 | 5.1 / 24.7 | 8.6 / 20.7 |
+  | Neo4j, 1 | 9.2 / 13.5 | 11.9 / 17.2 | 5.7 / 9.0 | 8.8 / 16.4 |
+  | Neo4j, 8 in one namespace | 23.0 / 45.7 | 59.0 / 379.7 | 21.1 / 148.2 | 41.3 / 281.6 |
+  | Neo4j, 8 in 8 namespaces | 21.8 / 62.1 | 40.0 / 79.4 | 12.9 / 22.2 | 30.4 / 51.1 |
+
+  The worst case is Neo4j with eight writers in one namespace, where the p99 varied from 310 to
+  1,528 ms between repeats. A write also waits for as long as an erase holds the fence lock. The runs
+  used embedded FalkorDBLite, no vector indexes, synthetic erased-key records and a host that was not
+  guaranteed quiet. The typed-assertion path is still to be measured, when step 3 changes it.
 - `add_memory` is refused, and can be retried, while an erase holds its namespace. Before the
   admission covered it, it was accepted.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until

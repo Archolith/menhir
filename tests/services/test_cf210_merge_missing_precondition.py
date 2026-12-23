@@ -43,6 +43,9 @@ class _FakeAdapter:
     def __init__(self, state):
         self.state = state
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
     def fetch_merge_state(self, survivor, absorbed):
         return self.state
 
@@ -88,6 +91,7 @@ def test_genuine_precondition_mismatch_still_reports_drift():
     coordinator, _ = _coordinator(state={"survivor_present": True})
     request = _base_request()
     request["expected_before_sha256"] = "e" * 64
+    request["erasure_epoch"] = 0
     outcome, diag = coordinator._classify_replay(request)
     assert outcome == WOULD_NEEDS_REVIEW
     assert "drift" in diag["observed_error"]
@@ -100,5 +104,6 @@ def test_matching_precondition_gets_past_the_precondition_check():
     coordinator, _ = _coordinator(state=state)
     request = _base_request()
     request["expected_before_sha256"] = merge_state_fingerprint(state, op_id="op-1")
+    request["erasure_epoch"] = 0
     outcome, diag = coordinator._classify_replay(request)
     assert outcome == WOULD_REPLAY
