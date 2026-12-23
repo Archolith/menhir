@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from menhir.mcp.ownership import foreign_object_refusal
+from menhir.mcp.ownership import foreign_object_refusal, foreign_object_write_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -56,8 +56,12 @@ class LinkArtifactsTool(BaseTextTool):
         # CF-33 step 4: ownership-at-load, on BOTH uuids. The existing check that the two
         # artifacts share a namespace is RELATIVE -- it stops a cross-silo link but is
         # equally satisfied by two artifacts that both live in someone else's silo. This is
-        # the absolute check: each named artifact must be the caller's own.
-        refusal = await foreign_object_refusal(
+        # the absolute check. The SOURCE is the artifact the declaration is written on, so it
+        # must be EXACTLY the caller's (#941): a shared default-silo source would carry this
+        # caller's claim for every client. The TARGET is only reached, and the domain lets an
+        # artifact reach the shared silo (`namespaces_are_compatible`, CF-48), so it may be the
+        # caller's own or shared -- the read rule -- but never another client's.
+        refusal = await foreign_object_write_refusal(
             uuid=source_uuid,
             namespace=namespace,
             # Resolved lazily so an UNPINNED call touches nothing it did not touch

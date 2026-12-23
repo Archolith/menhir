@@ -29,6 +29,9 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable, Protocol
 
 from menhir.core.tenancy import foreign_object_refusal as core_foreign_object_refusal
+from menhir.core.tenancy import (
+    foreign_object_write_refusal as core_foreign_object_write_refusal,
+)
 
 
 class ScopedLookup(Protocol):
@@ -66,5 +69,30 @@ async def foreign_object_refusal(
         label: What to call the object in the refusal, e.g. "episode", "artifact".
     """
     return await core_foreign_object_refusal(
+        uuid=uuid, namespace=namespace, lookup=lookup, label=label
+    )
+
+
+async def foreign_object_write_refusal(
+    *,
+    uuid: str,
+    namespace: str,
+    lookup: Callable[..., Awaitable[Any]],
+    label: str,
+) -> str | None:
+    """The mutation form: refuse unless *uuid* is EXACTLY in the caller's silo (#941).
+
+    The tool-facing name for `core.tenancy.foreign_object_write_refusal`. Use it where the tool
+    changes the object, and `foreign_object_refusal` where it only reads it: artifact and todo
+    reads widen to the shared default silo, so a read check admits every shared object, and a
+    write through it changes that object for every client.
+
+    Args:
+        uuid: The object identifier the caller named.
+        namespace: The caller's silo. Empty means no scoping was requested.
+        lookup: ``await lookup(uuid)`` -> object with its ``namespace``, or None. Called unscoped.
+        label: What to call the object in the refusal, e.g. "artifact".
+    """
+    return await core_foreign_object_write_refusal(
         uuid=uuid, namespace=namespace, lookup=lookup, label=label
     )

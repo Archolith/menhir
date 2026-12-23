@@ -161,10 +161,15 @@ def test_the_guard_runs_before_the_work_in_every_tool_that_has_one() -> None:
     checked = 0
     for tool in ALL_TOOLS:
         source = inspect.getsource(tool.endpoint)
-        if "foreign_object_refusal" not in source:
+        guards = [
+            source.index(name)
+            for name in ("foreign_object_refusal", "foreign_object_write_refusal")
+            if name in source
+        ]
+        if not guards:
             continue
         checked += 1
-        guard_at = source.index("foreign_object_refusal")
+        guard_at = min(guards)
         # The first backend call that is not the lazily-bound lookup inside the guard itself.
         work = [
             source.index(marker)
@@ -260,7 +265,7 @@ def test_link_artifacts_checks_both_uuids_not_just_the_source() -> None:
             return None
         if kw.get("namespace") and kw["namespace"] != owner:
             return None
-        return {"artifact_uuid": uuid}
+        return {"artifact_uuid": uuid, "namespace": owner}
 
     backend = MagicMock()
     backend.get_artifact = AsyncMock(side_effect=get_artifact)

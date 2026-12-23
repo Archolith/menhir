@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from menhir.mcp.ownership import foreign_object_refusal
+from menhir.mcp.ownership import foreign_object_write_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -84,8 +84,9 @@ class RelocateArtifactSourceTool(BaseTextTool):
             )
         backend = self.get_backend()
         # CF-33 step 4: ownership-at-load. `repository` is a locator identity, not a tenancy
-        # boundary -- relocating a source is a write against the artifact that owns it.
-        refusal = await foreign_object_refusal(
+        # boundary -- relocating a source is a write against the artifact that owns it, so the
+        # artifact must be EXACTLY the caller's, not a shared default-silo one it can read (#941).
+        refusal = await foreign_object_write_refusal(
             uuid=artifact_uuid,
             namespace=namespace,
             # Resolved lazily so an UNPINNED call touches nothing it did not touch

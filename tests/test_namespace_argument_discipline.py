@@ -158,7 +158,11 @@ def test_every_allowlisted_tool_actually_guards_before_the_call() -> None:
     #: the older ingest tools still carry it inline as a scoped fetch, a fallback fetch, and a
     #: "Refused: ... outside namespace" message. This test originally looked for the helper name
     #: alone and failed on `delete_memory`, which has the guard and not the import.
-    GUARD_MARKERS = ("foreign_object_refusal", "exists but is outside namespace")
+    #: #941 added the write form, `foreign_object_write_refusal`, which checks exact ownership.
+    GUARD_MARKERS = (
+        "foreign_object_refusal", "foreign_object_write_refusal",
+        "exists but is outside namespace",
+    )
 
     for (rel, _callee), reason in ALLOWED.items():
         if "foreign_object_refusal" not in reason:

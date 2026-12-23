@@ -39,6 +39,7 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable
 
 from menhir.config import MemorySettings
+from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 
 from .request_context import get_request_session
 
@@ -114,6 +115,51 @@ async def foreign_object_refusal(
         # Absent everywhere. Not an ownership violation -- see the module docstring.
         return None
     return f"Refused: {label} {uuid} exists but is outside namespace {ns}."
+
+
+async def foreign_object_write_refusal(
+    *,
+    uuid: str,
+    namespace: str,
+    lookup: Callable[..., Awaitable[Any]],
+    label: str,
+) -> str | None:
+    """The MUTATION form of :func:`foreign_object_refusal`: the object must be exactly the caller's.
+
+    `foreign_object_refusal` asks "may this caller see it", and for families whose reads widen to
+    the shared default silo (artifacts and todos: ``lookup(uuid, namespace=ns)`` matches ``ns``
+    OR ``default``) the answer includes every shared object. That is right for a read and wrong
+    for a write: a client pinned to ``a`` that supersedes a shared artifact moves its status for
+    every client (#941). The artifact repository already states the write rule, in
+    ``transition_status``: scoped exactly, not requested-plus-default.
+
+    So this does one UNSCOPED lookup and compares the stored namespace itself, rather than trusting
+    a scoped lookup whose widening it cannot see. One round trip also closes the window between
+    the two that `foreign_object_refusal` documents. The lookup must return the object's
+    ``namespace``; a result without one reads as the default silo, so it is refused for a caller
+    pinned elsewhere rather than admitted.
+
+    ``None`` means proceed: the caller is unscoped, the object is exactly theirs, or it does not
+    exist anywhere (absent is not an ownership violation, as above).
+    """
+    ns = (namespace or "").strip()
+    if not ns:
+        return None
+    found = await lookup(uuid)
+    if found is None:
+        return None
+    owner = normalize_namespace(
+        found.get("namespace") if isinstance(found, dict) else getattr(found, "namespace", None)
+    )
+    mine = normalize_namespace(ns)
+    if owner == mine:
+        return None
+    if owner == DEFAULT_NAMESPACE:
+        return (
+            f"Refused: {label} {uuid} is in the shared default namespace. A caller scoped to "
+            f"namespace {mine} can read it but not change it. Nothing was changed."
+        )
+    return f"Refused: {label} {uuid} exists but is outside namespace {mine}."
 
 
 async def require_own_object(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from menhir.mcp.ownership import foreign_object_refusal
+from menhir.mcp.ownership import foreign_object_write_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -48,8 +48,10 @@ class SupersedeArtifactTool(BaseTextTool):
         # CF-33 step 4: ownership-at-load, on BOTH uuids. The existing check that the two
         # artifacts share a namespace is RELATIVE -- it stops a cross-silo link but is
         # equally satisfied by two artifacts that both live in someone else's silo. This is
-        # the absolute check: each named artifact must be the caller's own.
-        refusal = await foreign_object_refusal(
+        # the absolute check: each named artifact must be the caller's own -- EXACTLY, not
+        # "visible to the caller" (#941). A read widens to the shared default silo; this write
+        # moves the old artifact's status for every client, and bumps the new one's revision.
+        refusal = await foreign_object_write_refusal(
             uuid=new_uuid,
             namespace=namespace,
             # Resolved lazily so an UNPINNED call touches nothing it did not touch
@@ -59,7 +61,7 @@ class SupersedeArtifactTool(BaseTextTool):
         )
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
-        refusal = await foreign_object_refusal(
+        refusal = await foreign_object_write_refusal(
             uuid=old_uuid,
             namespace=namespace,
             # Resolved lazily so an UNPINNED call touches nothing it did not touch
