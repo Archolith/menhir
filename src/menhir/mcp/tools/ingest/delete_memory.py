@@ -26,6 +26,85 @@ async def delete_memory(node_uuid: str, namespace: str = "") -> str:
     return await DeleteMemoryTool().execute(node_uuid=node_uuid, namespace=namespace)
 
 
+#: ``derived`` counts that mean the erase removed or hid something.
+_CHANGED_COUNTS = (
+    "entities_deleted",
+    "entities_flagged",
+    "edges_deleted",
+    "edges_flagged",
+    "conflicts_deleted",
+    "merge_audits_tombstoned",
+)
+
+
+def _gap_sentences(outcome: dict[str, Any]) -> list[tuple[str, str]]:
+    """(reason code, sentence) for each gap the outcome's own fields prove."""
+    derived = outcome.get("derived") or {}
+    unaddressable = len(outcome.get("unaddressable") or [])
+    unknown_provenance = int(derived.get("unknown_provenance") or 0)
+    checks = (
+        (
+            unaddressable,
+            "unaddressable_content",
+            f"{unaddressable} content location(s) could not be addressed and were left "
+            "untouched.",
+        ),
+        (
+            unknown_provenance,
+            "unknown_provenance",
+            f"{unknown_provenance} derived fact(s) or entit(ies) have no traceable source "
+            "and were left in place.",
+        ),
+        (
+            derived.get("twin_missing"),
+            "twin_missing",
+            "The memory's extracted graph data could not be located (no twin link), so "
+            "derived facts may remain.",
+        ),
+        (
+            outcome.get("unaddressable_known") is False,
+            "unaddressable_census_failed",
+            "The stored content census failed, so completeness is unknown.",
+        ),
+        (
+            outcome.get("wal_checkpoint_complete") is False,
+            "wal_checkpoint_incomplete",
+            "The telemetry database's write-ahead log could not be checkpointed, so erased "
+            "bytes may remain in it until the next checkpoint.",
+        ),
+    )
+    return [(code, sentence) for found, code, sentence in checks if found]
+
+
+def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
+    """The purge ran but provably missed something; enumerate what we can prove.
+
+    A reason code is listed only when no sentence here explains it: a late-twin follow-up merges
+    its codes into the outcome without the fields the sentences are built from.
+    """
+    gaps = _gap_sentences(outcome)
+    explained = {code for code, _ in gaps}
+    details = [sentence for _, sentence in gaps]
+    codes = [c for c in outcome.get("incomplete_reasons") or [] if c not in explained]
+    if codes:
+        details.append(f"Reasons: {', '.join(codes)}.")
+
+    derived = outcome.get("derived") or {}
+    found_nothing = (
+        outcome.get("graph_deleted") == 0
+        and not sum((outcome.get("purged") or {}).values())
+        and not any(derived.get(key) for key in _CHANGED_COUNTS)
+    )
+    if found_nothing:
+        opening = (
+            f"Nothing was found to erase for {node_uuid}, but completeness could not be "
+            "confirmed"
+        )
+        return f"{opening}: {' '.join(details)}" if details else f"{opening}."
+    opening = f"Erased memory {node_uuid}, but the erasure is INCOMPLETE:"
+    return " ".join([opening, *(details or ["completeness could not be confirmed."])])
+
+
 def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     """The honest one-line description of an erase outcome (never claims unproven success).
 
@@ -74,43 +153,7 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
             f"Refused: {node_uuid} belongs to another namespace. Nothing was erased."
         )
     if reason == "erased_incomplete":
-        # The purge ran but provably missed something. Enumerate what, so the caller can
-        # tell a benign leftover from a real leak; only claim what we can prove.
-        derived = outcome.get("derived") or {}
-        message = f"Erased memory {node_uuid}, but the erasure is INCOMPLETE:"
-        gaps = 0
-        unaddressable_count = len(outcome.get("unaddressable") or [])
-        if unaddressable_count:
-            message += (
-                f" {unaddressable_count} content location(s) could not be addressed and "
-                "were left untouched."
-            )
-            gaps += 1
-        unknown_provenance = int(derived.get("unknown_provenance") or 0)
-        if unknown_provenance:
-            message += (
-                f" {unknown_provenance} derived fact(s) or entit(ies) have no traceable "
-                "source and were left in place."
-            )
-            gaps += 1
-        if derived.get("twin_missing"):
-            message += (
-                " The memory's extracted graph data could not be located (no twin link), "
-                "so derived facts may remain."
-            )
-            gaps += 1
-        if outcome.get("unaddressable_known") is False:
-            message += " The stored content census failed, so completeness is unknown."
-            gaps += 1
-        if outcome.get("wal_checkpoint_complete") is False:
-            message += (
-                " The telemetry database's write-ahead log could not be checkpointed, so "
-                "erased bytes may remain in it until the next checkpoint."
-            )
-            gaps += 1
-        if not gaps:
-            message += " completeness could not be confirmed."
-        return message
+        return _describe_incomplete(node_uuid, outcome)
     if reason == "erased":
         message = (
             f"Erased memory {node_uuid}: the graph node, all its relationships, and {purged} "

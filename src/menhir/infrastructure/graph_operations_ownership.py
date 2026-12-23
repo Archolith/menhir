@@ -98,6 +98,27 @@ def _read_retry_columns(conn, op_id: str) -> tuple[object, object, object]:
     return (None, None, None) if row is None else (row[0], row[1], row[2])
 
 
+def _read_reopen_columns(conn, op_id: str) -> tuple[str | None, str | None, str | None]:
+    """``request_json``, ``owner_token`` and ``resolved_by_token`` of a row being re-opened.
+
+    Read leniently: the default text factory quotes undecodable bytes in its error. Bytes are
+    then refused, or they would be taken for a request or a claim token. The caller's transaction
+    is rolled back before the raise, which names the column and never its content.
+    """
+    columns = ("request_json", "owner_token", "resolved_by_token")
+    with lenient_text(conn):
+        values = conn.execute(
+            "SELECT request_json, owner_token, resolved_by_token "
+            "FROM graph_operations WHERE op_id = ?",
+            (op_id,),
+        ).fetchone()
+    for column, value in zip(columns, values):
+        if isinstance(value, bytes):
+            conn.rollback()
+            raise GraphOperationError(f"column '{column}' of graph_operations is not valid UTF-8")
+    return values[0], values[1], values[2]
+
+
 def _refuse_reused_erasure_token(conn, op_id: str, token: str, *owners: str | None) -> None:
     """Raise when ``token`` is one of ``owners`` or already holds a claims row for ``op_id``.
 
@@ -597,15 +618,13 @@ class _GraphOperationsOwnershipMixin:
             conn.execute("BEGIN IMMEDIATE")
             now = _utc_now_iso()
             row = conn.execute(
-                "SELECT state, operation_kind, request_json, owner_token, resolved_by_token "
-                "FROM graph_operations WHERE op_id = ?",
-                (op_id,),
+                "SELECT state, operation_kind FROM graph_operations WHERE op_id = ?", (op_id,)
             ).fetchone()
             if row is None or row[0] != "NEEDS_REVIEW" or row[1] != "EXPLICIT_ERASURE":
                 conn.commit()
                 return False
             kind = str(row[1])
-            request_json = row[2]
+            request_json, held_token, resolved_by = _read_reopen_columns(conn, op_id)
             # Re-take every participant lock this row owns, identical in effect to
             # _refence_and_quarantine: refuse if another op now holds one, insert any missing.
             for entity_uuid in _participants_from_request_json(kind, request_json):
@@ -623,7 +642,7 @@ class _GraphOperationsOwnershipMixin:
                         "(entity_uuid, op_id, operation_kind, created_at) VALUES (?, ?, ?, ?)",
                         (entity_uuid, op_id, kind, now),
                     )
-            _refuse_reused_erasure_token(conn, op_id, token, row[3], row[4])
+            _refuse_reused_erasure_token(conn, op_id, token, held_token, resolved_by)
             claim_seconds = oo.lease_seconds_for_kind(kind)
             cursor = conn.execute(
                 "UPDATE graph_operations "
@@ -643,12 +662,12 @@ class _GraphOperationsOwnershipMixin:
                 ),
             )
             if cursor.rowcount == 1:
-                if row[4]:
+                if resolved_by:
                     conn.execute(
                         "INSERT OR IGNORE INTO graph_operation_claims "
                         "(op_id, claim_token, claim_kind, claimed_at) "
                         "VALUES (?, ?, 'recorded_owner', ?)",
-                        (op_id, row[4], now),
+                        (op_id, resolved_by, now),
                     )
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_claims "
