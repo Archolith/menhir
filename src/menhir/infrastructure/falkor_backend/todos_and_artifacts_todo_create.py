@@ -8,7 +8,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import (
-    DEFAULT_NAMESPACE, namespace_to_group_id, normalize_namespace, stamped_namespace,
+    DEFAULT_NAMESPACE,
+    namespace_to_group_id,
+    normalize_namespace,
+    stamped_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
@@ -204,11 +209,12 @@ class FalkorTodoCreateMixin:
             )
         if episode_uuid:
             self._repo.execute(
-                """
-                MATCH (n:Todo {uuid: $u}), (ep:Episodic {uuid: $ep})
+                f"""
+                MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
+                WHERE {tenant_scope_cypher("ep")}
                 MERGE (n)-[:CREATED_FROM]->(ep)
                 """,
-                {"u": uid, "ep": episode_uuid},
+                {"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
             )
         locations, linked_files = self._write_locations(uid, code_ref, structure_project, ns)
         return {

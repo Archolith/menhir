@@ -73,7 +73,9 @@ class GetProvenanceTool(BaseJsonTool):
         )
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
-        row = await backend.fetch_node_receipts(node_uuid)
+        ns = namespace.strip() or None
+        scope = {"namespace": ns} if ns is not None else {}
+        row = await backend.fetch_node_receipts(node_uuid, **scope)
         if row is None:
             raise McpToolRefusal(f"No node found with uuid={node_uuid}.", code="not_found")
 

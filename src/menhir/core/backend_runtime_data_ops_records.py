@@ -58,10 +58,15 @@ class RecordReadsMixin:
             include_similar=not pin,
         )
 
-    async def fetch_node_receipts(self, node_uuid: str) -> dict[str, Any] | None:
+    async def fetch_node_receipts(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        kwargs: dict[str, Any] = {}
+        if namespace is not None:
+            kwargs["namespace"] = namespace
         return _to_jsonable(
             await self._off_loop(
-                self.built.graph_adapter.fetch_node_receipts, node_uuid
+                self.built.graph_adapter.fetch_node_receipts, node_uuid, **kwargs
             )
         )
 

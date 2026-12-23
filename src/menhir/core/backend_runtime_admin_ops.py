@@ -675,10 +675,13 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
-    async def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
+    async def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
+        kwargs = {"namespace": namespace} if namespace is not None else {}
         return _to_jsonable(
             await self._off_loop(
-                self.built.graph_adapter.get_artifact_relationships, artifact_uuid
+                self.built.graph_adapter.get_artifact_relationships, artifact_uuid, **kwargs
             )
         )
 
