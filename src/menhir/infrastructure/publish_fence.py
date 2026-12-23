@@ -1048,8 +1048,9 @@ def execute_copy_fenced(
     ``read_epoch`` is the namespace epoch the writer read with its sources, or ``NEW_TEXT`` for a
     first write of new text. Anything else raises ``TypeError`` before any lock or statement.
     ``source_uuids`` name the items whose text is read or written: each needs no ErasureMarker and
-    no ``rederive_pending`` flag. ``key_from_uuid`` needs no flag. ``anchor_uuids`` are only linked
-    to, so only the marker refuses them. ``retry_keys`` are ``(key_type, stored_key)`` pairs that
+    no ``rederive_pending`` flag. ``key_from_uuid`` must not carry the flag either.
+    ``anchor_uuids`` are items whose erasable text the write does not copy, so only the marker
+    refuses them. ``retry_keys`` are ``(key_type, stored_key)`` pairs that
     no erase may have recorded. ``repairs_flagged=True`` skips the flag check and is for the
     re-derive job only. The flag check covers ``:Entity`` nodes; relationship facts come in ADR
     step 3.
