@@ -108,9 +108,40 @@ A failure while the graph is deleted leaves writes blocked. A failure in the sid
 after the fence has opened, and a fence that was never sealed blocks nothing.
 
 The message says Menhir retries automatically. The scheduled retry job is not in the build yet, so
-today the retry is live replay at the next start: set `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`
-(the default, `observe`, replays nothing) and attest the old claim token if the host cannot prove
-the old process is gone.
+today a namespace erase is retried by sending the same erase again (below), and any erase by live
+replay at the next start: set `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live` (the default, `observe`,
+replays nothing) and attest the old claim token if the host cannot prove the old process is gone.
+A memory erase has no re-send.
+
+Sending the same namespace erase again (`delete_namespace` with the same namespace) continues the
+unfinished one at once, without waiting for a retry time. It never starts a second erase beside an
+unfinished one. A failed re-send does not add to the retry count. If the first erase had already
+finished its graph delete, the re-send finishes it and then erases the namespace again, so that
+memories stored since are removed too, and the reply describes that second erase. If nothing was
+stored since, it can read `nothing_to_erase` with `deleted: 0` and `complete: false`. Otherwise the
+call returns an error naming the unfinished erase, with one of the reasons below (REST: 409 with
+`code: "erase_refused"`, `reason` and `op_id`; MCP: error code `erase_refused`). A refusal made
+before the re-send claims the row deletes nothing. Once the replay has started it may already have
+deleted listed members, even when the request is then refused (another attempt took over, or the
+replay moved the row to `NEEDS_REVIEW`).
+
+| `reason` | Meaning and what to do |
+|---|---|
+| `erase_in_progress` | An attempt may still be running (it has not said it ended and its process is not proven gone), another request claimed the row first, or recovery holds the write gate. Send it again later. If the owner is dead but cannot be proven so, attest its token. |
+| `other_erase_unfinished` | The unfinished erase of this group has a different scope. Send that erase again first. |
+| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and live replay at start cannot finish one whose stored request does not parse or does not match its recorded subjects. No command covers that case; it means the telemetry database is damaged. |
+
+An erase that cannot start, for example while recovery holds the write gate, returns the same error
+with `reason` `prepare_failed` and no `op_id`. Send it again later. A `reset_namespace` or phase-3
+reset refused with any of these reasons purges no turn evidence.
+
+While a namespace erase is unfinished (its graph delete not yet recorded), deleting one memory of
+that namespace is refused with `namespace_erase_unfinished` and the namespace erase's id: finish
+that erase, then delete the memory. A memory erase that was already unfinished waits the same way.
+Live replay at start reports it as `WAITING`, without a failure count and without refusing to start,
+and retries it at a later start. If that memory erase had already sealed the write fence, writes in
+the namespace stay blocked until it is replayed: replay runs oldest first, so after the namespace
+erase has finished it can take one more start.
 
 A retry of an erase whose graph delete was not recorded deletes only the members the erase listed
 when it started. If the namespace holds anything else (for example a memory written while a fence

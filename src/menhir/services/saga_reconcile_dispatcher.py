@@ -37,6 +37,7 @@ from typing import Any
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_namespace_block import NamespaceEraseUnfinishedError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services.erasure_coordinator import ERASURE_KIND
 from menhir.services.erasure_ended_mark import NO_MARK_ERRORS, row_owned, write_ended_mark
@@ -58,6 +59,7 @@ from menhir.services.saga_reconcile_outcomes import (
     OWNER_UNKNOWN,
     STALE,
     UNKNOWN_KIND,
+    WAITING,
     WOULD_NEEDS_REVIEW,
     summarize_live_outcomes,
     summarize_outcomes,
@@ -300,15 +302,9 @@ class SagaReconcileDispatcher:
         # the same rule inside its own transaction and is the only authoritative answer.
         # A fresh token per claim (#404 F-3): this process's earlier writers must never match it.
         claim_token = oo.new_claim_token()
-        if not self.journal.claim_abandoned_operation(op_id, owner_token=claim_token):
-            return LIVE_OWNER, {
-                "observed_error": (
-                    "claim lost between classification and claim; another reconciler owns this row"
-                ),
-                # The claim refuses this process's own rows (#404 F-3), so an attested row from an
-                # earlier startup attempt in this PID lands here; it must block readiness.
-                "own_claim": oo.is_own_claim(row),
-            }
+        refused = self._claim_row(handler, row, op_id=op_id, kind=kind, token=claim_token)
+        if refused is not None:
+            return refused
 
         # A recorded non-replayable kind quarantines here rather than inside the handler: the
         # disposition is pure data with no journal of its own, and the dispatcher owns the journal.
@@ -352,6 +348,32 @@ class SagaReconcileDispatcher:
         if may_mark:
             self._mark_erase_ended(kind, op_id, claim_token)
         return FAILED, {"observed_error": self._raised_error(kind, exc)}
+
+    def _claim_row(
+        self, handler: object, row: Mapping[str, Any], *, op_id: str, kind: str, token: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Claim ``row`` for ``token``; ``None`` when claimed, else the row's outcome."""
+        try:
+            # A memory erase stored without namespace keys has them looked up for the claim.
+            lookup = getattr(handler, "claim_namespace_keys", None) if kind == ERASURE_KIND else None
+            keys = lookup(row) if lookup is not None else None
+        except Exception as exc:  # noqa: BLE001 -- nothing claimed, so nothing to mark
+            return FAILED, {"observed_error": self._raised_error(kind, exc)}
+        extra: dict[str, Any] = {} if keys is None else {"namespace_keys": keys}
+        try:
+            claimed = self.journal.claim_abandoned_operation(op_id, owner_token=token, **extra)
+        except NamespaceEraseUnfinishedError as exc:
+            return WAITING, {"observed_error": f"waiting for unfinished namespace erase {exc.op_id}"}
+        if claimed:
+            return None
+        return LIVE_OWNER, {
+            "observed_error": (
+                "claim lost between classification and claim; another reconciler owns this row"
+            ),
+            # The claim refuses this process's own rows (#404 F-3), so an attested row from an
+            # earlier startup attempt in this PID lands here; it must block readiness.
+            "own_claim": oo.is_own_claim(row),
+        }
 
     def _mark_erase_ended(self, kind: str, op_id: str, claim_token: str) -> None:
         """An erase whose replay ended unfinished is marked, after its last graph call."""

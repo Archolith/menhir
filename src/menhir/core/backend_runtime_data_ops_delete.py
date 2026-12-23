@@ -112,8 +112,11 @@ class NamespaceDeleteMixin:
             MEMBERSHIP_CAPTURE_FAILED,
             RESIDUAL_CONTENT,
         )
+        from menhir.services.erasure_resend import raise_if_refused
 
         reason = outcome.get("reason")
+        # Raised, not returned: a reset must not go on to purge turn evidence.
+        raise_if_refused(outcome)
         if reason == MEMBERSHIP_CAPTURE_FAILED:
             raise RuntimeError(
                 f"erasure of namespace {namespace!r} abstained: its membership could not be "

@@ -39,6 +39,8 @@ from menhir.infrastructure.erasure_receipts import merge_receipt_nodes
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_model import UnresolvedOperationError
+from menhir.infrastructure.graph_operations_namespace_block import NamespaceEraseUnfinishedError
 from menhir.infrastructure.graph_operations_graph_step import (
     RECORD_INVALID_REASON,
     InvalidGraphStepRecordError,
@@ -57,6 +59,13 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     purge_content,
 )
 from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
+from menhir.services.erasure_resend import (
+    NAMESPACE_ERASE_UNFINISHED,
+    Resend,
+    describe_unfinished,
+    resend_unfinished,
+    unfinished_reply,
+)
 from menhir.services.saga_reconcile_outcomes import (
     DRIFTED,
     REPLAYED,
@@ -217,13 +226,17 @@ class ErasureCoordinator:
             - set(targets)
         )
         erasure_fence = self._erasure_fence()
+        # Stored so PREPARE and every later claim can wait for a namespace erase covering them.
+        namespace_keys = (
+            [] if dry_run else self._target_namespace_keys([*targets, *derived_uuids])
+        )
         outcome = self._run(
             # DERIVED_UUID is purge-only: replay must never delete a derived node by uuid.
             subjects=[("NODE_UUID", target) for target in targets]
             + [("DERIVED_UUID", u) for u in derived_uuids],
             purge=_subjects_for_uuids(set(targets) | set(derived_uuids)),
             request={"targets": targets, "fence_uuids": fence, "namespace": None,
-                     "caller_namespace": caller_namespace},
+                     "caller_namespace": caller_namespace, "namespace_keys": namespace_keys},
             target_uuid=node_uuid,
             target_key=None,
             delete_graph=lambda op, closure, **guard: self._delete_memory_targets(
@@ -240,6 +253,8 @@ class ErasureCoordinator:
                 erasure_fence if isinstance(erasure_fence, ErasureFenceRepository) else None
             ),
         )
+        if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
+            return outcome  # refused at PREPARE: a flag already set stays for the sweep
         # A twin linked after the targets were resolved keeps the queue node as a flagged
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
         pending = getattr(self.graph_adapter, "erasure_compensation_pending", None)
@@ -248,8 +263,8 @@ class ErasureCoordinator:
                 node_uuid, caller_namespace=caller_namespace, _follow_late_twin=False
             )
             clear = getattr(self.graph_adapter, "clear_erasure_compensation", None)
-            if callable(clear):
-                clear(node_uuid)
+            if callable(clear) and follow.get("reason") in DELETION_SUCCEEDED_REASONS:
+                clear(node_uuid)  # otherwise the flag stays, and the sweep tries again
             outcome = {**outcome, "late_twin_erased": follow.get("reason")}
             # CF-325: a follow-up that is itself erased_incomplete left residue; the outer reply
             # must not stay a success class over it.
@@ -267,9 +282,19 @@ class ErasureCoordinator:
         return outcome
 
     def erase_namespace(
-        self, group_id: str, *, namespace: str | None = None, dry_run: bool = False
+        self,
+        group_id: str,
+        *,
+        namespace: str | None = None,
+        dry_run: bool = False,
+        continue_unfinished: bool = True,
     ) -> dict[str, Any]:
-        """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content."""
+        """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content.
+
+        While an erase of this group is unfinished, sending the same erase again continues that
+        one (``erasure_resend``). ``continue_unfinished=False`` is the one new erase that may
+        follow it: it only reports a further conflict.
+        """
         group_id = (group_id or "").strip()
         if not group_id:
             return {"reason": NOTHING_TO_ERASE, "subjects": 0}
@@ -304,6 +329,27 @@ class ErasureCoordinator:
         if members is not None:
             subject_rows.extend(_member_subjects(members))
         namespaces = {group_id} | ({namespace} if namespace else set())
+        on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] = describe_unfinished
+        if continue_unfinished:
+            on_unresolved = partial(
+                resend_unfinished,
+                resend=Resend(
+                    journal=self.journal,
+                    group_id=group_id,
+                    namespace=namespace,
+                    replay=self.replay_prepared_row,
+                    note_unfinished=partial(self._note_unfinished, attempt_fence),
+                    erase_again=partial(
+                        self.erase_namespace,
+                        group_id,
+                        namespace=namespace,
+                        continue_unfinished=False,
+                    ),
+                    incomplete_reason=ERASED_INCOMPLETE,
+                    ran_reasons=frozenset(DELETION_SUCCEEDED_REASONS)
+                    | {NOTHING_TO_ERASE, ERASED_INCOMPLETE},
+                ),
+            )
 
         return self._run(
             subjects=subject_rows,
@@ -331,7 +377,31 @@ class ErasureCoordinator:
             relist=(
                 partial(self._capture_members, group_id, namespace) if lists_members else None
             ),
+            on_unresolved=on_unresolved,
         )
+
+    def _target_namespace_keys(self, uuids: list[str]) -> list[str]:
+        """The namespaces of the graph nodes an erase of ``uuids`` addresses (absent: none)."""
+        lookup = getattr(self.graph_adapter, "erase_target_namespace_keys", None)
+        if not callable(lookup):
+            return []
+        return sorted({str(key) for u in uuids for key in lookup(u) or []})
+
+    def claim_namespace_keys(self, row: "Mapping[str, Any]") -> list[str] | None:
+        """Keys to claim a memory erase row with, when it stored none; else ``None``."""
+        if row.get("target_key") is not None:
+            return None
+        try:
+            request = json.loads(str(row.get("request_json") or "{}"))
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(request, dict) or isinstance(request.get("namespace_keys"), list):
+            return None
+        targets = request.get("targets")
+        if not isinstance(targets, list):
+            return None
+        uuids = [str(u) for u in [*targets, *_request_fence_uuids(row)] if u]
+        return self._target_namespace_keys(uuids)
 
     # ------------------------------------------------------------------ saga body
     def _run(
@@ -348,6 +418,7 @@ class ErasureCoordinator:
         seal: Any = None,
         attempt_fence: ErasureFenceRepository | None = None,
         relist: Callable[[], NamespaceMembers | None] | None = None,
+        on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if dry_run:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -381,6 +452,7 @@ class ErasureCoordinator:
         }
 
         token = oo.new_claim_token()
+        conflict: UnresolvedOperationError | None = None
         try:
             with contextlib.closing(self._connect()) as conn, conn:
                 self.journal.prepare(
@@ -394,13 +466,22 @@ class ErasureCoordinator:
                 )
                 self.subjects.record_subjects(op_id, subjects, conn=conn)
                 conn.commit()
+        except NamespaceEraseUnfinishedError as exc:
+            return unfinished_reply(NAMESPACE_ERASE_UNFINISHED, exc.op_id)
         except Exception as exc:  # noqa: BLE001
-            # Exception text can quote the content being erased: an erase keeps only the type.
-            logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, type(exc).__name__)
-            return {
-                "reason": PREPARE_FAILED,
-                "diagnostics": {"error": type(exc).__name__},
-            }
+            if on_unresolved is not None and isinstance(exc, UnresolvedOperationError):
+                conflict = exc
+            else:
+                # Exception text can quote the content being erased: keep only the type.
+                logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, type(exc).__name__)
+                return {
+                    "reason": PREPARE_FAILED,
+                    "diagnostics": {"error": type(exc).__name__},
+                }
+        if conflict is not None:
+            # Outside the PREPARE connection and its except block: a replay takes its own, and its
+            # errors must not carry the conflict as their context.
+            return on_unresolved(conflict)
 
         with marking_ended(
             self.journal,
@@ -996,6 +1077,7 @@ class ErasureCoordinator:
         owner_token: str,
         replace_invalid_record: bool = False,
         include_newer: bool = False,
+        report: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """Resume one crashed erasure from its durable subject inventory.
 
@@ -1010,6 +1092,9 @@ class ErasureCoordinator:
         On a real fence a namespace replay with no record deletes only what the stored member list
         names, and anything else moves the row to NEEDS_REVIEW with the fence closed. Only
         ``include_newer`` (the operator) adds current members to the list and deletes unheld.
+
+        ``report`` is filled with the full result of the erase body, in the shape a first erase
+        returns, when that body ran to its end.
         """
         op_id = str(row.get("op_id") or "")
         try:
@@ -1097,6 +1182,8 @@ class ErasureCoordinator:
                 attempt_fence=attempt_fence,
                 members=members,
             )
+        if report is not None:
+            report.update(result)
         try:
             self.release_orphaned_erasing_ops()
         except GraphOperationNotImplemented:

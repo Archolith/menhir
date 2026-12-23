@@ -7,7 +7,7 @@ composes this mixin; every method runs against the facade's ``self.db_path``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 
 from menhir.infrastructure import operation_owner as oo
@@ -26,6 +26,7 @@ from menhir.infrastructure.graph_operations_model import (
     GraphOperationError,
     _participants_from_request_json,
 )
+from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_claim
 from menhir.infrastructure.graph_operations_transitions import (
     OPERATOR_TOKEN_PREFIX,
     StaleTransitionError,
@@ -273,8 +274,14 @@ class _GraphOperationsOwnershipMixin:
         *,
         owner_token: str | None = None,
         seconds: int | None = None,
+        check_writes_allowed: bool = False,
+        namespace_keys: Iterable[str] | None = None,
     ) -> bool:
         """Take ownership of an ABANDONED PREPARED row before replaying it (CF-20c).
+
+        A memory erase covered by an unfinished namespace erase raises
+        :class:`NamespaceEraseUnfinishedError` and nothing is claimed; ``namespace_keys`` is used
+        for a row that stored none.
 
         ``seconds`` defaults to the TTL derived from the row's OWN operation_kind, read inside the
         same transaction as the claim.
@@ -311,11 +318,17 @@ class _GraphOperationsOwnershipMixin:
         raises ``erasure_retry_count`` by one when the outgoing owner did not mark its attempt
         ended (a crashed attempt, counted once here); a marked attempt was counted by its mark. The
         row's ``erasure_next_retry_at`` is ignored here (a restart may retry before the delay).
+
+        ``check_writes_allowed`` raises :class:`SagaWritesPausedError` inside the claim's
+        transaction while recovery holds the gate. The startup dispatcher claims while holding that
+        gate itself, so it leaves this off.
         """
         self._ensure_ready()
         token = owner_token or oo.process_owner_token()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if check_writes_allowed:
+                self._assert_saga_writes_allowed(conn)
             now = _utc_now_iso()  # after the lock: waiting for it must not make the time stale
             # Derive the new expiry from the ROW's own kind, inside the same transaction that reads
             # it. A claimant that stamped the single-statement default onto a two-statement
@@ -355,6 +368,8 @@ class _GraphOperationsOwnershipMixin:
                 conn.commit()
                 return False
 
+            if is_erase:
+                refuse_memory_claim(conn, op_id, namespace_keys)
             outgoing = row[0]
             count_sql = ""
             count_params: tuple[int, ...] = ()
@@ -409,7 +424,9 @@ class _GraphOperationsOwnershipMixin:
             conn.commit()
             return cursor.rowcount == 1
 
-    def record_erasure_attempt_ended(self, op_id: str, *, owner_token: str) -> bool:
+    def record_erasure_attempt_ended(
+        self, op_id: str, *, owner_token: str, count_failure: bool = True
+    ) -> bool:
         """Record that the owner's attempt at this erase is over (ADR 0028 decision 6).
 
         Call it only after the attempt's last graph call; the caller must not write to the graph
@@ -428,6 +445,9 @@ class _GraphOperationsOwnershipMixin:
         attestation are not touched. An unreadable stored count (text, blob, infinity, negative)
         counts as 0 and the stored count is the same Python value the delay is computed from. A
         blank token raises (no process-token fallback).
+
+        ``count_failure=False`` (a failed re-send) marks the row without touching the stored count,
+        and sets the next retry time from that unchanged count.
         """
         token = _require_token(owner_token, method="record_erasure_attempt_ended")
         self._ensure_ready()
@@ -450,7 +470,7 @@ class _GraphOperationsOwnershipMixin:
             if ended_token == token:
                 conn.rollback()
                 return True
-            new_count = _readable_retry_count(stored_count) + 1
+            new_count = _readable_retry_count(stored_count) + int(count_failure)
             now_dt = _parse_iso(now)
             next_retry = (
                 now_dt + timedelta(seconds=erasure_retry_delay_seconds(new_count))
@@ -458,19 +478,26 @@ class _GraphOperationsOwnershipMixin:
             cursor = conn.execute(
                 "UPDATE graph_operations "
                 "SET erasure_attempt_ended_token = ?, "
-                "    erasure_retry_count = ?, "
+                "    erasure_retry_count = CASE WHEN ? THEN ? ELSE erasure_retry_count END, "
                 "    erasure_next_retry_at = ?, updated_at = ? "
                 "WHERE op_id = ? AND state = 'PREPARED' "
                 "  AND operation_kind = 'EXPLICIT_ERASURE' AND owner_token = ? "
                 # Second guard beside BEGIN IMMEDIATE: a mark that lost the race writes nothing,
                 # so one ended attempt is never counted or rescheduled twice.
                 "  AND (erasure_attempt_ended_token IS NULL OR erasure_attempt_ended_token != ?)",
-                (token, new_count, next_retry, now, op_id, token, token),
+                (token, int(count_failure), new_count, next_retry, now, op_id, token, token),
             )
             conn.commit()
             return cursor.rowcount == 1
 
-    def claim_ended_erasure(self, op_id: str, *, owner_token: str) -> bool:
+    def claim_ended_erasure(
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        ignore_delay: bool = False,
+        namespace_keys: Iterable[str] | None = None,
+    ) -> bool:
         """Take a PREPARED erase whose owner reported that its attempt ended (ADR 0028 decision 6).
 
         The mark is the owner's own statement that the attempt is over, so no liveness inference
@@ -492,11 +519,19 @@ class _GraphOperationsOwnershipMixin:
         attestation, keeps the retry count, records the outgoing owner as a ``recorded_owner``
         claim (``INSERT OR IGNORE``, so an owner from before the claims table counts as held) and
         records a ``retry`` claim.
+
+        A memory erase covered by an unfinished namespace erase raises
+        :class:`NamespaceEraseUnfinishedError`, as in :meth:`claim_abandoned_operation`.
+
+        ``ignore_delay`` (a caller sending the same erase again) skips only the due-time check.
+        While recovery holds the gate it raises :class:`SagaWritesPausedError`, checked inside the
+        claim's transaction, and claims nothing.
         """
         token = _require_token(owner_token, method="claim_ended_erasure")
         self._ensure_ready()
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
+            self._assert_saga_writes_allowed(conn)
             # After the lock: a mark committed while this call waited would otherwise look further
             # ahead than it is.
             now = _utc_now_iso()
@@ -514,9 +549,10 @@ class _GraphOperationsOwnershipMixin:
             ):
                 conn.rollback()
                 return False
-            if not _retry_time_is_due(next_retry_at, _parse_iso(now)):
+            if not ignore_delay and not _retry_time_is_due(next_retry_at, _parse_iso(now)):
                 conn.rollback()
                 return False
+            refuse_memory_claim(conn, op_id, namespace_keys)
             _refuse_reused_erasure_token(conn, op_id, token, row[2])
             cursor = conn.execute(
                 "UPDATE graph_operations "
