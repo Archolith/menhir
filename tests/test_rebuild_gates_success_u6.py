@@ -283,6 +283,14 @@ def test_failed_rebuild_after_decision_leaves_flag_and_a_later_pass_heals(percep
     assert rebuilt == ["s1"] and graph.pending == set()
 
 
+@pytest.mark.parametrize("failure, count", [
+    (RuntimeError("boom"), 1), ({"complete": False}, 1), ({"complete": True}, 0)])
+def test_a_failed_rebuild_after_decision_is_counted(perception, failure, count):
+    graph = _Graph([[_page_row(1)]])
+    graph.svc.plan = [failure]
+    assert _run(graph)["counting_rebuilds_failed"] == count
+
+
 def test_successful_rebuild_after_decision_clears_the_flag(perception):
     graph = _Graph([[_page_row(1)]])
     _run(graph)

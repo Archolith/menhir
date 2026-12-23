@@ -217,6 +217,30 @@ def test_scalar_a_failed_rebuild_of_a_retired_subject_holds_the_cursor(monkeypat
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("raises", [True, False])
+def test_scalar_a_failed_rebuild_of_a_new_row_is_reported(monkeypatch, raises):
+    # The cursor moves on (the row keeps projection_pending), so only the count shows the failure.
+    from menhir.services.lane_outcomes import failed_lanes
+
+    def rebuild(subject, namespace=None, **_):
+        if raises:
+            raise RuntimeError("database error")
+        return {"complete": False}
+
+    graph = _ScalarGraph(prior=[_prior()], stored=[
+        {"assertion_id": "new-1", "episode_uuid": "t1", "span_start": 0, "span_end": 5}],
+        retired_subjects=[])
+    graph.state.rebuild_scalar_state = rebuild
+    out = _scalar_run(monkeypatch, graph, {
+        "results": [{"bound": True, "assertion_id": "new-1", "subject_uuid": "s-new"}],
+        "spans": {"clean_turns": ["t1"], "proposed": [("t1", 0, 5)], "committed": []}})
+    assert graph.advances == ["t1"] and graph.marked == []
+    assert out["scalar_rebuilds_failed"] == 1 and out["scalar_namespaces_failed"] == 0
+    assert failed_lanes(out, ["ns"]) == [
+        {"lane": "scalar", "namespaces": ["ns"], "failed": 0, "rebuilds_failed": 1}]
+
+
+@pytest.mark.unit
 def test_scalar_a_non_semver_version_retires_nothing(monkeypatch):
     # Rank 0 never supersedes, so it must never retire either.
     graph = _ScalarGraph(prior=[_prior()])

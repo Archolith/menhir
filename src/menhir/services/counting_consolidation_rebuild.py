@@ -68,15 +68,22 @@ def reversion_carried(
 
 def _rebuild_subjects(
     state_service: Any, namespace: str, subjects: set[str], *, history: bool,
+    failed: set[tuple[str, str]] | None = None,
 ) -> set[str]:
-    """Rebuild each subject once; returns those whose rebuild completed."""
+    """Rebuild each subject once; returns those whose rebuild completed. `failed` holds the
+    (namespace, subject) pairs whose latest rebuild in this pass did not complete."""
     from menhir.services.typed_scalar_persistence import _rebuild_succeeded
 
+    failed = set() if failed is None else failed
     done: set[str] = set()
     for s in sorted(set(subjects) - {""}):
+        failed.add((namespace, s))
         try:
             if _rebuild_succeeded(_rebuild_subject(state_service, s, namespace, history=history)):
+                failed.discard((namespace, s))
                 done.add(s)
+            else:
+                logger.warning("counting: owed rebuild incomplete for %s in %s", s, namespace)
         except Exception:
             logger.exception("counting: owed rebuild failed for %s in %s", s, namespace)
     return done
@@ -85,22 +92,28 @@ def _rebuild_subjects(
 def _rebuild_page(
     graph: Any, state_service: Any, namespace: str, retired_subjects: set[str],
     page_rows: list[dict[str, Any]], *, history: bool,
+    failed: set[tuple[str, str]] | None = None,
 ) -> set[str]:
     """Rebuild every subject a page touched, once, then clear projection_pending on its new rows.
     A failed rebuild, raised or reported, stops no other subject or the page: new rows keep their
     marker for the repair pass, and a subject that only lost rows has no marker, so the caller must
-    keep it owed. Returns the subjects rebuilt."""
+    keep it owed. Returns the subjects rebuilt; `failed` is kept as in `_rebuild_subjects`."""
     from menhir.services.typed_scalar_persistence import _rebuild_succeeded
 
+    failed = set() if failed is None else failed
     new_ids: dict[str, list[str]] = {}
     for r in page_rows:
         new_ids.setdefault(str(r.get("subject_uuid") or ""), []).append(str(r["assertion_id"]))
     rebuilt: set[str] = set()
     for subject in sorted((set(retired_subjects) | set(new_ids)) - {""}):
+        failed.add((namespace, subject))
         try:
             result = _rebuild_subject(state_service, subject, namespace, history=history)
             if not _rebuild_succeeded(result):
+                logger.warning("counting: page rebuild incomplete for %s in %s; "
+                               "left for a later pass", subject, namespace)
                 continue
+            failed.discard((namespace, subject))
             rebuilt.add(subject)
             if new_ids.get(subject):
                 graph.mark_projection_complete(new_ids[subject])
@@ -112,11 +125,13 @@ def _rebuild_page(
 
 def _rebuild_owed_namespaces(
     graph: CountingConsolidationGraph, state_service: ScalarStateService, *, run_id: str, limit: int,
-    lease_seconds: int, history: bool,
+    lease_seconds: int, history: bool, failed: set[tuple[str, str]],
 ) -> None:
     """Retry the rebuilds owed on counting watermarks, whether or not the namespace has new turns.
     Its cursor may already be past the page that retired the rows, so nothing else would list it.
-    Reads no page, decides nothing and makes no model call. An error stops only its namespace."""
+    Reads no page, decides nothing and makes no model call. An error stops only its namespace.
+    Best effort: a pass that stops before this step does not retry, and erasing evidence deletes the
+    namespace's watermark together with its owed list. `failed` is kept as in `_rebuild_subjects`."""
     try:
         targets = graph.list_counting_owed_namespaces(limit=limit)
     except Exception:
@@ -132,7 +147,8 @@ def _rebuild_owed_namespaces(
             done: set[str] = set()
             try:
                 done = _rebuild_subjects(state_service, namespace,
-                                         set(claim.get("rebuild_subjects") or []), history=history)
+                                         set(claim.get("rebuild_subjects") or []), history=history,
+                                         failed=failed)
             finally:
                 graph.release_counting_claim(
                     namespace, run_id=run_id, incarnation=str(claim["incarnation"]),

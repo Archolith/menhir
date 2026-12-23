@@ -189,6 +189,8 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
+    #: (namespace, subject) whose latest rebuild after a retire in this pass did not complete.
+    rebuilds_failed: set[tuple[str, str]] = set()
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
     try:
@@ -279,7 +281,8 @@ def run_scalar_consolidation(
                         reversion = _retire_prior_scalar_version(
                             graph_adapter, scalar_state_service, namespace, turn_ids,
                             rank=rank, config=config, prior=prior, owed=owed,
-                            perception=perception if prior else None)
+                            perception=perception if prior else None,
+                            failed=rebuilds_failed)
                         scalar_carried += reversion["carried"]
                         scalar_retired += reversion["retired"]
                         scalar_views_rebuilt += reversion["rebuilt"]
@@ -423,6 +426,7 @@ def run_scalar_consolidation(
         "scalar_namespaces_dirty": len(scalar_targets),
         "scalar_namespaces_processed": scalar_processed,
         "scalar_namespaces_failed": scalar_namespaces_failed,
+        "scalar_rebuilds_failed": len(rebuilds_failed),
         "scalar_batches": scalar_batches,
         "scalar_states_written": scalar_states_written,
         "scalar_advisory": scalar_advisory,
@@ -485,6 +489,7 @@ def _retire_prior_scalar_version(
     prior: list[dict[str, Any]],
     owed: set[str],
     perception: dict[str, Any] | None,
+    failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """#170 D1, counting's rule B for the scalar lane, after a page is stored at this version.
 
@@ -492,7 +497,8 @@ def _retire_prior_scalar_version(
     gate veto, or a sample that could not read the turn); retires the rest, and every lower-rank
     reading written on these turns since `prior` was read. Then rebuilds each touched subject once.
     `perception` is the deferred persist result (None when nothing was deferred). Returns
-    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed."""
+    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed.
+    `failed` also holds the subjects with new rows only, which do not hold the cursor."""
     from menhir.services.counting_consolidation import _rebuild_page, reversion_carried
 
     page_rows: list[dict[str, Any]] = []
@@ -514,7 +520,7 @@ def _retire_prior_scalar_version(
         keep_ids=carry)
     due = set(retired.get("subjects") or []) | set(owed)
     rebuilt = _rebuild_page(graph_adapter, state_service, namespace, due, page_rows,
-                            history=config.scalar_history_enabled)
+                            history=config.scalar_history_enabled, failed=failed)
     return {"carried": len(carry), "retired": int(retired.get("retired") or 0),
             "rebuilt": len(rebuilt), "owed": due - rebuilt - {""}}
 

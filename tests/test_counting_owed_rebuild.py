@@ -13,6 +13,7 @@ from menhir.services.counting_consolidation import (
     CountingConsolidationConfig,
     run_counting_consolidation,
 )
+from menhir.services.lane_outcomes import failed_lanes
 from tests.test_count_match_runner import _build_episodes, _Llm, _row
 from tests.test_counting_reversion_safety import _OLD, _RevGraph, _RevPerception
 
@@ -106,15 +107,16 @@ def test_a_failed_rebuild_is_retried_next_pass_without_new_turns(perception, mod
     # Fails if a quiet namespace is not revisited: the subject's View would keep the retired row.
     graph = _Graph(dirty=["q"], prior=_OLD, retire_subjects=["s1", "s2"], mode=mode,
                    failures={("q", "s1"): 1})
-    _, calls = _run(graph, match=match)
+    first, calls = _run(graph, match=match)
     assert calls == 2 and graph.owed_left() == {"q": ["s1"]}
+    assert first["counting_rebuilds_failed"] == 1 and first["counting_namespaces_failed"] == 0
     assert graph.unread == []  # the page is not paid for again
 
     graph.calls.clear()
     out, calls = _run(graph, match=match)
     assert [c[1] for c in graph.of("rebuild")] == [("q", "s1")]
     assert calls == 0 and graph.owed_left() == {}
-    assert out["counting_namespaces_dirty"] == 0
+    assert out["counting_namespaces_dirty"] == 0 and out["counting_rebuilds_failed"] == 0
 
     graph.calls.clear()
     _run(graph, match=match)
@@ -181,3 +183,32 @@ def test_an_explicit_namespace_run_touches_no_other_namespace(perception):
     _run(graph, namespaces=["d"])
     assert graph.of("list_counting_owed_namespaces") == []
     assert graph.owed_left() == {"q": ["s1"]}
+
+
+@pytest.mark.parametrize("mode", ["raise", "incomplete"])
+@pytest.mark.parametrize("namespaces", [None, ["q"]])
+def test_a_failed_owed_rebuild_is_counted_and_logged(perception, caplog, mode, namespaces):
+    # None: the scheduled retry. ["q"]: the owed step of a claimed namespace, as the API runs it.
+    graph = _Graph(owed={"q": ["s1", "s2"]}, failures={("q", "s1"): 9}, mode=mode)
+    out, _ = _run(graph, namespaces=namespaces)
+    assert out["counting_rebuilds_failed"] == 1
+    assert failed_lanes(out, ["q"]) == [
+        {"lane": "counting", "namespaces": ["q"], "failed": 0, "rebuilds_failed": 1}]
+    assert [r for r in caplog.records if "owed rebuild" in r.getMessage() and "s1" in r.getMessage()]
+
+
+@pytest.mark.parametrize("mode", ["raise", "incomplete"])
+def test_a_failed_page_rebuild_is_counted_and_logged(perception, caplog, mode):
+    graph = _Graph(dirty=["q"], prior=_OLD, retire_subjects=["s1"], mode=mode,
+                   failures={("q", "s1"): 1})
+    out, _ = _run(graph, namespaces=["q"])
+    assert out["counting_rebuilds_failed"] == 1 and out["counting_namespaces_processed"] == 1
+    assert [r for r in caplog.records if "page rebuild" in r.getMessage() and "s1" in r.getMessage()]
+
+
+def test_a_subject_rebuilt_later_in_the_same_pass_is_not_reported(perception):
+    # The retry fails, then the namespace's own owed step rebuilds the subject.
+    graph = _Graph(dirty=["q"], owed={"q": ["s1"]}, failures={("q", "s1"): 1})
+    out, _ = _run(graph)
+    assert len(graph.of("rebuild")) == 2
+    assert out["counting_rebuilds_failed"] == 0 and failed_lanes(out, ["q"]) == []

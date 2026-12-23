@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -80,6 +81,17 @@ def test_scalar_failure_inside_consolidation_is_reported_not_ok():
     assert data["ok"] is False
     assert data["failed_lanes"] == [
         {"lane": "scalar", "namespaces": ["ns-bench"], "failed": 2}]
+
+
+@pytest.mark.parametrize("lane", ["scalar", "counting"])
+def test_a_failed_view_rebuild_is_reported_not_ok(lane):
+    consolidate = AsyncMock(return_value={
+        f"{lane}_namespaces_failed": 0, f"{lane}_rebuilds_failed": 3})
+    data = _post(_client(_adapter()), consolidate).json()
+    assert data["ok"] is False
+    assert data[f"{lane}_rebuilds_failed"] == 3
+    assert data["failed_lanes"] == [
+        {"lane": lane, "namespaces": ["ns-bench"], "failed": 0, "rebuilds_failed": 3}]
 
 
 def test_clean_run_is_ok_and_counter_shape_unchanged():
