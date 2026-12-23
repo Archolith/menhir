@@ -20,7 +20,7 @@ from menhir.services.counting_consolidation_core import (
 )
 from menhir.services.counting_consolidation_decide import _DecideContext, _decide_and_rebuild
 from menhir.services.counting_consolidation_rebuild import (
-    reversion_carried, _rebuild_subjects, _rebuild_page,
+    reversion_carried, _rebuild_subjects, _rebuild_page, _rebuild_owed_namespaces,
 )
 
 def build_counting_context(
@@ -124,10 +124,16 @@ def run_counting_consolidation(
         service = None
 
     if service is not None:
+        run_id = uuid4().hex
         # Listed here, after the scalar phase, so turns scalars finished this pass are counted now.
         if namespaces is not None:
             targets = list(dict.fromkeys(namespaces))
         else:
+            # Before the budgeted loop: these cost no model calls, so a spent budget or a full
+            # dirty list must not hold them back.
+            _rebuild_owed_namespaces(
+                graph_adapter, state_service, run_id=run_id, limit=config.max_namespaces,
+                lease_seconds=config.lease_seconds, history=config.scalar_history_enabled)
             targets = graph_adapter.list_counting_dirty_namespaces(
                 perceiver_version=perceiver_version,
                 scalar_perceiver_version=config.scalar_perceiver_version,
@@ -146,7 +152,6 @@ def run_counting_consolidation(
                     pending = []
                 pending_only = set(pending) - set(targets)
                 targets = list(dict.fromkeys(targets + pending))[:config.max_namespaces]
-        run_id = uuid4().hex
         for namespace in targets:
             if call_budget is not None and counting_llm.calls >= call_budget:
                 break

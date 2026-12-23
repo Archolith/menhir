@@ -63,6 +63,23 @@ class TurnEvidenceClaimsMixin:
         )
         return [str(r["namespace"]) for r in rows]
 
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]:
+        """Watermark keys whose rebuild list is not empty: a re-version retired rows of those
+        subjects and no rebuild has completed since. Returned exactly as stored, because the claim
+        and the release match that key. Least recently claimed first, so one that keeps failing
+        cannot hold the others out of the limit."""
+        rows = self._neo4j.execute(
+            """
+            MATCH (w:CountingConsolidationWatermark)
+            WHERE size([s IN coalesce(w.rebuild_subjects, []) WHERE s <> '']) > 0
+            RETURN w.group_id AS namespace
+            ORDER BY w.last_claim_attempt_at, w.group_id
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(r["namespace"]) for r in rows]
+
     def load_next_counting_evidence_batch(
         self, namespace: str, *, perceiver_version: str, scalar_perceiver_version: str,
         limit: int = 500,

@@ -6,8 +6,11 @@ Part of menhir.services.counting_consolidation; re-exported by that facade.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from menhir.services.counting_consolidation_core import logger, CountingConsolidationGraph
+
+if TYPE_CHECKING:
+    from menhir.services.scalar_state_service import ScalarStateService
 
 def _rebuild_incomplete(result: Any) -> bool:
     """True when a rebuild result explicitly reports an incomplete projection (a dict failing
@@ -84,8 +87,9 @@ def _rebuild_page(
     page_rows: list[dict[str, Any]], *, history: bool,
 ) -> set[str]:
     """Rebuild every subject a page touched, once, then clear projection_pending on its new rows.
-    A failed rebuild, raised or reported, leaves that subject's marker for the repair pass and
-    stops no other subject or the page. Returns the subjects rebuilt."""
+    A failed rebuild, raised or reported, stops no other subject or the page: new rows keep their
+    marker for the repair pass, and a subject that only lost rows has no marker, so the caller must
+    keep it owed. Returns the subjects rebuilt."""
     from menhir.services.typed_scalar_persistence import _rebuild_succeeded
 
     new_ids: dict[str, list[str]] = {}
@@ -102,8 +106,39 @@ def _rebuild_page(
                 graph.mark_projection_complete(new_ids[subject])
         except Exception:
             logger.exception("counting: page rebuild failed for %s in %s; "
-                             "projection_pending left for the repair pass", subject, namespace)
+                             "left for a later pass", subject, namespace)
     return rebuilt
+
+
+def _rebuild_owed_namespaces(
+    graph: CountingConsolidationGraph, state_service: ScalarStateService, *, run_id: str, limit: int,
+    lease_seconds: int, history: bool,
+) -> None:
+    """Retry the rebuilds owed on counting watermarks, whether or not the namespace has new turns.
+    Its cursor may already be past the page that retired the rows, so nothing else would list it.
+    Reads no page, decides nothing and makes no model call. An error stops only its namespace."""
+    try:
+        targets = graph.list_counting_owed_namespaces(limit=limit)
+    except Exception:
+        logger.exception("counting: owed-rebuild listing failed")
+        return
+    for namespace in targets:
+        try:
+            claim = graph.claim_counting_namespace(
+                namespace, run_id=run_id, lease_seconds=lease_seconds,
+                now=datetime.now(timezone.utc).isoformat())
+            if claim is None:
+                continue
+            done: set[str] = set()
+            try:
+                done = _rebuild_subjects(state_service, namespace,
+                                         set(claim.get("rebuild_subjects") or []), history=history)
+            finally:
+                graph.release_counting_claim(
+                    namespace, run_id=run_id, incarnation=str(claim["incarnation"]),
+                    **({"rebuilt_subjects": sorted(done)} if done else {}))
+        except Exception:
+            logger.exception("counting: owed rebuilds for %s failed", namespace)
 
 
 def sweep_counting_flag_state(
