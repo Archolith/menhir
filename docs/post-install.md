@@ -356,10 +356,12 @@ id or a common access token (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI, G
 sync rather than being sent.
 
 If a matched file is genuinely safe to send, such as a test fixture, approve it:
-`menhir sync --approve <file>` adds a line `approve sha256:<digest> <path>` to `.menhir-sync`.
-The approval covers those exact contents. Any edit to the file voids it, and the next sync refuses
-the file again until you look at it and approve it once more. Commit `.menhir-sync` so reviewers
-see every approval. To send a matched file once without recording anything, add
+`menhir sync --approve <file>` prints a line `approve sha256:<digest> <path>` for you to add to
+`.menhir-sync`; Menhir does not edit that file itself. The approval covers those exact contents.
+Any edit to the file voids it, and the next sync refuses the file again until you look at it and
+approve it once more. An approval only lets a file past the secret checks: the file must also be
+one a sync sends, by default or through a pattern. Commit `.menhir-sync` so reviewers see every
+approval. To send a matched file once without recording anything, add
 `--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
 A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
 

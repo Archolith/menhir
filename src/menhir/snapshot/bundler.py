@@ -38,7 +38,7 @@ from menhir.snapshot.policy import (
     secret_content_label,
     secret_risk_label,
 )
-from menhir.snapshot.sync_scope import SYNC_LIST_NAME, SyncListError, SyncScope, write_approvals
+from menhir.snapshot.sync_scope import SYNC_LIST_NAME, SyncListError, SyncScope, approvable
 from menhir.snapshot.protocol import (
     CONTENT_PREFIX,
     MANIFEST_NAME,
@@ -111,9 +111,9 @@ class ApprovalResult:
     """One path given to :func:`approve_secret_paths`."""
 
     path: str
-    #: The approved digest, or None when no secret rule matches the file.
+    #: The digest to approve, or None when no secret rule matches the file.
     sha256: str | None
-    #: Whether a sync sends the file. An approved file always is; another may be kept local.
+    #: Whether the default or a `.menhir-sync` pattern selects the file. An approval does not.
     in_scope: bool
 
 
@@ -429,10 +429,16 @@ def _approval_for(
             f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
         ) from exc
     matched = secret_risk_label(path) or secret_content_label(data)
+    if matched and not approvable(path):
+        raise BundlerError(
+            ERR_APPROVE_PATH,
+            f"{os.fspath(raw)} has a name an approval line cannot hold (leading or trailing "
+            "spaces, or other whitespace); send it with --allow-path instead. Nothing approved.",
+        )
     return ApprovalResult(
         path=path,
         sha256=sha256_hex(data) if matched else None,
-        in_scope=bool(matched) or ctx.scope.includes(path),
+        in_scope=ctx.scope.includes(path),
     )
 
 
@@ -443,14 +449,16 @@ def approve_secret_paths(
     runner: GitRunner | None = None,
     max_file_bytes: int = PROVISIONAL_LIMITS.max_file_bytes,
 ) -> list[ApprovalResult]:
-    """Approve each file a secret rule matches for exactly its current bytes, in `.menhir-sync`.
+    """The `.menhir-sync` approval for each file a secret rule matches, for its current bytes.
+
+    Reads only: the caller shows the lines for the user to add and commit. Menhir never edits
+    `.menhir-sync`, so a repository cannot steer a write through it (round 9).
 
     *paths* are relative to *cwd* (default: the current directory), or failing that to the
     repository root, so the path a refusal printed works from anywhere in the repository. They must
     be files git tracks that a sync would otherwise send (under the per-file limit, outside the
     directories the scanner skips), in one repository, the one holding the first of them. An
     approval is recorded in git's spelling of the path, whatever case was typed. A file no secret rule matches needs no approval and gets none (``sha256`` is None).
-    Nothing is written unless every path is valid.
     """
     base = Path(os.path.abspath(cwd if cwd is not None else os.getcwd()))
     targets = _approval_targets(paths, base, runner)
@@ -477,14 +485,11 @@ def approve_secret_paths(
         tracked=tracked,
         folded=folded,
     )
-    results = [_approval_for(raw, absolute, ctx) for raw, absolute in targets]
-    approved = {r.path: r.sha256 for r in results if r.sha256 is not None}
-    if approved:
-        try:
-            write_approvals(repo_root, approved)
-        except (SyncListError, OSError) as exc:
-            raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
-    return results
+    results: dict[str, ApprovalResult] = {}
+    for raw, absolute in targets:
+        result = _approval_for(raw, absolute, ctx)
+        results.setdefault(result.path, result)
+    return list(results.values())
 
 
 def build_plan(

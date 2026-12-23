@@ -53,9 +53,11 @@ so the denylist could not be the boundary. The owner chose a redesign with three
   careless client only; a sender can approve its own secrets.
 
 - **Approvals are bound to contents** (owner decision December 23, 2026, completing decision 4's
-  "hash-bound approval is the eventual answer"). `menhir sync --approve FILE` writes
-  `approve sha256:<digest> <path>` into the committed `.menhir-sync`; the bundler sends a matched
-  file only while its bytes hash to that digest, and refuses it as changed otherwise. The file check
+  "hash-bound approval is the eventual answer"). `menhir sync --approve FILE` prints
+  `approve sha256:<digest> <path>` for the user to add to the committed `.menhir-sync` (Menhir
+  never writes it); the bundler lets a matched in-scope file through only while its bytes hash to
+  that digest, and refuses it as changed otherwise. An approval never widens the scope, so a stale
+  one cannot carry an edited file out (owner choice after review round 9). The file check
   also covers common access tokens in source, since fixtures can now be approved instead of
   exempted. `--allow-path` stays one-run and unrecorded.
 

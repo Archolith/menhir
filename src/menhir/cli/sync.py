@@ -25,6 +25,7 @@ from menhir.snapshot.bundler import (
     write_bundle,
 )
 from menhir.snapshot.policy import SelectionPolicy
+from menhir.snapshot.sync_scope import approval_line
 from menhir.snapshot.observation_envelope import (
     EnvelopeError,
     default_host_label,
@@ -303,23 +304,23 @@ def _approve(paths: list[str], cwd: Path) -> None:
     except BundlerError as exc:
         typer.echo(f"{exc}", err=True)
         raise typer.Exit(code=1) from exc
-    approved = 0
+    lines: list[str] = []
     for result in results:
         if result.sha256 is not None:
-            approved += 1
-            typer.echo(f"approved {result.path}  sha256:{result.sha256}")
-        elif result.in_scope:
-            typer.echo(f"{result.path}: no secret rule matches it, so it needs no approval.")
+            lines.append(approval_line(result.path, result.sha256))
         else:
+            typer.echo(f"{result.path}: no secret rule matches it, so it needs no approval.")
+        if not result.in_scope:
             typer.echo(
-                f"{result.path}: no secret rule matches it, so it needs no approval, but a sync "
-                "keeps it on this machine. Add a pattern for it to .menhir-sync to send it."
+                f"{result.path}: a sync keeps it on this machine. To send it, also add a "
+                f"pattern for it, such as {result.path}"
             )
-    if approved:
-        typer.echo(
-            f"Wrote {approved} approval(s) to .menhir-sync. Commit it so reviewers see each one; "
-            "editing an approved file voids its approval."
-        )
+    if lines:
+        typer.echo("")
+        typer.echo("Add these line(s) to .menhir-sync at the repository root and commit it:")
+        for line in lines:
+            typer.echo(f"  {line}")
+        typer.echo("Each covers the file's current contents; editing the file voids it.")
 
 
 def sync(
@@ -363,9 +364,8 @@ def sync(
             "--approve",
             metavar="FILE",
             help=(
-                "Record in .menhir-sync that this file's current contents may be sent although a "
-                "secret rule matches it. Repeatable. Any later edit voids the approval. "
-                "Sends nothing."
+                "Print the .menhir-sync line that lets this file's current contents past the "
+                "secret checks. Repeatable. Any later edit voids it. Writes and sends nothing."
             ),
         ),
     ] = None,

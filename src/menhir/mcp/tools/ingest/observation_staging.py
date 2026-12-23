@@ -162,14 +162,29 @@ def _validate_sealed_payload(
         if decode:
             decode_observation(payload)
         return payload, None, sha256_hex(payload)
-    except (OSError, ObservationError):
-        error = ReceiveError(
-            "observation.invalid",
-            "Observation validation failed. The payload was not produced by a compatible "
-            "scanner; upgrade the scanner (update menhir or archolith-menhir-scanner) to "
-            "match this server and re-scan. No graph changed.",
-        )
-        return None, error, None
+    except ObservationError as exc:
+        if str(exc) == "observation.secret":
+            # #814 round 9: say what is wrong, not "upgrade the scanner", which would not help.
+            return None, ReceiveError("observation.secret", _SECRET_REFUSAL), None
+        return None, _invalid_payload_error(), None
+    except OSError:
+        return None, _invalid_payload_error(), None
+
+
+_SECRET_REFUSAL = (
+    "Observation contains text that looks like a credential, so it was not accepted and no graph "
+    "changed. Remove it from the source, or send with Menhir's scanner, which replaces such text "
+    "before sending."
+)
+
+
+def _invalid_payload_error() -> ReceiveError:
+    return ReceiveError(
+        "observation.invalid",
+        "Observation validation failed. The payload was not produced by a compatible "
+        "scanner; upgrade the scanner (update menhir or archolith-menhir-scanner) to "
+        "match this server and re-scan. No graph changed.",
+    )
 
 
 def _put(
@@ -640,12 +655,7 @@ class ApplyProjectObservationTool(_ObservationTool):
             if str(exc) == "observation.secret":
                 # #814. Menhir's scanner removes these before sending, and begin already refused
                 # older scanner and policy versions, so this sender did not redact.
-                raise McpToolRefusal(
-                    "Observation contains text that looks like a credential, so it was not "
-                    "accepted and no graph changed. Remove it from the source, or send with "
-                    "Menhir's scanner, which replaces such text before sending.",
-                    code="observation.secret",
-                ) from None
+                raise McpToolRefusal(_SECRET_REFUSAL, code="observation.secret") from None
             raise McpToolRefusal(
                 "Observation is invalid. "
                 "Re-scan with a compatible scanner; no graph changed.",

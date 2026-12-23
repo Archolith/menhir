@@ -330,12 +330,14 @@ def test_an_invalid_sync_list_stops_the_sync_with_a_clear_error(repo: Path) -> N
 # --- approvals tied to file contents (owner decision, December 23, 2026) -----------------------
 
 
-def _approve(repo: Path, rel: str) -> None:
+def _approve(repo: Path, rel: str, *patterns: str) -> None:
+    """Add the approval line the user would paste from `--approve`, plus any patterns."""
     from menhir.snapshot.protocol import sha256_hex
     from menhir.snapshot.sync_scope import approval_line
 
     digest = sha256_hex((repo / rel).read_bytes())
-    _commit(repo, ".menhir-sync", (approval_line(rel, digest) + "\n").encode())
+    body = "".join(f"{p}\n" for p in patterns) + approval_line(rel, digest) + "\n"
+    _commit(repo, ".menhir-sync", body.encode())
 
 
 def test_an_approved_fixture_is_sent_for_exactly_its_contents(repo: Path) -> None:
@@ -361,14 +363,27 @@ def test_editing_an_approved_file_refuses_it_again(repo: Path) -> None:
     assert "changed since it was approved" in refusal.label
 
 
-def test_an_approval_covers_a_name_match_and_puts_the_file_in_scope(repo: Path) -> None:
-    _approve(repo, "id_rsa_work")
+def test_an_approval_covers_a_name_match_in_scope(repo: Path) -> None:
+    _approve(repo, "id_rsa_work", "id_rsa_work")
 
     plan = build_plan(repo)
 
     assert "id_rsa_work" in {f.path for f in plan.manifest.files}
     assert "id_rsa_work" in plan.manifest.allowed_secret_paths
     assert not plan.blocked
+
+
+def test_an_approval_never_puts_a_file_in_scope(repo: Path) -> None:
+    """Round 9: a stale approval must not carry an edited file out of the machine."""
+    _commit(repo, "config/prod.yaml", b'token: "' + AWS_KEY_ID + b'"\n')
+    _approve(repo, "config/prod.yaml")
+    _write(repo, "config/prod.yaml", b"password: hunter2-not-matched\n")
+
+    plan = build_plan(repo)
+
+    assert "config/prod.yaml" not in {f.path for f in plan.manifest.files}
+    kept = {o.path for o in plan.manifest.omissions if o.reason == "not_selected"}
+    assert "config/prod.yaml" in kept
 
 
 def test_an_approval_does_not_cover_another_file(repo: Path) -> None:
@@ -382,7 +397,7 @@ def test_an_approval_does_not_cover_another_file(repo: Path) -> None:
 
 
 def test_an_approved_file_over_the_size_limit_is_omitted_before_it_is_read(repo: Path) -> None:
-    _approve(repo, "id_rsa_work")
+    _approve(repo, "id_rsa_work", "id_rsa_work")
     policy = SelectionPolicy(max_file_bytes=4)
 
     plan = build_plan(repo, policy=policy)
@@ -396,23 +411,6 @@ def test_approve_refuses_a_file_over_the_size_limit(repo: Path) -> None:
     with pytest.raises(BundlerError, match="per-file limit"):
         approve_secret_paths([str(repo / "id_rsa_work")], max_file_bytes=4)
     assert not (repo / ".menhir-sync").exists()
-
-
-def test_writing_approvals_refuses_a_list_that_is_not_utf8(tmp_path: Path) -> None:
-    from menhir.snapshot.sync_scope import SyncListError, write_approvals
-
-    (tmp_path / ".menhir-sync").write_bytes(b"# caf\xe9\n")
-    with pytest.raises(SyncListError, match="UTF-8"):
-        write_approvals(tmp_path, {"a.py": "0" * 64})
-
-
-def test_writing_approvals_refuses_to_pass_the_size_cap(tmp_path: Path) -> None:
-    from menhir.snapshot import sync_scope
-
-    approvals = {f"tests/{'x' * 200}/{n}.py": "0" * 64 for n in range(300)}
-    with pytest.raises(sync_scope.SyncListError, match="bytes"):
-        sync_scope.write_approvals(tmp_path, approvals)
-    assert not (tmp_path / ".menhir-sync").exists()
 
 
 @pytest.mark.parametrize("line", ["./deploy/./x.json", "deploy/../x.json"])
@@ -447,17 +445,33 @@ def test_a_malformed_approval_is_rejected(line: str) -> None:
         parse_sync_list(line + "\n")
 
 
-def test_writing_approvals_replaces_a_stale_digest_and_keeps_patterns(tmp_path: Path) -> None:
-    from menhir.snapshot.sync_scope import approval_line, parse_sync_list, write_approvals
+def test_a_unicode_line_separator_never_becomes_a_pattern() -> None:
+    """Round 9: `k<U+2028>*` once split into an approval for `k` and a pattern `*`."""
+    from menhir.snapshot.sync_scope import SyncListError, parse_sync_list
 
-    old, new = "1" * 64, "2" * 64
-    (tmp_path / ".menhir-sync").write_text(f"config/\n{approval_line('src/a.py', old)}\n")
+    assert parse_sync_list("docs/\u2028x\n")[0] == ("docs/\u2028x",)
+    with pytest.raises(SyncListError, match="cannot hold"):
+        parse_sync_list("approve sha256:" + "0" * 64 + " k\u2028*\n")
 
-    write_approvals(tmp_path, {"src/a.py": new})
 
-    patterns, approvals = parse_sync_list((tmp_path / ".menhir-sync").read_text())
-    assert patterns == ("config/",)
-    assert approvals == {"src/a.py": new}
+@pytest.mark.parametrize("path", ["k\u2028x.pem", " lead.pem", "trail.pem ", "tab\tx.pem"])
+def test_a_name_an_approval_line_cannot_hold_is_not_approvable(path: str) -> None:
+    from menhir.snapshot.sync_scope import approvable
+
+    assert not approvable(path)
+    assert approvable("tests/my key.pem")
+
+
+def test_an_escaped_trailing_space_is_kept() -> None:
+    from menhir.snapshot.sync_scope import parse_sync_list
+
+    assert parse_sync_list("data\\ \nconfig   \n")[0] == ("data\\ ", "config")
+
+
+def test_collapsing_double_stars_leaves_a_partial_segment_alone() -> None:
+    from menhir.snapshot.sync_scope import parse_sync_list
+
+    assert parse_sync_list("x/**/**b\n")[0] == ("x/**/**b",)
 
 
 @pytest.mark.parametrize(
