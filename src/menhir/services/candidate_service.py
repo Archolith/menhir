@@ -45,6 +45,11 @@ logger = logging.getLogger(__name__)
 _EMBED_TIMEOUT_S = 10.0
 
 
+def _namespace_scope(namespace: str | None) -> dict[str, Any]:
+    ns = namespace.strip() if isinstance(namespace, str) else ""
+    return {"namespace": ns} if ns else {}
+
+
 @dataclass
 class CandidateService:
     """Approve/reject transitions for CANDIDATE-scope memory nodes."""
@@ -66,24 +71,24 @@ class CandidateService:
     async def list_candidates(
         self, *, source: str | None = None, limit: int = 100, namespace: str | None = None
     ) -> list[dict[str, Any]]:
-        scope = {"namespace": namespace} if namespace else {}
+        scope = _namespace_scope(namespace)
         return await asyncio.to_thread(
             self.graph_adapter.list_candidates, source=source, limit=limit, **scope
         )
 
-    async def _name_embedding(self, name: str) -> list[float] | None:
+    async def _name_embedding(self, name: str, *, uuid: str = "") -> list[float] | None:
         """Embed the candidate's name the way Graphiti embeds an entity name, or None.
 
         Candidates are written by raw Cypher with no ``name_embedding``, the property vector
         recall reads (#431). Best-effort and bounded: no embedder, a failed call or a hung one
         still approves, and the result reports ``name_embedded: false``.
         """
-        # Graphiti embeds an entity name with only newlines replaced; match it, after scrubbing,
-        # because a candidate staged before labels were scrubbed can carry a secret in its name.
-        text = str(ensure_scrubbed(name) or "").replace("\n", " ")
-        if not text.strip():
-            return None
         try:
+            # Graphiti embeds an entity name with only newlines replaced; match it, after scrubbing,
+            # because a candidate staged before labels were scrubbed can carry a secret in its name.
+            text = str(ensure_scrubbed(name) or "").replace("\n", " ")
+            if not text.strip():
+                return None
             client = getattr(self.lifecycle_service, "graphiti_client", None)
             embed = getattr(client, "embed_query", None)
             if embed is None:
@@ -93,7 +98,9 @@ class CandidateService:
             )
             result = [float(value) for value in vector] if vector is not None else []
         except Exception:  # best-effort: never fail an approval on an embed error or timeout
-            logger.warning("Name embedding failed for approved candidate", exc_info=True)
+            logger.warning(
+                "Name embedding failed for approved candidate=%s", uuid, exc_info=True
+            )
             return None
         return result or None
 
@@ -115,7 +122,7 @@ class CandidateService:
         the next scheduled conflict scan. ``namespace`` (opt-in) confines the fetch and the
         promotion to that silo; a candidate in another silo reads as not_found.
         """
-        scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
+        scope = _namespace_scope(namespace)
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
         if candidate is None or candidate.get("structured"):
             # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate
@@ -135,7 +142,7 @@ class CandidateService:
                 # Missing, or gone between the two reads: never fall to the plain promote path.
                 return {"status": "not_found", "uuid": uuid}
 
-        embedding = await self._name_embedding(str(candidate.get("name") or ""))
+        embedding = await self._name_embedding(str(candidate.get("name") or ""), uuid=uuid)
         promote_kwargs = dict(scope)
         if embedding is not None:
             promote_kwargs["name_embedding"] = embedding
@@ -178,7 +185,7 @@ class CandidateService:
 
         ``namespace`` (opt-in) confines the fetch and the delete to that silo.
         """
-        scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
+        scope = _namespace_scope(namespace)
         candidate = await asyncio.to_thread(self.graph_adapter.fetch_candidate, uuid, **scope)
         if candidate is None or candidate.get("structured"):
             # ``fetch_candidate`` filters scope='CANDIDATE', and an approved structured candidate

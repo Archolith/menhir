@@ -82,6 +82,8 @@ class GetTodoTool(BaseTextTool):
                     span += f"-{loc['line_end']}"
             sym = f" ({loc['symbol']})" if loc.get("symbol") else ""
             lines.append(f"location: {where}{span}{sym}")
+            if loc.get("unresolved_reason") == "invalid_line_range":
+                lines.append("  ^ NOTE: file reference kept; line numbers were invalid and ignored.")
 
         for link in row.get("inbound_links") or []:
             name = link.get("memory_name") or link.get("memory_uuid", "?")

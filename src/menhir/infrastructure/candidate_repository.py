@@ -507,6 +507,7 @@ class CandidateRepository:
                 n.candidate_cluster_id AS cluster_id,
                 n.candidate_kind AS kind,
                 n.candidate_type AS type,
+                n.type AS memory_type,
                 n.candidate_label AS label,
                 n.candidate_evidence_strength AS evidence_strength,
                 n.candidate_distinct_sessions AS distinct_sessions,

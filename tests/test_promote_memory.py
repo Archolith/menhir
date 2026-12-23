@@ -97,6 +97,44 @@ def test_promote_memory_tool_success_message() -> None:
 
 
 @pytest.mark.unit
+def test_promote_memory_tool_strips_and_rejects_blank_uuid() -> None:
+    from menhir.mcp.contracts import McpToolRefusal
+    from menhir.mcp.tools.ingest.promote_memory import PromoteMemoryTool
+
+    backend = MagicMock()
+    backend.promote_memory = AsyncMock(return_value=True)
+    tool = PromoteMemoryTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    with pytest.raises(McpToolRefusal) as exc_info:
+        asyncio.run(tool.endpoint(node_uuid="   "))
+    assert exc_info.value.code == "invalid_argument"
+    backend.promote_memory.assert_not_awaited()
+
+    result = asyncio.run(tool.endpoint(node_uuid="  node-1  "))
+    assert "Promoted memory node-1" in result
+    backend.promote_memory.assert_awaited_once_with("node-1")
+
+
+@pytest.mark.unit
+def test_add_todo_echoes_scrubbed_content_not_raw_secret() -> None:
+    """S4.3.5 F16: add_todo must echo scrubbed todo content instead of raw text."""
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    secret = "ghp_1234567890abcdef1234567890abcdef1234"
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(
+        return_value={"uuid": "todo-1", "priority": "normal", "content": "rotate [REDACTED]"}
+    )
+    tool = AddTodoTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    out = asyncio.run(tool.endpoint(text=f"rotate {secret}"))
+    assert secret not in out
+    assert "rotate [REDACTED]" in out
+
+
+@pytest.mark.unit
 def test_promote_memory_tool_not_found_message() -> None:
     from menhir.mcp.tools.ingest.promote_memory import PromoteMemoryTool
 
