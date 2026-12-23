@@ -11,9 +11,9 @@ from typing import Any
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
-from menhir.infrastructure.publish_fence import execute_copy_fenced
+from menhir.infrastructure.publish_fence import copy_refusal, execute_copy_fenced
 from menhir.infrastructure.correlation_queries_core import (
-    _DYNAMIC_RESTORE_REL_BLOCKS, _native_restore_rel_groups,
+    _DYNAMIC_RESTORE_REL_BLOCKS, _native_restore_rel_groups, undo_copy_sources,
 )
 
 class CorrelationSnapshotMixin:
@@ -37,6 +37,19 @@ class CorrelationSnapshotMixin:
         if missing:
             raise ms.SnapshotSchemaError(f"cannot snapshot merge: node(s) not found: {missing}")
         return ms.build_snapshot(survivor=survivor, absorbed=absorbed, similarity=similarity)
+
+    def undo_copy_refusal(
+        self, survivor_uuid: str, *, read_epoch: int, anchor_uuids: Iterable[str]
+    ) -> str | None:
+        """Why the merge undo write would be refused now, or None. Reads only."""
+        return copy_refusal(
+            self._neo4j,
+            None,
+            read_epoch,
+            undo_copy_sources(survivor_uuid),
+            key_from_uuid=survivor_uuid,
+            anchor_uuids=anchor_uuids,
+        )
 
     def restore_merge_snapshot(
         self,
@@ -265,7 +278,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             self._neo4j,
             None,
             read_epoch,
-            [survivor_uuid],
+            undo_copy_sources(survivor_uuid),
             lambda tx: tx.execute(
                 query, params=statement_params, timeout_s=SAGA_MUTATION_TIMEOUT_S
             ),

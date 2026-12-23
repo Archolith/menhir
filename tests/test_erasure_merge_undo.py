@@ -7,9 +7,11 @@ erases and the erasure markers.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,6 +24,7 @@ from menhir.infrastructure.correlation_queries_merge import MERGE_REFUSED_BY_FEN
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.publish_fence import (
+    _COPY_RECHECK_CYPHER_NATIVE,
     COPY_FLAGGED_CYPHER,
     COPY_NODE_KEY_CYPHER,
     COPY_RECHECK_CYPHER,
@@ -29,6 +32,7 @@ from menhir.infrastructure.publish_fence import (
     execute_copy_fenced,
     fence_lock_cypher,
 )
+from menhir.infrastructure.telemetry import telemetry_store
 from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import ERASED, ErasureCoordinator
@@ -39,11 +43,16 @@ from menhir.services.merge_coordinator import (
 )
 from menhir.services.saga_erasure_epoch import ERASED_SINCE_PREPARE
 from menhir.services.saga_operator import _planned_close
+from menhir.services.saga_reconcile_dispatcher import SagaReconcileDispatcher
 from menhir.services.saga_reconcile_outcomes import (
+    CLOSED_UNAPPLIED,
+    DRIFTED,
+    FAILED,
     REPLAYED,
     WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
+    WOULD_REPLAY,
 )
 from menhir.services.unmerge_coordinator import (
     UNMERGE_REFUSED_BY_ERASE,
@@ -51,6 +60,7 @@ from menhir.services.unmerge_coordinator import (
 )
 from tests._erasure_fence_fakes import admit_copies
 from tests.test_erasure_journal_snapshots import FakeAdapter
+from tests.test_saga_reconcile_live_path import _DEAD_LOCAL, _PAST, _Gate
 
 pytestmark = [pytest.mark.unit]
 
@@ -72,6 +82,7 @@ class Graph:
         self.epoch = 0
         self.listed: set[str] = set()
         self.marked: set[str] = set()
+        self.flagged: set[str] = set()
         self.writes = 0
         self.crash = False
         self.on_capture: Callable[[], None] | None = None
@@ -88,14 +99,14 @@ class Graph:
             return [{"fence_key": "ns"}]
         if query == fence_lock_cypher("$namespace_key"):
             return []
-        if query == COPY_RECHECK_CYPHER:
+        if query in (COPY_RECHECK_CYPHER, _COPY_RECHECK_CYPHER_NATIVE):
             return [{
                 "epoch": self.epoch,
                 "erasing_ops": len(self.listed),
                 "marked": bool(self.marked & set((params or {}).get("sources", []))),
             }]
         if query == COPY_FLAGGED_CYPHER:
-            return [{"flagged": 0}]
+            return [{"flagged": len(self.flagged & set((params or {}).get("flag_uuids", [])))}]
         raise AssertionError(f"unexpected statement: {query[:80]}")
 
     # ---- reads
@@ -131,6 +142,16 @@ class Graph:
         if self.on_peers is not None:
             self.on_peers()
         return set(uuids)
+
+    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch, anchor_uuids):
+        return CorrelationRepository(self).merge_copy_refusal(
+            survivor_uuid, absorbed_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+        )
+
+    def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
+        return CorrelationRepository(self).undo_copy_refusal(
+            survivor_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+        )
 
     # ---- writes
     def _write(self, read_epoch: int, sources: list[str], anchors: Any, apply: Callable) -> None:
@@ -321,7 +342,7 @@ def test_a_prepared_merge_replayed_after_an_erase_fails_and_frees_the_pair(tmp_p
     erase_op = world.erase("peer-1")["op_id"]
     assert world.stored_text()  # the unresolved row's snapshot cannot be purged yet
 
-    assert _replay(world, world.merger, op_id) == (WOULD_FAIL, REPLAYED)
+    assert _replay(world, world.merger, op_id) == (WOULD_FAIL, CLOSED_UNAPPLIED)
 
     (_, state, _, _), = world.rows("ENTITY_MERGE")
     assert state == "FAILED"
@@ -347,7 +368,7 @@ def test_a_prepared_undo_replayed_after_an_erase_fails(tmp_path) -> None:
     assert state == "PREPARED"
     erase_op = world.erase("peer-1")["op_id"]
 
-    assert _replay(world, world.undoer, op_id) == (WOULD_FAIL, REPLAYED)
+    assert _replay(world, world.undoer, op_id) == (WOULD_FAIL, CLOSED_UNAPPLIED)
 
     (_, state, _, _), = world.rows("ENTITY_UNMERGE")
     assert state == "FAILED"
@@ -391,7 +412,7 @@ def test_a_row_without_an_epoch_at_its_before_state_fails_unwritten(tmp_path, ki
     op_id = _row_without_epoch(world, kind, before)
     coordinator = world.merger if kind == "ENTITY_MERGE" else world.undoer
 
-    assert _replay(world, coordinator, op_id) == (WOULD_FAIL, REPLAYED)
+    assert _replay(world, coordinator, op_id) == (WOULD_FAIL, CLOSED_UNAPPLIED)
 
     assert world.journal.get(op_id)["state"] == "FAILED"
     assert world.graph.writes == 0
@@ -420,32 +441,49 @@ def _finish_listed_erase(world: World) -> None:
     world.graph.epoch += 1
 
 
-# 7
-def test_an_epoch_read_while_an_erase_is_listed_refuses_the_merge_write(tmp_path) -> None:
+def _move_epoch(world: World) -> None:
+    world.graph.epoch += 1
+
+
+# 7: a listed erase is seen before the write is sent; one that starts and finishes after the
+# classification is seen by the locked check.
+@pytest.mark.parametrize(
+    ("listed", "reason"), [(True, "erasing_ops"), (False, "epoch_moved")]
+)
+def test_an_erase_around_the_merge_write_refuses_it(tmp_path, listed, reason) -> None:
     world = World(tmp_path)
-    world.graph.listed.add("erase")
-    world.graph.on_write = lambda: _finish_listed_erase(world)
+    if listed:
+        world.graph.listed.add("erase")
+        world.graph.on_write = lambda: _finish_listed_erase(world)
+    else:
+        world.graph.on_write = lambda: _move_epoch(world)
 
     result = world.merge()
 
     assert result["merged"] == 0
     (_, state, last_error, _), = world.rows("ENTITY_MERGE")
     assert state == "FAILED"
-    assert "epoch_moved" in last_error
+    assert reason in last_error
     assert world.graph.writes == 0
 
 
 # 7
-def test_an_epoch_read_while_an_erase_is_listed_refuses_the_undo_write(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("listed", "reason"), [(True, "erasing_ops"), (False, "epoch_moved")]
+)
+def test_an_erase_around_the_undo_write_refuses_it(tmp_path, listed, reason) -> None:
     world = World(tmp_path)
     merge_op = _committed_merge(world)
-    world.graph.listed.add("erase")
-    world.graph.on_write = lambda: _finish_listed_erase(world)
+    if listed:
+        world.graph.listed.add("erase")
+        world.graph.on_write = lambda: _finish_listed_erase(world)
+    else:
+        world.graph.on_write = lambda: _move_epoch(world)
 
     result = world.undoer.unmerge(merge_op)
 
     assert result["reason"] == UNMERGE_REFUSED_BY_ERASE
-    assert result["diagnostics"] == {"fence_reason": "epoch_moved"}
+    assert result["diagnostics"] == {"fence_reason": reason}
     (_, state, _, _), = world.rows("ENTITY_UNMERGE")
     assert state == "FAILED"
     assert world.graph.writes == 1
@@ -567,7 +605,7 @@ def test_a_drifted_unapplied_row_fails_once_the_epoch_moved(tmp_path, kind, drif
     assert _planned_close(kind, row, "op", outcome, diag) == {
         "action": "FAILED", "reason": f"operator op closed: {ERASED_SINCE_PREPARE}",
     }
-    assert _replay(world, coordinator, op_id) == (WOULD_FAIL, REPLAYED)
+    assert _replay(world, coordinator, op_id) == (WOULD_FAIL, CLOSED_UNAPPLIED)
     assert world.journal.get(op_id)["state"] == "FAILED"
     assert world.journal.get(op_id)["last_error"] == ERASED_SINCE_PREPARE
 
@@ -620,3 +658,378 @@ def test_the_repository_merge_returns_a_refusal_when_the_epoch_moved(monkeypatch
     assert result["reason"] == MERGE_REFUSED_BY_FENCE
     assert result["fence_reason"] == "epoch_moved"
     assert len(store.statements) == 1  # the read-only snapshot; the mutation never ran
+
+
+# ---------------------------------------------------------------- forecasts agree with the write
+_MENTION = [{"type": "MENTIONS", "direction": "in", "peer_uuid": "episode-2", "properties": {}}]
+_HAZARDS = {
+    "flag": ("source_rederive_pending", lambda graph: graph.flagged.add("s")),
+    "running_erase": ("erasing_ops", lambda graph: graph.listed.add("erase")),
+    "marker_on_episode": ("source_marked", lambda graph: graph.marked.add("episode-2")),
+}
+
+
+@pytest.mark.parametrize("hazard", sorted(_HAZARDS))
+def test_the_undo_dry_run_is_refused_as_the_live_undo_is(tmp_path, hazard) -> None:
+    reason, arrange = _HAZARDS[hazard]
+    world = World(tmp_path, _MENTION)
+    merge_op = _committed_merge(world)
+    arrange(world.graph)
+
+    forecast = world.undoer.unmerge(merge_op, dry_run=True)
+
+    assert forecast["restored"] == 0
+    assert forecast["reason"] == UNMERGE_REFUSED_BY_ERASE
+    assert forecast["diagnostics"] == {"fence_reason": reason, "merge_op_id": merge_op}
+    assert world.rows("ENTITY_UNMERGE") == []
+    live = world.undoer.unmerge(merge_op)
+    assert live["reason"] == UNMERGE_REFUSED_BY_ERASE
+    assert live["diagnostics"] == {"fence_reason": reason}
+    assert world.graph.writes == 1
+
+
+def test_the_legacy_preview_is_refused_as_the_legacy_undo_would_be(tmp_path) -> None:
+    world = World(tmp_path)
+    world.graph.state = dict(_MERGED)
+    world.graph.marked.add("episode-1")
+    audit = SimpleNamespace(
+        fetch_merge_audit=lambda **_kw: [{"snapshot_json": json.dumps(_LEGACY)}]
+    )
+    coordinator = LegacyUnmergeCoordinator(
+        graph_adapter=world.graph, journal=world.journal, telemetry_store=audit
+    )
+
+    result = coordinator.unmerge_legacy("a", manifest=["a"])
+
+    assert result["reason"] == UNMERGE_REFUSED_BY_ERASE
+    assert result["exact"] is False
+    assert result["degradations"]
+    assert result["diagnostics"] == {"fence_reason": "source_marked"}
+    assert world.rows("LEGACY_ENTITY_UNMERGE") == []
+
+
+def test_a_prepared_merge_beside_a_recreated_marked_peer_is_replayed(tmp_path) -> None:
+    world = World(tmp_path, _PEER)
+    op_id = _crashed_merge(world)
+    world.graph.marked.add("peer-1")
+
+    outcome, _ = world.merger.classify_prepared_row(world.journal.get(op_id))
+
+    assert outcome == WOULD_REPLAY
+
+
+def _coordinator(world: World, kind: str) -> Any:
+    return world.merger if kind == "ENTITY_MERGE" else world.undoer
+
+
+@pytest.mark.parametrize("hazard", sorted(_HAZARDS))
+@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+def test_a_crashed_row_the_fence_would_refuse_is_closed_unapplied(tmp_path, kind, hazard) -> None:
+    reason, arrange = _HAZARDS[hazard]
+    world = World(tmp_path, _MENTION)
+    op_id = _prepared_row(world, kind)
+    writes = world.graph.writes
+    arrange(world.graph)
+
+    assert _replay(world, _coordinator(world, kind), op_id) == (WOULD_FAIL, CLOSED_UNAPPLIED)
+
+    stored = world.journal.get(op_id)
+    assert stored["state"] == "FAILED"
+    assert reason in stored["last_error"]
+    assert world.graph.writes == writes
+
+
+@pytest.mark.parametrize(("kind", "drifted"), [
+    ("ENTITY_MERGE", {**_BOTH, "absorbed_present": False}),
+    ("ENTITY_UNMERGE", {**_MERGED, "absorbed_present": True}),
+])
+def test_a_drifted_row_with_a_flag_and_an_unmoved_epoch_needs_review(tmp_path, kind, drifted) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, kind)
+    world.graph.state = dict(drifted)
+    world.graph.flagged.add("s")
+
+    outcome, _ = _coordinator(world, kind).classify_prepared_row(world.journal.get(op_id))
+
+    assert outcome == WOULD_NEEDS_REVIEW
+
+
+def _land_between_reads(world: World, kind: str, op_id: str) -> None:
+    """The row's own write commits, and an erase moves the epoch, after the first of the
+    classifier's two graph reads."""
+    fired: list[bool] = []
+
+    def land() -> None:
+        if fired:
+            return
+        fired.append(True)
+        if kind == "ENTITY_MERGE":
+            world.graph.state, world.graph.stamp = dict(_MERGED), op_id
+        else:
+            world.graph.state = dict(_BOTH)
+        world.graph.epoch += 1
+
+    def then_land(real: Callable[..., Any]) -> Callable[..., Any]:
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            out = real(*args, **kwargs)
+            land()
+            return out
+
+        return wrapped
+
+    for name in ("fetch_merge_state", "merge_copy_refusal", "undo_copy_refusal"):
+        setattr(world.graph, name, then_land(getattr(world.graph, name)))
+
+
+@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+def test_a_dry_run_sees_a_write_that_lands_between_its_reads(tmp_path, kind) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, kind)
+    _land_between_reads(world, kind, op_id)
+
+    outcome, _ = _coordinator(world, kind).classify_prepared_row(world.journal.get(op_id))
+
+    assert outcome == WOULD_MARK_ALREADY_APPLIED
+
+
+@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+def test_a_replay_commits_a_write_that_lands_between_its_reads(tmp_path, kind) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, kind)
+    row = world.journal.get(op_id)
+    _land_between_reads(world, kind, op_id)
+
+    outcome, _ = _coordinator(world, kind).replay_prepared_row(
+        row, owner_token=str(row["owner_token"])
+    )
+
+    assert outcome == REPLAYED
+    assert world.journal.get(op_id)["state"] == "COMMITTED"
+
+
+def test_an_undo_applied_before_its_write_is_refused_is_committed(tmp_path) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, "ENTITY_UNMERGE")
+    row = world.journal.get(op_id)
+
+    def earlier_write_lands() -> None:
+        world.graph.state = dict(_BOTH)
+        world.graph.epoch += 1
+
+    world.graph.on_write = earlier_write_lands
+
+    outcome, _ = world.undoer.replay_prepared_row(row, owner_token=str(row["owner_token"]))
+
+    assert outcome == REPLAYED
+    assert world.journal.get(op_id)["state"] == "COMMITTED"
+    (_, merge_state, _, _), = world.rows("ENTITY_MERGE")
+    assert merge_state == "REVERSED"
+
+
+def test_an_undo_refused_at_the_write_and_not_applied_fails(tmp_path) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, "ENTITY_UNMERGE")
+    row = world.journal.get(op_id)
+    world.graph.on_write = lambda: _move_epoch(world)
+
+    outcome, _ = world.undoer.replay_prepared_row(row, owner_token=str(row["owner_token"]))
+
+    assert outcome == CLOSED_UNAPPLIED
+    assert world.journal.get(op_id)["state"] == "FAILED"
+
+
+def test_an_undo_stays_prepared_when_the_re_read_after_a_refusal_fails(tmp_path) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, "ENTITY_UNMERGE")
+    row = world.journal.get(op_id)
+
+    def fail_later_reads() -> None:
+        _move_epoch(world)
+
+        def broken(*_a: Any) -> Any:
+            raise RuntimeError("graph unavailable")
+
+        world.graph.fetch_merge_state = broken
+
+    world.graph.on_write = fail_later_reads
+
+    outcome, _ = world.undoer.replay_prepared_row(row, owner_token=str(row["owner_token"]))
+
+    assert outcome == FAILED
+    assert world.journal.get(op_id)["state"] == "PREPARED"
+
+
+@pytest.mark.usefixtures("pid_namespace_verifiable")
+@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+def test_a_row_closed_unapplied_does_not_block_readiness_or_quarantine(tmp_path, kind) -> None:
+    world = World(tmp_path)
+    op_id = _prepared_row(world, kind)
+    with sqlite3.connect(world.db) as conn:  # its writer is gone
+        conn.execute(
+            "UPDATE graph_operations SET owner_token = ?, owner_lease_expires_at = ? "
+            "WHERE op_id = ?",
+            (_DEAD_LOCAL, _PAST, op_id),
+        )
+    world.graph.flagged.add("s")
+    dispatcher = SagaReconcileDispatcher(
+        journal=world.journal,
+        handlers={kind: _coordinator(world, kind)},
+        max_needs_review=0,
+    )
+
+    run = dispatcher.run(dry_run=False, gate=_Gate())
+
+    assert run.counts[CLOSED_UNAPPLIED] == 1
+    assert run.counts.get(DRIFTED, 0) == 0
+    assert not run.aborted
+    assert run.write_ready, run.blocking_reasons
+    assert world.journal.get(op_id)["state"] == "FAILED"
+
+
+@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+def test_the_reconcile_sweep_counts_a_closed_row(tmp_path, kind) -> None:
+    world = World(tmp_path)
+    _prepared_row(world, kind)
+    world.graph.flagged.add("s")
+    coordinator = _coordinator(world, kind)
+    assert coordinator._replay_prepared()["closed_unapplied"] == 1
+
+
+# ---------------------------------------------------------------- the merge_audit sidecar
+#: A trigger drops an audit row no namespace can be derived for.
+_OWNED = {**_LEGACY, "properties": {**_LEGACY["properties"], "namespace": "ns"}}
+
+
+def _purged_erase(uuid: str, kind: str = "EPISODE_UUID") -> None:
+    telemetry_store._ensure_ready()
+    subjects = ErasureSubjectStore(db_path=telemetry_store.db_path)
+    subjects.record_subjects(f"erase-{uuid}", [(kind, uuid)])
+    subjects.mark_purged(f"erase-{uuid}")
+
+
+def test_record_merge_says_whether_it_stored_the_row(tmp_path) -> None:
+    telemetry_store._ensure_ready()
+    entry = {"survivor_uuid": "s", "absorbed_uuid": "a", "snapshot_json": json.dumps(_OWNED)}
+    unowned = {**entry, "snapshot_json": json.dumps(_LEGACY)}
+    assert telemetry_store.record_merge(similarity=None, **unowned) is False
+
+    assert telemetry_store.record_merge(similarity=None, **entry) is True
+    assert len(telemetry_store.fetch_merge_audit()) == 1
+    _purged_erase("episode-1")
+    assert telemetry_store.record_merge(similarity=None, **entry) is False
+
+
+def test_the_backfill_reports_an_entry_it_could_not_store(monkeypatch, capsys) -> None:
+    path = Path(__file__).resolve().parents[1] / "scripts" / "backfill_merge_audit.py"
+    spec = importlib.util.spec_from_file_location("backfill_merge_audit", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    row = {"survivor_uuid": "s", "audit": [json.dumps(_OWNED)]}
+    monkeypatch.setattr(
+        script,
+        "MemorySettings",
+        SimpleNamespace(
+            from_env=lambda: SimpleNamespace(
+                neo4j_uri="", neo4j_database="", neo4j_user="", neo4j_password=""
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        script,
+        "Neo4jRepository",
+        lambda **_kw: SimpleNamespace(execute=lambda _q: [row], close=lambda: None),
+    )
+    monkeypatch.setattr("sys.argv", ["backfill_merge_audit.py"])
+    _purged_erase("episode-1")
+
+    assert script.main() == 0
+
+    out = capsys.readouterr().out
+    assert "backfilled: 0" in out
+    assert "or the sidecar write failed): 1" in out
+    assert telemetry_store.fetch_merge_audit() == []
+
+
+# ---------------------------------------------------------------- the real merge_entity
+class _MergeStore:
+    """What ``merge_entity`` runs against: one snapshot row, the fence and the mutation."""
+
+    def __init__(self, on_snapshot: Callable[[], None] | None = None) -> None:
+        self.marked: set[str] = set()
+        self.flagged: set[str] = set()
+        self.mutations = 0
+        self.on_snapshot = on_snapshot
+
+    def execute_write(self, work: Callable[[Any], Any], **_kw: Any) -> Any:
+        return work(self)
+
+    def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[dict]:
+        if query == COPY_NODE_KEY_CYPHER:
+            return [{"fence_key": "ns"}]
+        if query == fence_lock_cypher("$namespace_key"):
+            return []
+        if query in (COPY_RECHECK_CYPHER, _COPY_RECHECK_CYPHER_NATIVE):
+            marked = self.marked & set((params or {})["sources"])
+            return [{"epoch": 0, "erasing_ops": 0, "marked": sorted(marked)}]
+        if query == COPY_FLAGGED_CYPHER:
+            return [{"flagged": len(self.flagged & set((params or {})["flag_uuids"]))}]
+        if "AS survivor_retention_sources_before" in query:
+            if self.on_snapshot is not None:
+                self.on_snapshot()
+            return [{
+                "uuid": "a",
+                "name": SECRET,
+                "relationships": [{"peer_uuid": "peer-1", "rel_type": "RELATES_TO"}],
+                "mentioned_by_episodes": ["episode-1"],
+            }]
+        self.mutations += 1
+        return [{"merge_namespace": "ns", "deleted": 1}]
+
+
+def _merge_entity(store: _MergeStore, monkeypatch) -> dict[str, Any]:
+    telemetry_store._ensure_ready()
+    repo = CorrelationRepository(store)
+    monkeypatch.setattr(
+        repo,
+        "evaluate_merge_eligibility",
+        lambda *_a: SimpleNamespace(allowed=True, reason_code=None, diagnostics={}),
+    )
+    return repo.merge_entity("s", "a", similarity=0.9, read_epoch=0, operation_id="op")
+
+
+def test_a_marker_on_an_episode_of_its_own_snapshot_refuses_the_merge(monkeypatch) -> None:
+    store = _MergeStore()
+    store.marked.add("episode-1")
+
+    result = _merge_entity(store, monkeypatch)
+
+    assert result["merged"] == 0
+    assert result["fence_reason"] == "source_marked"
+    assert store.mutations == 0
+    assert telemetry_store.fetch_merge_audit() == []
+
+
+def test_a_marked_or_flagged_peer_does_not_refuse_the_merge(monkeypatch) -> None:
+    """The self entity is recreated under its old uuid, and its marker is permanent."""
+    store = _MergeStore()
+    store.marked.add("peer-1")
+    store.flagged.add("peer-1")
+
+    assert _merge_entity(store, monkeypatch)["merged"] == 1
+    assert store.mutations == 1
+
+
+def test_an_erase_after_the_merge_read_its_watermark_leaves_no_audit_row(monkeypatch) -> None:
+    store = _MergeStore(on_snapshot=lambda: _purged_erase("episode-1"))
+
+    assert _merge_entity(store, monkeypatch)["merged"] == 1
+
+    assert telemetry_store.fetch_merge_audit() == []
+
+
+def test_an_erase_finished_before_the_merge_does_not_block_its_audit_row(monkeypatch) -> None:
+    _purged_erase("episode-1")
+
+    assert _merge_entity(_MergeStore(), monkeypatch)["merged"] == 1
+
+    assert len(telemetry_store.fetch_merge_audit()) == 1

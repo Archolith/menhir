@@ -5,6 +5,7 @@ Part of MemoryGraphAdapter; composed by menhir.infrastructure.memory_graph_adapt
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 
@@ -50,6 +51,25 @@ class MergeMixin:
 
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None:
         return self._correlation.read_merge_copy_epoch(survivor_uuid)
+
+    def merge_copy_refusal(
+        self,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        *,
+        read_epoch: int,
+        anchor_uuids: Iterable[str],
+    ) -> str | None:
+        return self._correlation.merge_copy_refusal(
+            survivor_uuid, absorbed_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+        )
+
+    def undo_copy_refusal(
+        self, survivor_uuid: str, *, read_epoch: int, anchor_uuids: Iterable[str]
+    ) -> str | None:
+        return self._correlation.undo_copy_refusal(
+            survivor_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+        )
 
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]:
         return self._correlation.fetch_merge_state(survivor_uuid, absorbed_uuid)

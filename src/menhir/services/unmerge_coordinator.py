@@ -56,7 +56,7 @@ from menhir.services.merge_coordinator import (
 from menhir.services.saga_erasure_epoch import (
     EPOCH_KEY,
     ERASED_SINCE_PREPARE,
-    epoch_moved,
+    REFUSED_BY_FENCE,
     stored_epoch,
 )
 from menhir.services.saga_writer_heartbeat import owned_mutation
@@ -67,6 +67,7 @@ from menhir.services.saga_writer_outcomes import (
     quarantine_after_graph_work,
 )
 from menhir.services.saga_reconcile_outcomes import (
+    CLOSED_UNAPPLIED,
     DRIFTED,
     FAILED,
     REPLAYED,
@@ -93,9 +94,6 @@ MISSING_PEER = "MISSING_PEER"
 PREPARE_FAILED = "PREPARE_FAILED"
 ALREADY_RESTORED = "ALREADY_RESTORED"
 UNMERGE_REFUSED_BY_ERASE = "UNMERGE_REFUSED_BY_ERASE"
-
-#: Fixed ``last_error`` of an undo row whose graph write the erase fence refused.
-REFUSED_BY_FENCE = "the erase fence refused the write; not applied"
 
 
 
@@ -242,22 +240,9 @@ class UnmergeCoordinator:
 
         plan = self._build_restore_plan(survivor, absorbed)
         if dry_run:
-            return {
-                "restored": 0, "reason": "DRY_RUN",
-                "would_restore": {
-                    "absorbed_uuid": absorbed_uuid,
-                    "labels": absorbed["labels"],
-                    "properties": len(plan["absorbed_properties"]),
-                    "out_relationships": len(plan["out_rels"]) + len(plan["fact_out"]),
-                    "in_relationships": len(plan["in_rels"]) + len(plan["fact_in"]),
-                    "fact_relationships": len(plan["fact_out"]) + len(plan["fact_in"]),
-                    "rebound_episodes_to_remove": plan["rebound_episodes"],
-                    "rebound_retention_sources_to_remove": plan[
-                        "rebound_retention_sources"
-                    ],
-                    "survivor_properties_restored": plan["survivor_properties"],
-                },
-            }
+            return self._dry_run_report(
+                merge_op_id, read_epoch, raw, survivor_uuid, absorbed, plan
+            )
 
         op_id = uuidlib.uuid4().hex
         request = {
@@ -290,6 +275,44 @@ class UnmergeCoordinator:
             return {"restored": 0, "reason": PREPARE_FAILED, "diagnostics": {"error": str(exc)}}
 
         return self._apply(request, plan, owner_token=token)
+
+    def _dry_run_report(
+        self,
+        merge_op_id: str,
+        read_epoch: int,
+        snapshot_json: str,
+        survivor_uuid: str,
+        absorbed: dict[str, Any],
+        plan: dict[str, Any],
+    ) -> dict[str, Any]:
+        """What a live undo would restore, or the refusal it would get from the erase fence."""
+        absorbed_uuid = absorbed["uuid"]
+        fence_reason = self.graph_adapter.undo_copy_refusal(
+            survivor_uuid,
+            read_epoch=read_epoch,
+            anchor_uuids=snapshot_subject_uuids(
+                {"survivor_uuid": survivor_uuid, "absorbed_uuid": absorbed_uuid}, snapshot_json
+            ),
+        )
+        if fence_reason is not None:
+            return {
+                "restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE,
+                "diagnostics": {"fence_reason": fence_reason, "merge_op_id": merge_op_id},
+            }
+        return {
+            "restored": 0, "reason": "DRY_RUN",
+            "would_restore": {
+                "absorbed_uuid": absorbed_uuid,
+                "labels": absorbed["labels"],
+                "properties": len(plan["absorbed_properties"]),
+                "out_relationships": len(plan["out_rels"]) + len(plan["fact_out"]),
+                "in_relationships": len(plan["in_rels"]) + len(plan["fact_in"]),
+                "fact_relationships": len(plan["fact_out"]) + len(plan["fact_in"]),
+                "rebound_episodes_to_remove": plan["rebound_episodes"],
+                "rebound_retention_sources_to_remove": plan["rebound_retention_sources"],
+                "survivor_properties_restored": plan["survivor_properties"],
+            },
+        }
 
     # ------------------------------------------------------------------ saga body
     def _build_restore_plan(
@@ -431,6 +454,14 @@ class UnmergeCoordinator:
         expected_after = row.get("expected_after_sha256")
         expected_before = request.get("expected_before_sha256")
 
+        # The refusal is read BEFORE the state: a seal moves the epoch under the same lock as the
+        # write, so a state read after "epoch moved" includes any write that got in first.
+        epoch = stored_epoch(request)
+        refusal = self.graph_adapter.undo_copy_refusal(
+            survivor_uuid,
+            read_epoch=-1 if epoch is None else epoch,
+            anchor_uuids=snapshot_subject_uuids(request, row.get("before_snapshot_json")),
+        )
         observed = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
         observed_fp = merge_state_fingerprint(observed, op_id=op_id)
 
@@ -451,9 +482,10 @@ class UnmergeCoordinator:
         if (
             observed.get("survivor_present")
             and observed.get("lineage_recorded")
-            and epoch_moved(self.graph_adapter, request, survivor_uuid)
+            and refusal == "epoch_moved"
         ):
             diagnostics["observed_error"] = ERASED_SINCE_PREPARE
+            diagnostics["fence_reason"] = refusal
             return (WOULD_FAIL, diagnostics)
         if expected_before is None:
             diagnostics["observed_error"] = (
@@ -466,6 +498,10 @@ class UnmergeCoordinator:
                 f"expected_before={expected_before} expected_after={expected_after}"
             )
             return (WOULD_NEEDS_REVIEW, diagnostics)
+        if refusal is not None:
+            diagnostics["observed_error"] = f"{REFUSED_BY_FENCE} ({refusal})"
+            diagnostics["fence_reason"] = refusal
+            return (WOULD_FAIL, diagnostics)
         return (WOULD_RESTORE, diagnostics)
 
     def _apply(
@@ -502,6 +538,36 @@ class UnmergeCoordinator:
             done["completed_by_other_owner"] = True
         return done
 
+    def _settle_refused(
+        self,
+        request: dict[str, Any],
+        diag: dict[str, Any],
+        fence_reason: str,
+        *,
+        owner_token: str,
+    ) -> dict[str, Any]:
+        """Settle a row whose restore the erase fence refused.
+
+        An earlier writer's statement may have landed since classification, so the graph is read
+        again. A failed read raises, which leaves the row PREPARED.
+        """
+        op_id = diag["op_id"]
+        observed_fp = merge_state_fingerprint(
+            self.graph_adapter.fetch_merge_state(diag["survivor_uuid"], diag["absorbed_uuid"]),
+            op_id=op_id,
+        )
+        if diag["expected_after"] and observed_fp == diag["expected_after"]:
+            return self._settle_applied(
+                op_id, str(request["merge_op_id"]), observed_fp, owner_token=owner_token
+            )
+        self.journal.mark_failed(
+            op_id, reason=f"{REFUSED_BY_FENCE} ({fence_reason})", owner_token=owner_token
+        )
+        return {
+            "restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id,
+            "diagnostics": {"fence_reason": fence_reason},
+        }
+
     def _apply_owned(
         self, request: dict[str, Any], plan: dict[str, Any], *, owner_token: str
     ) -> dict[str, Any]:
@@ -522,7 +588,10 @@ class UnmergeCoordinator:
             self.journal.mark_failed(
                 op_id, reason=diag["observed_error"], owner_token=owner_token
             )
-            return {"restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id}
+            return {
+                "restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id,
+                "diagnostics": {"fence_reason": diag["fence_reason"]},
+            }
 
         # --- GUARD 4: only the merge's exact before-state may be unmerged. A graph that drifted
         # since the snapshot is PRESERVED and routed to NEEDS_REVIEW, never overwritten (invariant 9).
@@ -556,15 +625,7 @@ class UnmergeCoordinator:
                 **plan,
             )
         except CopyFenced as exc:
-            self.journal.mark_failed(
-                op_id,
-                reason=f"{REFUSED_BY_FENCE} ({exc.reason})",
-                owner_token=owner_token,
-            )
-            return {
-                "restored": 0, "reason": UNMERGE_REFUSED_BY_ERASE, "op_id": op_id,
-                "diagnostics": {"fence_reason": exc.reason},
-            }
+            return self._settle_refused(request, diag, exc.reason, owner_token=owner_token)
         except Exception as exc:  # noqa: BLE001
             def _prove_before() -> bool:
                 before_fp = merge_state_fingerprint(
@@ -746,6 +807,8 @@ class UnmergeCoordinator:
             if result.get("completed_by_other_owner"):
                 # The row moved under this claim (#404 F-4): not a clean replay.
                 return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
+            if result.get("reason") == UNMERGE_REFUSED_BY_ERASE:
+                return CLOSED_UNAPPLIED, {"observed_error": UNMERGE_REFUSED_BY_ERASE}
             return REPLAYED, {}
         except StaleTransitionError as exc:
             logger.warning("unmerge saga: op %s moved under the replay (stale): %s", op_id, exc)
@@ -767,6 +830,7 @@ class UnmergeCoordinator:
         replayed = 0
         drifted = 0
         failed = 0
+        closed = 0
         scanned = 0
         outcomes: list[dict[str, Any]] = []
         for row in self.journal.list_by_state("PREPARED", limit=limit):
@@ -797,6 +861,8 @@ class UnmergeCoordinator:
                 drifted += 1
             elif outcome == FAILED:
                 failed += 1
+            elif outcome == CLOSED_UNAPPLIED:
+                closed += 1
         if dry_run:
             # replayed/drifted/failed stay 0 in dry-run: they count actions PERFORMED, and a
             # dry-run performs none. The forecast lives in counts/outcomes instead.
@@ -809,7 +875,10 @@ class UnmergeCoordinator:
                 "counts": summarize_outcomes(outcomes),
                 "outcomes": outcomes,
             }
-        return {"replayed": replayed, "drifted": drifted, "failed": failed}
+        result = {"replayed": replayed, "drifted": drifted, "failed": failed}
+        if closed:
+            result["closed_unapplied"] = closed
+        return result
 
 
 __all__ = [

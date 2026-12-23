@@ -29,6 +29,9 @@ _LEGACY_UUID_LISTS = (
 )
 
 
+_EPISODE_EDGES = ("MENTIONS", "RETENTION_SOURCE")
+
+
 @dataclass(frozen=True)
 class ErasureWatermark:
     """What the erase inventory held when a writer started reading.
@@ -129,6 +132,30 @@ def _add_evidence(evidence: object, out: set[str]) -> None:
     if isinstance(evidence, list):
         for item in evidence:
             _add(item.get("uuid") if isinstance(item, dict) else item, out)
+
+
+def merge_episode_uuids(snapshot_json: str | None) -> set[str]:
+    """The episodes a merge's snapshot names, in either snapshot shape. Never raises.
+
+    A merge is checked against markers on these and not on entity peers: the self entity is
+    recreated under its old uuid, and its permanent marker would refuse every merge beside it.
+    """
+    out: set[str] = set()
+    try:
+        snap = json.loads(snapshot_json or "{}")
+    except (TypeError, ValueError, RecursionError):
+        return out
+    if not isinstance(snap, dict):
+        return out
+    for key in _LEGACY_UUID_LISTS:
+        _add_all(snap.get(key), out)
+    body = snap.get("body")
+    for node in (body.get("survivor"), body.get("absorbed")) if isinstance(body, dict) else ():
+        rels = node.get("relationships") if isinstance(node, dict) else None
+        for rel in rels if isinstance(rels, list) else ():
+            if isinstance(rel, dict) and rel.get("type") in _EPISODE_EDGES:
+                _add(rel.get("peer_uuid"), out)
+    return out
 
 
 def snapshot_subject_uuids(request: dict, snapshot_json: str | None) -> set[str]:

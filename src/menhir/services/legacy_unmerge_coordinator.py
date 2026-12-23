@@ -34,7 +34,7 @@ from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_erasure_watermark import snapshot_subject_uuids
 from menhir.infrastructure.publish_fence import CopyFenced
-from menhir.services.saga_erasure_epoch import EPOCH_KEY
+from menhir.services.saga_erasure_epoch import EPOCH_KEY, REFUSED_BY_FENCE
 from menhir.services.saga_writer_heartbeat import owned_mutation
 from menhir.services.saga_writer_outcomes import (
     COMPLETED_BY_OTHER_OWNER,
@@ -48,10 +48,7 @@ from menhir.services.merge_coordinator import (
     merge_state_fingerprint,
     pair_key,
 )
-from menhir.services.unmerge_coordinator import (
-    REFUSED_BY_FENCE,
-    UNMERGE_REFUSED_BY_ERASE,
-)
+from menhir.services.unmerge_coordinator import UNMERGE_REFUSED_BY_ERASE
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -104,6 +101,43 @@ class LegacyUnmergeCoordinator:
                 "diagnostics": {"absorbed_uuid": absorbed_uuid, "error": str(exc)},
             }, "", {}
         return None, rows[0]["snapshot_json"], entry
+
+    def _preview(
+        self,
+        absorbed_uuid: str,
+        survivor_uuid: str,
+        read_epoch: int,
+        snapshot_json: str,
+        plan: dict[str, Any],
+        degradations: list[str],
+    ) -> dict[str, Any]:
+        """The result without acknowledgement: the plan, or the erase fence's refusal."""
+        fence_reason = self.graph_adapter.undo_copy_refusal(
+            survivor_uuid,
+            read_epoch=read_epoch,
+            anchor_uuids=snapshot_subject_uuids(
+                {"survivor_uuid": survivor_uuid, "absorbed_uuid": absorbed_uuid}, snapshot_json
+            ),
+        )
+        if fence_reason is not None:
+            return {
+                "restored": 0, "exact": False, "reason": UNMERGE_REFUSED_BY_ERASE,
+                "degradations": degradations,
+                "diagnostics": {"fence_reason": fence_reason},
+            }
+        return {
+            "restored": 0, "exact": False, "reason": DEGRADATION_NOT_ACKNOWLEDGED,
+            "degradations": degradations,
+            "would_restore": {
+                "absorbed_uuid": absorbed_uuid,
+                "survivor_uuid": survivor_uuid,
+                "labels": plan["absorbed_labels"],
+                "properties": sorted(plan["absorbed_properties"]),
+                "out_relationships": len(plan["out_rels"]),
+                "in_relationships": len(plan["in_rels"]),
+                "survivor_restored": False,
+            },
+        }
 
     # ------------------------------------------------------------------ public API
     def unmerge_legacy(
@@ -196,19 +230,8 @@ class LegacyUnmergeCoordinator:
         }
 
         if not acknowledge_degraded:
-            return {
-                "restored": 0, "exact": False, "reason": DEGRADATION_NOT_ACKNOWLEDGED,
-                "degradations": degradations,
-                "would_restore": {
-                    "absorbed_uuid": absorbed_uuid,
-                    "survivor_uuid": survivor_uuid,
-                    "labels": plan["absorbed_labels"],
-                    "properties": sorted(plan["absorbed_properties"]),
-                    "out_relationships": len(out_rels),
-                    "in_relationships": len(in_rels),
-                    "survivor_restored": False,
-                },
-            }
+            return self._preview(absorbed_uuid, survivor_uuid, read_epoch, snapshot_json, plan,
+                                 degradations)
 
         op_id = uuidlib.uuid4().hex
         merged_fp = merge_state_fingerprint(

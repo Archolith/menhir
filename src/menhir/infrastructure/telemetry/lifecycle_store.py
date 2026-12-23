@@ -268,8 +268,8 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
         survivor_namespace: str | None = None,
         absorbed_namespace: str | None = None,
         erasure_watermark: ErasureWatermark | None = None,
-    ) -> None:
-        """Persist a merge to the durable sidecar audit.
+    ) -> bool:
+        """Persist a merge to the durable sidecar audit; return whether the row was stored.
 
         ``snapshot_json`` is the same audit entry written to ``survivor.merge_audit``
         in the graph (absorbed node's properties, relationships, and MENTIONS
@@ -297,7 +297,7 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                 refuse_erased_subjects(
                     conn, subjects, erasure_watermark or ErasureWatermark(0, frozenset())
                 )
-                conn.execute(
+                inserted = conn.execute(
                     """
                     INSERT INTO merge_audit (
                         recorded_at, survivor_uuid, absorbed_uuid, similarity, snapshot_json,
@@ -314,7 +314,12 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                         absorbed_namespace,
                     ),
                 )
+                # A trigger drops a row that no namespace can be derived for.
+                stored = conn.execute(
+                    "SELECT 1 FROM merge_audit WHERE id = ?", (inserted.lastrowid,)
+                ).fetchone() is not None
                 conn.commit()
+            return stored
         except ErasedSubjectPrepareError:
             logger.info("Merge audit not stored: an erase covers an item it mentions")
         except sqlite3.Error:
@@ -324,6 +329,7 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                 absorbed_uuid,
                 exc_info=True,
             )
+        return False
 
     def fetch_merge_audit(
         self,

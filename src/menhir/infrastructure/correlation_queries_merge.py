@@ -5,18 +5,22 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from menhir.domain import merge_delta as md
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.publish_fence import (
     COPY_NODE_KEY_CYPHER,
     CopyFenced,
+    copy_refusal,
     execute_copy_fenced,
     read_copy_epoch,
 )
+from menhir.infrastructure.graph_operations_erasure_watermark import merge_episode_uuids
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.correlation_queries_core import (
-    logger, _PROVENANCE_GUARD_CYPHER, _moved_fact_where,
+    logger, merge_copy_sources, _PROVENANCE_GUARD_CYPHER, _moved_fact_where,
 )
 
 #: Abstention reason when the write admission refused the merge; ``fence_reason`` says why.
@@ -25,6 +29,24 @@ MERGE_REFUSED_BY_FENCE = "MERGE_REFUSED_BY_ERASE_FENCE"
 
 class CorrelationMergeMixin:
     """Entity merge execution."""
+
+    def merge_copy_refusal(
+        self,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        *,
+        read_epoch: int,
+        anchor_uuids: Iterable[str],
+    ) -> str | None:
+        """Why the merge write would be refused now, or None. Reads only."""
+        return copy_refusal(
+            self._neo4j,
+            None,
+            read_epoch,
+            merge_copy_sources(survivor_uuid, absorbed_uuid),
+            key_from_uuid=survivor_uuid,
+            anchor_uuids=anchor_uuids,
+        )
 
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None:
         """The erase epoch of the survivor's fence; None when the survivor is gone.
@@ -257,9 +279,10 @@ class CorrelationMergeMixin:
                     self._neo4j,
                     None,
                     read_epoch,
-                    [survivor_uuid, absorbed_uuid],
+                    merge_copy_sources(survivor_uuid, absorbed_uuid),
                     lambda tx: tx.execute(query, params, timeout_s=timeout_s),
                     key_from_uuid=survivor_uuid,
+                    anchor_uuids=merge_episode_uuids(audit_entry),
                     timeout_s=timeout_s,
                 )
             except CopyFenced as exc:

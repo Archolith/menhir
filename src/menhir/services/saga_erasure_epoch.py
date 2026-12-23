@@ -15,6 +15,9 @@ EPOCH_KEY = "erasure_epoch"
 #: Fixed ``last_error`` of a row closed unapplied because an erase may have run since PREPARE.
 ERASED_SINCE_PREPARE = "an erase may have run since PREPARE; not applied"
 
+#: Start of the ``last_error`` of a row the erase fence refused; the reason follows in brackets.
+REFUSED_BY_FENCE = "the erase fence refused the write; not applied"
+
 
 class _EpochReader(Protocol):
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None: ...
