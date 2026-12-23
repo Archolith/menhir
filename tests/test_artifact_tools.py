@@ -247,6 +247,96 @@ def test_relationships_render_both_directions() -> None:
     assert "REFERENCES_TODO: t1" in out
 
 
+@pytest.mark.unit
+def test_get_artifact_relationships_forwards_namespace() -> None:
+    """S4.3.2 F11: get_artifact_relationships forwards namespace to backend read."""
+    from menhir.mcp.tools.ops.get_artifact_relationships import ArtifactRelationshipsTool
+
+    tool, backend = _tool(
+        ArtifactRelationshipsTool,
+        get_artifact={"artifact_uuid": "a1", "namespace": "work"},
+        get_artifact_relationships={"outgoing": [], "incoming": [], "subjects": [], "todos": []},
+    )
+    _run(tool.endpoint(artifact_uuid="a1", namespace="work"))
+    backend.get_artifact_relationships.assert_awaited_once_with("a1", namespace="work")
+
+
+@pytest.mark.unit
+def test_get_provenance_forwards_namespace_end_to_end() -> None:
+    """S4.1.5 F03: get_provenance, BackendClient, and RuntimeProvider accept and forward namespace."""
+    import inspect
+
+    from menhir.core.backend_client import BackendClient
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.mcp.tools.ops.get_provenance import GetProvenanceTool
+
+    assert "namespace" in inspect.signature(BackendClient.fetch_node_receipts).parameters
+    assert "namespace" in inspect.signature(RuntimeProvider.fetch_node_receipts).parameters
+
+    tool, backend = _tool(
+        GetProvenanceTool,
+        fetch_memory_by_uuid={"uuid": "n1", "namespace": "work"},
+        fetch_node_receipts={"uuid": "n1", "name": "N", "episodes": [], "evidence": [], "anchor_paths": []},
+    )
+    _run(tool.endpoint(node_uuid="n1", namespace="work"))
+    backend.fetch_node_receipts.assert_awaited_once_with("n1", namespace="work")
+
+
+@pytest.mark.unit
+def test_provenance_and_falkor_todo_created_from_apply_tenant_scope() -> None:
+    """S4.1.6 F01 & S4.3.5 F14: provenance joins and Falkor CREATED_FROM enforce tenant scope."""
+    import inspect
+
+    from menhir.core.backend_protocol_ops import OperationsBackend
+    from menhir.infrastructure.falkor_backend.todos_and_artifacts_todo_create import (
+        FalkorTodoCreateMixin,
+    )
+    from menhir.infrastructure.memory_queries_provenance import MemoryProvenanceMixin
+
+    assert "namespace" in inspect.signature(OperationsBackend.fetch_node_receipts).parameters
+
+    queries: list[tuple[str, dict]] = []
+
+    class _Neo4j:
+        def execute(self, q, params=None, **_kw):
+            queries.append((q, params or {}))
+            return []
+
+    class _Prov(MemoryProvenanceMixin):
+        def __init__(self) -> None:
+            self.neo4j = _Neo4j()
+
+    _Prov()._fetch_result_provenance_impl(["u1"], "work", native=False)
+    _Prov()._fetch_result_provenance_impl(["u1"], "work", native=True)
+    assert "tenant_namespaces" in queries[0][1]
+    assert "epi.namespace" in queries[0][0]
+    assert "receipt.namespace" in queries[0][0]
+    assert "t.namespace" in queries[0][0]
+    assert "epi.namespace" in queries[1][0]
+    assert "receipt.namespace" in queries[1][0]
+    assert "t.namespace" in queries[1][0]
+
+    falkor_queries: list[tuple[str, dict]] = []
+
+    class _FalkorRepo:
+        def execute(self, q, params=None):
+            falkor_queries.append((q, params or {}))
+            return []
+
+    class _TodoCreate(FalkorTodoCreateMixin):
+        def __init__(self) -> None:
+            self._repo = _FalkorRepo()
+
+        def _write_locations(self, *_a, **_k):
+            return [], []
+
+    _TodoCreate().create_todo("hello", episode_uuid="ep-1", namespace="work")
+    created_from = [q for q in falkor_queries if "CREATED_FROM" in q[0]]
+    assert len(created_from) == 1
+    assert "ep.namespace" in created_from[0][0]
+    assert created_from[0][1]["tenant_namespaces"] == ["work"]
+
+
 # ---------------------------------------------------------------------------
 # Refusals
 # ---------------------------------------------------------------------------

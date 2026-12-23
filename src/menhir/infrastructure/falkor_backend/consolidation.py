@@ -366,6 +366,7 @@ class FalkorConsolidationRepository:
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]:
         return list_conflict_groups_falkor(
             self._repo,
@@ -375,6 +376,7 @@ class FalkorConsolidationRepository:
             created_before=created_before,
             oldest_first=oldest_first,
             include_all_members=include_all_members,
+            group_id=group_id,
         )
 
     def bridge_edges_for_nodes_detailed(

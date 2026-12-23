@@ -139,7 +139,7 @@ class FalkorCandidateRepository:
                 n.approval_state AS approval_state
             """,
             {
-                "source": source,
+                "source": normalized.source,
                 "cluster_id": cluster_id,
                 "stamped_namespace": normalized.stamped_namespace,
                 "group_id": normalized.group_id,

@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
+    _erasure_marker_optional,
     _reTAINING_view_optional,
 )
 
@@ -30,10 +32,17 @@ def set_conflict_falkor(
             WHERE {non_derived_view_cypher("a")}
               AND {non_derived_view_cypher("b")}
               AND {same_tenant_cypher("a", "b")}
+            WITH a, b,
+                 (NOT {memory_retired_cypher("a", native=True)}) AS _a_active,
+                 (NOT {memory_retired_cypher("b", native=True)}) AS _b_active
+            WHERE _a_active AND _b_active
             {_reTAINING_view_optional("a", "_rva")}
             {_reTAINING_view_optional("b", "_rvb")}
-            WITH a, b, count(_rva) AS rva_cnt, count(_rvb) AS rvb_cnt
-            WHERE rva_cnt = 0 AND rvb_cnt = 0
+            {_erasure_marker_optional("a", "_ema")}
+            {_erasure_marker_optional("b", "_emb")}
+            WITH a, b, count(_rva) AS rva_cnt, count(_rvb) AS rvb_cnt,
+                 count(_ema) AS ema_cnt, count(_emb) AS emb_cnt
+            WHERE rva_cnt = 0 AND rvb_cnt = 0 AND ema_cnt = 0 AND emb_cnt = 0
             WITH a, b,
               CASE
                 WHEN a.conflict_group_id IS NOT NULL THEN a.conflict_group_id
@@ -51,10 +60,13 @@ def set_conflict_falkor(
             WHERE retired_group_id IS NOT NULL
               AND orphan.conflict_group_id = retired_group_id
               AND {non_derived_view_cypher("orphan")}
+            WITH a, b, canonical_group_id, orphan,
+                 (orphan IS NOT NULL AND NOT {memory_retired_cypher("orphan", native=True)}) AS _o_active
             {_reTAINING_view_optional("orphan", "_rvo")}
-            WITH a, b, canonical_group_id, orphan, count(_rvo) AS rvo_cnt
+            {_erasure_marker_optional("orphan", "_emo")}
+            WITH a, b, canonical_group_id, orphan, _o_active, count(_rvo) AS rvo_cnt, count(_emo) AS emo_cnt
             WITH a, b, canonical_group_id,
-                 collect(CASE WHEN orphan IS NOT NULL AND rvo_cnt = 0 THEN orphan ELSE null END) AS raw_orphans,
+                 collect(CASE WHEN _o_active AND rvo_cnt = 0 AND emo_cnt = 0 THEN orphan ELSE null END) AS raw_orphans,
                  (a.conflict_group_id IS NOT NULL AND a.conflict_status = 'unresolved') AS a_confirmed,
                  (b.conflict_group_id IS NOT NULL AND b.conflict_status = 'unresolved') AS b_confirmed,
                  a.conflict_group_id IS NULL AS a_fresh,
@@ -114,9 +126,12 @@ def set_conflict_group_status_falkor(repo: Any, group_id: str, status: str) -> i
         MATCH (n:Entity)
         WHERE n.conflict_group_id = $group_id
           AND {non_derived_view_cypher("n")}
+        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WHERE _n_active
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        {_erasure_marker_optional("n")}
+        WITH n, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+        WHERE _rv_cnt = 0 AND _em_cnt = 0
         SET n.conflict_status = $status
         RETURN count(n) AS updated
         """,
@@ -143,9 +158,12 @@ def set_conflict_member_status_falkor(
           AND n.conflict_status = $from_status
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
+        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WHERE _n_active
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        {_erasure_marker_optional("n")}
+        WITH n, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+        WHERE _rv_cnt = 0 AND _em_cnt = 0
         SET n.conflict_status = $to_status,
             n.conflict_confirmed_at = CASE WHEN $to_status = 'unresolved'
                                            THEN $now ELSE n.conflict_confirmed_at END
@@ -173,6 +191,7 @@ def remove_conflict_member_falkor(
     namespace: str | None = None,
     reviewed_uuids: list[str] | None = None,
 ) -> dict[str, Any]:
+    """Take one member out of a group, counting only non-retired, unmarked partners."""
     ns = str(namespace).strip() if namespace is not None else ""
     tparams = tenant_scope_params(ns or None)
     with repo.fence_locks.hold("conflict:governance"):
@@ -184,18 +203,31 @@ def remove_conflict_member_falkor(
               AND target.conflict_status = $from_status
               AND {tenant_scope_cypher("target")}
               AND {non_derived_view_cypher("target")}
+            WITH target, (NOT {memory_retired_cypher("target", native=True)}) AS _t_active
+            WHERE _t_active
             {_reTAINING_view_optional("target")}
-            WITH target, count(_rv) AS _rv_cnt
-            WHERE _rv_cnt = 0
+            {_erasure_marker_optional("target")}
+            WITH target, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+            WHERE _rv_cnt = 0 AND _em_cnt = 0
             OPTIONAL MATCH (o:Entity)
             WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
-            WITH target, collect(o) AS others
+            WITH target, o,
+                 (o IS NOT NULL AND NOT {memory_retired_cypher("o", native=True)}) AS _o_active
+            {_erasure_marker_optional("o", "_emo")}
+            WITH target, o, _o_active, count(_emo) AS emo_cnt
+            WITH target,
+                 collect(CASE WHEN _o_active AND emo_cnt = 0 THEN o ELSE null END) AS raw_others,
+                 collect(CASE WHEN _o_active AND emo_cnt = 0
+                               AND {tenant_scope_cypher("o")} THEN o.uuid ELSE null END) AS raw_remaining
+            WITH target,
+                 [o IN raw_others WHERE o IS NOT NULL] AS others,
+                 [u IN raw_remaining WHERE u IS NOT NULL] AS remaining_uuids
             WHERE $reviewed_uuids IS NULL
                OR all(x IN others WHERE x.uuid IN $reviewed_uuids)
             SET target.conflict_group_id = null,
                 target.conflict_status = $resolution_status
-            WITH size(others) < 2 AS dissolved, [x IN others | x.uuid] AS remaining_uuids
-            RETURN dissolved, remaining_uuids
+            RETURN size(others) AS other_count,
+                   remaining_uuids
             """,
             params={
                 "uuid": node_uuid,
@@ -215,6 +247,11 @@ def remove_conflict_member_falkor(
                     MATCH (o:Entity)
                     WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
                       AND NOT (o.uuid IN $reviewed_uuids)
+                    WITH o, (NOT {memory_retired_cypher("o", native=True)}) AS _o_active
+                    WHERE _o_active
+                    {_erasure_marker_optional("o", "_emo")}
+                    WITH o, count(_emo) AS emo_cnt
+                    WHERE emo_cnt = 0
                     RETURN o.uuid AS uuid, {tenant_scope_cypher("o")} AS visible
                     ORDER BY o.uuid
                     """,
@@ -238,32 +275,46 @@ def remove_conflict_member_falkor(
                 "reason": "unreviewed_members" if any_unreviewed else "member_changed",
                 "unreviewed_uuids": unreviewed,
             }
-        dissolved = bool(rows[0].get("dissolved"))
+        other_count = int(rows[0].get("other_count", 0))
         remaining = [str(u) for u in (rows[0].get("remaining_uuids") or [])]
-        if dissolved:
-            repo.execute(
+        dissolved = other_count == 0
+        if other_count == 1:
+            dissolve_rows = repo.execute(
                 f"""
                 MATCH (m:Entity)
                 WHERE m.conflict_group_id = $group_id
                   AND {tenant_scope_cypher("m")}
                   AND {non_derived_view_cypher("m")}
+                WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+                WHERE _m_active
                 {_reTAINING_view_optional("m")}
-                WITH m, count(_rv) AS _rv_cnt
-                WHERE _rv_cnt = 0
+                {_erasure_marker_optional("m")}
+                WITH m, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+                WHERE _rv_cnt = 0 AND _em_cnt = 0
                 SET m.conflict_group_id = null,
                     m.conflict_status = $resolution_status
+                RETURN count(m) AS dissolved_count
                 """,
                 params={"group_id": group_id, "resolution_status": resolution_status, **tparams},
+            )
+            dissolved = bool(
+                dissolve_rows and int(dissolve_rows[0].get("dissolved_count", 0)) == 1
             )
         return {"removed": True, "dissolved": dissolved, "remaining_uuids": remaining}
 
 
 def auto_resolve_settled_conflict_group_falkor(repo: Any, group_id: str) -> list[str]:
+    """Age out a confirmed group, counting only non-retired, unmarked members."""
     with repo.fence_locks.hold("conflict:governance"):
         rows = repo.execute(
             f"""
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
+            WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+            WHERE _m_active
+            {_erasure_marker_optional("m")}
+            WITH m, count(_em) AS em_cnt
+            WHERE em_cnt = 0
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')

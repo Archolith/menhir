@@ -65,14 +65,15 @@ class RuntimeProviderAdminOpsMixin:
 
     async def list_conflict_groups(
         self, *, status: str | None = None, limit: int = 25,
-        namespace: str | None = None,
+        namespace: str | None = None, group_id: str | None = None,
     ) -> list[dict[str, Any]]:
+        kwargs: dict[str, Any] = {"status": status, "limit": limit, "namespace": namespace}
+        if group_id is not None:
+            kwargs["group_id"] = group_id
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.list_conflict_groups,
-                status=status,
-                limit=limit,
-                namespace=namespace,
+                **kwargs,
             )
         )
 
@@ -674,10 +675,13 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
-    async def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
+    async def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
+        kwargs = {"namespace": namespace} if namespace is not None else {}
         return _to_jsonable(
             await self._off_loop(
-                self.built.graph_adapter.get_artifact_relationships, artifact_uuid
+                self.built.graph_adapter.get_artifact_relationships, artifact_uuid, **kwargs
             )
         )
 

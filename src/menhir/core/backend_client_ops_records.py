@@ -33,8 +33,13 @@ class BackendRecordReadsMixin:
     async def get_namespace_status(self, namespace: str) -> dict[str, Any]:
         return await self._request("get_namespace_status", {"namespace": namespace})
 
-    async def fetch_node_receipts(self, node_uuid: str) -> dict[str, Any] | None:
-        return await self._request("fetch_node_receipts", {"node_uuid": node_uuid})
+    async def fetch_node_receipts(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        params: dict[str, Any] = {"node_uuid": node_uuid}
+        if namespace is not None:
+            params["namespace"] = namespace
+        return await self._request("fetch_node_receipts", params)
 
     async def fetch_recent_memories(
         self, limit: int = 20, namespace: str | None = None

@@ -772,11 +772,12 @@ class MemoryProvenanceMixin(MemoryQueryBase):
               WITH id
               MATCH (n:Entity {{uuid: id}}) WHERE {tenant_scope_cypher('n')}
               MATCH (epi:Episodic)-[:MENTIONS]->(n)
+              WHERE {tenant_scope_cypher('epi')}
               RETURN epi AS epi, null AS anchor
               UNION
               WITH id
               MATCH ()-[r:RELATES_TO {{uuid: id}}]->() WHERE {tenant_scope_cypher('r')}
-              MATCH (epi:Episodic) WHERE epi.uuid IN r.episodes
+              MATCH (epi:Episodic) WHERE epi.uuid IN r.episodes AND {tenant_scope_cypher('epi')}
               RETURN epi AS epi, null AS anchor
               UNION
               WITH id
@@ -785,6 +786,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             }}
             OPTIONAL MATCH (receipt:Episodic)
               WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
+                AND {tenant_scope_cypher('receipt')}
             WITH id, epi, coalesce(receipt, anchor) AS rec
             WITH id, rec,
                  coalesce(rec.source, epi.source) AS source,
@@ -800,15 +802,17 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             WITH id, sources, first_seen_dt, collect(e.rec)[0..5] AS earliest
             RETURN id AS uuid, sources, toString(first_seen_dt) AS first_seen_at,
                    reduce(acc = [], r IN earliest |
-                          acc + [ (r)-[:ADMITTED_ON]->(t:TurnEvidence) | t.turn_id ])
+                          acc + [ (r)-[:ADMITTED_ON]->(t:TurnEvidence) WHERE {tenant_scope_cypher('t')} | t.turn_id ])
                      AS all_turn_ids
         """
         if native:
             # Keep relationship joins inside each UNION branch: the native planner cannot
             # resolve node/property filters against aliases exported by a correlated UNION.
-            episode_receipt = """
-                OPTIONAL MATCH (receipt:Episodic {resolved_episode_uuid: epi.uuid})
+            episode_receipt = f"""
+                OPTIONAL MATCH (receipt:Episodic {{resolved_episode_uuid: epi.uuid}})
+                WHERE {tenant_scope_cypher('receipt')}
                 OPTIONAL MATCH (receipt)-[:ADMITTED_ON]->(t:TurnEvidence)
+                WHERE {tenant_scope_cypher('t')}
                 RETURN epi.uuid AS episode_uuid, receipt.uuid AS receipt_uuid,
                        coalesce(receipt.source, epi.source) AS source,
                        toString(coalesce(receipt.reference_time, epi.valid_at, epi.created_at)) AS first_seen,
@@ -820,6 +824,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                     WITH id
                     MATCH (n:Entity {{uuid:id}}) WHERE {tenant_scope_cypher('n')}
                     MATCH (epi:Episodic)-[:MENTIONS]->(n)
+                    WHERE {tenant_scope_cypher('epi')}
                     {episode_receipt}
                     UNION
                     WITH id
@@ -827,11 +832,13 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                     UNWIND coalesce(r.episodes, []) AS episode_id
                     WITH DISTINCT id, episode_id
                     MATCH (epi:Episodic {{uuid:episode_id}})
+                    WHERE {tenant_scope_cypher('epi')}
                     {episode_receipt}
                     UNION
                     WITH id
                     MATCH (a:Episodic {{uuid:id}}) WHERE {tenant_scope_cypher('a')}
                     OPTIONAL MATCH (a)-[:ADMITTED_ON]->(t:TurnEvidence)
+                    WHERE {tenant_scope_cypher('t')}
                     RETURN null AS episode_uuid, a.uuid AS receipt_uuid, a.source AS source,
                            toString(a.reference_time) AS first_seen, collect(DISTINCT t.turn_id) AS turn_ids
                 }}
