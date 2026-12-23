@@ -334,6 +334,9 @@ async def test_one_failing_delete_does_not_end_the_sweep_and_refusals_are_logged
 
     assert coordinator.delete_decayed_node.call_count == 3
     assert (result.deleted, result.edges_bridged) == (1, 1)
+    assert result.delete_refused == 1
+    assert result.delete_failed == 1
+    assert result.bridge_skipped_hubs == ("d2",)
     assert "d2 declined: bridge_cap_exceeded" in caplog.text
     assert "failed=1" in caplog.text and "bridge_skipped_hubs=['d2']" in caplog.text
 
