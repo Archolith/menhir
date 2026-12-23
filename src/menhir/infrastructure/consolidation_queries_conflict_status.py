@@ -21,10 +21,10 @@ from menhir.infrastructure.erasure_fence import marker_absent_cypher
 
 
 def _active_conflict_member_cypher(var: str) -> str:
-    """Exclude protected, retired, and erasure-marked nodes from conflict-status writes."""
+    """Exclude protected, retired, and erasure-marked nodes from conflict-status operations."""
     return (
         f"{automatic_lifecycle_protection_cypher(var)}"
-        f" AND NOT {memory_retired_cypher(var, native=True)}"
+        f" AND NOT {memory_retired_cypher(var, native=False)}"
         f" AND {marker_absent_cypher(var)}"
     )
 
@@ -82,7 +82,7 @@ class ConflictStatusMixin:
               END AS retired_group_id
             OPTIONAL MATCH (orphan:Entity)
             WHERE orphan.conflict_group_id = retired_group_id
-              AND {automatic_lifecycle_protection_cypher("orphan")}
+              AND {_active_conflict_member_cypher("orphan")}
             WITH a, b, canonical_group_id, collect(orphan) AS orphans,
               // #654: a confirmed member is never sent back to review by a new pair.
               // Read before the SET below assigns the group id.
@@ -173,7 +173,7 @@ class ConflictStatusMixin:
             f"""
             MATCH (n:Entity)
             WHERE n.conflict_group_id = $group_id
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             SET n.conflict_status = $status
             RETURN count(n) AS updated
             """,
@@ -272,21 +272,23 @@ class ConflictStatusMixin:
                OR all(x IN others WHERE x.uuid IN $reviewed_uuids)
             SET target.conflict_group_id = null,
                 target.conflict_status = $resolution_status
-            // Dissolve on the true member count, not only the members this caller may write;
-            // only return in-scope member uuids in remaining_uuids (S4.2.2 F02).
-            WITH size(others) < 2 AS dissolved,
+            // Dissolve only when no members remain or the lone remaining member is in-scope and
+            // writable; never mutate a foreign-namespace singleton or falsely report dissolved=true.
+            // Only return in-scope member uuids in remaining_uuids (S4.2.2 F02).
+            WITH size(others) AS other_count,
                  [x IN others WHERE {tenant_scope_cypher("x")} | x.uuid] AS remaining_uuids
             OPTIONAL MATCH (m:Entity)
-            WHERE dissolved
+            WHERE other_count = 1
               AND m.conflict_group_id = $group_id
               AND {tenant_scope_cypher("m")}
               AND {_active_conflict_member_cypher("m")}
-            WITH dissolved, remaining_uuids, collect(m) AS writable
+            WITH other_count, remaining_uuids, collect(m) AS writable
             FOREACH (r IN writable |
                 SET r.conflict_group_id = null,
                     r.conflict_status = $resolution_status
             )
-            RETURN dissolved, remaining_uuids
+            RETURN (other_count = 0 OR (other_count = 1 AND size(writable) = 1)) AS dissolved,
+                   remaining_uuids
             """,
             params={
                 "uuid": node_uuid,
@@ -361,7 +363,7 @@ class ConflictStatusMixin:
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
             UNWIND members AS m
             WITH m
-            WHERE {automatic_lifecycle_protection_cypher("m")}
+            WHERE {_active_conflict_member_cypher("m")}
             SET m.conflict_group_id = null,
                 m.conflict_status = 'auto-resolved'
             RETURN collect(m.uuid) AS member_uuids
@@ -399,13 +401,13 @@ class ConflictStatusMixin:
             WHERE n.conflict_group_id IS NOT NULL
               AND n.conflict_status = $from_status
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             WITH DISTINCT n.conflict_group_id AS gid
             LIMIT $limit
             MATCH (m:Entity)
             WHERE m.conflict_group_id = gid
               AND {tenant_scope_cypher("m")}
-              AND {automatic_lifecycle_protection_cypher("m")}
+              AND {_active_conflict_member_cypher("m")}
             SET m.conflict_pending_since = CASE WHEN m.conflict_status = 'pending_llm_review'
                                                 THEN m.conflict_pending_since ELSE datetime() END,
                 m.conflict_status = 'pending_llm_review'
