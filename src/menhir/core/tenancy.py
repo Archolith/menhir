@@ -30,10 +30,10 @@ every shared object; a write must not.
 
 **Two lookups, and the second one is the point** (the read guard). Refusing whenever an object
 is not found IN the caller's namespace would also refuse when it is not in the graph AT ALL --
-and absent is not an ownership violation. `delete_memory` proves it has to work that way: `graph_already_absent`
-is how a merge leaves the node it absorbed, whose stored content must still be erasable. So
-absent-everywhere proceeds, and only an object that demonstrably belongs to another silo is
-refused.
+and absent is not an ownership violation. `delete_memory` proves it has to work that way:
+`graph_already_absent` is how a merge leaves the node it absorbed, whose stored content must
+still be erasable. So absent-everywhere proceeds, and only an object that demonstrably belongs
+to another silo is refused.
 
 **What this does not claim.** `group_id` remains the load-bearing isolation boundary at the
 engine layer; this is defense-in-depth at the service boundary, the same standing as the
