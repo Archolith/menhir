@@ -239,6 +239,40 @@ def test_falkor_phase3_publication_intents_counting_and_retire(tmp_path):
 
 
 @pytest.mark.online
+def test_falkor_owed_rebuild_listing(tmp_path):
+    """Listed while the rebuild list holds a subject, least recently claimed first."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.turn_evidence import FalkorTurnEvidenceRepository
+
+    repo = FalkorLiteRepository(tmp_path / "owed.rdb")
+    try:
+        evidence = FalkorTurnEvidenceRepository(repo)
+        repo.execute(
+            """
+            CREATE (:CountingConsolidationWatermark {
+                group_id: 'a-late', rebuild_subjects: ['s1'],
+                last_claim_attempt_at: '2026-12-02T00:00:00.000000Z'}),
+            (:CountingConsolidationWatermark {
+                group_id: 'b-early', rebuild_subjects: ['s1', 's2'],
+                last_claim_attempt_at: '2026-12-01T00:00:00.000000Z'}),
+            (:CountingConsolidationWatermark {group_id: 'c-empty', rebuild_subjects: []}),
+            (:CountingConsolidationWatermark {group_id: 'd-blank', rebuild_subjects: ['']}),
+            (:CountingConsolidationWatermark {group_id: 'e-none'})
+            """
+        )
+        assert evidence.list_counting_owed_namespaces(limit=10) == ["b-early", "a-late"]
+        assert evidence.list_counting_owed_namespaces(limit=1) == ["b-early"]
+        claim = evidence.claim_counting_namespace(
+            "b-early", run_id="r", lease_seconds=60, now="2026-12-03T00:00:00+00:00")
+        evidence.release_counting_claim(
+            "b-early", run_id="r", incarnation=claim["incarnation"],
+            rebuilt_subjects=claim["rebuild_subjects"])
+        assert evidence.list_counting_owed_namespaces(limit=10) == ["a-late"]
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
 def test_falkor_phase3_turn_evidence_receipts_and_build_report(tmp_path):
     from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
     from menhir.infrastructure.graph_backend import build_graph_backend
@@ -614,39 +648,5 @@ def test_falkor_tier3_adapter_evidence_counting_and_decay_sweep(tmp_path) -> Non
         assert freshness["dec-1"] == "ACTIVE"
         assert adapter.count_persistent_edges("dec-1") == 1
         assert adapter.update_edge_facts([{"uuid": "rel-dec-1", "fact": "new fact", "fact_source": "test"}]) == 1
-    finally:
-        repo.close()
-
-
-@pytest.mark.online
-def test_falkor_owed_rebuild_listing(tmp_path):
-    """Listed while the rebuild list holds a subject, least recently claimed first."""
-    from menhir.infrastructure.falkor import FalkorLiteRepository
-    from menhir.infrastructure.falkor_backend.turn_evidence import FalkorTurnEvidenceRepository
-
-    repo = FalkorLiteRepository(tmp_path / "owed.rdb")
-    try:
-        evidence = FalkorTurnEvidenceRepository(repo)
-        repo.execute(
-            """
-            CREATE (:CountingConsolidationWatermark {
-                group_id: 'a-late', rebuild_subjects: ['s1'],
-                last_claim_attempt_at: '2026-12-02T00:00:00.000000Z'}),
-            (:CountingConsolidationWatermark {
-                group_id: 'b-early', rebuild_subjects: ['s1', 's2'],
-                last_claim_attempt_at: '2026-12-01T00:00:00.000000Z'}),
-            (:CountingConsolidationWatermark {group_id: 'c-empty', rebuild_subjects: []}),
-            (:CountingConsolidationWatermark {group_id: 'd-blank', rebuild_subjects: ['']}),
-            (:CountingConsolidationWatermark {group_id: 'e-none'})
-            """
-        )
-        assert evidence.list_counting_owed_namespaces(limit=10) == ["b-early", "a-late"]
-        assert evidence.list_counting_owed_namespaces(limit=1) == ["b-early"]
-        claim = evidence.claim_counting_namespace(
-            "b-early", run_id="r", lease_seconds=60, now="2026-12-03T00:00:00+00:00")
-        evidence.release_counting_claim(
-            "b-early", run_id="r", incarnation=claim["incarnation"],
-            rebuilt_subjects=claim["rebuild_subjects"])
-        assert evidence.list_counting_owed_namespaces(limit=10) == ["a-late"]
     finally:
         repo.close()
