@@ -84,7 +84,8 @@ def _rebuild_page(
     page_rows: list[dict[str, Any]], *, history: bool,
 ) -> set[str]:
     """Rebuild every subject a page touched, once, then clear projection_pending on its new rows.
-    A failed rebuild leaves the marker for the repair pass. Returns the subjects rebuilt."""
+    A failed rebuild, raised or reported, leaves that subject's marker for the repair pass and
+    stops no other subject or the page. Returns the subjects rebuilt."""
     from menhir.services.typed_scalar_persistence import _rebuild_succeeded
 
     new_ids: dict[str, list[str]] = {}
@@ -92,12 +93,16 @@ def _rebuild_page(
         new_ids.setdefault(str(r.get("subject_uuid") or ""), []).append(str(r["assertion_id"]))
     rebuilt: set[str] = set()
     for subject in sorted((set(retired_subjects) | set(new_ids)) - {""}):
-        result = _rebuild_subject(state_service, subject, namespace, history=history)
-        if not _rebuild_succeeded(result):
-            continue
-        rebuilt.add(subject)
-        if new_ids.get(subject):
-            graph.mark_projection_complete(new_ids[subject])
+        try:
+            result = _rebuild_subject(state_service, subject, namespace, history=history)
+            if not _rebuild_succeeded(result):
+                continue
+            rebuilt.add(subject)
+            if new_ids.get(subject):
+                graph.mark_projection_complete(new_ids[subject])
+        except Exception:
+            logger.exception("counting: page rebuild failed for %s in %s; "
+                             "projection_pending left for the repair pass", subject, namespace)
     return rebuilt
 
 
