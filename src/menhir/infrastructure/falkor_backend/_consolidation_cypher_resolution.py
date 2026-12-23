@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -15,6 +16,7 @@ from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
     _bridge_neighbor_read, _eligible_bridge_neighbors_falkor, _create_bridges_for_removed_falkor,
 )
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
+    _erasure_marker_optional,
     _reTAINING_view_optional,
 )
 
@@ -35,9 +37,12 @@ def requeue_conflicts_for_llm_review_falkor(
           AND n.conflict_status = $from_status
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
+        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WHERE _n_active
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        {_erasure_marker_optional("n")}
+        WITH n, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+        WHERE _rv_cnt = 0 AND _em_cnt = 0
         RETURN DISTINCT n.conflict_group_id AS gid
         LIMIT $limit
         """,
@@ -52,9 +57,12 @@ def requeue_conflicts_for_llm_review_falkor(
         WHERE m.conflict_group_id IN $gids
           AND {tenant_scope_cypher("m")}
           AND {non_derived_view_cypher("m")}
+        WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+        WHERE _m_active
         {_reTAINING_view_optional("m")}
-        WITH m, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        {_erasure_marker_optional("m")}
+        WITH m, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+        WHERE _rv_cnt = 0 AND _em_cnt = 0
         SET m.conflict_pending_since = CASE WHEN m.conflict_status = 'pending_llm_review'
                                             THEN m.conflict_pending_since ELSE $now END,
             m.conflict_status = 'pending_llm_review'
@@ -101,9 +109,12 @@ def list_conflict_groups_falkor(
               AND ($status IS NULL OR n.conflict_status = $status)
               AND {tenant_scope_cypher("n")}
               AND {non_derived_view_cypher("n")}
+            WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+            WHERE _n_active
             {_reTAINING_view_optional("n")}
-            WITH n, count(_rv) AS _rv_cnt
-            WHERE _rv_cnt = 0
+            {_erasure_marker_optional("n")}
+            WITH n, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+            WHERE _rv_cnt = 0 AND _em_cnt = 0
             WITH n.conflict_group_id AS group_id,
                  min(n.conflict_created_at) AS created_at{cutoff_clause}
             RETURN group_id, created_at
@@ -122,9 +133,12 @@ def list_conflict_groups_falkor(
             WHERE m.conflict_group_id IN $gids
               AND {tenant_scope_cypher("m")}
               AND {non_derived_view_cypher("m")}
+            WITH m, (NOT {memory_retired_cypher("m", native=True)}) AS _m_active
+            WHERE _m_active
             {_reTAINING_view_optional("m")}
-            WITH m, count(_rv) AS _rv_cnt
-            WHERE _rv_cnt = 0
+            {_erasure_marker_optional("m")}
+            WITH m, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+            WHERE _rv_cnt = 0 AND _em_cnt = 0
             RETURN m.conflict_group_id AS group_id,
                    collect({{
                        uuid: m.uuid,
@@ -154,9 +168,12 @@ def list_conflict_groups_falkor(
           AND ($status IS NULL OR n.conflict_status = $status)
           AND {tenant_scope_cypher("n")}
           AND {non_derived_view_cypher("n")}
+        WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+        WHERE _n_active
         {_reTAINING_view_optional("n")}
-        WITH n, count(_rv) AS _rv_cnt
-        WHERE _rv_cnt = 0
+        {_erasure_marker_optional("n")}
+        WITH n, count(_rv) AS _rv_cnt, count(_em) AS _em_cnt
+        WHERE _rv_cnt = 0 AND _em_cnt = 0
         WITH n.conflict_group_id AS group_id,
              min(n.conflict_created_at) AS created_at,
              collect({{

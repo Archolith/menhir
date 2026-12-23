@@ -146,6 +146,7 @@ class TodoCreateMixin:
         """
         content = ensure_scrubbed(content)
         code_ref = ensure_scrubbed(code_ref)
+        source = str(ensure_scrubbed(source) or "claude-code")
         safe_priority = priority if priority in _VALID_PRIORITIES else "normal"
         safe_namespace = normalize_namespace(namespace)
         todo_uuid = str(uuid4())
