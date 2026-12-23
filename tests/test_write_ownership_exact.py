@@ -286,7 +286,7 @@ GUARDED_WRITES = [
 @pytest.mark.parametrize("operation", GUARDED_WRITES)
 async def test_dispatch_refuses_a_pinned_client_these_writes(pinned, operation: str) -> None:
     """`_refuse_restricted_client` refuses a pinned client every operation without a `namespace`
-    parameter, which covers these three. If that rule is relaxed, the backend methods' own check
+    parameter, which covers every write in GUARDED_WRITES. If that rule is relaxed, the backend methods' own check
     (below) is what remains."""
     from menhir.core.backend_impl import RuntimeProvider
 
