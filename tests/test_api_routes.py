@@ -864,17 +864,20 @@ class TestPhase3:
         assert data["receipts"][0]["subject"] == "perception"
 
     def test_reset_purges_partition_and_turn_evidence(self, client, fake_backend):
+        fake_backend.reset_namespace = AsyncMock(return_value={
+            "namespace": "ns-bench", "nodes_deleted": 7, "turn_evidence_deleted": 3,
+        })
         resp = client.post("/api/phase3/reset", params={"namespace": "ns-bench"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["nodes_deleted"] == 7
         assert data["turn_evidence_deleted"] == 3
-        fake_backend.delete_namespace.assert_awaited_once_with("ns-bench")
+        fake_backend.reset_namespace.assert_awaited_once_with("ns-bench")
 
     def test_reset_refuses_default_namespace(self, client, fake_backend):
-        fake_backend.delete_namespace.side_effect = ValueError(
+        fake_backend.reset_namespace = AsyncMock(side_effect=ValueError(
             "refusing to delete the default/shared namespace: 'default'"
-        )
+        ))
         resp = client.post("/api/phase3/reset", params={"namespace": "default"})
         assert resp.status_code == 400
 

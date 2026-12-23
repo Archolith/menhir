@@ -464,6 +464,17 @@ def _refused(rig: _Rig, reason: str, monkeypatch) -> str | None:
     return op_id
 
 
+def _refused_reset(rig: _Rig, reason: str, monkeypatch) -> str | None:
+    """``_refused`` with a reset as the unfinished row: a reset continues only a reset."""
+    op_id = _refused(rig, reason, monkeypatch)
+    if op_id:
+        rig.sql(
+            "UPDATE graph_operations SET "
+            "request_json = json_set(request_json, '$.mode', 'reset')"
+        )
+    return op_id
+
+
 def _assert_refusal(error: EraseRefusedError, reason: str, op_id: str | None) -> None:
     assert (error.reason, error.op_id) == (reason, op_id)
     assert "SECRET-DETAIL" not in str(error) and "injected" not in str(error)
@@ -473,7 +484,7 @@ def _assert_refusal(error: EraseRefusedError, reason: str, op_id: str | None) ->
 @pytest.mark.parametrize("reason", REFUSAL_REASONS)
 def test_s11_reset_namespace_purges_no_turns_on_a_refusal(tmp_path, monkeypatch, reason):
     rig = _Rig(tmp_path)
-    op_id = _refused(rig, reason, monkeypatch)
+    op_id = _refused_reset(rig, reason, monkeypatch)
 
     with pytest.raises(EraseRefusedError) as caught:
         asyncio.run(_Backend(rig).reset_namespace(KEY, force=True))
@@ -487,20 +498,19 @@ def test_s11_reset_namespace_purges_no_turns_on_a_refusal(tmp_path, monkeypatch,
 @pytest.mark.parametrize("reason", REFUSAL_REASONS)
 def test_s11_phase3_reset_purges_no_turns_on_a_refusal(tmp_path, monkeypatch, reason):
     rig = _Rig(tmp_path)
-    op_id = _refused(rig, reason, monkeypatch)
-    adapter = MagicMock()
+    op_id = _refused_reset(rig, reason, monkeypatch)
 
     with pytest.raises(EraseRefusedError) as caught:
         asyncio.run(phase3_reset_impl(
             MagicMock(), KEY,
             require_tier=lambda tier: None,
             try_record_destructive_op_rest=lambda op: None,
-            require_phase3_adapter=lambda request: (None, adapter),
+            require_phase3_adapter=lambda request: (None, rig.graph),
             get_backend=lambda request: _Backend(rig),
         ))
 
     _assert_refusal(caught.value, reason, op_id)
-    adapter.purge_turn_evidence.assert_not_called()
+    assert "turns" not in rig.graph.events
 
 
 def test_the_delete_namespace_tool_reports_reason_and_op(monkeypatch):

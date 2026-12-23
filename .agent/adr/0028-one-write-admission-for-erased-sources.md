@@ -105,6 +105,9 @@ The invariant does not cover:
    always records, and only the reset operations reach the mode. A reset keeps the fence and epoch
    checks and does not remove records left by an earlier erase. The user documentation will say
    that a reset is not a privacy erase.
+   The mode is stored in the operation's journal row when it is prepared, and a replay, retry or
+   operator finish reads it from there. A request of one mode never continues an unfinished
+   operation of the other: it is refused and deletes nothing. A row with no stored mode is an erase.
 6. **Nothing but the erase itself or an operator opens the fence of an unfinished erase.** The
    orphan sweep releases an erase whose journal row is in a terminal state, or that has no journal
    row past the grace period. It never releases `PREPARED` or `NEEDS_REVIEW`.

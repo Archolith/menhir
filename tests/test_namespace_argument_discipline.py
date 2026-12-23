@@ -73,8 +73,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "the namespace IS the target; the backend refuses a pinned caller naming another silo",
     ("api/routes_mutations.py", "delete_namespace"):
         "same: target, not filter -- guarded in backend_runtime_data_ops.delete_namespace",
-    ("api/routes_handlers.py", "delete_namespace"):
-        "same: phase3_reset target, guarded in the backend",
 }
 
 

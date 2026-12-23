@@ -5,6 +5,9 @@ module decides what that second request may do: claim the unfinished row and rep
 why not. A refusal before the claim deletes nothing. Every such reply carries the op id and fixed
 text only.
 
+A request continues only an unfinished erase of its own scope and mode. The mode (``erase``, or
+``reset`` for a namespace reset) is stored in the row at PREPARE and read from the row afterwards.
+
 A replay that has started may already have deleted listed members, whatever it then replies.
 
 An attempt is over only when its owner said so (the ended mark) or the owner is proven gone
@@ -54,14 +57,19 @@ ERASE_IN_PROGRESS = "erase_in_progress"
 #: A single-memory erase refused while an erase of its namespace is unfinished.
 NAMESPACE_ERASE_UNFINISHED = "namespace_erase_unfinished"
 
+#: The ``mode`` a namespace erase stores in its request. A reset is not an erase (ADR 0028
+#: decision 5).
+ERASE_MODE = "erase"
+RESET_MODE = "reset"
+
 _MESSAGES = {
     NAMESPACE_ERASE_UNFINISHED: (
         "Erase {op_id} of this memory's namespace is unfinished, so this memory was not erased. "
         "Try again later."
     ),
     OTHER_ERASE_UNFINISHED: (
-        "Another erase of this namespace, with a different scope, is unfinished: erase {op_id}. "
-        "This request deleted nothing."
+        "An unfinished erase of this namespace does not match this request (it has a different "
+        "scope, or only one of the two is a reset): erase {op_id}. This request deleted nothing."
     ),
     ERASE_NEEDS_OPERATOR: (
         "An operator must finish erase {op_id}: `menhir saga complete-erasure {op_id} --by NAME` "
@@ -81,6 +89,8 @@ class Resend:
     journal: GraphOperationsJournal
     group_id: str
     namespace: str | None
+    #: This request's mode, ``ERASE_MODE`` or ``RESET_MODE``.
+    mode: str
     #: ``ErasureCoordinator.replay_prepared_row``.
     replay: Callable[..., tuple[str, dict[str, Any]]]
     #: Attaches the caller's text to a failed replay; reads the fence, so it runs before the mark.
@@ -150,21 +160,39 @@ def resend_unfinished(conflict: UnresolvedOperationError, *, resend: Resend) -> 
 
 def _refusal(row: Mapping[str, Any], resend: Resend) -> str | None:
     """Why this request may not continue ``row``, judged from the row alone."""
-    stored = _stored_scope(row, resend.group_id)
-    if stored is None:
+    request = _stored_request(row, resend.group_id)
+    if request is None:
         return ERASE_NEEDS_OPERATOR
-    if stored != normalize_namespace(resend.namespace or resend.group_id):
+    scope = normalize_namespace(request["scoped_namespace"] or resend.group_id)
+    if scope != normalize_namespace(resend.namespace or resend.group_id):
         return OTHER_ERASE_UNFINISHED
     if row["state"] == "NEEDS_REVIEW":
         return ERASE_NEEDS_OPERATOR
+    mode = stored_mode(request)
+    if mode is None:
+        return ERASE_NEEDS_OPERATOR
+    if mode != resend.mode:
+        return OTHER_ERASE_UNFINISHED
     return None
 
 
-def _stored_scope(row: Mapping[str, Any], group_id: str) -> str | None:
-    """The scope the unfinished erase was asked for, or ``None`` when it cannot be read.
+def stored_mode(request: Mapping[str, Any]) -> str | None:
+    """The mode of a stored request, or ``None`` when the stored value cannot be read.
 
-    Checked before normalising: ``normalize_namespace`` turns a missing value into the default
-    namespace, which must never count as a match.
+    A request with no ``mode`` key is from before the mode was stored, so it is an erase.
+    """
+    if "mode" not in request:
+        return ERASE_MODE
+    mode = request["mode"]
+    # Type first: an unhashable stored value must read as unreadable, not raise.
+    return mode if isinstance(mode, str) and mode in (ERASE_MODE, RESET_MODE) else None
+
+
+def _stored_request(row: Mapping[str, Any], group_id: str) -> dict[str, Any] | None:
+    """The unfinished erase's request, or ``None`` when its scope cannot be read.
+
+    Checked before the caller normalises: ``normalize_namespace`` turns a missing value into the
+    default namespace, which must never count as a match.
     """
     try:
         request = json.loads(str(row.get("request_json") or ""))
@@ -175,7 +203,7 @@ def _stored_scope(row: Mapping[str, Any], group_id: str) -> str | None:
     scoped = request.get("scoped_namespace")
     if "scoped_namespace" not in request or not (scoped is None or isinstance(scoped, str)):
         return None
-    return normalize_namespace(scoped or group_id)
+    return request
 
 
 def _claim(journal: GraphOperationsJournal, row: Mapping[str, Any], token: str) -> bool:

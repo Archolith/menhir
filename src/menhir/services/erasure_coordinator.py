@@ -61,7 +61,9 @@ from menhir.infrastructure.telemetry.erasure_purge import (
 )
 from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
 from menhir.services.erasure_resend import (
+    ERASE_MODE,
     NAMESPACE_ERASE_UNFINISHED,
+    RESET_MODE,
     Resend,
     describe_unfinished,
     resend_unfinished,
@@ -289,12 +291,16 @@ class ErasureCoordinator:
         namespace: str | None = None,
         dry_run: bool = False,
         continue_unfinished: bool = True,
+        reset: bool = False,
     ) -> dict[str, Any]:
         """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content.
 
         While an erase of this group is unfinished, sending the same erase again continues that
         one (``erasure_resend``). ``continue_unfinished=False`` is the one new erase that may
         follow it: it only reports a further conflict.
+
+        ``reset=True`` journals the operation as a namespace reset rather than an erase (ADR 0028
+        decision 5). Neither continues an unfinished operation of the other.
         """
         group_id = (group_id or "").strip()
         if not group_id:
@@ -330,6 +336,7 @@ class ErasureCoordinator:
         if members is not None:
             subject_rows.extend(_member_subjects(members))
         namespaces = {group_id} | ({namespace} if namespace else set())
+        mode = RESET_MODE if reset else ERASE_MODE
         on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] = describe_unfinished
         if continue_unfinished:
             on_unresolved = partial(
@@ -338,6 +345,7 @@ class ErasureCoordinator:
                     journal=self.journal,
                     group_id=group_id,
                     namespace=namespace,
+                    mode=mode,
                     replay=self.replay_prepared_row,
                     note_unfinished=partial(self._note_unfinished, attempt_fence),
                     erase_again=partial(
@@ -345,6 +353,7 @@ class ErasureCoordinator:
                         group_id,
                         namespace=namespace,
                         continue_unfinished=False,
+                        reset=reset,
                     ),
                     incomplete_reason=ERASED_INCOMPLETE,
                     ran_reasons=frozenset(DELETION_SUCCEEDED_REASONS)
@@ -362,6 +371,7 @@ class ErasureCoordinator:
                 "namespace": group_id,
                 "scoped_namespace": namespace,
                 "member_count": len(member_uuids),
+                "mode": mode,
             },
             target_uuid=None,
             target_key=f"erasure:namespace:{group_id}",
