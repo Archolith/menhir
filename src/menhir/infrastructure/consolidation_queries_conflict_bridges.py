@@ -14,6 +14,9 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.domain.recall import adjacency_edge_pattern
+from menhir.infrastructure.consolidation_queries_conflict_status import (
+    _active_conflict_member_cypher,
+)
 from menhir.infrastructure.consolidation_queries_core import (
     MAX_BRIDGE_NEIGHBOURS,
     _bridge_neighbour_filter_cypher,
@@ -96,7 +99,7 @@ class ConflictBridgesMixin:
                 WHERE n.conflict_group_id IS NOT NULL{group_clause}
                   AND ($status IS NULL OR n.conflict_status = $status)
                   AND {tenant_scope_cypher("n")}
-                  AND {automatic_lifecycle_protection_cypher("n")}
+                  AND {_active_conflict_member_cypher("n")}
                 WITH n.conflict_group_id AS group_id,
                      min(n.conflict_created_at) AS created_at{cutoff_clause}
                 WITH group_id, created_at
@@ -105,7 +108,7 @@ class ConflictBridgesMixin:
                 MATCH (m:Entity)
                 WHERE m.conflict_group_id = group_id
                   AND {tenant_scope_cypher("m")}
-                  AND {automatic_lifecycle_protection_cypher("m")}
+                  AND {_active_conflict_member_cypher("m")}
                 WITH group_id, created_at, collect({{
                        uuid: m.uuid,
                        name: m.name,
@@ -126,7 +129,7 @@ class ConflictBridgesMixin:
             WHERE n.conflict_group_id IS NOT NULL{group_clause}
               AND ($status IS NULL OR n.conflict_status = $status)
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             WITH n.conflict_group_id AS group_id,
                  min(n.conflict_created_at) AS created_at,
                  collect({{
