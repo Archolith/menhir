@@ -283,12 +283,18 @@ def _observation(
 
 
 def _shell_path(absolute: Path) -> str:
-    """*absolute* as the user would type it from here, quoted if the shell would split it."""
+    """*absolute* as the user would type it from here, quoted if the shell would split it.
+
+    Written with `/`, which every shell Menhir runs in accepts. Windows shells do not read POSIX
+    single quotes, so a path that needs quoting there gets double quotes.
+    """
     try:
-        shown = os.path.relpath(absolute)
+        shown = Path(os.path.relpath(absolute)).as_posix()
     except ValueError:  # another drive on Windows
-        shown = os.fspath(absolute)
-    return shlex.quote(shown)
+        shown = absolute.as_posix()
+    if os.name != "nt":
+        return shlex.quote(shown)
+    return f'"{shown}"' if any(ch in shown for ch in ' &|<>^%()"') else shown
 
 
 def _approve(paths: list[str], cwd: Path) -> None:
