@@ -7,6 +7,8 @@
 - `src/menhir/mcp/tools/ops/relocate_artifact_source.py`: the artifact must be exactly the caller's.
 - `src/menhir/mcp/tools/ops/link_artifacts.py`: the source must be exactly the caller's. The target may still be the caller's own or shared, as the domain's namespace rule allows, and is still refused when it is another client's.
 - Todo writes follow the same rule, as `close_stale_todos` already did. `close_todo`, `supersede_todo`, `resolve_todo`, `reopen_todo` and `link_memory_to_todo` (MCP tools), and `close_todo`, `delete_todo`, `supersede_todo`, `resolve_todo`, `reopen_todo` and `link_memory_to_todo` (backend methods), now refuse a shared default-namespace todo for a caller scoped to another namespace. **Behaviour change:** a pinned client that used to close or update shared todos is now refused. A client pinned to `default` still owns default todos. The memory side of resolve, reopen and link, and the replacement in `supersede_todo` (which the write only points at), keep the read rule.
+- `src/menhir/mcp/tools/ops/review_inbox.py`: for a scoped caller, a stale shared todo is marked `[shared: read-only here]`, and the action hint says it applies to the caller's own todos only.
+- The five todo write tools' docstrings document `namespace`.
 - `.agent/data_models.md`: states the write rule beside the read rule.
 - The three artifact tools' docstrings now document `namespace`. Connected clients see the new text only after they reconnect or reload their tool list.
 - A stored namespace that is missing, NULL or blank reads as the default namespace, as `normalize_namespace` and the todo readers read it.

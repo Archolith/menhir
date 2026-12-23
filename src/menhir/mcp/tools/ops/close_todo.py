@@ -13,6 +13,10 @@ async def close_todo(uuid: str, namespace: str = "") -> str:
 
     Args:
         uuid: The UUID of the TODO to close (from add_todo or list_todos output).
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the TODO must be in
+                   exactly that namespace; a shared default-namespace TODO is
+                   refused, though you can read it.
 
     Returns:
         Confirmation message.

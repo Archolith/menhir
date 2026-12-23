@@ -6,6 +6,7 @@ import logging
 from typing import Any, Awaitable, Callable
 
 from menhir.core.backend_client import BackendClient
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.utils import excerpt
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.todo_repository import TODO_STALE_AFTER_DAYS
@@ -204,11 +205,28 @@ class ReviewInboxTool(BaseTextTool):
                 )
             return None
         items = []
+        shared_shown = False
         for row in stale[:cap]:
             age = row.get("age_days")
             age_str = f" (age {age}d)" if age is not None else ""
-            items.append(f"  uuid={row.get('uuid') or '?'}{age_str} - {_label(row.get('content'))}")
-        items.append("  Act with: resolve_todo, close_todo, supersede_todo")
+            # A scoped read includes the shared default silo, but a scoped write needs the todo
+            # in exactly the caller's namespace (#941), so the action hint below would only be
+            # refused for a shared one. Say which items it does not apply to.
+            shared = bool(ns) and (
+                normalize_namespace(row.get("namespace")) != normalize_namespace(ns)
+            )
+            shared_shown = shared_shown or shared
+            mark = " [shared: read-only here]" if shared else ""
+            items.append(
+                f"  uuid={row.get('uuid') or '?'}{age_str}{mark} - {_label(row.get('content'))}"
+            )
+        hint = "  Act with: resolve_todo, close_todo, supersede_todo"
+        if shared_shown:
+            hint += (
+                " (your own namespace's TODOs only; a shared one can be changed only by a "
+                "client that is not pinned to a namespace)"
+            )
+        items.append(hint)
         if page_full:
             count = f"at least {len(stale)}"
         else:

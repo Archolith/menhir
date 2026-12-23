@@ -180,9 +180,8 @@ async def foreign_object_write_refusal(
         return None
     if owner == DEFAULT_NAMESPACE:
         return (
-            f"Refused: {label} {uuid} is in the shared default namespace. A caller scoped to "
-            f"namespace {mine} can read it but not change it. Nothing was changed. "
-            f"{_UNSCOPED_NEXT_STEP}"
+            f"Refused: {label} {uuid} is in the shared default namespace, and a caller scoped "
+            f"to namespace {mine} cannot change it. Nothing was changed. {_UNSCOPED_NEXT_STEP}"
         )
     # The owner is deliberately not named: a pinned client must not learn another silo's name
     # by probing uuids, and the read guard's refusal never named it either.

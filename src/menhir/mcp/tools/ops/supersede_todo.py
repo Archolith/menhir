@@ -24,6 +24,11 @@ async def supersede_todo(old_uuid: str, new_uuid: str, namespace: str = "") -> s
         old_uuid: The TODO being replaced. Must be open and not already superseded.
         new_uuid: The replacement TODO. Must be open, and in the old todo's
                   namespace or the shared default bucket.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the TODO being replaced
+                   must be in exactly that namespace; a shared default-namespace
+                   TODO is refused, though you can read it. The replacement may
+                   be your own or shared.
 
     Returns:
         Confirmation, or the reason it was refused.

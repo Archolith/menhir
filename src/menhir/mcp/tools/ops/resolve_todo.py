@@ -21,6 +21,10 @@ async def resolve_todo(todo_uuid: str, memory_uuid: str, namespace: str = "") ->
                    stays the one that applied.
         memory_uuid: The memory that resolved it. Must be a durable memory in the
                      todo's namespace or the shared default bucket.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the TODO must be in
+                   exactly that namespace; a shared default-namespace TODO is
+                   refused, though you can read it.
 
     Returns:
         Confirmation, or the reason it was refused.
