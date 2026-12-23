@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextlib import contextmanager
 
 import pytest
 
@@ -352,16 +353,16 @@ class TestSplitMovedFact:
 
 class TestAssertionRouting:
     def test_episode_grounding_routes_moves_or_stays(self) -> None:
-        moving = es.AssertionGrounding("s1", "e1", True)
-        staying = es.AssertionGrounding("s2", "e9", True)
+        moving = es.AssertionGrounding("s1", ("e1",))
+        staying = es.AssertionGrounding("s2", ("e9",))
         assert es.route_assertion(moving, ("e1",)) == es.ASSERTION_MOVES
         assert es.route_assertion(staying, ("e1",)) == es.ASSERTION_STAYS
 
     def test_turn_grounding_routes_all_outcomes(self) -> None:
-        unsourced = es.AssertionGrounding("s1", "t1", False, ())
-        moves = es.AssertionGrounding("s2", "t2", False, ("e1", "e2"))
-        both = es.AssertionGrounding("s3", "t3", False, ("e1", "e9"))
-        stays = es.AssertionGrounding("s4", "t4", False, ("e9",))
+        unsourced = es.AssertionGrounding("s1", ())
+        moves = es.AssertionGrounding("s2", ("e1", "e2"))
+        both = es.AssertionGrounding("s3", ("e1", "e9"))
+        stays = es.AssertionGrounding("s4", ("e9",))
         assert es.route_assertion(unsourced, ("e1", "e2")) == es.ASSERTION_UNSOURCED
         assert es.route_assertion(moves, ("e1", "e2")) == es.ASSERTION_MOVES
         assert es.route_assertion(both, ("e1", "e2")) == es.ASSERTION_CITES_BOTH
@@ -369,13 +370,13 @@ class TestAssertionRouting:
 
     def test_plan_routes_all_assertion_cases(self) -> None:
         assertions = [
-            es.AssertionGrounding("key-moves", "e1", True),
-            es.AssertionGrounding("key-moves", "t1", False, ("e2",)),
-            es.AssertionGrounding("key-stays", "e9", True),
-            es.AssertionGrounding("key-both", "t2", False, ("e1", "e9")),
-            es.AssertionGrounding("key-unsourced", "t3", False, ()),
-            es.AssertionGrounding("key-disagree", "e1", True),
-            es.AssertionGrounding("key-disagree", "e9", True),
+            es.AssertionGrounding("key-moves", ("e1",)),
+            es.AssertionGrounding("key-moves", ("e2",)),
+            es.AssertionGrounding("key-stays", ("e9",)),
+            es.AssertionGrounding("key-both", ("e1", "e9")),
+            es.AssertionGrounding("key-unsourced", ()),
+            es.AssertionGrounding("key-disagree", ("e1",)),
+            es.AssertionGrounding("key-disagree", ("e9",)),
         ]
         plan = es.plan_split(
             _node("orig-1"), ("e1", "e2"), assertions=assertions
@@ -746,7 +747,7 @@ class TestAuditEntries:
         return es.plan_split(
             original,
             ("e1", "e2"),
-            assertions=(es.AssertionGrounding("a1", "e1", True),),
+            assertions=(es.AssertionGrounding("a1", ("e1",)),),
         )
 
     def test_entry_is_canonical_and_has_only_expected_fields(self) -> None:
@@ -1291,8 +1292,8 @@ class TestInputsNotMutated:
         requested = ["e1"]
         visible = {"e1", "e2"}
         assertions = [
-            es.AssertionGrounding("a1", "e1", True),
-            es.AssertionGrounding("a2", "t1", False, ("e2",)),
+            es.AssertionGrounding("a1", ("e1",)),
+            es.AssertionGrounding("a2", ("e2",)),
         ]
         record = _clean_record(episode_uuids=("e1",), moved_fact_uuids=("f1",))
         new = _node(
@@ -1354,3 +1355,75 @@ class TestInputsNotMutated:
             "snapshot": snapshot,
         }
         assert after == before
+
+
+class _CopyTx:
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    def execute(
+        self, query: str, params: dict[str, object] | None = None
+    ) -> list[dict[str, object]]:
+        self.queries.append(query)
+        if "AS marked" in query:
+            return [{"epoch": 0, "erasing_ops": 0, "marked": []}]
+        return []
+
+
+class _FakeNeo4jWrite:
+    def __init__(self) -> None:
+        self.tx = _CopyTx()
+        self.write_calls: list[dict[str, object]] = []
+
+    def execute_write(self, work, **kwargs: object) -> object:
+        self.write_calls.append(dict(kwargs))
+        return work(self.tx)
+
+
+class _FakeFenceLocks:
+    @contextmanager
+    def hold(self, keys: list[str]):
+        yield
+
+
+class _FakeFalkorCopy:
+    cypher_engine = "falkor"
+
+    def __init__(self) -> None:
+        self.fence_locks = _FakeFenceLocks()
+        self.calls: list[dict[str, object]] = []
+
+    def execute(
+        self, query: str, params: dict[str, object] | None = None, **kwargs: object
+    ) -> list[dict[str, object]]:
+        self.calls.append(dict(kwargs))
+        if "AS marked" in query:
+            return [{"epoch": 0, "erasing_ops": 0, "marked": []}]
+        return []
+
+
+def test_execute_copy_fenced_neo4j_forwards_timeout_to_execute_write() -> None:
+    from menhir.infrastructure.publish_fence import execute_copy_fenced
+
+    repo = _FakeNeo4jWrite()
+    assert execute_copy_fenced(
+        repo, "tenant-a", 0, [], lambda tx: "copied", timeout_s=7.5
+    ) == "copied"
+    assert repo.write_calls == [{"timeout_s": 7.5}]
+    assert execute_copy_fenced(repo, "tenant-a", 0, [], lambda tx: "copied") == "copied"
+    assert repo.write_calls[-1] == {}
+
+
+def test_execute_copy_fenced_native_forwards_timeout_to_work_calls() -> None:
+    from menhir.infrastructure.publish_fence import execute_copy_fenced
+
+    repo = _FakeFalkorCopy()
+
+    def work(tx: _CopyTx) -> str:
+        tx.execute("RETURN 1 AS ok")
+        return "copied"
+
+    assert execute_copy_fenced(repo, "tenant-a", 0, [], work, timeout_s=4.0) == "copied"
+    assert repo.calls[-1] == {"timeout_s": 4.0}
+    assert execute_copy_fenced(repo, "tenant-a", 0, [], work) == "copied"
+    assert repo.calls[-1] == {}

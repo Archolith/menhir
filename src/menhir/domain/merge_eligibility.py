@@ -132,24 +132,44 @@ def mutable_eligibility_cypher(
     """
     clauses = []
     for var in (survivor, absorbed):
-        clauses.extend([
-            f"coalesce({var}.is_self, false) = false",
-            f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'self'",
-            f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'inferred_self'",
-            f"{var}.self_tier IS NULL",
-            f"toUpper(trim(coalesce({var}.freshness, 'ACTIVE'))) IN $mergeable_freshness",
-            f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
-            f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
-            f"coalesce({var}.user_flagged, false) = false",
-            f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}",
-            f"NOT {source_retention_protected_cypher(var, native=native)}",
-            f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states",
-        ])
+        clauses.extend(
+            _node_mutable_clauses(var, native=native, include_source_retention=True)
+        )
     clauses.append(
         f"coalesce({survivor}.namespace, {survivor}.group_id, 'default')"
         f" = coalesce({absorbed}.namespace, {absorbed}.group_id, 'default')"
     )
     return "\n              AND ".join(clauses)
+
+
+def _node_mutable_clauses(
+    var: str, *, native: bool, include_source_retention: bool
+) -> list[str]:
+    """The mutable-eligibility clauses for one node variable, in emission order."""
+    clauses = [
+        f"coalesce({var}.is_self, false) = false",
+        f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'self'",
+        f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'inferred_self'",
+        f"{var}.self_tier IS NULL",
+        f"toUpper(trim(coalesce({var}.freshness, 'ACTIVE'))) IN $mergeable_freshness",
+        f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
+        f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
+        f"coalesce({var}.user_flagged, false) = false",
+        f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}",
+    ]
+    if include_source_retention:
+        clauses.append(f"NOT {source_retention_protected_cypher(var, native=native)}")
+    clauses.append(
+        f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states"
+    )
+    return clauses
+
+
+def single_node_mutable_cypher(var: str, *, native: bool) -> str:
+    """The per-variable clauses of ``mutable_eligibility_cypher`` without the retention clause."""
+    return "\n              AND ".join(
+        _node_mutable_clauses(var, native=native, include_source_retention=False)
+    )
 
 
 @dataclass(frozen=True)

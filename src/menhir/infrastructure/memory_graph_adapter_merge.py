@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.entity_split import AssertionGrounding, SplitState
+
 
 class MergeMixin:
     """Correlation/merge delegates: eligibility, snapshots, vetoes, and entity deletion."""
@@ -89,3 +91,14 @@ class MergeMixin:
 
     def check_anchor_project_veto(self, uuid_a: str, uuid_b: str) -> bool:
         return self._correlation.check_anchor_project_veto(uuid_a, uuid_b)
+
+    def list_split_episodes(self, uuid: str, *, namespace: str | None) -> list[str]:
+        return self._correlation.list_split_episodes(uuid, namespace=namespace)
+
+    def fetch_split_groundings(self, uuid: str) -> list[AssertionGrounding]:
+        return self._correlation.fetch_split_groundings(uuid)
+
+    def fetch_split_state(
+        self, original_uuid: str, new_uuid: str, op_id: str
+    ) -> SplitState:
+        return self._correlation.fetch_split_state(original_uuid, new_uuid, op_id)

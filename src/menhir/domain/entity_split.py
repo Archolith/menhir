@@ -260,9 +260,7 @@ def is_split_moved_fact(
 @dataclass(frozen=True)
 class AssertionGrounding:
     source_key: str
-    grounding_id: str
-    grounding_is_episode: bool
-    admitted_episode_uuids: tuple[str, ...] = ()
+    episode_uuids: tuple[str, ...] = ()
 
 
 def route_assertion(
@@ -270,15 +268,11 @@ def route_assertion(
 ) -> str:
     """Route one assertion grounding to moves, stays, cites_both or unsourced."""
     episode_set = frozenset(episodes or ())
-    if grounding.grounding_is_episode:
-        if _in_set(grounding.grounding_id, episode_set):
-            return ASSERTION_MOVES
-        return ASSERTION_STAYS
-    admitted = grounding.admitted_episode_uuids or ()
-    if not admitted:
+    grounded = grounding.episode_uuids or ()
+    if not grounded:
         return ASSERTION_UNSOURCED
-    hits = sum(1 for admitted_id in admitted if _in_set(admitted_id, episode_set))
-    if hits == len(admitted):
+    hits = sum(1 for episode_id in grounded if _in_set(episode_id, episode_set))
+    if hits == len(grounded):
         return ASSERTION_MOVES
     if hits > 0:
         return ASSERTION_CITES_BOTH

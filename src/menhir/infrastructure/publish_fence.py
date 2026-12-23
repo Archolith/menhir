@@ -849,11 +849,14 @@ def run_fenced(
 class _TxExecutor:
     """``neo4j.execute``-shaped view of a transaction, for writers that issue their own statements."""
 
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: Any, *, timeout_s: float | None = None) -> None:
         self._tx = tx
+        self._timeout_s = timeout_s
 
     def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[Any]:
-        return list(self._tx.execute(query, dict(params or {})))
+        if self._timeout_s is None:
+            return list(self._tx.execute(query, dict(params or {})))
+        return list(self._tx.execute(query, dict(params or {}), timeout_s=self._timeout_s))
 
 
 def run_fenced_call(
@@ -1015,6 +1018,7 @@ def execute_copy_fenced(
     work: Callable[[Any], Any],
     *,
     key_from_uuid: str | None = None,
+    timeout_s: float | None = None,
 ) -> Any:
     """G-copy (plan v2 section 2.2): copy text derived from ``source_uuids`` only if no erase
     touched the namespace since ``read_epoch`` was read.
@@ -1069,7 +1073,7 @@ def execute_copy_fenced(
                 raise CopyFenced("erasing_ops")
             if row.get("marked"):
                 raise CopyFenced("source_marked")
-            return work(_TxExecutor(neo4j))
+            return work(_TxExecutor(neo4j, timeout_s=timeout_s))
 
     def tx_work(tx: Any) -> Any:
         key = _copy_key(tx.execute)
@@ -1086,6 +1090,8 @@ def execute_copy_fenced(
             raise CopyFenced("source_marked")
         return work(tx)
 
+    if timeout_s is not None:
+        return neo4j.execute_write(tx_work, timeout_s=timeout_s)
     return neo4j.execute_write(tx_work)
 
 
