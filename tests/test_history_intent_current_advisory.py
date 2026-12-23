@@ -73,3 +73,35 @@ async def test_current_and_bare_questions_still_lead(
     verdict, item = await _current(stub_graphiti_client, stub_memory_graph_adapter, query)
     assert verdict.status == "leads"
     assert item.is_scalar_authority is True
+
+
+@pytest.mark.parametrize(("query", "kept"), [
+    ("Do I have more rare coins now than I did last year?", True),   # #1252
+    ("Is my rare coin count now the same as it was in March?", True),
+    ("how many rare coins do I have now", False),
+])
+async def test_comparison_keeps_the_older_fact_beside_the_current_view(
+    stub_graphiti_client, stub_memory_graph_adapter, query, kept,
+):
+    """End to end: the comparison returns both values; a plain current question drops the old one."""
+    adapter = stub_memory_graph_adapter
+    _wire(stub_graphiti_client, adapter)
+    for meta in adapter.candidate_metadata:
+        meta["namespace"] = "proj"  # or the namespace filter drops them before suppression runs
+    row = {
+        "candidate_uuid": "entity-1", "subject_uuid": "self", "attribute": "owned", "scope": "",
+        "value_kind": "count", "unit": "", "view_value": 37, "evidence_tier": "user",
+        "view_valid_at": "2026-07-02T00:00:00+00:00", "view_current": True, "is_sole_current": True,
+        "stale_value": 20, "stale_valid_at": "2026-03-01T00:00:00+00:00",
+    }
+    adapter.backend = SimpleNamespace(suppressible_provenance=lambda *, namespace, candidate_uuids: [row])
+    svc = _build_recall_service(stub_graphiti_client, adapter, scalar_view_authority_enabled=True)
+
+    res = await svc.recall(query, namespace="proj")
+
+    names = {r.name for r in res.results}
+    assert VIEW_NAME in names, "the current value is half of the answer"
+    assert "Another Entity" in names, "a fact outside the suppressed slot is never touched"
+    assert ("Test Entity" in names) is kept
+    # The current View keeps the standing it had: only the drop of the older fact is withheld.
+    assert [v.status for v in res.authority_layer or [] if v.kind == "current"] == ["leads"]

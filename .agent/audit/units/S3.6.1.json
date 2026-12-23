@@ -71,7 +71,7 @@
     },
     {
       "id": "I6",
-      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:99-120). Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
+      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:99-120). A query that compares, asks about change or names an earlier time also stays advisory despite a current cue (#1252, _reaches_for_another_value in src/menhir/domain/scalar_view_suppression.py). Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
     },
     {
       "id": "I7",
@@ -79,7 +79,7 @@
     },
     {
       "id": "I8",
-      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:35-48)."
+      "text": "Only an explicit current cue, with no as-of date, history cue or sign of another value, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and any other query is ambiguous, including one that compares now with an earlier value (src/menhir/domain/scalar_view_suppression.py#authority_query_intent)."
     },
     {
       "id": "I9",

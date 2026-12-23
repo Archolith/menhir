@@ -10,12 +10,17 @@ solely when it is the source episode of a superseded predecessor assertion whose
 carries a current View for the same slot. No fuzzy text/slot matching -- a candidate with no such
 provenance edge is never touched.
 
-Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue.
-A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
+Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue that
+asks for nothing but the current value. A bare query with no temporal cue is AMBIGUOUS -> advisory
+(never suppresses), and so is one that also reaches for an earlier value ("is my day off now the same
+as it was in March?"): the older fact is half of that answer (#1252). The two mistakes do not cost
+the same. A needless advisory shows one old fact beside the current value; a wrong suppression
+removes the answer. So the check below leans towards advisory.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
@@ -32,18 +37,61 @@ from menhir.domain.temporal_intent import classify_temporal_intent
 __all__ = ["authority_query_intent", "SuppressionDecision", "SuppressionPlan", "plan_view_suppression"]
 
 
+_MONTH = (
+    r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
+)
+
+#: Signs that a query with a current cue is not only about the current value. Authority-only: the
+#: recall lens (`temporal_intent`) and the text classifier must not pick these up.
+_OTHER_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p in (
+    # Comparison and change. "more than 20" measures against a number, not an earlier value.
+    r"\b(?:same|versus|vs|unlike|still|any\s?more|equal|identical|match(?:es)?)\b",
+    r"\bthan\b(?!\s+\$?\d)",
+    r"\b(?:differ|compar|increas|decreas)\w*",
+    r"\bchang(?:e|ed|es|ing)\b",
+    r"\b(?:more|less|fewer|better|worse|higher|lower|bigger|smaller|larger|greater|longer|shorter|"
+    r"older|younger|newer|heavier|lighter|faster|slower|cheaper|later|stronger|weaker)\b"
+    r"(?!\s+than\s+\$?\d)",
+    # The past, by tense or by time.
+    r"\b(?:was|were|did|had)(?:n't)?\b",
+    r"\b(?:ago|yesterday|since|original|initial|initially|prior|previous|back\s+then|"
+    r"then\s+and\s+now|over\s+time)\b",
+    r"(?<!how\s)\bold\b",
+    r"\b(?:last|past)\s+(?:\w+\s+)?(?:night|week|weekend|month|quarter|year|decade|time|"
+    r"spring|summer|fall|autumn|winter|" + _MONTH + r")s?\b",
+    r"\b(?:in|since|from|during)\s+(?:early\s+|mid\s+|late\s+)?(?:" + _MONTH + r"|(?:19|20)\d\d)\b",
+    r"\b(?:until|till|up\s+to)\s+now\b",
+))
+
+
+def _reaches_for_another_value(query_text: str) -> bool:
+    """True when the query compares, asks about change, or names an earlier time (#1252)."""
+    text = query_text.lower().replace("\u2019", "'")
+    return any(pattern.search(text) for pattern in _OTHER_VALUE_PATTERNS)
+
+
 def authority_query_intent(query_text: str) -> QueryIntent:
     """Map a query to the authority intent via the deterministic temporal lens (conservative).
 
-    CURRENT_STATE only when an EXPLICIT current cue matched (now/currently/today/...); a history
-    cue -> PREVIOUS_VALUE; an as-of world-time query -> COMPARISON; a bare default -> AMBIGUOUS.
-    Every non-current intent keeps the View advisory (gate 1 refuses suppression)."""
+    CURRENT_STATE only when an EXPLICIT current cue matched (now/currently/today/...) and nothing
+    in the query reaches for another value; a history cue -> PREVIOUS_VALUE; an as-of world-time
+    query -> COMPARISON; a bare default -> AMBIGUOUS. Every non-current intent keeps the View
+    advisory (gate 1 refuses suppression).
+
+    "Now versus then" is AMBIGUOUS, not COMPARISON: recall reads COMPARISON as "fold the value at
+    the as-of date" and drops the current View when there is no date, but this question needs the
+    current View and the older fact together."""
     ti = classify_temporal_intent(query_text or "")
     if ti.query is TemporalQuery.AS_KNOWN_AT:
         return QueryIntent.PREVIOUS_VALUE
     if ti.query is TemporalQuery.AS_OF_WORLD:
         return QueryIntent.COMPARISON
-    if ti.query is TemporalQuery.CURRENT_BELIEF and ti.cue is not None:
+    if (
+        ti.query is TemporalQuery.CURRENT_BELIEF
+        and ti.cue is not None
+        and not _reaches_for_another_value(query_text)
+    ):
         return QueryIntent.CURRENT_STATE
     return QueryIntent.AMBIGUOUS
 

@@ -43,6 +43,50 @@ def test_authority_query_intent(q, expected):
     assert authority_query_intent(q) == expected
 
 
+@pytest.mark.parametrize("q", [
+    "Is my day off now the same as it was in March?",            # both from #1252
+    "Do I have a different day off now than I did last year?",
+    "Do I own more coins now than last year?",
+    "Do I own more coins now?",
+    "Has my rent changed from what it is now?",
+    "Is my current day off still Friday?",
+    "How does my current rent compare to March?",
+    "How does my current rent compare with my old one?",
+    "What was I paying in rent last year versus now?",
+    "What was my day off in March, and what is it now?",
+    "What wasn\u2019t on my current plan?",
+    "How many coins now, and how many two years ago?",
+    "How many coins in 2024 and how many now?",
+    "My day off now and my day off last March",
+    "What is my day off, then and now?",
+    "What are my previous rent and my current rent?",
+    "List my old rent and my current rent",
+])
+def test_now_versus_then_keeps_the_older_fact(q):
+    """A current cue does not make a comparison a current-state question (#1252)."""
+    plan = plan_view_suppression(q, [_row()], {"ep-stale"})
+    assert plan.intent is QueryIntent.AMBIGUOUS
+    assert not plan.any_suppressed and plan.decisions[0].gate == "query_intent"
+
+
+@pytest.mark.parametrize("q", [
+    "How many coins do I own right now?",
+    "What is my latest weight?",
+    "Do I currently own a car?",
+    "Do I currently own more than 20 coins?",     # measured against a number, not the past
+    "Is my rent now higher than $900?",
+    "What is my current day off, and what will it be next month?",
+    "my current day off",
+    "How old is my dog now?",
+    "What may I spend on my current plan?",       # "may" is not a month here
+    "Which sametime client do I use now?",        # whole words only
+])
+def test_plain_current_question_still_suppresses(q):
+    plan = plan_view_suppression(q, [_row()], {"ep-stale"})
+    assert plan.intent is QueryIntent.CURRENT_STATE
+    assert plan.suppressed_uuids == frozenset({"ep-stale"})
+
+
 # --------------------------------------------------------------- planner: happy path
 def test_current_query_suppresses_provenance_linked_candidate():
     plan = plan_view_suppression("How many coins do I own now?", [_row()], {"ep-stale", "ep-other"})
