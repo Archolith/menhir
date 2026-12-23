@@ -149,6 +149,24 @@ class _GraphOperationsReadsMixin:
             ).fetchall()
         return [str(r[0]) for r in rows]
 
+    def committed_split_undo_op_ids(self, split_op_id: str) -> list[str]:
+        """Op ids of every COMMITTED undo of ``split_op_id``, oldest first (Unit 3a).
+
+        Only a COMMITTED ``ENTITY_SPLIT_UNDO`` whose ``reverses_op_id`` is this split counts: a
+        PREPARED undo may still fail or be quarantined, and a FAILED one asserts it made no graph
+        mutation. An undo of another split never applies here. The split kinds deliberately do NOT
+        appear in :meth:`pair_unmerge_op_ids` or the committed-merge listings.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT op_id FROM graph_operations "
+                "WHERE operation_kind = 'ENTITY_SPLIT_UNDO' AND reverses_op_id = ? "
+                "AND state = 'COMMITTED' ORDER BY created_at ASC, op_id ASC",
+                (split_op_id,),
+            ).fetchall()
+        return [str(r[0]) for r in rows]
+
     def merge_rows_for_pair(
         self, target_key: str, *, states: tuple[str, ...] = ("PREPARED", "NEEDS_REVIEW", "COMMITTED"),
         limit: int = 1000,

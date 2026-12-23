@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.entity_split import AssertionGrounding, SplitState
+from menhir.domain.merge_eligibility import NodeSignals
 
 
 class MergeMixin:
@@ -62,6 +63,9 @@ class MergeMixin:
 
     def capture_node_state(self, uuid: str) -> dict[str, Any] | None:
         return self._correlation.capture_node_state(uuid)
+
+    def fetch_node_signals(self, uuids: list[str]) -> dict[str, NodeSignals]:
+        return self._correlation.fetch_node_signals(uuids)
 
     def delete_entities_returning_uuids(
         self,

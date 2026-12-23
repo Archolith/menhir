@@ -50,13 +50,18 @@ def _snapshot_subject_uuids(request: dict, snapshot_json: str | None) -> set[str
     """Every uuid a journal row's request and snapshot mention. Never raises."""
     out: set[str] = set()
     if isinstance(request, dict):
-        for key in ("survivor_uuid", "absorbed_uuid"):
+        for key in ("survivor_uuid", "absorbed_uuid", "original_uuid", "new_uuid"):
             value = request.get(key)
             if isinstance(value, str) and value:
                 out.add(value)
         targets = request.get("targets")
         if isinstance(targets, list):
             out.update(t for t in targets if isinstance(t, str) and t)
+        # Unit 3a: an ENTITY_SPLIT moves picked episodes to the new entity, so an erase of any of
+        # them has to find this row (and its snapshot) through the subject index.
+        episodes = request.get("episode_uuids")
+        if isinstance(episodes, list):
+            out.update(e for e in episodes if isinstance(e, str) and e)
     if not snapshot_json:
         return out
     try:
