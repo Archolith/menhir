@@ -40,7 +40,7 @@ from menhir.services.recall_entity_profiles import (
     PROFILE_RECALL_BUDGET_S,
     build_recall_profiles,
 )
-from tests._read_timing import READS, fastest_async_read
+from tests._read_timing import fastest_async_read
 
 _NS = "default"
 #: MENTIONS edges seeded per entity, each from its own episode.
@@ -52,6 +52,12 @@ _RELATIONS = ("FATHER_OF", "WORKS_AT", "USES")
 #: Distinct surface names cycled over the seeded mentions (more than the compact cap).
 _NAMES = 6
 _BATCH = 1000
+#: Slowest accepted fan-out: the budget plus scheduling slack for a shared CI runner. The deadline
+#: only fires when the event loop is free (CI saw 1.61 s with every profile returned).
+_FAN_OUT_LIMIT_S = PROFILE_RECALL_BUDGET_S + 0.5
+#: How long to keep trying for one fan-out inside the limit. It takes about 0.3 s on an idle
+#: Neo4j of CI's size, but a busy runner can slow every run for several seconds.
+_FAN_OUT_RETRY_S = 30.0
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -200,26 +206,29 @@ def _ranked(uuids: list[str]) -> list[SimpleNamespace]:
     ]
 
 
-async def _fastest_complete_fan_out(
+async def _complete_fan_out(
     adapter: MemoryGraphAdapter, uuids: list[str]
-) -> tuple[list[CompactProfile], float]:
-    """Run the fan-out ``READS`` times; return the fastest run that built every profile.
+) -> list[CompactProfile]:
+    """Repeat the fan-out until one run builds every profile inside ``_FAN_OUT_LIMIT_S``.
 
-    A run that hits its budget returns fewer profiles by design and its reads keep their slots
-    until they end, which would starve the next run, so each run waits for those reads first.
+    Reads that really grew with the data are slow in every run, so they still fail; a busy
+    runner is slow only for a while. A run that hits its budget returns fewer profiles by design
+    and its reads keep their slots until they end, so each run waits for those reads first.
     """
-    complete: list[tuple[list[CompactProfile], float]] = []
-    for _ in range(READS):
+    seen: list[str] = []
+    give_up = time.perf_counter() + _FAN_OUT_RETRY_S
+    while True:
         await asyncio.gather(*recall_entity_profiles._build_tasks, return_exceptions=True)
         started = time.perf_counter()
         profiles = await build_recall_profiles(adapter, _ranked(uuids), namespace=_NS)
         elapsed = time.perf_counter() - started
         returned = [profile.uuid for profile in profiles]
         assert returned == [uuid for uuid in uuids if uuid in returned], "profiles out of order"
-        if returned == uuids:
-            complete.append((profiles, elapsed))
-    assert complete, f"no run in {READS} built every profile inside the budget"
-    return min(complete, key=lambda run: run[1])
+        if returned == uuids and elapsed < _FAN_OUT_LIMIT_S:
+            return profiles
+        seen.append(f"{len(returned)} profile(s) in {elapsed:.2f}s")
+        assert time.perf_counter() < give_up, f"no run built every profile in time: {seen}"
+        await asyncio.sleep(1.0)
 
 
 @pytest.mark.online
@@ -232,12 +241,7 @@ async def test_recall_profiles_are_ranked_bounded_and_fast(
     # Warm the query-plan cache with the timed read path: Neo4j compiles each query shape once
     # per server (~3 s cold), and the budget is for warm serving.
     await run_entity_profile_recall(adapter, subject=scale_graph[-1], namespace=_NS)
-    profiles, elapsed = await _fastest_complete_fan_out(adapter, scale_graph)
-    assert [profile.uuid for profile in profiles] == scale_graph
-    # All three profiles landing proves the reads finished inside the wait_for budget. The
-    # deadline only fires when the event loop is free, so allow scheduling slack on a shared
-    # CI runner (CI saw 1.61 s with every profile returned).
-    assert elapsed < PROFILE_RECALL_BUDGET_S + 0.5, f"profile fan-out took {elapsed:.3f}s"
+    profiles = await _complete_fan_out(adapter, scale_graph)
     for profile in profiles:
         assert len(profile.relations) <= MAX_COMPACT_RELATIONS
         assert len(profile.names) <= MAX_COMPACT_NAMES
