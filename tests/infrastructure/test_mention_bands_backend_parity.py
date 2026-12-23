@@ -277,9 +277,12 @@ async def test_profile_scale_reports_sampled_and_exact_total(store: Any) -> None
             """,
             params={"rows": rows, "t": tag, "e": node},
         )
+    adapter = MemoryGraphAdapter(neo4j=store)
+    # The first read also plans every query (seconds on a busy runner), so time the second one.
+    await run_entity_profile(adapter, subject=node, namespace="default")
     started = time.perf_counter()
     profile = await run_entity_profile(
-        MemoryGraphAdapter(neo4j=store), subject=node, namespace="default"
+        adapter, subject=node, namespace="default"
     )
     elapsed = time.perf_counter() - started
     try:
