@@ -20,6 +20,7 @@ from menhir.infrastructure.graph_operations_model import (
     RECONCILIATION_LEASE_NAME,
     GraphOperationError,
     SagaWritesPausedError,
+    UnresolvedOperationError,
     _PARTICIPANT_KINDS,
     _participants_from_request_json,
 )
@@ -518,16 +519,18 @@ class _GraphOperationsPrepareMixin:
             # journal row is already present in the (uncommitted) transaction, so an unqualified
             # target_key lookup would match itself and misreport a pair-key conflict.
             blocking = conn.execute(
-                "SELECT state FROM graph_operations "
+                "SELECT state, op_id FROM graph_operations "
                 "WHERE operation_kind = ? AND target_key = ? AND op_id != ? "
                 "AND state IN ('PREPARED', 'NEEDS_REVIEW') LIMIT 1",
                 (operation_kind, target_key, op_id),
             ).fetchone() if target_key is not None else None
             if blocking:
-                return GraphOperationError(
+                return UnresolvedOperationError(
+                    str(blocking[1]),
+                    str(blocking[0]),
                     f"an unresolved ({blocking[0]}) {operation_kind} already fences target_key "
                     f"{target_key!r}; reconcile it (or clear the review) before writing a "
-                    "competing version"
+                    "competing version",
                 )
             for entity_uuid in participants:
                 lock = conn.execute(

@@ -112,6 +112,7 @@ class NamespaceDeleteMixin:
             MEMBERSHIP_CAPTURE_FAILED,
             RESIDUAL_CONTENT,
         )
+        from menhir.services.erasure_resend import unfinished_fields
 
         reason = outcome.get("reason")
         if reason == MEMBERSHIP_CAPTURE_FAILED:
@@ -170,6 +171,8 @@ class NamespaceDeleteMixin:
             # Fixed codes for why the erase is incomplete. ``complete`` is the field to check: an
             # empty list does not prove the erase was complete.
             "incomplete_reasons": list(outcome.get("incomplete_reasons") or []),
+            # Only when an unfinished erase stopped this one: its id and what to do about it.
+            **unfinished_fields(outcome),
         }
 
     async def enqueue_pending_episode(

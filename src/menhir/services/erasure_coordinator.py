@@ -36,6 +36,7 @@ from menhir.infrastructure.erasure_receipts import merge_receipt_nodes
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_model import UnresolvedOperationError
 from menhir.infrastructure.graph_operations_graph_step import (
     RECORD_INVALID_REASON,
     InvalidGraphStepRecordError,
@@ -54,6 +55,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     purge_content,
 )
 from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
+from menhir.services.erasure_resend import Resend, describe_unfinished, resend_unfinished
 from menhir.services.saga_reconcile_outcomes import (
     DRIFTED,
     REPLAYED,
@@ -264,9 +266,19 @@ class ErasureCoordinator:
         return outcome
 
     def erase_namespace(
-        self, group_id: str, *, namespace: str | None = None, dry_run: bool = False
+        self,
+        group_id: str,
+        *,
+        namespace: str | None = None,
+        dry_run: bool = False,
+        continue_unfinished: bool = True,
     ) -> dict[str, Any]:
-        """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content."""
+        """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content.
+
+        While an erase of this group is unfinished, sending the same erase again continues that
+        one (``erasure_resend``). ``continue_unfinished=False`` is the one new erase that may
+        follow it: it only reports a further conflict.
+        """
         group_id = (group_id or "").strip()
         if not group_id:
             return {"reason": NOTHING_TO_ERASE, "subjects": 0}
@@ -301,6 +313,27 @@ class ErasureCoordinator:
         if members is not None:
             subject_rows.extend(_member_subjects(members))
         namespaces = {group_id} | ({namespace} if namespace else set())
+        on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] = describe_unfinished
+        if continue_unfinished:
+            on_unresolved = partial(
+                resend_unfinished,
+                resend=Resend(
+                    journal=self.journal,
+                    group_id=group_id,
+                    namespace=namespace,
+                    replay=self.replay_prepared_row,
+                    note_unfinished=partial(self._note_unfinished, attempt_fence),
+                    erase_again=partial(
+                        self.erase_namespace,
+                        group_id,
+                        namespace=namespace,
+                        continue_unfinished=False,
+                    ),
+                    incomplete_reason=ERASED_INCOMPLETE,
+                    ran_reasons=frozenset(DELETION_SUCCEEDED_REASONS)
+                    | {NOTHING_TO_ERASE, ERASED_INCOMPLETE},
+                ),
+            )
 
         return self._run(
             subjects=subject_rows,
@@ -328,6 +361,7 @@ class ErasureCoordinator:
             relist=(
                 partial(self._capture_members, group_id, namespace) if lists_members else None
             ),
+            on_unresolved=on_unresolved,
         )
 
     # ------------------------------------------------------------------ saga body
@@ -345,6 +379,7 @@ class ErasureCoordinator:
         seal: Any = None,
         attempt_fence: ErasureFenceRepository | None = None,
         relist: Callable[[], NamespaceMembers | None] | None = None,
+        on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if dry_run:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -378,6 +413,7 @@ class ErasureCoordinator:
         }
 
         token = oo.new_claim_token()
+        conflict: UnresolvedOperationError | None = None
         try:
             with contextlib.closing(self._connect()) as conn, conn:
                 self.journal.prepare(
@@ -392,12 +428,19 @@ class ErasureCoordinator:
                 self.subjects.record_subjects(op_id, subjects, conn=conn)
                 conn.commit()
         except Exception as exc:  # noqa: BLE001
-            # Exception text can quote the content being erased: an erase keeps only the type.
-            logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, type(exc).__name__)
-            return {
-                "reason": PREPARE_FAILED,
-                "diagnostics": {"error": type(exc).__name__},
-            }
+            if on_unresolved is not None and isinstance(exc, UnresolvedOperationError):
+                conflict = exc
+            else:
+                # Exception text can quote the content being erased: keep only the type.
+                logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, type(exc).__name__)
+                return {
+                    "reason": PREPARE_FAILED,
+                    "diagnostics": {"error": type(exc).__name__},
+                }
+        if conflict is not None:
+            # Outside the PREPARE connection and its except block: a replay takes its own, and its
+            # errors must not carry the conflict as their context.
+            return on_unresolved(conflict)
 
         with marking_ended(
             self.journal,
@@ -980,6 +1023,7 @@ class ErasureCoordinator:
         owner_token: str,
         replace_invalid_record: bool = False,
         include_newer: bool = False,
+        report: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """Resume one crashed erasure from its durable subject inventory.
 
@@ -994,6 +1038,9 @@ class ErasureCoordinator:
         On a real fence a namespace replay with no record deletes only what the stored member list
         names, and anything else moves the row to NEEDS_REVIEW with the fence closed. Only
         ``include_newer`` (the operator) adds current members to the list and deletes unheld.
+
+        ``report`` is filled with the full result of the erase body, in the shape a first erase
+        returns, when that body ran to its end.
         """
         op_id = str(row.get("op_id") or "")
         try:
@@ -1075,6 +1122,8 @@ class ErasureCoordinator:
                 attempt_fence=attempt_fence,
                 members=members,
             )
+        if report is not None:
+            report.update(result)
         try:
             self.release_orphaned_erasing_ops()
         except GraphOperationNotImplemented:

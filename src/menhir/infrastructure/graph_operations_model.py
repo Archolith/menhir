@@ -118,6 +118,18 @@ class GraphOperationError(RuntimeError):
     """Raised when a saga invariant would be violated (immutability, fencing, state)."""
 
 
+class UnresolvedOperationError(GraphOperationError):
+    """An unresolved operation of the same kind already fences this target_key.
+
+    Carries that operation's id and state, so a caller can act on it without reading the message.
+    """
+
+    def __init__(self, op_id: str, state: str, message: str) -> None:
+        super().__init__(message)
+        self.op_id = op_id
+        self.state = state
+
+
 class SagaWritesPausedError(GraphOperationError):
     """A new saga cannot PREPARE because recovery currently owns the backlog.
 

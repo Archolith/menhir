@@ -29,6 +29,8 @@ NO_MARK_ERRORS = (ErasureAttemptLostError, SagaOwnershipLost, StaleTransitionErr
 #: Marks that could not be written, as (database path, op id, owner token). Process-global: the
 #: runtime, the compensation sweep and the dispatcher each build their own coordinator.
 _PENDING: set[tuple[str, str, str]] = set()
+#: The kept marks that must not add to the retry count when written (failed re-sends).
+_UNCOUNTED: set[tuple[str, str, str]] = set()
 _PENDING_LOCK = threading.Lock()
 
 
@@ -61,6 +63,7 @@ def marking_ended(
     *,
     owner_token: str,
     before_mark: Callable[[Exception], None] | None = None,
+    count_failure: bool = True,
 ) -> Iterator[None]:
     """Mark the attempt ended when the body raises; the exception propagates unchanged.
 
@@ -74,23 +77,34 @@ def marking_ended(
     except Exception as exc:
         if before_mark is not None:
             before_mark(exc)
-        write_ended_mark(journal, op_id, owner_token=owner_token)
+        write_ended_mark(journal, op_id, owner_token=owner_token, count_failure=count_failure)
         raise
 
 
-def write_ended_mark(journal: GraphOperationsJournal, op_id: str, *, owner_token: str) -> None:
+def write_ended_mark(
+    journal: GraphOperationsJournal, op_id: str, *, owner_token: str, count_failure: bool = True
+) -> None:
     """Write the ended mark, or keep it for ``flush_pending_ended_marks``. Never raises.
 
     A False return means the row moved on: nothing to keep.
     """
     try:
-        journal.record_erasure_attempt_ended(op_id, owner_token=owner_token)
+        _record_mark(journal, op_id, owner_token, count_failure)
     except Exception as exc:  # noqa: BLE001
         logger.warning("erasure %s: ended mark not written: %s", op_id, type(exc).__name__)
         with contextlib.suppress(Exception):
             entry = (_db_key(journal), op_id, owner_token)
             with _PENDING_LOCK:
                 _PENDING.add(entry)
+                if not count_failure:
+                    _UNCOUNTED.add(entry)
+
+
+def _record_mark(
+    journal: GraphOperationsJournal, op_id: str, owner_token: str, count_failure: bool
+) -> bool:
+    uncounted = {} if count_failure else {"count_failure": False}
+    return journal.record_erasure_attempt_ended(op_id, owner_token=owner_token, **uncounted)
 
 
 def flush_pending_ended_marks(journal: GraphOperationsJournal) -> int:
@@ -105,12 +119,13 @@ def flush_pending_ended_marks(journal: GraphOperationsJournal) -> int:
     for entry in entries:
         _, op_id, owner_token = entry
         try:
-            written = journal.record_erasure_attempt_ended(op_id, owner_token=owner_token)
+            written = _record_mark(journal, op_id, owner_token, entry not in _UNCOUNTED)
         except Exception as exc:  # noqa: BLE001
             logger.warning("erasure %s: ended mark not written: %s", op_id, type(exc).__name__)
             continue
         with _PENDING_LOCK:
             _PENDING.discard(entry)
+            _UNCOUNTED.discard(entry)
         marked += bool(written)
     return marked
 
