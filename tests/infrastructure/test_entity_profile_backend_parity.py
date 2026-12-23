@@ -161,7 +161,7 @@ def _record_seats(adapter: MemoryGraphAdapter, ids: dict[str, str]) -> None:
                 evidence_tier="user",
                 perceiver_version="v1",
                 namespace="default",
-            )
+            ), read_epoch=0
         )
 
 

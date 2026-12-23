@@ -476,7 +476,7 @@ def test_t23a_typed_assertion_written_after_erase_does_not_keep_the_text(test_ne
         valid_at="2026-01-01T00:00:00Z", learned_at="2026-01-02T00:00:00Z",
         span_start=0, span_end=len(canary), namespace=ns)
     try:
-        adapter.record_typed_assertion(assertion)
+        adapter.record_typed_assertion(assertion, read_epoch=0)
     except Exception:  # noqa: BLE001
         pass
     assert _hits(repo, canary) == []

@@ -45,7 +45,7 @@ def _occ(ns, ep, start, end, pv, *, op="occurrence", ordinal=1, value=1, subject
 
 
 def _record(adapter, assertion):
-    return str(adapter.record_typed_assertion(assertion)["assertion_id"])
+    return str(adapter.record_typed_assertion(assertion, read_epoch=0)["assertion_id"])
 
 
 def _heads(repo, source_key):

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services import scheduler_tasks
@@ -188,6 +189,9 @@ class _RunnerGraph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list_counting_dirty_namespaces", **kw)
         return list(self.dirty)
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load_next_counting_batch", namespace, **kw)

@@ -1028,7 +1028,8 @@ class TypedAssertionRepositoryContract(Protocol):
     ) -> list[dict[str, Any]]: ...
     def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]: ...
     def pending_advisory_assertions(
-        self, *, namespaces: list[str] | None = None, limit: int = 200
+        self, *, namespaces: list[str] | None = None, limit: int = 200,
+        assertion_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]: ...
     def pending_projection_repairs(
         self,
@@ -1055,7 +1056,9 @@ class TypedAssertionRepositoryContract(Protocol):
         namespace: str | None = None,
         any_namespace: bool = False,
     ) -> bool: ...
-    def record_assertion(self, assertion: TypedAssertion) -> dict[str, Any]: ...
+    def record_assertion(
+        self, assertion: TypedAssertion, *, read_epoch: int
+    ) -> dict[str, Any]: ...
     def record_reconcile_intent(
         self,
         *,

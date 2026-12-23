@@ -195,6 +195,6 @@ def test_service_forwards_counting_match_as_resolve_bridges(monkeypatch):
     service._embed_version = None
     service._scalar_history_enabled = False
 
-    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3)
-    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3, counting_match=True)
+    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3, read_epoch=0)
+    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3, counting_match=True, read_epoch=0)
     assert [kw["resolve_bridges"] for kw in seen] == [False, True]

@@ -37,7 +37,7 @@ def _mk(raw, *, ns, entity, span, embedding):
         stated_span=span, span_start=0, span_end=len(span), episode_uuid=ep,
         valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
         evidence_tier="agent", perceiver_version="v1", namespace=ns,
-    ))
+    ), read_epoch=0)
     aid = res["assertion_id"]
     raw.execute("MATCH (a:TypedAssertion {assertion_id:$id}) SET a.name_embedding = $emb",
                 {"id": aid, "emb": embedding})
@@ -139,7 +139,7 @@ def test_foundation_gate_agent_tier_view_is_not_a_foundation(lane, test_neo4j_re
         subject_uuid=ent, subject_display="user", attribute="owned", scope="", value_kind="count",
         unit="", operation="absolute", value=20, stated_span=span, span_start=0, span_end=len(span),
         episode_uuid=ep, valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
-        evidence_tier="agent", perceiver_version="v1", namespace=ns))
+        evidence_tier="agent", perceiver_version="v1", namespace=ns), read_epoch=0)
 
     svc = ScalarStateService(repo, ViewRepository(test_neo4j_repo))
     authority = svc.current_authority(ent, namespace=ns, as_of=datetime.now(timezone.utc))

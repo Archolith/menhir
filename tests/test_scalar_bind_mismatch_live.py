@@ -98,12 +98,12 @@ def test_newer_version_different_subject_does_not_rebind_A(live_repo, test_neo4j
 
     a1 = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7,
                     perceiver_version="v1")
-    r1 = live_repo.record_assertion(a1)
+    r1 = live_repo.record_assertion(a1, read_epoch=0)
     assert not r1["binding_pending"] and not r1["binding_mismatch"]
 
     a2 = _assertion(subject_uuid=b_uuid, episode_uuid=ep, span_start=0, span_end=7,
                     perceiver_version="v2", value=99)
-    r2 = live_repo.record_assertion(a2)
+    r2 = live_repo.record_assertion(a2, read_epoch=0)
     assert r2["binding_mismatch"] is True
 
     cur = _current(test_neo4j_repo, a1.source_key)
@@ -122,10 +122,10 @@ def test_changed_interpretation_different_subject_does_not_move_current(live_rep
     _mk_episode(test_neo4j_repo, ep)
 
     a1 = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7, value=37)
-    live_repo.record_assertion(a1)
+    live_repo.record_assertion(a1, read_epoch=0)
     a2 = _assertion(subject_uuid=b_uuid, episode_uuid=ep, span_start=0, span_end=7,
                     value=40, attribute="sold")     # changed slot + subject, same version
-    r2 = live_repo.record_assertion(a2)
+    r2 = live_repo.record_assertion(a2, read_epoch=0)
     assert r2["binding_mismatch"] is True
 
     cur = _current(test_neo4j_repo, a1.source_key)
@@ -144,10 +144,10 @@ def test_reperceived_as_unbound_sentinel_keeps_A_materializable(live_repo, test_
     _mk_episode(test_neo4j_repo, ep)
 
     a1 = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7)
-    live_repo.record_assertion(a1)
+    live_repo.record_assertion(a1, read_epoch=0)
     sentinel = _assertion(subject_uuid=f"unbound:{a1.source_key}", episode_uuid=ep,
                           span_start=0, span_end=7)
-    r2 = live_repo.record_assertion(sentinel)
+    r2 = live_repo.record_assertion(sentinel, read_epoch=0)
     assert r2["binding_mismatch"] is True
 
     cur = _current(test_neo4j_repo, a1.source_key)
@@ -167,10 +167,10 @@ def test_mismatched_higher_tier_rewrite_does_not_upgrade_A(live_repo, test_neo4j
 
     a1 = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7,
                     evidence_tier="agent")
-    live_repo.record_assertion(a1)
+    live_repo.record_assertion(a1, read_epoch=0)
     a2 = _assertion(subject_uuid=b_uuid, episode_uuid=ep, span_start=0, span_end=7,
                     evidence_tier="user")           # higher tier, different subject
-    r2 = live_repo.record_assertion(a2)
+    r2 = live_repo.record_assertion(a2, read_epoch=0)
     assert r2["binding_mismatch"] is True
 
     cur = _current(test_neo4j_repo, a1.source_key)
@@ -188,14 +188,14 @@ def test_pending_advisory_adopts_resolved_subject_on_reperception(live_repo, tes
     _mk_episode(test_neo4j_repo, ep)
     # advisory first: the entity does not exist yet, so binding cannot resolve -> sentinel subject.
     advisory = _assertion(subject_uuid="unbound:sentinel", episode_uuid=ep, span_start=0, span_end=7)
-    r1 = live_repo.record_assertion(advisory)
+    r1 = live_repo.record_assertion(advisory, read_epoch=0)
     assert r1["binding_pending"] is True
 
     # the entity now exists; re-record with the resolved subject (same interpretation => same key).
     _mk_entities(test_neo4j_repo, a_uuid)
     resolved = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7)
     assert resolved.assertion_key == advisory.assertion_key       # omits subject_uuid -> same node
-    r2 = live_repo.record_assertion(resolved)
+    r2 = live_repo.record_assertion(resolved, read_epoch=0)
     assert r2["binding_pending"] is False and not r2["binding_mismatch"]
 
     cur = _current(test_neo4j_repo, advisory.source_key)
@@ -232,7 +232,7 @@ def test_full_repair_path_binds_advisory_end_to_end(test_neo4j_repo):
         stated_span="a total", span_start=0, span_end=7, episode_uuid=ep,
         valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
         evidence_tier="agent", perceiver_version="v1")
-    assert repo.record_assertion(advisory)["binding_pending"] is True
+    assert repo.record_assertion(advisory, read_epoch=0)["binding_pending"] is True
 
     # the entity now exists and is linked to the episode so fetch_linked_entities_for_episode finds it.
     ent = f"E-{ep}"
@@ -273,7 +273,7 @@ def test_global_repair_rebuilds_view_in_the_rows_namespace(test_neo4j_repo):
         stated_span="a total", span_start=0, span_end=7, episode_uuid=ep,
         valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
         evidence_tier="agent", perceiver_version="v1", namespace=ns)
-    assert repo.record_assertion(advisory)["binding_pending"] is True
+    assert repo.record_assertion(advisory, read_epoch=0)["binding_pending"] is True
 
     ent = f"E-{ep}"
     test_neo4j_repo.execute("MERGE (n:Entity {uuid:$u}) SET n.name=$name", {"u": ent, "name": name})
@@ -328,8 +328,8 @@ def test_orphan_repair_is_namespace_isolated(test_neo4j_repo):
     # post-commit rebind never ran. Recording against a missing Entity would only make an advisory,
     # which orphaned_assertions excludes. BOTH tenants bind to the SAME absorbed uuid.
     test_neo4j_repo.execute("MERGE (n:Entity {uuid:$u})", {"u": dead_shared})
-    rec_a = repo.record_assertion(_assn(dead_shared, ep_a, ns_a, 0))
-    rec_b = repo.record_assertion(_assn(dead_shared, ep_b, ns_b, 10))
+    rec_a = repo.record_assertion(_assn(dead_shared, ep_a, ns_a, 0), read_epoch=0)
+    rec_b = repo.record_assertion(_assn(dead_shared, ep_b, ns_b, 10), read_epoch=0)
     assert rec_a["binding_pending"] is False and rec_b["binding_pending"] is False
     # now delete the shared Entity -> both assertions are true orphans on one dead subject_uuid
     test_neo4j_repo.execute("MATCH (n:Entity {uuid:$u}) DETACH DELETE n", {"u": dead_shared})
@@ -375,8 +375,8 @@ def test_idempotent_same_subject_rewrite_is_not_a_mismatch(live_repo, test_neo4j
     _mk_episode(test_neo4j_repo, ep)
 
     a1 = _assertion(subject_uuid=a_uuid, episode_uuid=ep, span_start=0, span_end=7)
-    live_repo.record_assertion(a1)
-    r2 = live_repo.record_assertion(a1)
+    live_repo.record_assertion(a1, read_epoch=0)
+    r2 = live_repo.record_assertion(a1, read_epoch=0)
     assert r2["binding_mismatch"] is False and r2["binding_pending"] is False
     assert _owner_edges(test_neo4j_repo, a1.source_key) == [a_uuid]
 
@@ -408,7 +408,7 @@ def test_two_worker_unmerge_repair_is_idempotent_under_concurrency(test_neo4j_re
         span_start=0, span_end=7, episode_uuid=ep, valid_at="2026-07-01T00:00:00+00:00",
         learned_at="2026-07-01T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
         namespace=ns)
-    rec = setup_repo.record_assertion(a1)
+    rec = setup_repo.record_assertion(a1, read_epoch=0)
     assert rec["binding_pending"] is False
     # forward merge A->B (op1): moves the assertion onto B, journals a namespace-scoped AssertionRebind,
     # writes the merge receipt. This is the state a committed-but-scalar-unfinished unmerge reverses.
@@ -496,7 +496,7 @@ def test_two_worker_projection_pending_repair_writes_one_current_view(test_neo4j
         span_start=0, span_end=7, episode_uuid=ep, valid_at="2026-07-01T00:00:00+00:00",
         learned_at="2026-07-01T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
         namespace=ns)
-    rec = setup_repo.record_assertion(a1)
+    rec = setup_repo.record_assertion(a1, read_epoch=0)
     assert rec["binding_pending"] is False
     # crash state: assertion is BOUND but its View projection never ran. Mark it projection_pending so
     # the repair pass selects it; record_assertion does NOT build a View, so there is no current View

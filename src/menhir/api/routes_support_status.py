@@ -85,6 +85,7 @@ class Phase3RunResponse(BaseModel):
     scalar_states_written: int = 0
     scalar_advisory: int = 0
     scalar_repair_pending: int = 0
+    scalar_namespaces_erase_refused: int = 0
     scalar_rebuilds_failed: int = 0
     event_history_enabled: bool = False
     counting_enabled: bool = False
@@ -96,6 +97,7 @@ class Phase3RunResponse(BaseModel):
     counting_namespaces_failed: int = 0
     counting_namespaces_busy: int = 0
     counting_namespaces_fenced: int = 0
+    counting_namespaces_erase_refused: int = 0
     counting_rebuilds_failed: int = 0
     counting_dirty_after: bool | None = None
     # 4R match only (None otherwise): decide outcomes and rows the k samples did not agree on.

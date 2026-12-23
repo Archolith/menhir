@@ -79,7 +79,7 @@ def populate(adapter, namespace: str, *, extras: bool = True,
     `mode` (counting_enabled, count_match) overrides the namespace's MODE entry."""
     _plant(adapter.neo4j, namespace)
     for assertion in corpus.typed_assertions(namespace):
-        res = adapter.record_typed_assertion(assertion)
+        res = adapter.record_typed_assertion(assertion, read_epoch=0)
         assert res, res
     counting, match = mode if mode is not None else MODE[namespace]
     service = adapter.scalar_state_service(

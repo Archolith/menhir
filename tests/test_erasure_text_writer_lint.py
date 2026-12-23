@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = (REPO / "src" / "menhir", REPO / "scripts")
 
 #: Recorded ceiling for UNFENCED registry entries (ratchet: lower it when R2 closes entries).
-UNFENCED_ALLOWLIST_MAX = 6  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge and undo
+UNFENCED_ALLOWLIST_MAX = 5  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge, undo, assertions
 
 _PH = "__X__"
 
@@ -755,9 +755,61 @@ def test_claimed_gates_have_evidence() -> None:
     bad = []
     for c in copiers:
         need = _EVIDENCE_FOR_GATE.get(c.gate.name)
-        if need and not (by_key.get((c.module, c.function), set()) & need):
+        have = _function_evidence(*c.gate_at) if c.gate_at else by_key.get((c.module, c.function), set())
+        if need and not (have & need):
             bad.append(f"{c.module}:{c.function} claims {c.gate.name} but shows none of {sorted(need)}")
     assert not bad, "registry gate claims without evidence in the function: " + "; ".join(bad)
+
+
+def _function_evidence(module: str, qualname: str) -> set[str]:
+    """Gate evidence of a function that writes no text itself (``CopierEntry.gate_at``)."""
+    mod = _build_index(DEFAULT_ROOTS)[module]
+    return {
+        item
+        for scope in _scopes(mod)
+        if scope.node is not None and scope.qualname == qualname
+        for item in _evidence(scope.stmts, "")
+    }
+
+
+_RECORD_TEXT_NAMES = frozenset({"_record_cypher", "_RECORD_CYPHER"})
+
+
+def _record_text_uses(roots) -> list[tuple[str, str, int]]:
+    """(module, enclosing qualname, line) of every use of the record statement's builder or constant.
+
+    Imports and ``__all__`` strings are not uses."""
+    uses: list[tuple[str, str, int]] = []
+
+    def walk(node: ast.AST, module: str, qualname: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = qualname
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = f"{qualname}.{child.name}" if qualname else child.name
+            name = (
+                child.id if isinstance(child, ast.Name)
+                else child.attr if isinstance(child, ast.Attribute) else None
+            )
+            if name in _RECORD_TEXT_NAMES:
+                uses.append((module, qualname or "<module>", child.lineno))
+            walk(child, module, inner)
+
+    for name, mod in _build_index(roots).items():
+        walk(mod.tree, name, "")
+    return uses
+
+
+def test_record_statement_runs_only_in_its_gate() -> None:
+    """``gate_at`` points the lint at one caller; a second caller would be unprotected."""
+    copiers, _entry, _gate = _registry()
+    entry = next(c for c in copiers if c.function == "_record_cypher")
+    assert entry.gate_at is not None
+    stray = [
+        f"{module}:{function}:{line}"
+        for module, function, line in _record_text_uses(DEFAULT_ROOTS)
+        if module != entry.module and (module, function) != entry.gate_at
+    ]
+    assert not stray, "the typed-assertion record statement is used outside its gate: " + "; ".join(stray)
 
 
 # --------------------------------------------------------------------------- T14 extras

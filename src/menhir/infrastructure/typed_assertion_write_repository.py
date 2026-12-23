@@ -38,6 +38,7 @@ from menhir.infrastructure.scalar_read_guards import (
     scalar_source_lookup,
     scalar_view_visible,
 )
+from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.typed_assertion_models import (
     _RECORD_CYPHER,
     _record_cypher,
@@ -46,8 +47,14 @@ from menhir.infrastructure.typed_assertion_models import (
 
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
 
-
 _SYNTHETIC_CONTRIBUTOR_SCAN_CAP = 50
+
+
+def _written_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The record statement's row. Only its ErasureMarker check on the source can match nothing."""
+    if not rows:
+        raise CopyFenced("source_marked")
+    return dict(rows[0])
 
 
 def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], bool]:
@@ -106,9 +113,15 @@ class TypedAssertionWriteMixin:
 
     # ---- write -------------------------------------------------------------------------------
 
-    def record_assertion(self, assertion: TypedAssertion) -> dict[str, Any]:
+    def record_assertion(self, assertion: TypedAssertion, *, read_epoch: int) -> dict[str, Any]:
         """Persist one assertion in ONE atomic statement (head lock + supersede + provenance).
         Returns {assertion_id, created, superseded_prior, binding_pending}.
+
+        The statement runs under the write admission (:func:`execute_copy_fenced`, ADR 0028):
+        ``read_epoch`` is the namespace epoch read before the source text. Raises ``CopyFenced``
+        and writes nothing when an erase forbids the write. The source (an Episodic uuid or a
+        turn_id) must carry no ErasureMarker. The subject is not checked for one: the self entity
+        is recreated under its old uuid, whose marker is permanent.
 
         The head is the ATOMIC lock, MERGEd on the BINDING-STABLE ``source_key`` (episode + span +
         ordinal), which has a DB uniqueness constraint. So two concurrent first writes for the same
@@ -124,8 +137,14 @@ class TypedAssertionWriteMixin:
             for name in ("valid_at", "learned_at"):
                 if params.get(name) is not None:
                     params[name] = encode_instant(params[name])
-        rows = self._execute(query, params=params)
-        row = rows[0] if rows else {}
+
+        row = execute_copy_fenced(
+            self._neo4j,
+            normalize_namespace(assertion.namespace),
+            read_epoch,
+            (assertion.episode_uuid,),
+            lambda executor: _written_row(executor.execute(query, params)),
+        )
         return {
             "assertion_id": str(row.get("assertion_id") or ""),
             "created": bool(row.get("created")),

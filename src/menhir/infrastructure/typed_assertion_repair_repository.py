@@ -54,6 +54,7 @@ class TypedAssertionRepairMixin:
 
     def pending_advisory_assertions(
         self, *, namespaces: list[str] | None = None, limit: int = 200,
+        assertion_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Current :TypedAssertion rows that need binding repair (ScalarStateView C.4.4): either
         binding_pending advisories (awaiting a UNIQUE entity binding; subject is the
@@ -76,7 +77,10 @@ class TypedAssertionRepairMixin:
         `mark_binding_repair_attempted` after every attempt regardless of outcome), then
         learned_at/assertion_id as a stable tiebreak. So each run advances the retry frontier and the
         whole backlog is revisited over successive runs (rows need repeated attempts as the graph
-        changes, so a monotonic learned_at cursor would be wrong here)."""
+        changes, so a monotonic learned_at cursor would be wrong here).
+
+        ``assertion_ids`` restricts the read to those rows, with the same predicates: the repair pass
+        re-reads its candidates after it reads their fences, so a deleted row is not recorded again."""
         where = [
             "NOT coalesce(a.superseded, false)",
             "(coalesce(a.binding_pending, false) OR coalesce(a.projection_pending, false))",
@@ -85,6 +89,9 @@ class TypedAssertionRepairMixin:
         if namespaces is not None:
             where.append("a.namespace IN $namespaces")
             params["namespaces"] = list(namespaces)
+        if assertion_ids is not None:
+            where.append("a.assertion_id IN $assertion_ids")
+            params["assertion_ids"] = list(assertion_ids)
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion)

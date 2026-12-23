@@ -14,6 +14,7 @@ import uuid as _uuidlib
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.infrastructure.episode_repository import EpisodeRepository
 from menhir.services.typed_scalar_perception import (
     PERCEPTION_EVIDENCE_TIER,
@@ -252,7 +253,10 @@ class _SelfFakeAdapter:
     def fetch_linked_entities_for_episode(self, episode_uuid):
         return []                                            # nothing linked -> only self can bind
 
-    def record_typed_assertion(self, assertion):
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
+    def record_typed_assertion(self, assertion, *, read_epoch):
         self.calls.append("record")
         self.recorded.append(assertion)
         pending = assertion.subject_uuid.startswith("unbound:")
@@ -286,7 +290,7 @@ def test_service_perceive_binds_first_person_via_ensure_self_entity():
     row = dict(episode=0, subject="user", attribute="wake", scope="", value_kind="clock_time",
                unit="", operation="absolute", value="07:30", when="2026-07-01",
                stated_span="I wake at 07:30")
-    out = coord.perceive_and_persist(eps, _llm([row]), k=1, threshold=1.0, namespace="ns-A")
+    out = coord.perceive_and_persist(eps, _llm([row]), k=1, threshold=1.0, namespace="ns-A", read_epoch=0)
     assert out["bound"] == 1                                  # self-bound despite no linked entity
     assert adapter.ensured == ["ns-A"]                        # resolved through ensure_self_entity
     assert svc.rebuilt == ["self::ns-A"]

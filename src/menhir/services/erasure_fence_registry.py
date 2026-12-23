@@ -49,6 +49,9 @@ class CopierEntry:
     sources: str  # what text it copies from
     gate: Gate
     note: str
+    #: (module, qualname) of the function that runs the statement, when ``function`` only builds its
+    #: text. The lint then looks for the gate's evidence there.
+    gate_at: tuple[str, str] | None = None
 
 
 _I = "menhir.infrastructure."
@@ -205,9 +208,12 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "typed_assertion_models", "_record_cypher",
-        "stated span and value of a turn read before the seal", Gate.UNFENCED,
-        "P5 lane G O-2: marker predicate only (G-q half of G-copy); no lock, no epoch check, "
-        "so a commit-race leaves an assertion. Plan 3.6 wants G-copy with source turn and episode uuids",
+        "stated span and value of a turn read before the seal", Gate.G_COPY,
+        "ADR 0028 step 3: record_assertion runs the statement under execute_copy_fenced with the "
+        "grounding episode or turn as source and the epoch read before "
+        "the source; the statement keeps its own marker predicate",
+        gate_at=(_I + "typed_assertion_write_repository",
+                 "TypedAssertionWriteMixin.record_assertion"),
     ),
     CopierEntry(
         _I + "memory_queries_rederive", "DerivedRederiveMixin.apply_derived_rederive",

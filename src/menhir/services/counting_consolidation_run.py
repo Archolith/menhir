@@ -77,6 +77,7 @@ def run_counting_consolidation(
     """Run the counting lane over turns the scalar lane has finished, sharing the run's budget.
     `rebuilds_failed` carries in the flag sweep's failures, which this lane may still rebuild."""
 
+    from menhir.infrastructure.publish_fence import CopyFenced
     from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
     from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
     from menhir.services.typed_scalar_perception import (
@@ -101,6 +102,7 @@ def run_counting_consolidation(
     failed = 0
     busy = 0
     fenced = 0
+    erase_refused = 0
     batches = 0
     #: (namespace, subject) whose latest rebuild in this pass did not complete.
     rebuilds_failed = set() if rebuilds_failed is None else rebuilds_failed
@@ -208,6 +210,11 @@ def run_counting_consolidation(
                 while True:
                     if call_budget is not None and counting_llm.calls >= call_budget:
                         break
+                    # ADR 0028: read before the page. `gate.epoch` is the namespace's erasure
+                    # epoch, not the claim's `epoch`. An open erase also skips the sweeps below.
+                    gate = graph_adapter.read_gate_fence(namespace)
+                    if gate.erasing_ops > 0:
+                        raise CopyFenced("erasing_ops")
                     rows = graph_adapter.load_next_counting_batch(
                         namespace,
                         perceiver_version=perceiver_version,
@@ -244,6 +251,7 @@ def run_counting_consolidation(
                         perception = service.perceive_and_persist(
                             episodes,
                             counting_llm,
+                            read_epoch=gate.epoch,
                             k=k,
                             threshold=threshold,
                             namespace=namespace,
@@ -356,6 +364,11 @@ def run_counting_consolidation(
             except CountingFenceLost as exc:
                 fenced += 1
                 logger.warning("counting: namespace %s fenced; stopping it: %s", namespace, exc)
+            except CopyFenced as exc:
+                # The cursor stays behind the refused page; the next scheduler run retries it.
+                erase_refused += 1
+                logger.info("counting: namespace %s refused by an erase (%s); cursor left as last "
+                            "advanced", namespace, exc.reason)
             except Exception:
                 failed += 1
                 logger.exception("counting: namespace %s failed; cursor left as last advanced",
@@ -377,6 +390,7 @@ def run_counting_consolidation(
         "counting_namespaces_failed": failed,
         "counting_namespaces_busy": busy,
         "counting_namespaces_fenced": fenced,
+        "counting_namespaces_erase_refused": erase_refused,
         "counting_rebuilds_failed": len(rebuilds_failed),
         "counting_batches": batches,
         "counting_occurrences_stored": occurrences_stored,

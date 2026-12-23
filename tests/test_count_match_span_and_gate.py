@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.api.routes import router
 from menhir.services.counting_consolidation import (
     COUNTING_MATCH_PROMPT_ADDENDUM,
@@ -89,6 +90,9 @@ class _Graph:
 
     def list_counting_dirty_namespaces(self, **kw):
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         return self.pages.pop(0) if self.pages else []

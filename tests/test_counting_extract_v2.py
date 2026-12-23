@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.config import MemorySettings
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.services.counting_consolidation import (
@@ -81,6 +82,9 @@ class _Graph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list", **kw)
         return ["ns"]
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load", namespace, **kw)

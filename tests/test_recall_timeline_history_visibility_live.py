@@ -41,7 +41,7 @@ def _record_second_assertion(repo, *, namespace: str, subject: str) -> str:
         stated_span=text, span_start=0, span_end=len(text), episode_uuid=turn_id,
         valid_at="2026-07-21T00:00:00+00:00", learned_at="2026-07-21T00:00:00+00:00",
         evidence_tier="user", perceiver_version="v1", namespace=namespace,
-    ))
+    ), read_epoch=0)
     assert rec["binding_pending"] is False
     return rec["assertion_id"]
 

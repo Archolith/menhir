@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.scalar_state_fold import BASIS_COUNTED, fold_assertions
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
@@ -264,6 +265,9 @@ class _FenceGraph:
 
     def mark_counting_flag_state(self, namespace, **kw):
         self._log("mark", namespace, **kw)
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load", namespace, **kw)

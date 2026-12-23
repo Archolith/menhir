@@ -57,13 +57,13 @@ def test_absolute_plus_deltas_fold_to_head_with_context(live_repo, test_neo4j_re
     # I own 20 (absolute) -> sold 5 (delta -5) -> dad gave me 15 (delta +15). Head = 20 - 5 + 15 = 30.
     live_repo.record_assertion(_obs(entity=ent, episode=e0, operation="absolute", value=20,
                                     stated_span="I own 20 rare coins",
-                                    when="2026-07-01T00:00:00+00:00"))
+                                    when="2026-07-01T00:00:00+00:00"), read_epoch=0)
     live_repo.record_assertion(_obs(entity=ent, episode=e1, operation="delta", value=-5,
                                     stated_span="I sold 5 rare coins",
-                                    when="2026-07-02T00:00:00+00:00"))
+                                    when="2026-07-02T00:00:00+00:00"), read_epoch=0)
     live_repo.record_assertion(_obs(entity=ent, episode=e2, operation="delta", value=15,
                                     stated_span="my dad gave me 15 rare coins",
-                                    when="2026-07-03T00:00:00+00:00"))
+                                    when="2026-07-03T00:00:00+00:00"), read_epoch=0)
 
     rows = live_repo.materializable_assertions_for_entity(ent)
     # THREE durable observations, not value-collapsed; one absolute + two deltas.
@@ -97,9 +97,9 @@ def test_reingest_is_idempotent_by_source_key(live_repo, test_neo4j_repo):
              stated_span="my dad gave me 15 rare coins", when="2026-07-03T00:00:00+00:00"),
     ]
     for a in obs:
-        live_repo.record_assertion(a)
+        live_repo.record_assertion(a, read_epoch=0)
     for a in obs:  # ingest the identical sources a second time
-        live_repo.record_assertion(a)
+        live_repo.record_assertion(a, read_epoch=0)
 
     rows = live_repo.materializable_assertions_for_entity(ent)
     assert len(rows) == 2, rows                   # no duplicate observation nodes

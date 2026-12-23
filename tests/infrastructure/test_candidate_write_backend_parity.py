@@ -349,7 +349,7 @@ def test_candidate_write_matches_the_record_path(
             evidence_tier="user",
             perceiver_version="v1",
             namespace=_NAMESPACE,
-        )
+        ), read_epoch=0
     )
 
     # Namespace B: the approval statement, one row with the same slot/value/quote/times.

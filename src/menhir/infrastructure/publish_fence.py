@@ -114,9 +114,10 @@ class ClaimFence:
 
 @dataclass(frozen=True)
 class GateFence:
-    """The namespace ``erasure_epoch`` read right after gate entry."""
+    """The namespace ``erasure_epoch`` read right after gate entry, and how many erases are open."""
 
     epoch: int
+    erasing_ops: int = 0
 
 
 class PublishFenced(Exception):
@@ -331,7 +332,8 @@ _READ_CONTEXT_TURNS_CYPHER_NATIVE = READ_CONTEXT_TURNS_CYPHER.replace(
 
 GATE_CYPHER = (
     "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
-    "RETURN coalesce(f.erasure_epoch, 0) AS epoch"
+    "RETURN coalesce(f.erasure_epoch, 0) AS epoch, "
+    "size(coalesce(f.erasing_ops, [])) AS erasing_ops"
 )
 
 REQUEUE_CYPHER = (
@@ -519,10 +521,12 @@ def publish_guard_params(
 
 
 def read_gate_fence(neo4j: Any, namespace_key: str) -> GateFence:
-    """The namespace's current ``erasure_epoch`` (0 when it has no fence yet)."""
+    """The namespace's ``erasure_epoch`` and open-erase count (both 0 when it has no fence yet)."""
     rows = neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key})
-    epoch = rows[0].get("epoch") if rows else 0
-    return GateFence(epoch=int(epoch or 0))
+    row = dict(rows[0]) if rows else {}
+    return GateFence(
+        epoch=int(row.get("epoch") or 0), erasing_ops=int(row.get("erasing_ops") or 0)
+    )
 
 
 # --------------------------------------------------------------------------- publish fence
