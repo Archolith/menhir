@@ -25,13 +25,13 @@ def _group_row(
     status: str = "unresolved",
     members: list[dict] | None = None,
 ) -> dict:
+    """A conflict group row in the shape the backends really return: no group-level status."""
     return {
         "group_id": group_id,
         "created_at": "2026-03-29T12:00:00Z",
-        "status": status,
         "members": members or [
-            {"uuid": "aaa", "name": "Fact A", "content": "A is true", "status": "unresolved"},
-            {"uuid": "bbb", "name": "Fact B", "content": "B is true", "status": "unresolved"},
+            {"uuid": "aaa", "name": "Fact A", "content": "A is true", "status": status},
+            {"uuid": "bbb", "name": "Fact B", "content": "B is true", "status": status},
         ],
     }
 
@@ -98,6 +98,37 @@ def test_list_conflicts_status_all() -> None:
     # When status=all, the filter should be None
     call_kwargs = backend.list_conflict_groups.call_args.kwargs
     assert call_kwargs["status"] is None
+
+
+@pytest.mark.unit
+def test_list_conflicts_group_status_from_members() -> None:
+    from menhir.mcp.tools.conflict.list_conflicts import ListConflictsTool
+
+    mixed_row = _group_row(
+        "g1",
+        members=[
+            {"uuid": "aaa", "name": "Fact A", "content": "A is true", "status": "unresolved"},
+            {"uuid": "bbb", "name": "Fact B", "content": "B is true", "status": "resolved"},
+        ],
+    )
+    statusless_row = _group_row(
+        "g2",
+        members=[
+            {"uuid": "ccc", "name": "Fact C", "content": "C is true"},
+            {"uuid": "ddd", "name": "Fact D", "content": "D is true", "status": ""},
+        ],
+    )
+    backend = MagicMock()
+    backend.list_conflict_groups = AsyncMock(return_value=[mixed_row, statusless_row])
+    tool = _make_tool(ListConflictsTool, backend)
+
+    filtered = json.loads(asyncio.run(tool.endpoint(status="unresolved", limit=25)))
+    assert filtered["groups"][0]["status"] == "mixed"
+    assert filtered["groups"][1]["status"] == "unresolved"
+
+    unfiltered = json.loads(asyncio.run(tool.endpoint(status="all", limit=25)))
+    assert unfiltered["groups"][0]["status"] == "mixed"
+    assert unfiltered["groups"][1]["status"] == "unknown"
 
 
 @pytest.mark.unit

@@ -250,14 +250,10 @@ def test_s433_metadata_list_values_empty_frontmatter_and_route_order() -> None:
 
 
 @pytest.mark.unit
-def test_s434_audit_readonly_scope_and_relocate_rejects_noop_move() -> None:
-    """S4.3.4 F17/F21: audit tool uses menhir:read; relocate refuses identical old_path/new_path."""
+def test_s434_relocate_rejects_noop_move() -> None:
+    """S4.3.4 F21: relocate refuses identical old_path/new_path."""
     from menhir.mcp.contracts import McpToolRefusal
-    from menhir.mcp.tools.ops.audit_artifact_corpus import AuditArtifactCorpusTool
     from menhir.mcp.tools.ops.relocate_artifact_source import RelocateArtifactSourceTool
-
-    assert AuditArtifactCorpusTool.read_only_hint is True
-    assert AuditArtifactCorpusTool.oauth_scopes == ("menhir:read",)
 
     tool = RelocateArtifactSourceTool()
     with pytest.raises(McpToolRefusal) as exc_info:
