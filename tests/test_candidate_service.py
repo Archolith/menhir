@@ -175,7 +175,7 @@ def test_group5_candidate_and_todo_writers_scrub_source_type_and_strength() -> N
     )
     from menhir.infrastructure.todo_repository_create import TodoCreateMixin
 
-    secret = "ghp_1234567890abcdef1234567890abcdef1234"
+    secret = "ghp_" + "1234567890abcdef1234567890abcdef1234"
     norm = normalize_candidate_inputs(
         content="ok",
         source=f"src-{secret}",

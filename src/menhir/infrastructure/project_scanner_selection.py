@@ -163,7 +163,8 @@ class SelectionRules:
         return groups.get(collision_key(rel), 0) > 1
 
     def directory_selected(self, full: str, rel: str) -> bool:
-        """Directories are never secrets: the file-name check does not apply to them.
+        """The file-name secret check does not apply to directories, but the secret-directory rule
+        does: `<dir>/.` under `.ssh`, `.aws` and the like is refused, so that subtree is skipped.
 
         Junctions, unrepresentable names, collisions and receipts skip the subtree; a skipped
         directory is not a skipped file.

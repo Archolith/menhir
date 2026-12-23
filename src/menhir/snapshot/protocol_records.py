@@ -117,6 +117,8 @@ class OmissionReason:
     RECEIPT = "local_receipt"
     SECRET_RISK = "secret_risk"
     UNREADABLE = "unreadable"
+    #: Outside the sync scope: not read by the scanner and not listed in `.menhir-sync` (#814).
+    NOT_SELECTED = "not_selected"
 
 
 @dataclass(frozen=True)

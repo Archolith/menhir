@@ -63,6 +63,9 @@ def _make_repo(tmp_path: Path, files: dict[str, bytes]) -> Path:
         target.write_bytes(data)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
+    # These tests are about enumeration and containment, not the sync scope (#814): an untracked
+    # list that admits every name keeps their arbitrary file names in scope without being bundled.
+    (repo / ".menhir-sync").write_text("*\n")
     return repo
 
 
@@ -181,6 +184,7 @@ def test_excluded_paths_past_the_file_limit_do_not_trip_it(tmp_path: Path) -> No
 
 def test_a_secret_after_the_file_limit_is_still_reported(tmp_path: Path) -> None:
     repo = _make_repo(tmp_path, {"a.py": b"a", "b.py": b"b", "z.env": b"K=1"})
+    (repo / ".menhir-sync").write_text("*.env\n")
 
     with pytest.raises(BundlerError) as excinfo:
         build_plan(repo, limits=SnapshotLimits(max_file_count=1))
