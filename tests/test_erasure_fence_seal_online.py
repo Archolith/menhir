@@ -268,9 +268,10 @@ def test_orphan_release_clears_terminal_ops_holds_prepared_and_fresh_absent_ops(
                 (terminal,),
             )
             conn.commit()
+        q = rig.seed_q()  # before the seals: a sealed namespace admits no new episode
         for op in (terminal, absent_ns, prepared):
             seal_namespace(test_neo4j_repo, op, rig.ns)
-        seal_memory(test_neo4j_repo, absent_mem, [rig.seed_q()])  # markers, no journal row
+        seal_memory(test_neo4j_repo, absent_mem, [q])  # markers, no journal row
         assert sorted(rig.fence()["ops"]) == sorted([terminal, absent_ns, prepared, absent_mem])
 
         released = release_orphaned_erasing_ops(test_neo4j_repo, rig.journal)

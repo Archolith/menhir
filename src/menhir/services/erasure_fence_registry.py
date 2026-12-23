@@ -316,9 +316,9 @@ COPIERS: tuple[CopierEntry, ...] = (
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
         "new memory text from the ingest caller, or an approved candidate's quotes", Gate.G_COPY,
-        "with copy_source (candidate approval) the write runs under execute_copy_fenced: epoch from "
-        "the ingest claim, source = the candidate; without it the text is fresh from the caller "
-        "under a new uuid4 and has no erased source",
+        "every write runs under execute_copy_fenced and the client's ingest_key is checked as a "
+        "retry key; with copy_source (candidate approval) epoch from the ingest claim, source = the "
+        "candidate; without it NEW_TEXT, the text being fresh from the caller under a new uuid4",
     ),
     CopierEntry(
         _I + "artifact_repository", "ArtifactRepository.create_artifact",

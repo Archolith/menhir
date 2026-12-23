@@ -68,8 +68,14 @@ class EpisodeIntakeMixin:
             **ingest_kwargs,
         )
 
-    def find_episode_by_ingest_key(self, ingest_key: str) -> dict | None:
-        return self._episodes.find_episode_by_ingest_key(ingest_key)
+    def find_episode_by_ingest_key(
+        self, ingest_key: str, *, admitted_namespace: str | None = None
+    ) -> dict | None:
+        if admitted_namespace is None:
+            return self._episodes.find_episode_by_ingest_key(ingest_key)
+        return self._episodes.find_episode_by_ingest_key(
+            ingest_key, admitted_namespace=admitted_namespace
+        )
 
     def link_episode_admission(
         self, *, episode_uuid: str, turn_evidence_uuid: str, namespace: str | None = None
