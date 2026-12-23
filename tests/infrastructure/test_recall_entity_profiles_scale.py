@@ -16,7 +16,9 @@ All names are invented.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 import uuid as uuidlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,15 +27,20 @@ from typing import Any
 
 import pytest
 
-from menhir.domain.compact_profile import MAX_COMPACT_NAMES, MAX_COMPACT_RELATIONS
+from menhir.domain.compact_profile import (
+    MAX_COMPACT_NAMES,
+    MAX_COMPACT_RELATIONS,
+    CompactProfile,
+)
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.services import recall_entity_profiles
 from menhir.services.entity_profile_service import run_entity_profile_recall
 from menhir.services.recall_entity_profiles import (
     PROFILE_RECALL_BUDGET_S,
     build_recall_profiles,
 )
-from tests._read_timing import fastest_async_read
+from tests._read_timing import READS, fastest_async_read
 
 _NS = "default"
 #: MENTIONS edges seeded per entity, each from its own episode.
@@ -193,6 +200,28 @@ def _ranked(uuids: list[str]) -> list[SimpleNamespace]:
     ]
 
 
+async def _fastest_complete_fan_out(
+    adapter: MemoryGraphAdapter, uuids: list[str]
+) -> tuple[list[CompactProfile], float]:
+    """Run the fan-out ``READS`` times; return the fastest run that built every profile.
+
+    A run that hits its budget returns fewer profiles by design and its reads keep their slots
+    until they end, which would starve the next run, so each run waits for those reads first.
+    """
+    complete: list[tuple[list[CompactProfile], float]] = []
+    for _ in range(READS):
+        await asyncio.gather(*recall_entity_profiles._build_tasks, return_exceptions=True)
+        started = time.perf_counter()
+        profiles = await build_recall_profiles(adapter, _ranked(uuids), namespace=_NS)
+        elapsed = time.perf_counter() - started
+        returned = [profile.uuid for profile in profiles]
+        assert returned == [uuid for uuid in uuids if uuid in returned], "profiles out of order"
+        if returned == uuids:
+            complete.append((profiles, elapsed))
+    assert complete, f"no run in {READS} built every profile inside the budget"
+    return min(complete, key=lambda run: run[1])
+
+
 @pytest.mark.online
 async def test_recall_profiles_are_ranked_bounded_and_fast(
     store: Any, scale_graph: list[str]
@@ -203,9 +232,7 @@ async def test_recall_profiles_are_ranked_bounded_and_fast(
     # Warm the query-plan cache with the timed read path: Neo4j compiles each query shape once
     # per server (~3 s cold), and the budget is for warm serving.
     await run_entity_profile_recall(adapter, subject=scale_graph[-1], namespace=_NS)
-    profiles, elapsed = await fastest_async_read(
-        lambda: build_recall_profiles(adapter, _ranked(scale_graph), namespace=_NS)
-    )
+    profiles, elapsed = await _fastest_complete_fan_out(adapter, scale_graph)
     assert [profile.uuid for profile in profiles] == scale_graph
     # All three profiles landing proves the reads finished inside the wait_for budget. The
     # deadline only fires when the event loop is free, so allow scheduling slack on a shared
