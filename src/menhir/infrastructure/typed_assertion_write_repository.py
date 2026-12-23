@@ -202,13 +202,16 @@ class TypedAssertionWriteMixin:
     def assertions_for_entity(
         self, subject_uuid: str, *, include_superseded: bool = False,
         materializable_only: bool = False, namespace: str | None = None,
+        read_guarded: bool = False,
     ) -> list[dict[str, Any]]:
         """Assertions bound to an entity, oldest-valid first. By default only the CURRENT version
         per claim (`superseded=false`); `include_superseded=True` returns every version.
         `materializable_only=True` additionally drops `binding_pending` rows — assertions whose
         entity/episode provenance was not bound must NOT feed a UUID-keyed View. `namespace` (C.4.4)
         scopes the read to ONE silo so a fold never mixes two tenants' assertions that happen to share
-        a subject_uuid; None = all namespaces (unchanged behavior for existing callers)."""
+        a subject_uuid; None = all namespaces (unchanged behavior for existing callers).
+        `read_guarded=True` is for text served to a caller: withheld, erased or being-erased rows,
+        and rows whose named source cannot be verified, are dropped. The fold keeps every row."""
         preds: list[str] = []
         params: dict[str, Any] = {"u": subject_uuid}
         if not include_superseded:
@@ -218,11 +221,19 @@ class TypedAssertionWriteMixin:
         if namespace is not None:
             preds.append(tenant_scope_cypher("a"))
             params.update(tenant_scope_params(namespace))
+        guard = ""
+        if read_guarded:
+            preds.append(scalar_assertion_visible("a"))
+            params.update(same_memory_scope_params())
+            guard = f"""{scalar_assertion_erasure_gate("a", "a")}
+            {scalar_source_lookup(dialect_for(self._neo4j))}
+            WITH a, turn, episode WHERE {SCALAR_SOURCE_VERIFIED_OR_ABSENT}
+            WITH a"""
         where = ("WHERE " + " AND ".join(preds)) if preds else ""
         rows = self._execute(
             f"""
             MATCH (a:TypedAssertion {{subject_uuid: $u}})
-            {where}
+            {where}{guard}
             OPTIONAL MATCH (te:TurnEvidence {{turn_id: a.episode_uuid}})
             OPTIONAL MATCH (source_ep:Episodic)-[:ADMITTED_ON]->(te)
             WITH a, te, collect(DISTINCT source_ep.uuid) AS admitted_episode_uuids
@@ -261,14 +272,36 @@ class TypedAssertionWriteMixin:
             row["namespace"] = normalize_namespace(row.get("namespace"))
         return hydrated
 
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current (non-superseded) assertions for the given subjects."""
+        if not subject_uuids:
+            return 0
+        preds = ["a.subject_uuid IN $subject_uuids", "NOT coalesce(a.superseded, false)"]
+        params: dict[str, Any] = {"subject_uuids": list(subject_uuids)}
+        if namespace is not None:
+            preds.append(tenant_scope_cypher("a"))
+            params.update(tenant_scope_params(namespace))
+        rows = self._execute(
+            f"""
+            MATCH (a:TypedAssertion)
+            WHERE {' AND '.join(preds)}
+            RETURN count(a) AS current_count
+            """,
+            params=params,
+        )
+        return int(rows[0]["current_count"] or 0) if rows else 0
+
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]:
         """Current, fully-bound assertions for an entity — the ONLY rows that may materialize a
         ScalarStateView (excludes binding_pending). `namespace` scopes the fold input to one silo
         (C.4.4); None = all. Explicit alias for the fold input."""
         return self.assertions_for_entity(
-            subject_uuid, materializable_only=True, namespace=namespace)
+            subject_uuid, materializable_only=True, namespace=namespace,
+            read_guarded=read_guarded)
 
     def pending_projection_repairs(
         self,

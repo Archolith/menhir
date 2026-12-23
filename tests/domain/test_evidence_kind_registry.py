@@ -154,3 +154,29 @@ def test_registry_rejects_name_and_source_label_collisions() -> None:
         DEFAULT_EVIDENCE_KIND_REGISTRY.with_definition(
             EvidenceKindDefinition("investigation.synthetic", source_labels=("agent_inference",))
         )
+
+
+def test_validation_branches_and_immutable_module_projections() -> None:
+    """S4.1.3 F06/F07/F08: cover remaining validation branches, lowercase family, and read-only maps."""
+    with pytest.raises(ValueError, match="must not be empty"):
+        EvidenceKindDefinition("   ")
+    with pytest.raises(ValueError, match="source labels must not be empty"):
+        EvidenceKindDefinition("valid", source_labels=("",))
+    with pytest.raises(ValueError, match="must be unique"):
+        EvidenceKindDefinition("valid", source_labels=("dup", " DUP "))
+    with pytest.raises(ValueError, match="diversity_family must not be blank"):
+        EvidenceKindDefinition("valid", diversity_family="   ")
+    with pytest.raises(TypeError, match="EvidenceKindDefinition"):
+        EvidenceKindRegistry(("not-a-definition",))  # type: ignore[arg-type]
+
+    # diversity_family is trimmed and lowercased
+    entry = EvidenceKindDefinition("custom", diversity_family="  External_Feed ")
+    assert entry.diversity_family == "external_feed"
+
+    # Module projections are read-only MappingProxyType views
+    with pytest.raises(TypeError):
+        SOURCE_LABEL_TO_KIND["rogue"] = "user"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        KIND_TO_SIGNAL["rogue"] = EvidenceSignal.SOURCE_IS_USER  # type: ignore[index]
+    with pytest.raises(TypeError):
+        DIVERSITY_FAMILY["rogue"] = "external"  # type: ignore[index]

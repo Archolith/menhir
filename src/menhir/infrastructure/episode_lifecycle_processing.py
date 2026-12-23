@@ -253,6 +253,14 @@ class EpisodeProcessingMixin:
                 f"coalesce(({recall_visible}), false) AS {EPISODE_RECALL_VISIBLE_FIELD}",
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
+                # Candidate approval (spec E3c-2 step 3) needs to tell a terminally parked
+                # failure of the CURRENT failure and an erased/marked episode from a retryable one.
+                "properties(n)['retry_parked_reason'] AS retry_parked_reason",
+                "properties(n)['retry_parked_for'] AS retry_parked_for",
+                "toString(coalesce(n.processing_completed_at, n.processing_started_at, "
+                "n.queued_at, n.created_at)) AS failed_at",
+                f"NOT coalesce(({EPISODE_NOT_ERASED} AND {EPISODE_ERASURE_CLEAR}), false) "
+                "AS erased_or_marked",
             )
         )
         if single:

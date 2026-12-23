@@ -162,7 +162,7 @@ class _Graph:
 
     # ---- mutations
     def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, operation_id=None,
-                     expected_fact_uuids=None):
+                     expected_fact_uuids=None, expected_mention_surfaces=None):
         self.merge_calls += 1
         if self.before_landing is not None:
             self.before_landing(operation_id)

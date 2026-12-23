@@ -104,8 +104,8 @@ def test_job_failed_does_not_change_scheduling(monkeypatch):
     assert state.runs == 2 and state.interval_s == 60.0
 
 
-def test_only_derived_rederive_uses_the_reserved_key():
-    """No other job returns the key, so every other job is recorded exactly as before."""
+def test_only_the_listed_jobs_use_the_reserved_key():
+    """Only ``derived_rederive`` and ``erasure_retry`` return the key; other jobs never do."""
     users = sorted(
         str(p.relative_to(SRC)).replace("\\", "/")
         for p in SRC.rglob("*.py")
@@ -114,6 +114,7 @@ def test_only_derived_rederive_uses_the_reserved_key():
     )
     assert users == [
         "services/derived_rederive.py",
+        "services/erasure_retry.py",
         "services/maintenance_scheduler.py",
         "services/maintenance_scheduler_runloop.py",
         "services/scheduler_protocols.py",

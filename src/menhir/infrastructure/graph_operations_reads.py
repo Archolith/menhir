@@ -91,6 +91,21 @@ class _GraphOperationsReadsMixin:
             if len(rows) < page_size:
                 return
 
+    def prepared_erasure_ids(self) -> list[str]:
+        """Op ids of every PREPARED erase: namespace erases first, each group oldest first.
+
+        Reads no other column, so a damaged row cannot hide the rest: read each row with :meth:`get`.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.text_factory = lenient_text_factory
+            rows = conn.execute(
+                "SELECT op_id FROM graph_operations "
+                "WHERE state = 'PREPARED' AND operation_kind = 'EXPLICIT_ERASURE' "
+                "ORDER BY target_key IS NULL, created_at ASC, op_id ASC"
+            ).fetchall()
+        return [str(r[0]) for r in rows]
+
     def list_by_state(self, state: str, *, limit: int = 500) -> list[dict[str, Any]]:
         if state not in OPERATION_STATES:
             raise GraphOperationError(f"unknown state {state!r}")

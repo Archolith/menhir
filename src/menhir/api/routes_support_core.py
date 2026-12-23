@@ -59,6 +59,14 @@ def _require_runtime_context(request: Request) -> RuntimeContext:
     return runtime_ctx
 
 
+#: Structured candidates can be stored and approved (entity form and mention form).
+_STRUCTURED_CANDIDATE_CAPABILITIES = {
+    "structured_candidates": True,
+    "structured_candidate_approval": True,
+    "structured_candidate_approval_entity": True,
+}
+
+
 def _capability_payload(runtime_ctx: RuntimeContext | None) -> dict[str, bool]:
     capabilities = runtime_ctx.capabilities if runtime_ctx is not None else None
     if capabilities is None:
@@ -69,6 +77,7 @@ def _capability_payload(runtime_ctx: RuntimeContext | None) -> dict[str, bool]:
             "reads_ready": False,
             "queue_writes_ready": False,
             "enrichment_ready": False,
+            **_STRUCTURED_CANDIDATE_CAPABILITIES,
         }
     return {
         "neo4j_ready": capabilities.neo4j_ready,
@@ -77,6 +86,7 @@ def _capability_payload(runtime_ctx: RuntimeContext | None) -> dict[str, bool]:
         "reads_ready": capabilities.reads_ready,
         "queue_writes_ready": capabilities.queue_writes_ready,
         "enrichment_ready": capabilities.enrichment_ready,
+        **_STRUCTURED_CANDIDATE_CAPABILITIES,
     }
 
 

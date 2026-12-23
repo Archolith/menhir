@@ -112,7 +112,11 @@ after the fence has opened, and a fence that was never sealed blocks nothing.
 
 Menhir retries an unfinished erase automatically. The scheduler job `erasure_retry` looks every
 minute, in every `MENHIR_SAGA_RECONCILE_STARTUP_MODE`, on the one server that holds the scheduler
-lease. The first retry comes after about 1 minute, then the delay doubles up to 1 hour. After 8
+lease. It runs only on a server that has started. With
+`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`, a `PREPARED` erase whose old server cannot be proven
+gone (for example after its container was replaced) stops the start, even if its attempt said it
+ended: attest its claim token first (above).
+The first retry comes after about 1 minute, then the delay doubles up to 1 hour. After 8
 failures (about two hours of steady failure, for example a long graph outage) the job moves the row
 to `NEEDS_REVIEW`, logs one warning, and an operator finishes it with `complete-erasure` (below).
 Writes stay blocked until then if the fence still lists the op. The job retries only an attempt that
@@ -138,7 +142,7 @@ replay moved the row to `NEEDS_REVIEW`).
 |---|---|
 | `erase_in_progress` | An attempt may still be running (it has not said it ended and its process is not proven gone), another request claimed the row first, or recovery holds the write gate. Send it again later. If the owner is dead but cannot be proven so, attest its token. |
 | `other_erase_unfinished` | The unfinished erase of this group has a different scope. Send that erase again first. |
-| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and a row whose stored request does not parse or does not match its recorded subjects may never replay; it means the telemetry database is damaged. The retry job moves a claimable row that keeps failing to `NEEDS_REVIEW` after 8 attempts. If the stored request of a namespace erase does not parse, `complete-erasure` cannot finish it: when its graph delete was recorded, only `clear-review --to COMMITTED` closes the row (some text may remain); otherwise no command does. A memory erase with such a request can be reported complete although an entity it had planned to delete may still be in the graph. |
+| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and a row whose stored request does not parse or does not match its recorded subjects may never replay; it means the telemetry database is damaged. The retry job moves a claimable row that keeps failing to `NEEDS_REVIEW` after 8 attempts, except a row it cannot read at all: that one stays `PREPARED`, and each run logs its op id with `retry could not claim`. If the stored request of a namespace erase does not parse, `complete-erasure` cannot finish it: when its graph delete was recorded, only `clear-review --to COMMITTED` closes the row (some text may remain); otherwise no command does. A memory erase with such a request can be reported complete although an entity it had planned to delete may still be in the graph. |
 
 An erase that cannot start, for example while recovery holds the write gate, returns the same error
 with `reason` `prepare_failed` and no `op_id`. Send it again later. A `reset_namespace` or phase-3

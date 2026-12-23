@@ -211,10 +211,24 @@ def test_the_eighth_failure_leads_to_review_at_the_next_run(tmp_path, caplog):
     assert out["needs_review"] == [op_id]
     assert rig.fences.attempts == attempts and rig.graph.events == []
     row = rig.stored(op_id)
-    assert (row["state"], row["last_error"]) == ("NEEDS_REVIEW", RETRIES_EXHAUSTED)
+    assert (row["state"], row["last_error"]) == (
+        "NEEDS_REVIEW",
+        f"{RETRIES_EXHAUSTED} (last: RuntimeError)",
+    )
     assert rig.fences.entry()[0] == [op_id] and rig.fences.released == []
     [warning] = _warnings(caplog)
     assert op_id in warning and "menhir saga complete-erasure" in warning
+
+
+def test_review_never_repeats_an_older_rows_exception_text(tmp_path):
+    rig = _Rig(tmp_path)
+    op_id = rig.crash("namespace")
+    rig.count(MAX_FAILURES)
+    rig.sql("UPDATE graph_operations SET last_error = ?", f"RuntimeError: {CANARY}")
+
+    assert rig.job()["needs_review"] == [op_id]
+
+    assert rig.stored(op_id)["last_error"] == RETRIES_EXHAUSTED
 
 
 def test_a_replay_that_drifts_is_reported_for_review_once(tmp_path, caplog):
@@ -375,13 +389,49 @@ def test_a_used_up_budget_claims_nothing(tmp_path):
 
 def test_a_listing_failure_fails_the_job_without_its_text(tmp_path, monkeypatch, caplog):
     rig = _Rig(tmp_path)
-    monkeypatch.setattr(rig.coord.journal, "iter_by_state", lambda *a, **k: _canary())
+    monkeypatch.setattr(rig.coord.journal, "prepared_erasure_ids", _canary)
     caplog.set_level(logging.DEBUG)
 
     out = rig.job()
 
     assert out == {JOB_FAILED_KEY: True, "error_type": "RuntimeError"}
     assert CANARY not in caplog.text
+
+
+@pytest.mark.parametrize("damaged_kind", ["ENTITY_DELETE", "EXPLICIT_ERASURE"])
+def test_an_unreadable_row_does_not_stop_the_other_erases(tmp_path, caplog, damaged_kind):
+    rig = _Rig(tmp_path)
+    damaged = rig.failing("memory")
+    healthy = rig.failing("namespace")
+    rig.due()
+    rig.sql(
+        "UPDATE graph_operations SET operation_kind = ?, last_error = CAST(X'FF41' AS TEXT), "
+        "created_at = ? WHERE op_id = ?",
+        damaged_kind,
+        PAST,
+        damaged,
+    )
+
+    out = rig.job()
+
+    assert out["finished"] == [healthy]
+    is_erase = damaged_kind == "EXPLICIT_ERASURE"
+    assert out["unclaimed"] == int(is_erase)
+    warnings = _warnings(caplog)
+    assert [damaged in w and "GraphOperationError" in w for w in warnings] == [True] * is_erase
+
+
+def test_a_due_row_of_another_kind_is_never_claimed(tmp_path):
+    rig = _Rig(tmp_path)
+    op_id = rig.crash("namespace")
+    rig.due()
+    rig.sql("UPDATE graph_operations SET operation_kind = 'ENTITY_DELETE'")
+    before = rig.stored(op_id)
+
+    out = rig.job()
+
+    assert not any(out.values())
+    assert rig.stored(op_id) == before and rig.graph.events == []
 
 
 def test_a_failing_namespace_key_lookup_claims_and_counts_nothing(tmp_path, caplog):

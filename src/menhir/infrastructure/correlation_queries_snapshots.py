@@ -51,6 +51,7 @@ class CorrelationSnapshotMixin:
         rebound_retention_sources: list[str] | None = None,
         fact_out: list[dict[str, Any]] | None = None,
         fact_in: list[dict[str, Any]] | None = None,
+        mention_surface_drops: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Invert a merge in ONE atomic Cypher transaction (plan Phase 5).
 
@@ -71,6 +72,9 @@ class CorrelationSnapshotMixin:
           * clear ``ttl_expires`` on the restored node (the snapshot value may be expired);
           * delete only the bridges this merge created (``bridged_from = absorbed``);
           * delete only the MENTIONS this merge rebound onto the survivor;
+          * subtract each ``mention_surface_drops`` entry's surfaces from the survivor's CURRENT
+            MENTIONS edge for that episode (null when none remain), never overwriting from the
+            snapshot;
           * remove this absorption from the survivor's lineage SUBTRACTIVELY, so absorptions made by
             OTHER merges after this one survive;
           * move each fact edge the merge moved (``fact_out``/``fact_in``, matched by edge uuid on
@@ -187,6 +191,19 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 DELETE m
                 RETURN count(m) AS mentions_removed
             }
+            // Subtractive: remove only the surfaces this merge added to a shared episode's edge.
+            // Null (never []) when nothing remains. Known limit: a surface that this merge added and
+            // that a later write or a second, still active merge also contributed is removed too,
+            // because the edge records each surface once and not who contributed it.
+            CALL {
+                WITH s
+                UNWIND $mention_surface_drops AS d
+                MATCH (ep:Episodic {uuid: d.episode_uuid})-[m:MENTIONS]->(s)
+                WHERE m.surfaces IS NOT NULL
+                WITH m, [x IN m.surfaces WHERE NOT x IN d.surfaces] AS kept
+                SET m.surfaces = CASE WHEN size(kept) = 0 THEN NULL ELSE kept END
+                RETURN count(m) AS mention_surfaces_dropped
+            }
             CALL {
                 WITH s
                 MATCH (source:Episodic)-[r:RETENTION_SOURCE]->(s)
@@ -234,6 +251,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 "rebound_retention_sources": rebound_retention_sources or [],
                 "fact_out": fact_out or [],
                 "fact_in": fact_in or [],
+                "mention_surface_drops": mention_surface_drops or [],
                 "operation_id": operation_id,
             },
             timeout_s=SAGA_MUTATION_TIMEOUT_S,  # bounded for ownership ageing (CF-211)

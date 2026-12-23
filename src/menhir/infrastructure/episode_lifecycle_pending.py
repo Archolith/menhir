@@ -10,6 +10,8 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.ingest import CopySource
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import (
     SOURCE_EMBEDDING_INPUT_VERSION,
     ensure_scrubbed,
@@ -52,7 +54,13 @@ class PendingEpisodeMixin:
         ingest_key: str | None = None,
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
+        copy_source: CopySource | None = None,
     ) -> str:
+        """Create the PENDING episode.
+
+        ``copy_source`` is set when the text was copied from another row: the write then runs under
+        the erasure copy fence and raises ``CopyFenced`` if that row or its namespace was erased.
+        """
         name = str(ensure_scrubbed(name))
         content = ensure_scrubbed(content)
         diff = ensure_scrubbed(diff)
@@ -82,7 +90,7 @@ class PendingEpisodeMixin:
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256
-        self._execute(
+        query = (
             f"""
             // CF-158 criterion 1, sibling label. `:Episodic.uuid` has no uniqueness constraint
             // either -- the duplicate census in that finding counted BOTH labels -- so this
@@ -129,8 +137,20 @@ class PendingEpisodeMixin:
                 n.ingest_source_capture_version = $source_capture_version,
                 n.extraction_mode = $extraction_mode
             """
-            + ingest_key_set,
-            params=params,
+            + ingest_key_set
+        )
+        if copy_source is None:
+            self._execute(query, params=params)
+            return episode_uuid
+
+        from menhir.infrastructure.publish_fence import _TxExecutor, execute_copy_fenced
+
+        execute_copy_fenced(
+            self.neo4j,
+            normalize_namespace(namespace),
+            copy_source.erasure_epoch,
+            copy_source.source_uuids,
+            lambda tx: self._execute(query, params=params, executor=_TxExecutor(tx)),
         )
         return episode_uuid
 

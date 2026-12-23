@@ -90,6 +90,12 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "_candidate_review_lock", "_artifact_supersede_lock", "_conflict_group_lock",
         "_merge_lock", "_correlation_lock", "_decay_compress_lock",
         "_decay_delete_lock", "_bridge_lock", "_conflict_resolve_lock",
+        # Candidate approval state machine (E3c-1): enum, uuids, epoch, tier enum, ISO instant,
+        # a short error code and an attempt count. No user text.
+        "approval_state", "approval_token", "approval_subject_uuid", "approval_erasure_epoch",
+        "approval_tier", "approval_started_at", "approval_error", "approval_attempts",
+        "approval_episode_uuid", "approval_episode_uuids", "approval_reject_token",
+        "approval_reject_started_at", "approval_checked_at",
         # Conflict and supersession links (uuids and enums).
         "conflict_group_id", "conflict_status", "conflict_created_at", "conflict_confirmed_at",
         "conflict_pending_since",
@@ -148,6 +154,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
 ENTITY_KNOWN_TEXT_PROPERTIES: tuple[str, ...] = (
     "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
     "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
+    "candidate_structured",
 )
 
 GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
@@ -170,6 +177,9 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "RELATES_TO", "relationship",
         # Of the anchored-time props only time_expression quotes the memory; the rest are enums,
         # timestamps, an edge uuid (time_anchor_ref) and a schema/model tag (time_contract).
+        # ended_by_reason / ended_by_episode / ended_by_edge (E2c) are an enum and two uuids, not
+        # text; erasure removes them from a survivor that names an erased episode or deleted edge
+        # (memory_queries._derived_edge_body, namespace_rebuild_erase.EDGE_CYPHER).
         ("fact", "fact_embedding", "name", "time_expression"),
         (HolderSelector.EPISODES_LIST,), EraseAction.DEAD_DELETE_LIVE_SCRUB,
     ),
@@ -188,6 +198,10 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     ),
     TextHolder(
         "Entity", "node", ("merge_audit",), (HolderSelector.NEEDLE,), EraseAction.SCRUB,
+    ),
+    TextHolder(
+        "MENTIONS", "relationship", ("surfaces",),
+        (HolderSelector.PROVENANCE_EDGE,), EraseAction.DELETE,
     ),
 )
 

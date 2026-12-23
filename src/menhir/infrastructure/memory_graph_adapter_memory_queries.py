@@ -335,6 +335,102 @@ class MemoryQueryMixin:
         """Fetch bi-temporal fact-edge state for candidate nodes, scoped to ``namespace``."""
         return self._memory_queries.fetch_temporal_facts(node_uuids, namespace=namespace)
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        """Fetch one ordinary entity for a profile read, or None when not visible."""
+        return self._memory_queries.fetch_profile_entity(
+            node_uuid=node_uuid, namespace=namespace
+        )
+
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        """Fetch the stored ``entity_kind`` of each visible entity, keyed by uuid."""
+        return self._memory_queries.fetch_entity_kinds(uuids, namespace)
+
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        """Entities an episode in ``namespace`` called by the relation ``role`` ("my brother")."""
+        return self._memory_queries.find_entities_by_relation_said(
+            namespace=namespace, role=role, limit=limit
+        )
+
+    def find_entities_by_relation_said_seam(
+        self, namespace: str, role: str
+    ) -> list[dict[str, Any]]:
+        """Seam for typed-scalar binding: the relation read op with a small (limit 2) bound.
+
+        Limit 2 is deliberately just above unique: zero or one row binds, two distinct rows abstain
+        (the caller requires a UNIQUE match), so the bound can never hide an ambiguity.
+        """
+        return self.find_entities_by_relation_said(namespace=namespace, role=role, limit=2)
+
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List ordinary entities in ``namespace``, optionally of one ``kind``, in name order."""
+        return self._memory_queries.list_profile_entities(
+            namespace=namespace, kind=kind, limit=limit, after=after
+        )
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts touching the given nodes, in stored direction."""
+        return self._memory_queries.fetch_profile_facts(
+            node_uuids=node_uuids, namespace=namespace, limit=limit
+        )
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts by edge uuid, with the same columns and filters."""
+        return self._memory_queries.fetch_profile_facts_by_uuid(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch unresolved edge-invalidation conflicts touching the given edges."""
+        return self._memory_queries.fetch_fact_conflicts(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        """Fetch mention totals and surface forms for the given nodes."""
+        return self._memory_queries.fetch_profile_mentions(
+            node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
+        )
+
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges."""
+        return self._memory_queries.fetch_identity_evidence(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus proposed-uuid existence."""
+        return self._memory_queries.fetch_mention_bands(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current typed assertions for the given subjects."""
+        return self._typed_assertions.count_current_assertions(
+            subject_uuids, namespace=namespace
+        )
+
     def fetch_candidate_fact_edges(
         self, node_uuids: list[str]
     ) -> list[dict[str, object]]:

@@ -35,7 +35,7 @@ import sqlite3
 import uuid as uuidlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+
 from typing import Any
 
 from menhir.domain import merge_delta as md
@@ -308,6 +308,9 @@ class UnmergeCoordinator:
             if r["type"] == "MENTIONS" and r["direction"] == "in" and r.get("peer_uuid")
         }
         rebound = sorted(absorbed_eps - survivor_eps)
+        drops = self._mention_surface_drops(
+            rels, survivor["relationships"], absorbed_eps & survivor_eps
+        )
         absorbed_retention_sources = {
             r["peer_uuid"] for r in rels
             if r["type"] == "RETENTION_SOURCE"
@@ -331,10 +334,51 @@ class UnmergeCoordinator:
             "in_rels": in_rels,
             "survivor_properties": md.restorable_survivor_properties(survivor["properties"]),
             "rebound_episodes": rebound,
+            "mention_surface_drops": drops,
             "rebound_retention_sources": rebound_retention_sources,
             "fact_out": fact_out,
             "fact_in": fact_in,
         }
+
+    def _mention_surface_drops(
+        self,
+        rels: list[dict[str, Any]],
+        survivor_rels: list[dict[str, Any]],
+        shared_episodes: set[str],
+    ) -> list[dict[str, Any]]:
+        """The MENTIONS surfaces to drop for episodes both identities already mentioned.
+
+        For each shared episode, the absorbed node's surfaces MINUS the survivor's: the merge
+        rebound the absorbed node's MENTIONS onto the survivor, so only the surfaces the survivor
+        did not already own are fabricated provenance.
+        """
+        drops: list[dict[str, Any]] = []
+        for ep in sorted(shared_episodes):
+            absorbed_surfaces = self._mention_surfaces(rels, ep)
+            survivor_surfaces = set(self._mention_surfaces(survivor_rels, ep))
+            surfaces_to_drop = [s for s in absorbed_surfaces if s not in survivor_surfaces]
+            if surfaces_to_drop:
+                drops.append({"episode_uuid": ep, "surfaces": surfaces_to_drop})
+        return drops
+
+    def _mention_surfaces(
+        self, rels: list[dict[str, Any]], episode_uuid: str
+    ) -> list[Any]:
+        """The MENTIONS surfaces recorded on ``rels`` for one episode, in first-seen order."""
+        surfaces: list[Any] = []
+        for r in rels:
+            if (
+                r["type"] == "MENTIONS"
+                and r["direction"] == "in"
+                and r.get("peer_uuid") == episode_uuid
+            ):
+                found = (r.get("properties") or {}).get("surfaces")
+                if found is None:
+                    continue
+                for surface in found:
+                    if surface not in surfaces:
+                        surfaces.append(surface)
+        return surfaces
 
     def _classify_replay(self, request: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         """Classify a PREPARED unmerge row WITHOUT mutating anything.

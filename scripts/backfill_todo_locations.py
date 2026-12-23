@@ -24,6 +24,7 @@ from menhir.domain.todo_location import (
     parse_code_ref,
 )
 from menhir.infrastructure.neo4j import Neo4jRepository
+from menhir.infrastructure.paths import default_workspace_marker
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -72,7 +73,11 @@ def main(argv: list[str] | None = None) -> int:
             stats["skipped_already_current"] += 1
             continue
 
-        locs = parse_code_ref(t["code_ref"], known_projects=known)
+        locs = parse_code_ref(
+            t["code_ref"],
+            known_projects=known,
+            workspace_marker=default_workspace_marker(),
+        )
         if not locs:
             stats["no_locations_produced"] += 1
             continue

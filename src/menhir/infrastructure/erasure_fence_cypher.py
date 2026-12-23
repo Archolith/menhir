@@ -67,6 +67,34 @@ def episode_erasure_filter_cypher(var: str) -> str:
     return f"{episode_erasure_lookup_cypher(var)}WITH {var}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}"
 
 
+def row_erasure_gate_cypher(var: str, bindings: str) -> str:
+    """The episode erase guards for any node or edge ``var`` in a multi-variable read.
+
+    Keeps ``bindings`` (which must name ``var``) and drops the lookup variables, so gates for
+    several variables can follow one another. Apply before ordering, aggregation or a limit.
+    """
+    return (
+        f"{episode_erasure_lookup_cypher(var)}"
+        f"WITH {bindings}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}\n"
+        f"WITH {bindings}\n"
+    )
+
+
 def fence_idle_cypher(fence_var: str = "_ef") -> str:
     """True when no erase holds the fence matched by :func:`fence_idle_match_cypher`."""
     return f"coalesce(size({fence_var}.erasing_ops), 0) = 0"
+
+
+def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
+    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
+
+
+def turn_marker_absent_cypher(var: str) -> str:
+    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
+    return marker_absent_cypher(var, id_prop="turn_id")
+
+
+def marker_absent_for_param_cypher(param: str) -> str:
+    """G-q for a uuid passed as query parameter ``$param``."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: ${param}}}) }}"

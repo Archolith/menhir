@@ -88,7 +88,8 @@ class TodoCreateMixin:
                 l.unresolved_reason = CASE
                     WHEN row.resolution_status <> 'resolved' THEN row.unresolved_reason
                     WHEN candidate_count = 0 THEN 'file_not_found'
-                    WHEN candidate_count > 1 THEN 'ambiguous_file' END
+                    WHEN candidate_count > 1 THEN 'ambiguous_file'
+                    ELSE row.unresolved_reason END
             FOREACH (chosen IN CASE WHEN candidate_count = 1 THEN candidates ELSE [] END |
                 MERGE (t)-[:REFERENCES_FILE]->(chosen))
             RETURN row.ordinal AS ordinal,

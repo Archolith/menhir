@@ -107,9 +107,11 @@ def build_hook_services(
         from menhir.services.scoring_service import ScoringService
 
         configure_threads(int(getattr(settings, "recall_rerank_threads", 0) or 0))
+        backend = build_graph_backend(neo4j)
         graphiti_client = GraphitiClient.from_settings_with_capabilities(
             settings,
-            graph_driver_factory=build_graph_backend(neo4j).build_graphiti_driver,
+            graph_driver_factory=backend.build_graphiti_driver,
+            graph_backend=backend,
         )
         scoring_service = ScoringService()
         recall_service = RecallService(

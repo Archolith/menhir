@@ -10,8 +10,9 @@ Exception text can quote the content being erased, so only type names and op ids
 from __future__ import annotations
 
 import logging
+import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
@@ -22,7 +23,7 @@ from menhir.infrastructure.graph_operations_namespace_block import (
     NamespaceEraseUnfinishedError,
 )
 from menhir.infrastructure.graph_operations_ownership import readable_retry_count
-from menhir.services.erasure_coordinator import ERASURE_KIND, ErasureCoordinator
+from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.erasure_ended_mark import (
     ENDED,
     claim_route,
@@ -74,19 +75,13 @@ def run_erasure_retries(
         )
         coordinator = ErasureCoordinator(graph_adapter=graph_adapter, **stores)
         flush_pending_ended_marks(coordinator.journal)
-        rows = [
-            row
-            for row in coordinator.journal.iter_by_state("PREPARED")
-            if row.get("operation_kind") == ERASURE_KIND
-        ]
-        # Namespace erases first: a memory erase waits for its namespace's erase, so this order
-        # lets both finish in one run. The sort is stable, so each group stays oldest first.
-        rows.sort(key=lambda row: row.get("target_key") is None)
-        for row in rows:
+        # Namespace erases come first: a memory erase waits for its namespace's erase, so this
+        # order lets both finish in one run.
+        for op_id in coordinator.journal.prepared_erasure_ids():
             if should_stop() or time.monotonic() >= deadline:
                 result["stopped"] = True
                 break
-            _retry_row(coordinator, row, result)
+            _retry_row(coordinator, op_id, result)
             if result["paused"]:
                 break
     except Exception as exc:  # noqa: BLE001
@@ -95,13 +90,15 @@ def run_erasure_retries(
     return result
 
 
-def _retry_row(
-    coordinator: ErasureCoordinator, row: Mapping[str, Any], result: dict[str, Any]
-) -> None:
+def _retry_row(coordinator: ErasureCoordinator, op_id: str, result: dict[str, Any]) -> None:
     """Claim one listed row and run it, or count why not."""
-    op_id = str(row.get("op_id"))
     token = oo.new_claim_token()
     try:
+        # Read here, one row at a time: a damaged row must not stop the other erases.
+        row = coordinator.journal.get(op_id)
+        if row is None or row.get("state") != "PREPARED":
+            result["active"] += 1  # another claimant finished it since the listing
+            return
         route = claim_route(row)
         if route == ENDED:
             exhausted = readable_retry_count(row.get("erasure_retry_count")) >= MAX_FAILURES
@@ -147,7 +144,9 @@ def _run_claimed(
         # Read again: a takeover of an unmarked row raised the count.
         row = journal.get(op_id) or {"op_id": op_id}
         if readable_retry_count(row.get("erasure_retry_count")) >= MAX_FAILURES:
-            journal.mark_needs_review(op_id, owner_token=token, observed_error=RETRIES_EXHAUSTED)
+            journal.mark_needs_review(
+                op_id, owner_token=token, observed_error=_exhausted_text(row.get("last_error"))
+            )
             _report_needs_review(op_id, result)
             return
         outcome, _ = coordinator.replay_prepared_row(row, owner_token=token)
@@ -166,6 +165,16 @@ def _run_claimed(
         # still ours, and an unmarked row of a live process is never claimable again. The mark
         # changes only a PREPARED row under this token, so it is a no-op otherwise.
         write_ended_mark(journal, op_id, owner_token=token)
+
+
+def _exhausted_text(last_error: object) -> str:
+    """The review text, naming the last failure when the row holds only an exception type name.
+
+    An older row can hold full exception text, which may quote erased content.
+    """
+    if isinstance(last_error, str) and re.fullmatch(r"[A-Za-z0-9_]+", last_error):
+        return f"{RETRIES_EXHAUSTED} (last: {last_error})"
+    return RETRIES_EXHAUSTED
 
 
 def _report_needs_review(op_id: str, result: dict[str, Any]) -> None:

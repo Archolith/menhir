@@ -237,6 +237,29 @@ def test_create_todo_with_code_ref_issues_references_file_query() -> None:
 
 
 @pytest.mark.unit
+def test_create_todo_location_query_preserves_invalid_line_range_marker() -> None:
+    """The HAS_LOCATION CASE keeps row.unresolved_reason for a resolved row.
+
+    A resolved location may still carry ``invalid_line_range`` (zero/reversed line
+    numbers keep the file reference). The CASE must fall through to
+    ``row.unresolved_reason`` when exactly one candidate matches, so the marker
+    survives; ``file_not_found`` and ``ambiguous_file`` still win.
+    """
+    neo4j = _StubNeo4j()
+    repo = TodoRepository(neo4j)
+
+    repo.create_todo(content="Fix handler", code_ref="src/api/routes.py:0")
+
+    file_query = neo4j.calls[2]["query"]
+    # The CASE must keep row.unresolved_reason when exactly one candidate matches,
+    # so a resolved location's invalid_line_range marker survives; file_not_found
+    # and ambiguous_file still win above it.
+    assert "WHEN candidate_count = 0 THEN 'file_not_found'" in file_query
+    assert "WHEN candidate_count > 1 THEN 'ambiguous_file'" in file_query
+    assert "ELSE row.unresolved_reason END" in file_query
+
+
+@pytest.mark.unit
 def test_create_todo_linked_file_path_populated_when_matched() -> None:
     # Responses in call order: CREATE, visible-project lookup, combined mutation.
     neo4j = _StubNeo4j(responses=[
@@ -284,6 +307,28 @@ def test_add_todo_tool_reports_ambiguous_file_link() -> None:
     out = asyncio.run(tool.endpoint(text="Fix it", code_ref="src/main.py"))
     assert "Created TODO uuid=todo-1" in out
     assert "file link unresolved for src/main.py: ambiguous_file" in out
+
+
+@pytest.mark.unit
+def test_add_todo_tool_reports_kept_file_with_invalid_line_range() -> None:
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(return_value={
+        "uuid": "todo-1", "priority": "normal", "code_ref": "src/main.py:0",
+        "linked_files": [], "locations": [{
+            "raw_segment": "src/main.py:0", "resolution_status": "resolved",
+            "unresolved_reason": "invalid_line_range",
+        }],
+    })
+    tool.get_backend = MagicMock(return_value=backend)
+
+    import asyncio
+    out = asyncio.run(tool.endpoint(text="Fix it", code_ref="src/main.py:0"))
+    assert "Created TODO uuid=todo-1" in out
+    assert "file link kept for src/main.py:0: line numbers were invalid and ignored" in out
+    assert "file link unresolved" not in out
 
 
 @pytest.mark.unit
@@ -1721,3 +1766,26 @@ def test_hook_output_marks_a_refiled_todo() -> None:
     assert "(refile of 3)" in out
     assert "fresh work" in out
     assert "fresh work (refile" not in out
+
+
+@pytest.mark.unit
+def test_get_todo_tool_notes_kept_file_with_invalid_line_range() -> None:
+    from menhir.mcp.tools.ops.get_todo import GetTodoTool
+
+    tool = GetTodoTool()
+    backend = MagicMock()
+    backend.get_todo = AsyncMock(return_value={
+        "uuid": "abc", "content": "Fix it", "priority": "normal", "status": "open",
+        "locations": [{
+            "path": "src/a.py", "project": "alpha", "resolution_status": "resolved",
+            "unresolved_reason": "invalid_line_range", "line_start": None, "line_end": None,
+        }],
+    })
+    tool.get_backend = MagicMock(return_value=backend)
+
+    import asyncio
+    out = asyncio.run(tool.endpoint(uuid="abc"))
+    assert (
+        "location: alpha:src/a.py\n"
+        "  ^ NOTE: file reference kept; line numbers were invalid and ignored."
+    ) in out

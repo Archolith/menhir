@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
-
+    from menhir.domain.candidate_write import CandidateWrite
 
 class SagaOwnershipRevoked(RuntimeError):
     """A statement was not dispatched because the caller lost ownership of its operation.
@@ -507,6 +507,169 @@ class GraphBackend(ABC):
         self, node_uuids: list[str], *, namespace: str | None = None
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
+
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
+
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_entity_kinds")
+
+    def write_approved_candidate(
+        self,
+        *,
+        candidate_uuid: str,
+        approval_token: str,
+        namespace: str | None,
+        subject_uuid: str,
+        write: CandidateWrite,
+        read_epoch: int | None,
+        extra_source_uuids: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
+
+        Provided natively by each backend (design ``design-e3-approval-saga.md`` Revision 2)."""
+        raise GraphOperationNotImplemented(self.name, "write_approved_candidate")
+
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        raise GraphOperationNotImplemented(self.name, "read_candidate_approval")
+
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        raise GraphOperationNotImplemented(self.name, "pending_candidate_assertion_ids")
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_approval")
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "fail_candidate_approval")
+
+    def claim_candidate_ingest(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_ingest")
+
+    def set_candidate_episode(
+        self, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+    ) -> bool:
+        """Store the evidence episode uuid on a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "set_candidate_episode")
+
+    def bind_candidate_subject(
+        self, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+    ) -> dict[str, Any] | None:
+        """Bind the resolved subject to a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "bind_candidate_subject")
+
+    def begin_candidate_reject(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
+    ) -> dict[str, Any] | None:
+        """Begin rejecting a structured candidate, returning its approval fields."""
+        raise GraphOperationNotImplemented(self.name, "begin_candidate_reject")
+
+    def abort_candidate_reject(
+        self, *, uuid: str, namespace: str | None, code: str, token: str | None = None
+    ) -> bool:
+        """Abort a begun candidate rejection, marking it failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "abort_candidate_reject")
+
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Structured candidates the scheduler should advance, across namespaces."""
+        raise GraphOperationNotImplemented(self.name, "list_stuck_candidate_approvals")
+
+    def fetch_mention_candidates(
+        self, *, episode_uuid: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Entities the queue episode or its twin mention, for subject resolution."""
+        raise GraphOperationNotImplemented(self.name, "fetch_mention_candidates")
+
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.find_entities_by_relation_said")
+
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.list_profile_entities")
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts")
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts_by_uuid")
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_fact_conflicts")
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_mentions")
+
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges (bounded)."""
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_evidence")
+
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus the existence of proposed uuids.
+
+        Returns ``{"mentions": [{"episode_uuid", "surfaces"}], "existing_uuids": [...],
+        "sampled": bool}``. The LIMIT applies to the (newest-first) edges before the ``UNWIND``
+        of ``m.surfaces``; ``sampled`` is True when the edge cap was hit. ``existing_uuids``
+        is a separate bounded existence read (the caller collects ``p`` uuids from the
+        surfaces and asks which still exist in the namespace here, so no reader does one
+        lookup per proposal).
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_mention_bands")
 
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
@@ -977,6 +1140,19 @@ def is_graph_unavailable_error(exc: BaseException) -> bool:
         return isinstance(exc, ServiceUnavailable)
     except ImportError:
         return False
+
+
+def is_transient_graph_error(exc: BaseException) -> bool:
+    """Return True when retrying the same statement later may succeed."""
+    from menhir.infrastructure.falkor_atomic import is_statement_timeout
+
+    if is_statement_timeout(exc) or is_store_busy_error(exc) or is_graph_unavailable_error(exc):
+        return True
+    try:
+        from neo4j.exceptions import SessionExpired, TransientError
+    except ImportError:
+        return False
+    return isinstance(exc, (SessionExpired, TransientError))
 
 
 def revocation_scope(should_continue: Callable[[], bool] | None = None) -> Any:
