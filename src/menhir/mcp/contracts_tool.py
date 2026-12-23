@@ -268,10 +268,12 @@ class BaseTool:
                         f"Client is not permitted to invoke `{self.name}` "
                         "(restricted by MENHIR_CLIENT_TOOLS allowlist)"
                     )
+            # Before the audit record: a namespace-target refusal (#1380) changes nothing, and
+            # the audit must not show a delete that never ran.
+            call_kwargs = self._apply_pinned_namespace(kwargs)
             # Record destructive ops (operator tier) for audit
             if self.required_tier == "operator":
                 _try_record_destructive_op_mcp(self.name, tier)
-            call_kwargs = self._apply_pinned_namespace(kwargs)
             if self.writes_namespace:
                 from menhir.domain.namespace import namespace_group_id_error
 

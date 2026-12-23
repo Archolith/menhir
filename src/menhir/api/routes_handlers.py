@@ -300,7 +300,8 @@ def _refuse_restricted_client(operation: str, method: Any) -> None:
 
     A tool allowlist names tools, and this route names backend operations, so an allowlisted
     client is refused the route. A pinned client keeps every operation that takes `namespace`
-    (`_pin_backend_invoke_namespace` forces its silo); the rest address objects by uuid or read
+    (`_pin_backend_invoke_namespace` forces its silo onto a filter and refuses another silo as a
+    mutation target); the rest address objects by uuid or read
     every silo, and the tools that wrap them check ownership in the tool, which a direct caller
     skips. Those are refused unless listed in PINNED_GLOBAL_OPERATIONS.
     """
@@ -348,9 +349,10 @@ def _pin_backend_invoke_namespace(
     `list_conflict_groups` and the rest -- with the pin skipped. Per-site enforcement fixed what
     existed and exempted what came next, which is the recurring shape of this whole cluster.
 
-    Behaviour matches `BaseTool._apply_pinned_namespace` and `_resolve_namespace` exactly: the
-    pin wins, a mismatch is logged rather than rejected, and an unpinned client is untouched.
-    The three surfaces must not disagree about what a pinned client's request means.
+    For a FILTER, behaviour matches `BaseTool._apply_pinned_namespace` and `_resolve_namespace`:
+    the pin wins, a mismatch is logged rather than rejected, and an unpinned client is
+    untouched. For a TARGET (below), this and `_apply_pinned_namespace` both refuse. The surfaces
+    must not disagree about what a pinned client's request means.
 
     Injection is possible only where the target method declares `namespace`. Operations that do
     not are unchanged here -- they are object-addressed or global, and their tenancy is CF-33
@@ -444,6 +446,9 @@ async def backend_invoke_impl(
     method = getattr(backend, operation)
     try:
         _refuse_restricted_client(operation, method)
+        # Before the destructive-op record: a target refusal (#1642) changes nothing, and the
+        # audit must not show a delete or reset that never ran.
+        call_kwargs = _pin_backend_invoke_namespace(operation, method, dict(body or {}), logger)
     except HTTPException:
         if deprecation_notice is not None:
             record_deprecated_operation_call(operation, admitted=False)
@@ -458,7 +463,6 @@ async def backend_invoke_impl(
     if required_tier == "operator":
         try_record_destructive_op_rest(operation)
     caller_session = resolve_caller_session(request)
-    call_kwargs = _pin_backend_invoke_namespace(operation, method, dict(body or {}), logger)
     try:
         result = await method(**call_kwargs)
     except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:

@@ -78,7 +78,12 @@ class _Session:
     session_id = "sess-1642"
 
 
-def _invoke(backend: _TargetBackend, operation: str, body: dict[str, Any]):
+def _invoke(
+    backend: _TargetBackend,
+    operation: str,
+    body: dict[str, Any],
+    recorded: list[str] | None = None,
+):
     return backend_invoke_impl(
         object(),
         operation,
@@ -86,7 +91,7 @@ def _invoke(backend: _TargetBackend, operation: str, body: dict[str, Any]):
         backend_methods={operation},
         required_tier_for_operation=lambda _op: "operator",
         require_tier=lambda _tier: None,
-        try_record_destructive_op_rest=lambda _op: None,
+        try_record_destructive_op_rest=(recorded if recorded is not None else []).append,
         resolve_caller_session=lambda _req: _Session(),
         get_backend=lambda _req: backend,
         drain_background_errors=lambda _sid: [],
@@ -140,12 +145,26 @@ async def test_dispatch_refuses_a_foreign_target(pinned, operation: str) -> None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", _OPERATIONS)
+async def test_dispatch_refusal_leaves_no_destructive_audit_record(pinned, operation: str) -> None:
+    """A refused request changed nothing, so the audit must not show a delete or reset."""
+    recorded: list[str] = []
+
+    with pytest.raises(HTTPException):
+        await _invoke(_TargetBackend(), operation, {"namespace": THEIRS}, recorded)
+
+    assert recorded == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", _OPERATIONS)
 async def test_dispatch_runs_the_callers_own_target(pinned, operation: str) -> None:
     backend = _TargetBackend()
+    recorded: list[str] = []
 
-    await _invoke(backend, operation, {"namespace": MINE})
+    await _invoke(backend, operation, {"namespace": MINE}, recorded)
 
     assert backend.calls == [(operation, {"namespace": MINE})]
+    assert recorded == [operation]
 
 
 @pytest.mark.asyncio
@@ -226,6 +245,19 @@ async def test_delete_namespace_tool_refuses_a_foreign_target(pinned) -> None:
     error_of(out, code="outside_namespace", tool="delete_namespace")
     assert f"cannot delete namespace {THEIRS!r}" in text_of(out)
     backend.delete_namespace.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_delete_namespace_tool_refusal_leaves_no_audit_record(pinned, monkeypatch) -> None:
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "menhir.mcp.contracts_tool._try_record_destructive_op_mcp",
+        lambda name, _tier: recorded.append(name),
+    )
+
+    await _run_delete(_delete_backend(), namespace=THEIRS, max_nodes=200, force=False, dry_run=False)
+
+    assert recorded == []
 
 
 @pytest.mark.asyncio
