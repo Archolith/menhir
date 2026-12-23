@@ -9,7 +9,7 @@ The suppression source is provenance-linked ONLY (owner decision): a candidate m
 solely when it is the source episode of a superseded predecessor assertion whose current sibling
 carries a current View for the same slot. No fuzzy text/slot matching -- a candidate with no such
 provenance edge is never touched. A shared episode alone is not enough either (#568): the caller must
-also have found that the candidate's own text holds only the replaced value.
+also have found, from the candidate's own text, that it is a memory of the replaced value.
 
 Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue.
 A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
@@ -108,8 +108,8 @@ def plan_view_suppression(
     ``provenance_rows`` each describe one superseded predecessor: {candidate_uuid (its source
     episode), subject_uuid, attribute, scope, value_kind, unit, view_value, view_valid_at,
     evidence_tier, view_current, is_sole_current, stale_value, stale_valid_at,
-    holds_only_replaced_value}. Only rows whose ``candidate_uuid`` is actually present in
-    ``candidate_uuids`` are considered. A row not marked ``holds_only_replaced_value`` stays advisory.
+    is_replaced_value_memory}. Only rows whose ``candidate_uuid`` is actually present in
+    ``candidate_uuids`` are considered. A row not marked ``is_replaced_value_memory`` stays advisory.
 
     ``query_subjects`` are the subjects the question is about, resolved without these rows (#1253).
     When it is empty the question does not say, and the subject gate accepts the row's own subject.
@@ -129,10 +129,10 @@ def plan_view_suppression(
         view = _view_from_row(row, subject_uuid)
         fact = _fact_from_row(row, subject_uuid)
         d = decide_view_authority(q, view, fact)
-        if d.suppress and row.get("holds_only_replaced_value") is not True:
+        if d.suppress and row.get("is_replaced_value_memory") is not True:
             d = AuthorityDecision(
                 AuthorityOutcome.ADVISORY, "candidate",
-                "the memory does not hold only the replaced value")
+                "the memory is not shown to be about the replaced value")
         decisions.append(SuppressionDecision(
             candidate_uuid=cand, slot_attribute=view.attribute,
             outcome=d.outcome.value, gate=d.gate, reason=d.reason,

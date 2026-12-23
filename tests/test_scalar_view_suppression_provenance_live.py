@@ -45,10 +45,12 @@ CREATE (currEp)-[:MENTIONS]->(currMem)
 CREATE (staleA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$stale_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'20', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 20 rare coins',
     valid_at: datetime($old), superseded:false})
 CREATE (currA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$curr_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'37', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 37 rare coins',
     valid_at: datetime($now), superseded:false})
 // The sole current scalar_state View for the slot (authority value comes from the LATEST assertion).
 CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$ns,

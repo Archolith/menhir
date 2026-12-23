@@ -24,7 +24,7 @@ def _row(**over):
         candidate_uuid="ep-stale", subject_uuid="self", attribute="owned", scope="",
         value_kind="count", unit="", view_value=37, view_valid_at=NOW, evidence_tier="agent",
         view_current=True, is_sole_current=True, stale_value=20, stale_valid_at=OLD,
-        holds_only_replaced_value=True,
+        is_replaced_value_memory=True,
     )
     base.update(over)
     return base
@@ -100,13 +100,13 @@ def test_multiple_rows_only_eligible_suppressed():
 @pytest.mark.parametrize("mark", [False, None, "yes"])
 def test_memory_that_does_not_hold_only_the_replaced_value_is_kept(mark):
     plan = plan_view_suppression(
-        "What is true now?", [_row(holds_only_replaced_value=mark)], {"ep-stale"})
+        "What is true now?", [_row(is_replaced_value_memory=mark)], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions[0].gate == "candidate"
 
 
 def test_unmarked_row_is_kept():
     row = _row()
-    del row["holds_only_replaced_value"]
+    del row["is_replaced_value_memory"]
     plan = plan_view_suppression("What is true now?", [row], {"ep-stale"})
     assert not plan.any_suppressed and plan.decisions[0].gate == "candidate"
 
