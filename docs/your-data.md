@@ -60,7 +60,9 @@ namespace delete and unmerge do not depend on either switch.
   with their projections, typed assertions and consolidation watermarks, and clears addressable
   sidecar content columns. It reports `nothing_to_erase`, `graph_already_absent`,
   `residual_content_after_purge` (quarantined), and a note when some sidecar rows could not be
-  addressed. A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
+  addressed. The REST reply carries `deleted`, true only for a complete erasure, and the `reason`
+  the erasure saga reported, so a caller can tell `graph_already_absent` from `nothing_to_erase`.
+  A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact

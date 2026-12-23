@@ -241,8 +241,8 @@ def test_real_writer_ingest_then_saga_erase_leaves_zero_content_anywhere(product
     **Scope, named precisely because the earlier name overstated it.** This does not go over
     HTTP. It calls `adapter.create_pending_episode` and `coordinator.erase_memory` directly --
     the layers underneath the transports, not the transports themselves. `DELETE
-    /api/memory/{uuid}` reaches this same coordinator (`RuntimeProvider.delete_memory` ->
-    `erase_memory` -> `ErasureCoordinator`) and `test_two_tenant_e2e.py` covers the
+    /api/memory/{uuid}` reaches this same coordinator (`RuntimeProvider.erase_memory` ->
+    `ErasureCoordinator`) and `test_two_tenant_e2e.py` covers the
     transport->backend wiring, so the composition is proven; it is simply not proven *by this
     test*, and the name should not imply otherwise.
 

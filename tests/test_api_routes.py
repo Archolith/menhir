@@ -54,6 +54,7 @@ def fake_backend():
         }
     )
     backend.delete_memory = AsyncMock(return_value=True)
+    backend.erase_memory = AsyncMock(return_value={"reason": "erased"})
     backend.flag_memory = AsyncMock(return_value=True)
     backend.unflag_memory = AsyncMock(return_value=True)
     backend.fetch_operation_stats = AsyncMock(return_value=[])
@@ -610,10 +611,83 @@ class TestIngest:
 
 class TestDeleteAndFlag:
     def test_delete_memory(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": "erased"})
         resp = client.delete("/api/memory/some-uuid")
         assert resp.status_code == 200
-        assert resp.json()["deleted"] is True
-        fake_backend.delete_memory.assert_awaited_once_with("some-uuid")
+        assert resp.json() == {"uuid": "some-uuid", "deleted": True, "reason": "erased"}
+        fake_backend.erase_memory.assert_awaited_once_with("some-uuid")
+
+    def test_delete_memory_graph_already_absent_is_deleted(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": "graph_already_absent"})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "uuid": "some-uuid",
+            "deleted": True,
+            "reason": "graph_already_absent",
+        }
+
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            "nothing_to_erase",
+            "residual_content_after_purge",
+            "erased_incomplete",
+            "prepare_failed",
+            "invalid_target",
+            "some_reason_added_later",
+        ],
+    )
+    def test_delete_memory_reports_unsuccessful_reason(self, client, fake_backend, reason):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": reason})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": reason}
+
+    def test_delete_memory_without_reason_is_not_deleted(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": None}
+
+    def test_delete_memory_namespace_erase_unfinished_is_refused(
+        self, fake_backend, fake_runtime_ctx
+    ):
+        from menhir.api.server_support import register_exception_handlers
+        from menhir.services.erasure_resend import unfinished_reply
+
+        outcome = unfinished_reply("namespace_erase_unfinished", "op-1")
+        fake_backend.erase_memory = AsyncMock(return_value=outcome)
+        app = FastAPI()
+        register_exception_handlers(app)
+        app.include_router(router)
+        app.state.runtime_ctx = fake_runtime_ctx
+        from menhir.api import (
+            routes_bootstrap,
+            routes_ingest,
+            routes_mutations,
+            routes_recall,
+        )
+
+        _patches = [
+            patch.object(m, "_get_backend", return_value=fake_backend)
+            for m in (routes_bootstrap, routes_ingest, routes_mutations, routes_recall)
+        ]
+        for _patch in _patches:
+            _patch.start()
+        try:
+            resp = TestClient(app).delete("/api/memory/some-uuid")
+        finally:
+            for _patch in _patches:
+                _patch.stop()
+        assert resp.status_code == 409
+        body = resp.json()
+        assert body["error"] == "EraseRefused"
+        assert body["code"] == "erase_refused"
+        assert body["detail"] == outcome["diagnostics"]["message"]
+        assert body["reason"] == "namespace_erase_unfinished"
+        assert body["op_id"] == "op-1"
+        assert "deleted" not in body
 
     def test_flag_memory(self, client, fake_backend):
         resp = client.post("/api/memory/some-uuid/flag")
