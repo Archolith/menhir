@@ -143,9 +143,9 @@ class Graph:
             self.on_peers()
         return set(uuids)
 
-    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch, anchor_uuids):
+    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch):
         return CorrelationRepository(self).merge_copy_refusal(
-            survivor_uuid, absorbed_uuid, read_epoch=read_epoch, anchor_uuids=anchor_uuids
+            survivor_uuid, absorbed_uuid, read_epoch=read_epoch
         )
 
     def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
@@ -708,10 +708,16 @@ def test_the_legacy_preview_is_refused_as_the_legacy_undo_would_be(tmp_path) -> 
     assert world.rows("LEGACY_ENTITY_UNMERGE") == []
 
 
-def test_a_prepared_merge_beside_a_recreated_marked_peer_is_replayed(tmp_path) -> None:
-    world = World(tmp_path, _PEER)
+@pytest.mark.parametrize(
+    ("links", "marked"), [(_PEER, "peer-1"), (_MENTION, "episode-2")],
+    ids=["recreated_peer", "tombstone_episode"],
+)
+def test_a_prepared_merge_beside_a_marked_neighbour_is_replayed(
+    tmp_path, links, marked
+) -> None:
+    world = World(tmp_path, links)
     op_id = _crashed_merge(world)
-    world.graph.marked.add("peer-1")
+    world.graph.marked.add(marked)
 
     outcome, _ = world.merger.classify_prepared_row(world.journal.get(op_id))
 
@@ -722,8 +728,11 @@ def _coordinator(world: World, kind: str) -> Any:
     return world.merger if kind == "ENTITY_MERGE" else world.undoer
 
 
-@pytest.mark.parametrize("hazard", sorted(_HAZARDS))
-@pytest.mark.parametrize("kind", ["ENTITY_MERGE", "ENTITY_UNMERGE"])
+@pytest.mark.parametrize(("kind", "hazard"), [
+    ("ENTITY_MERGE", "flag"),
+    ("ENTITY_MERGE", "running_erase"),
+    *(("ENTITY_UNMERGE", hazard) for hazard in sorted(_HAZARDS)),
+])
 def test_a_crashed_row_the_fence_would_refuse_is_closed_unapplied(tmp_path, kind, hazard) -> None:
     reason, arrange = _HAZARDS[hazard]
     world = World(tmp_path, _MENTION)
@@ -997,16 +1006,13 @@ def _merge_entity(store: _MergeStore, monkeypatch) -> dict[str, Any]:
     return repo.merge_entity("s", "a", similarity=0.9, read_epoch=0, operation_id="op")
 
 
-def test_a_marker_on_an_episode_of_its_own_snapshot_refuses_the_merge(monkeypatch) -> None:
+def test_a_marker_on_a_linked_episode_does_not_refuse_the_merge(monkeypatch) -> None:
+    """An episode erased while it was enriching stays linked, and its marker is permanent."""
     store = _MergeStore()
     store.marked.add("episode-1")
 
-    result = _merge_entity(store, monkeypatch)
-
-    assert result["merged"] == 0
-    assert result["fence_reason"] == "source_marked"
-    assert store.mutations == 0
-    assert telemetry_store.fetch_merge_audit() == []
+    assert _merge_entity(store, monkeypatch)["merged"] == 1
+    assert store.mutations == 1
 
 
 def test_a_marked_or_flagged_peer_does_not_refuse_the_merge(monkeypatch) -> None:

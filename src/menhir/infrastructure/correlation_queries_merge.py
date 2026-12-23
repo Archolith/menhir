@@ -5,8 +5,6 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 from menhir.domain import merge_delta as md
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
@@ -17,7 +15,6 @@ from menhir.infrastructure.publish_fence import (
     execute_copy_fenced,
     read_copy_epoch,
 )
-from menhir.infrastructure.graph_operations_erasure_watermark import merge_episode_uuids
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.correlation_queries_core import (
     logger, merge_copy_sources, _PROVENANCE_GUARD_CYPHER, _moved_fact_where,
@@ -36,7 +33,6 @@ class CorrelationMergeMixin:
         absorbed_uuid: str,
         *,
         read_epoch: int,
-        anchor_uuids: Iterable[str],
     ) -> str | None:
         """Why the merge write would be refused now, or None. Reads only."""
         return copy_refusal(
@@ -45,7 +41,6 @@ class CorrelationMergeMixin:
             read_epoch,
             merge_copy_sources(survivor_uuid, absorbed_uuid),
             key_from_uuid=survivor_uuid,
-            anchor_uuids=anchor_uuids,
         )
 
     def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None:
@@ -273,7 +268,12 @@ class CorrelationMergeMixin:
         refused: list[str] = []
 
         def admitted(query: str, *, params: dict, timeout_s: float) -> list:
-            """The one mutation statement, run only if no erase forbids it."""
+            """The one mutation statement, run only if no erase forbids it.
+
+            Markers on linked episodes and entities are not checked. The epoch covers every
+            erase in this namespace, and a marker is permanent: one on a kept tombstone or a
+            recreated self entity would refuse the merge for good.
+            """
             try:
                 return execute_copy_fenced(
                     self._neo4j,
@@ -282,7 +282,6 @@ class CorrelationMergeMixin:
                     merge_copy_sources(survivor_uuid, absorbed_uuid),
                     lambda tx: tx.execute(query, params, timeout_s=timeout_s),
                     key_from_uuid=survivor_uuid,
-                    anchor_uuids=merge_episode_uuids(audit_entry),
                     timeout_s=timeout_s,
                 )
             except CopyFenced as exc:

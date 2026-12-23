@@ -162,6 +162,19 @@ def test_a_marked_peer_does_not_refuse_the_merge(case: SimpleNamespace) -> None:
     assert not _present(case, case.a)
 
 
+def test_a_tombstone_episode_does_not_refuse_the_merge(case: SimpleNamespace) -> None:
+    """An episode erased while it was enriching keeps its links, and its marker is permanent."""
+    case.store.execute(
+        "MATCH (a:Entity {uuid: $a}) CREATE (e:Episodic {uuid: $e, group_id: $ns, "
+        "namespace: $ns})-[:MENTIONS]->(a) CREATE (:ErasureMarker {subject_uuid: $e})",
+        params={"a": case.a, "e": f"{case.a}-episode", "ns": case.ns},
+    )
+
+    assert _merge(case)["merged"] == 1
+
+    assert not _present(case, case.a)
+
+
 def test_an_erase_finishing_before_the_undo_write_refuses_it(case: SimpleNamespace) -> None:
     merge_op = _merge(case)["op_id"]
     _before_write(case, "restore_merge_snapshot", lambda: _finish_an_erase(case))
