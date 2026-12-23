@@ -52,6 +52,34 @@ def test_promote_memory_guards_on_persistent_or_promoted_scope() -> None:
 
     query = neo4j.calls[0]["query"]
     assert "n.scope IN ['PERSISTENT', 'PROMOTED']" in query
+    assert "memory_retired" in query
+    assert "ErasureMarker" in query
+    assert "view_kind" in query
+    assert "structure_role" in query
+
+
+@pytest.mark.unit
+def test_conflict_status_writes_exclude_retired_erased_and_scope_remaining_uuids() -> None:
+    """S4.2.2 F01/F02: conflict status writes exclude retired/erased and scope remaining_uuids."""
+    from menhir.infrastructure.consolidation_queries import ConsolidationRepository
+
+    neo4j = _StubNeo4j(responses=[[{"updated": 1}], [{"dissolved": False, "remaining_uuids": ["u2"]}]])
+    repo = ConsolidationRepository(neo4j)
+
+    repo.set_conflict_member_status(
+        "g1", "u1", from_status="pending_llm_review", to_status="unresolved", namespace="work"
+    )
+    q1 = neo4j.calls[0]["query"]
+    assert "memory_retired" in q1
+    assert "ErasureMarker" in q1
+
+    repo.remove_conflict_member(
+        "g1", "u1", from_status="pending_llm_review", namespace="work"
+    )
+    q2 = neo4j.calls[1]["query"]
+    assert "memory_retired" in q2
+    assert "ErasureMarker" in q2
+    assert "[x IN others WHERE" in q2
 
 
 @pytest.mark.unit

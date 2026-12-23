@@ -255,6 +255,10 @@ class MemoryRetentionMixin(MemoryQueryBase):
             f"""
             MATCH (n:Entity)
             WHERE n.uuid = $node_uuid AND n.scope IN ['PERSISTENT', 'PROMOTED']
+              AND NOT {memory_retired_cypher("n", native=dialect.native)}
+              AND {marker_absent_cypher("n")}
+              AND {non_derived_view_cypher("n")}
+              AND {non_structural_memory_cypher("n")}
             SET n.scope = 'PROMOTED',
                 n.source_confidence = 1.0,
                 n.promoted_at = coalesce(n.promoted_at, {dialect.now("now")})

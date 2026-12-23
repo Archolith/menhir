@@ -11,11 +11,22 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.consolidation_queries_core import (
     CONFLICT_RESOLVE_LOCK,
     automatic_lifecycle_protection_cypher,
 )
+from menhir.infrastructure.erasure_fence import marker_absent_cypher
+
+
+def _active_conflict_member_cypher(var: str) -> str:
+    """Exclude protected, retired, and erasure-marked nodes from conflict-status writes."""
+    return (
+        f"{automatic_lifecycle_protection_cypher(var)}"
+        f" AND NOT {memory_retired_cypher(var, native=True)}"
+        f" AND {marker_absent_cypher(var)}"
+    )
 
 
 class ConflictStatusMixin:
@@ -51,8 +62,8 @@ class ConflictStatusMixin:
         decide_query = f"""
             MATCH (a:Entity), (b:Entity)
             WHERE a.uuid = $uuid_a AND b.uuid = $uuid_b
-              AND {automatic_lifecycle_protection_cypher("a")}
-              AND {automatic_lifecycle_protection_cypher("b")}
+              AND {_active_conflict_member_cypher("a")}
+              AND {_active_conflict_member_cypher("b")}
               // A conflict group must not span tenants: resolving it would bridge and retire
               // across them.
               AND {same_tenant_cypher("a", "b")}
@@ -193,7 +204,7 @@ class ConflictStatusMixin:
               AND n.conflict_group_id = $group_id
               AND n.conflict_status = $from_status
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             SET n.conflict_status = $to_status,
                 n.conflict_confirmed_at = CASE WHEN $to_status = 'unresolved'
                                                THEN datetime() ELSE n.conflict_confirmed_at END
@@ -243,7 +254,7 @@ class ConflictStatusMixin:
               AND target.conflict_group_id = $group_id
               AND target.conflict_status = $from_status
               AND {tenant_scope_cypher("target")}
-              AND {automatic_lifecycle_protection_cypher("target")}
+              AND {_active_conflict_member_cypher("target")}
             MATCH (lockm:Entity)
             WHERE lockm.conflict_group_id = $group_id
             SET lockm._conflict_group_lock = true
@@ -261,13 +272,15 @@ class ConflictStatusMixin:
                OR all(x IN others WHERE x.uuid IN $reviewed_uuids)
             SET target.conflict_group_id = null,
                 target.conflict_status = $resolution_status
-            // Dissolve on the true member count, not only the members this caller may write.
-            WITH size(others) < 2 AS dissolved, [x IN others | x.uuid] AS remaining_uuids
+            // Dissolve on the true member count, not only the members this caller may write;
+            // only return in-scope member uuids in remaining_uuids (S4.2.2 F02).
+            WITH size(others) < 2 AS dissolved,
+                 [x IN others WHERE {tenant_scope_cypher("x")} | x.uuid] AS remaining_uuids
             OPTIONAL MATCH (m:Entity)
             WHERE dissolved
               AND m.conflict_group_id = $group_id
               AND {tenant_scope_cypher("m")}
-              AND {automatic_lifecycle_protection_cypher("m")}
+              AND {_active_conflict_member_cypher("m")}
             WITH dissolved, remaining_uuids, collect(m) AS writable
             FOREACH (r IN writable |
                 SET r.conflict_group_id = null,
