@@ -348,10 +348,11 @@ class ErasureCoordinator:
                 self.subjects.record_subjects(op_id, subjects, conn=conn)
                 conn.commit()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, exc)
+            # Exception text can quote the content being erased: an erase keeps only the type.
+            logger.warning("%s abstained: PREPARE failed: %s", ERASURE_KIND, type(exc).__name__)
             return {
                 "reason": PREPARE_FAILED,
-                "diagnostics": {"error": f"{type(exc).__name__}: {exc}"},
+                "diagnostics": {"error": type(exc).__name__},
             }
 
         with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=token):
@@ -522,10 +523,10 @@ class ErasureCoordinator:
                             fence.release(op_id)
                         except GraphOperationNotImplemented:
                             raise
-                        except Exception:  # noqa: BLE001
+                        except Exception as exc:  # noqa: BLE001
                             # Markers stay and the orphan sweep releases the epoch later.
                             logger.warning(
-                                "erasure %s: fence release failed", op_id, exc_info=True
+                                "erasure %s: fence release failed: %s", op_id, type(exc).__name__
                             )
                             incomplete_reasons.append("fence_release_failed")
 
@@ -562,7 +563,7 @@ class ErasureCoordinator:
         except Exception as exc:  # noqa: BLE001
             self.journal.record_attempt(
                 op_id,
-                error=f"{type(exc).__name__}: {exc}",
+                error=type(exc).__name__,
                 owner_token=owner_token,
             )
             raise
@@ -582,7 +583,7 @@ class ErasureCoordinator:
                 "residual": leftover,
             }
 
-        stranded, stranded_known = self._drop_purged_and_census(op_id)
+        stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
 
         settled = commit_or_settle(
             self.journal,
@@ -613,20 +614,18 @@ class ErasureCoordinator:
             "merge_audits_tombstoned": int(derived["merge_audits_tombstoned"]),
             "merge_audits_unscrubbed": int(derived["merge_audits_unscrubbed"]),
         }
-        for flag, why in (
-            (derived_summary["unknown_provenance"] > 0, "unknown_provenance"),
-            # An unparseable merge_audit entry naming the target may still hold its text.
-            (derived_summary["merge_audits_unscrubbed"] > 0, "merge_audits_unscrubbed"),
-            (derived_summary["twin_missing"], "twin_missing"),
-            *(
-                (True, why)
-                for why in _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
-            ),
-        ):
-            # A replay finishes an erase that had begun, so finding nothing left to delete is not
-            # "nothing to erase": its flags still count.
-            if flag and (release_fence or reason in (ERASED, GRAPH_ALREADY_ABSENT)):
-                incomplete_reasons.append(why)
+        # What this run's graph work could not cover is always reported, even when nothing was
+        # found to delete.
+        incomplete_reasons.extend(_derived_reason_codes(derived))
+        # The checks below cover the whole sidecar, so they must not turn a true no-op into
+        # incomplete. A replay finishes an erase that had begun, so its flags still count, and an
+        # erase that is already incomplete lists them too.
+        if release_fence or incomplete_reasons or reason in (ERASED, GRAPH_ALREADY_ABSENT):
+            incomplete_reasons.extend(
+                _verification_reasons(
+                    stranded, stranded_known, wal_checkpoint_complete, observations_dropped
+                )
+            )
         if incomplete_reasons:
             reason = ERASED_INCOMPLETE
 
@@ -674,13 +673,19 @@ class ErasureCoordinator:
             finally:
                 checkpoint_conn.close()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("erasure %s: wal_checkpoint(TRUNCATE) failed: %s", op_id, exc)
+            logger.warning(
+                "erasure %s: wal_checkpoint(TRUNCATE) failed: %s", op_id, type(exc).__name__
+            )
         if not wal_checkpoint_complete:
             logger.warning("erasure %s: WAL checkpoint did not complete (busy reader/writer)", op_id)
         return wal_checkpoint_complete
 
-    def _drop_purged_and_census(self, op_id: str) -> tuple[dict[str, int], bool]:
-        """Drop purged observations, then count unaddressable text: ``(rows, census_succeeded)``."""
+    def _drop_purged_and_census(self, op_id: str) -> tuple[dict[str, int], bool, bool]:
+        """Drop purged observations, then count unaddressable text.
+
+        Returns ``(rows, census_succeeded, observations_dropped)``.
+        """
+        observations_dropped = True
         try:
             # Residuals read zero: the NULL-payload observation rows and their index can go.
             from menhir.infrastructure import graphiti_observation_store as _obs
@@ -688,8 +693,11 @@ class ErasureCoordinator:
             with contextlib.closing(self._connect()) as conn, conn:
                 _obs.drop_purged(_obs.purged_digests(conn, ErasureSubjects(op_id=op_id)), conn=conn)
                 conn.commit()
-        except Exception:  # noqa: BLE001
-            logger.warning("erasure %s: dropping purged observations failed", op_id, exc_info=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "erasure %s: dropping purged observations failed: %s", op_id, type(exc).__name__
+            )
+            observations_dropped = False
 
         try:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -699,10 +707,10 @@ class ErasureCoordinator:
             logger.warning(
                 "erasure %s: unaddressable census failed, refusing to report completeness: %s",
                 op_id,
-                exc,
+                type(exc).__name__,
             )
             stranded, stranded_known = {}, False
-        return stranded, stranded_known
+        return stranded, stranded_known, observations_dropped
 
     def _verify_purged_row(self, op_id: str, *, owner_token: str) -> list[str]:
         """Run the checks that follow a purge again; return what keeps the erase incomplete.
@@ -718,13 +726,17 @@ class ErasureCoordinator:
             record = None  # the caller already reports the damaged record itself
         with contextlib.closing(self._connect()) as conn, conn:
             _clear_own_error(conn, op_id, owner_token)
+            # No record means a build from before the record purged this op, and those builds
+            # purged without bounds, so no old row was held back.
             bounds_incomplete = record is not None and _bounds_incomplete(
                 conn, op_id, bounds_from_record(record)
             )
             conn.commit()
         wal_checkpoint_complete = self._checkpoint_wal(op_id)
-        stranded, stranded_known = self._drop_purged_and_census(op_id)
-        reasons = _verification_reasons(stranded, stranded_known, wal_checkpoint_complete)
+        stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
+        reasons = _verification_reasons(
+            stranded, stranded_known, wal_checkpoint_complete, observations_dropped
+        )
         return [BOUNDS_INCOMPLETE, *reasons] if bounds_incomplete else reasons
 
     # ------------------------------------------------------------------ recovery
@@ -861,8 +873,8 @@ class ErasureCoordinator:
             self.release_orphaned_erasing_ops()
         except GraphOperationNotImplemented:
             raise
-        except Exception:  # noqa: BLE001
-            logger.warning("orphaned erasing-op release failed", exc_info=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("orphaned erasing-op release failed: %s", type(exc).__name__)
         if result.get("reason") == RESIDUAL_CONTENT:
             return DRIFTED, {
                 "observed_error": (
@@ -1238,7 +1250,10 @@ def _bounds_incomplete(conn: sqlite3.Connection, op_id: str, bounds: NamespaceBo
 
 
 def _verification_reasons(
-    stranded: Mapping[str, int], stranded_known: bool, wal_checkpoint_complete: bool
+    stranded: Mapping[str, int],
+    stranded_known: bool,
+    wal_checkpoint_complete: bool,
+    observations_dropped: bool,
 ) -> list[str]:
     """Reason codes for the checks that follow a purge."""
     return [
@@ -1247,6 +1262,7 @@ def _verification_reasons(
             (stranded, "unaddressable_content"),
             (not stranded_known, "unaddressable_census_failed"),
             (not wal_checkpoint_complete, "wal_checkpoint_incomplete"),
+            (not observations_dropped, "observation_drop_failed"),
         )
         if flag
     ]
