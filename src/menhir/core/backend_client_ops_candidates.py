@@ -168,7 +168,10 @@ class BackendTemporalCandidateMixin:
     async def reject_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
-        return await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
+        result = await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
+        if isinstance(result, bool):  # a server older than the status dict
+            return {"status": "rejected" if result else "not_found", "uuid": uuid}
+        return result
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None

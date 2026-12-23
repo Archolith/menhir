@@ -8,8 +8,7 @@ fresh-insert MERGE semantics, and marks the candidate approved: it keeps ``scope
 and sets ``approval_state='done'``, so the node stays hidden from lists and recall. One statement
 is atomic on both engines, so the rows appear exactly when the candidate is marked done.
 
-Nothing calls this except tests yet: approve, the candidate service, the MCP tools and the state
-machine (``pending``/``ingesting``/``binding`` transitions) come in the next unit.
+``services/candidate_approval.py`` runs the state machine that calls this.
 
 The statement is built once by :func:`_write_candidate_cypher`, which renders the engine-specific
 fragments the same way ``_record_cypher`` in ``typed_assertion_models`` does (``now``, the
@@ -36,6 +35,7 @@ from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import marker_absent_for_param_cypher
+from menhir.infrastructure.falkor_instant import encode_instant
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.turn_evidence_repository_core import (
     _namespace_scoped_key,
@@ -98,14 +98,21 @@ def _candidate_guard(dialect: CypherDialect) -> str:
     )
 
 
-def _row_params(write: CandidateWrite) -> list[dict[str, Any]]:
+def _row_params(write: CandidateWrite, dialect: CypherDialect) -> list[dict[str, Any]]:
     """Per-row query parameters from the SHARED builder ``record_assertion`` uses.
 
     Never recomputes keys, ``value_norm``/``value_json``, metadata JSON, ranks or embeddings by hand:
     every row goes through :meth:`TypedAssertionRepairMixin.to_params`, so this path and
-    ``record_assertion`` cannot drift.
+    ``record_assertion`` cannot drift. FalkorDB stores instants as strings, so they are encoded
+    here, as ``record_assertion`` does.
     """
-    return [TypedAssertionRepairMixin.to_params(assertion) for assertion in write.rows]
+    rows = [TypedAssertionRepairMixin.to_params(assertion) for assertion in write.rows]
+    if dialect.native:
+        for row in rows:
+            for name in ("valid_at", "learned_at"):
+                if row.get(name) is not None:
+                    row[name] = encode_instant(row[name])
+    return rows
 
 
 def write_approved_candidate(
@@ -128,8 +135,8 @@ def write_approved_candidate(
     ``{"status": "fenced", "reason": <CopyFenced reason>}``.
 
     The statement is rendered for the repository's dialect the way ``_record_cypher`` does: on
-    FalkorDB ``now`` is a bound ``$assertion_now`` param, ``valid_at``/``learned_at`` are used
-    verbatim (already encoded instants), the embedding goes through ``vecf32`` and the marker check
+    FalkorDB ``now`` is a bound ``$assertion_now`` param, ``valid_at``/``learned_at`` are encoded
+    by :func:`_row_params`, the embedding goes through ``vecf32`` and the marker check
     uses the projected-count form. The statement lives in this function so the erasure writer lint
     sees it next to ``execute_copy_fenced``.
     """
@@ -251,7 +258,7 @@ RETURN ids AS ids
         "prompt_length": len(evidence_text),
         "prompt_hash": derive_prompt_hash(evidence_text),
         "metadata_json": metadata_json,
-        "rows": _row_params(write),
+        "rows": _row_params(write, dialect),
         **tenant_scope_params(namespace),
     }
     params.update(dialect.now_params("assertion_now"))

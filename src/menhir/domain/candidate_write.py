@@ -2,8 +2,8 @@
 
 Approving a structured candidate (design ``design-e3-approval-saga.md`` Revision 2) is ONE fenced
 Cypher statement that writes the candidate's typed rows as ``:TypedAssertion`` nodes, creates the
-single evidence ``:TurnEvidence`` they are grounded in, and flips the candidate to
-``PERSISTENT``/``done``. This module builds the STABLE, engine-independent inputs for that statement:
+single evidence ``:TurnEvidence`` they are grounded in, and marks the candidate ``done`` (its
+scope stays ``CANDIDATE``). This module builds the STABLE, engine-independent inputs for that statement:
 the evidence text, the deterministic turn identity, and the ``:TypedAssertion`` value objects.
 
 Pure and deterministic: no I/O, no graph, no LLM, and (per the E3b spec section 1) no
@@ -14,7 +14,7 @@ infrastructure repository method (:func:`menhir.infrastructure.candidate_write_r
 write_approved_candidate`) so the two write paths cannot drift.
 
 The caller (infrastructure) passes the built :class:`CandidateWrite` to the graph operation
-``write_approved_candidate``. Nothing else calls this yet.
+``write_approved_candidate``.
 """
 
 from __future__ import annotations

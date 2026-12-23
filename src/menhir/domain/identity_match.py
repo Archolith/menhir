@@ -10,6 +10,10 @@ independent parts add up:
 * the relation outcome (unknown, agree, conflict, mismatch) between the roles said on each side;
 * a context bonus when the two summaries share enough content tokens.
 
+At ingest the extracted node has no summary yet (Graphiti writes it after resolution), so the
+context bonus never applies there and the extracted side has a role only when its name says one
+("my brother"). A near name alone therefore always scores low.
+
 Levenshtein distance is implemented locally so the module stays dependency-free.
 """
 

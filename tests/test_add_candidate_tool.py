@@ -184,3 +184,27 @@ def test_structured_payload_with_unapprovable_evidence_is_refused_at_create() ->
             structured={"mention": "my brother", "kind": "Person", "rows": rows},
         ))
     backend.create_candidate.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("extra", "expected", "absent"),
+    [
+        ({"structured_conflict": True}, "differs from this one", "already approved"),
+        ({"approval_state": "done"}, "already approved", "held for review"),
+        ({"scope": "PERSISTENT"}, "already approved", "held for review"),
+    ],
+)
+def test_a_reseen_candidate_says_what_was_not_stored(
+    extra: dict, expected: str, absent: str
+) -> None:
+    backend = MagicMock()
+    backend.create_candidate = AsyncMock(return_value={
+        "uuid": "c1", "scope": "CANDIDATE", "cluster_id": "k", "evidence_strength": "REPEATED",
+        "distinct_sessions": 3, "created": False, **extra,
+    })
+    result = asyncio.run(_make_tool(backend).endpoint(
+        content="test content", source="test-source", cluster_id="k", label="test label",
+    ))
+    assert expected in result
+    assert absent not in result

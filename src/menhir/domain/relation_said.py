@@ -41,9 +41,9 @@ _SYNONYMS = {
 
 
 def _normalize(text: str) -> str:
-    """Strip, casefold, collapse whitespace, and normalize ``-`` to a space (word separator)."""
+    """Strip, casefold, collapse whitespace; ``-`` becomes a space and a curly apostrophe ``'``."""
     collapsed = " ".join(str(text or "").casefold().split())
-    return collapsed.replace("-", " ")
+    return collapsed.replace("-", " ").replace("\u2019", "'")
 
 
 #: Normalized (post ``_normalize``) role spelling -> canonical role value.
@@ -88,9 +88,10 @@ def _role_pattern() -> str:
     return "|".join(re.escape(spelling) for spelling in spellings)
 
 
-#: ``<owner> <role>`` at word boundaries, over the normalized text.
+#: ``<owner> <role>`` at word boundaries, over the normalized text. A possessive role names someone
+#: else ("the user's brother's wife" is not the brother).
 _RELATION_RE = re.compile(
-    rf"(?<!\w)(?:{_owner_pattern()})\s+(?P<role>{_role_pattern()})(?!\w)"
+    rf"(?<!\w)(?:{_owner_pattern()})\s+(?P<role>{_role_pattern()})(?!\w|'s(?!\w))"
 )
 
 

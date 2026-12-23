@@ -120,7 +120,11 @@ def _parse_identity_match_mode(raw: str) -> str:
 
 def _parse_entity_profile_recall(raw: str) -> bool:
     value = str(raw).strip().lower()
-    return value in ("1", "true", "yes", "on")
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError("MENHIR_ENTITY_PROFILE_RECALL must be 'off' or 'on'")
 
 
 def _parse_fact_ended_by_mode(raw: str) -> str:

@@ -68,6 +68,7 @@ from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED
 
 _MENTION_SURFACES_UNSUPPORTED_WARNED = False
 _IDENTITY_MATCH_NO_BACKEND_WARNED = False
+_IDENTITY_MATCH_PREREQUISITES_WARNED = False
 
 
 #: Falkor's in-command form of ``_entity_kind_extra``: ``kind_for_labels`` (the first
@@ -267,6 +268,24 @@ class AddEpisodeMixin:
             and self._mention_surfaces_enabled(publish_fence)
         )
 
+    def _warn_identity_match_prerequisites(self) -> None:
+        """Say once that identity match is on but a switch it needs is off."""
+        global _IDENTITY_MATCH_PREREQUISITES_WARNED
+        if _IDENTITY_MATCH_PREREQUISITES_WARNED:
+            return
+
+        def _mode(name: str) -> str:
+            return str(getattr(self, name, "off")).strip().lower()
+
+        if _mode("identity_match_mode") == "on" and "off" in (
+            _mode("entity_types_mode"), _mode("entity_mention_surfaces_mode"),
+        ):
+            _IDENTITY_MATCH_PREREQUISITES_WARNED = True
+            logger.warning(
+                "MENHIR_IDENTITY_MATCH is on but needs MENHIR_ENTITY_TYPES and "
+                "MENHIR_ENTITY_MENTION_SURFACES on too; identity match is disabled."
+            )
+
     def _install_identity_match(
         self, publish_fence: MenhirPublishFence | None, *, group_id: str
     ) -> tuple[IdentityMatchState | None, contextvars.Token[IdentityMatchState | None] | None]:
@@ -278,6 +297,7 @@ class AddEpisodeMixin:
         mode is off, so those calls are byte-identical to today.
         """
         if not self._identity_match_enabled(publish_fence):
+            self._warn_identity_match_prerequisites()
             return None, None
         backend = self._identity_match_backend()
         if backend is None:

@@ -206,7 +206,7 @@ def test_row_at_must_be_iso() -> None:
 
 def test_row_at_accepts_iso_date_and_datetime() -> None:
     got = parse_structured_candidate(_payload(rows=[_row(at="2026-01-02")]))
-    assert got.rows[0].at == "2026-01-02"
+    assert got.rows[0].at == "2026-01-02T00:00:00+00:00"
     got = parse_structured_candidate(_payload(rows=[_row(at="2026-01-02T03:04:05+00:00")]))
     assert got.rows[0].at == "2026-01-02T03:04:05+00:00"
 
@@ -318,3 +318,19 @@ def test_mention_kind_is_matched_case_insensitively_and_normalized() -> None:
     # B11: "person" is accepted and stored as the canonical label "Person".
     got = parse_structured_candidate({"mention": "my brother", "kind": " person ", "rows": [_row()]})
     assert got.kind == "Person"
+
+
+@pytest.mark.parametrize("at", ["2026-01-02T03:04:05Z", "2026-01-02T05:04:05+02:00",
+                                "2026-01-02T03:04:05Z[UTC]", "2026-01-02 03:04:05"])
+def test_row_at_is_stored_as_one_utc_spelling(at: str) -> None:
+    got = parse_structured_candidate(_payload(rows=[_row(at=at)]))
+    assert got.rows[0].at == "2026-01-02T03:04:05+00:00"
+
+
+def test_an_unreadable_stored_payload_reads_as_none() -> None:
+    """Fails if one damaged candidate row fails the whole candidate list."""
+    from menhir.infrastructure.candidate_repository import _with_structured
+
+    row = _with_structured({"uuid": "c1", "structured_json": "{not json"})
+    assert row["structured"] is None
+    assert row["approval_state"] is None

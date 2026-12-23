@@ -191,8 +191,10 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 DELETE m
                 RETURN count(m) AS mentions_removed
             }
-            // Subtractive: remove only the surfaces this merge added to a shared episode's edge, so a
-            // later write or another merge's surfaces stay. Null (never []) when nothing remains.
+            // Subtractive: remove only the surfaces this merge added to a shared episode's edge.
+            // Null (never []) when nothing remains. Known limit: a surface that this merge added and
+            // that a later write or a second, still active merge also contributed is removed too,
+            // because the edge records each surface once and not who contributed it.
             CALL {
                 WITH s
                 UNWIND $mention_surface_drops AS d

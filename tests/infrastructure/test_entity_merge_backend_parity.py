@@ -340,6 +340,45 @@ def test_shared_episode_survivor_null_surfaces_merge_and_unmerge(
 
 
 @pytest.mark.online
+@pytest.mark.parametrize(
+    ("parallel", "absorbed", "after_merge"),
+    [
+        ([["X"], ["Y"]], ["X", "Z"], [["X", "Z"], ["Y", "Z"]]),
+        ([["X"], None], ["X"], [["X"], None]),
+    ],
+)
+def test_parallel_survivor_edges_keep_their_own_surfaces_after_unmerge(
+    store: Any, journal: GraphOperationsJournal, pair: dict[str, str],
+    parallel: list[list[str] | None], absorbed: list[str], after_merge: list[list[str] | None],
+) -> None:
+    """Fails if a merge copies a surface one parallel edge already holds onto another: unmerge
+    subtracts against the edges' union, so that copy would stay behind."""
+
+    def encoded(names: list[str] | None) -> list[str] | None:
+        return None if names is None else [_surf(name) for name in names]
+
+    def edges(groups: list[list[str] | None]) -> list[list[str] | None]:
+        return sorted((encoded(group) for group in groups), key=lambda v: str(v))
+
+    repo = CorrelationRepository(store)
+    merger = MergeCoordinator(graph_adapter=repo, journal=journal)
+    unmerger = UnmergeCoordinator(graph_adapter=repo, journal=journal)
+    episode = _new_episode(store, pair["s"][:-2], "parallel")
+    for group in parallel:
+        _mention(store, episode, pair["s"], encoded(group))
+    _mention(store, episode, pair["a"], encoded(absorbed))
+
+    merged = merger.merge(survivor_uuid=pair["s"], absorbed_uuid=pair["a"], similarity=0.97)
+    assert merged["merged"] == 1, merged
+    assert _surfaces(store, episode, pair["s"]) == edges(after_merge)
+
+    res = unmerger.unmerge(merged["op_id"])
+    assert res["restored"] == 1, res
+    assert _surfaces(store, episode, pair["s"]) == edges(parallel)
+    assert _surfaces(store, episode, pair["a"]) == [encoded(absorbed)]
+
+
+@pytest.mark.online
 @pytest.mark.parametrize("order", ["b_first", "c_first"])
 def test_chained_merges_unwind_surfaces_in_either_order(
     store: Any, journal: GraphOperationsJournal, pair: dict[str, str], order: str

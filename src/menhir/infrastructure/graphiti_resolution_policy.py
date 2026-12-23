@@ -404,6 +404,9 @@ class MenhirIdentityGateHook:
     valid LLM-proposed merge with the request-local edge evidence (the
     combined-extraction edges for this episode). For each merge the gate applies:
 
+    0. **Identity-match exclusion** — the candidate filter excluded this exact pair. The fork
+       pools the candidates of every unresolved node into one prompt, so the LLM can still
+       name a candidate that was excluded for this node only.
     1. **Name-level identity evidence** — exact match, substring, acronym, or ≥50%
        token Jaccard. If none exists, the merge is vetoed.
     2. **Edge-consistency invariant** — if the episode's edges' fact text mentions
@@ -419,8 +422,14 @@ class MenhirIdentityGateHook:
         cand_name = str(getattr(context.candidate_node, "name", "") or "")
 
         veto_reason = ""
+        match_state = identity_match_state.get()
 
-        if not _has_positive_identity_evidence(ext_name, cand_name):
+        if match_state is not None and (
+            str(getattr(context.extracted_node, "uuid", "") or ""),
+            str(getattr(context.candidate_node, "uuid", "") or ""),
+        ) in match_state.excluded:
+            veto_reason = "identity match excluded this pair"
+        elif not _has_positive_identity_evidence(ext_name, cand_name):
             veto_reason = "no positive identity evidence"
 
         if not veto_reason:
@@ -508,8 +517,8 @@ class MenhirCandidateFilterHook:
     for the extracted node under evaluation.
 
     With MENHIR_IDENTITY_MATCH on and both nodes a person, a scored low band (a detected
-    relation conflict, or a name that is neither the candidate's name/alias nor near) additionally
-    EXCLUDEs the candidate, after the structural/view/self rules above have already decided INCLUDE.
+    relation conflict, or a name that is not the candidate's name or alias: a merely near name is
+    low too) additionally EXCLUDEs the candidate, after the structural/view/self rules above have already decided INCLUDE.
     Every such exclusion is recorded in the per-episode state so the surface can carry the proposal.
     """
 
@@ -534,23 +543,24 @@ class MenhirCandidateFilterHook:
         ):
             excluded_reason = "canonical_self"
 
+        # Existing exclusions never run the identity-match read or scoring: they are decided first
+        # and unchanged. Only a pair that would otherwise be INCLUDE is scored.
+        state = identity_match_state.get()
+        if (
+            not excluded_reason
+            and state is not None
+            and is_person(extracted)
+            and is_person(candidate)
+            and await _identity_match_decision(state, extracted, candidate)
+        ):
+            excluded_reason = "identity_match"
+
         report_filtered(candidate, excluded_reason)
         collector = _resolution_telemetry.get()
         if collector is not None:
             collector.record_candidate(extracted, candidate, excluded_reason)
         if excluded_reason:
             return CandidateFilterDecision.EXCLUDE
-
-        # Existing exclusions never run the identity-match read or scoring: they are decided first
-        # and unchanged. Only a pair that would otherwise be INCLUDE is scored.
-        state = identity_match_state.get()
-        if (
-            state is not None
-            and is_person(extracted)
-            and is_person(candidate)
-        ):
-            if await _identity_match_decision(state, extracted, candidate):
-                return CandidateFilterDecision.EXCLUDE
         return CandidateFilterDecision.INCLUDE
 
 

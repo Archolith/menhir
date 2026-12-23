@@ -26,7 +26,7 @@ from tests.mcp.error_contract import error_of, text_of
 from menhir.api.routes_support_core import _STRUCTURED_CANDIDATE_CAPABILITIES
 from menhir.core.backend_runtime_admin_ops import RuntimeProviderAdminOpsMixin
 from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
-from menhir.mcp.tools.ingest.review_candidate import ReviewCandidateTool
+from menhir.mcp.tools.ingest.review_candidate import _PHASE_TEXT, ReviewCandidateTool
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +120,7 @@ async def test_reject_refuses_a_candidate_that_is_being_approved(phase: str) -> 
     )
     out = await _review(backend).execute(uuid="c-a", decision="reject")
     error_of(out, code="approval_in_progress")
-    assert "another caller" in text_of(out)
+    assert _PHASE_TEXT[phase] in text_of(out)
 
 
 @pytest.mark.asyncio

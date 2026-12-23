@@ -61,7 +61,10 @@ if TYPE_CHECKING:
 
 
 def _ended_by_kwargs(settings: Any, base: dict[str, Any]) -> dict[str, Any]:
-    """``base`` plus the ended-by property names when MENHIR_FACT_ENDED_BY is on, else ``base``."""
+    """``base`` plus the ended-by property names when MENHIR_FACT_ENDED_BY is on, else ``base``.
+
+    Switching it off after use drops the stored names from a fact when that fact is restated.
+    """
     if str(getattr(settings, "fact_ended_by_mode", "off")).strip().lower() != "on":
         return base
     return ended_by_preserved_kwargs(base)

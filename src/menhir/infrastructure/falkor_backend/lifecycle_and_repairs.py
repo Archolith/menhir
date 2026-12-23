@@ -135,7 +135,8 @@ class FalkorCandidateRepository:
                 n.candidate_distinct_sessions AS distinct_sessions,
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
-                n.candidate_structured AS stored_structured
+                n.candidate_structured AS stored_structured,
+                n.approval_state AS approval_state
             """,
             {
                 "source": source,

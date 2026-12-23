@@ -71,7 +71,7 @@ class TemporalBackend(Protocol):
         """Create/refresh a CANDIDATE :Entity node (review tier). Bypasses enrichment queue.
 
         Idempotent on (source, cluster_id). Candidates are not recalled until approved.
-        ``structured`` carries an optional typed payload, stored only (approval is a later unit).
+        ``structured`` carries an optional typed payload, written as facts when it is approved.
         """
         ...
 

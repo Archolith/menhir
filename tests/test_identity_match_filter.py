@@ -376,7 +376,10 @@ async def test_flag_off_binds_no_state() -> None:
     assert identity_match_state.get() is None
 
 
-async def test_flag_on_without_surfaces_or_types_is_off() -> None:
+async def test_flag_on_without_surfaces_or_types_is_off(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from menhir.infrastructure import graphiti_client_add_episode
     from menhir.infrastructure.graphiti_client import GraphitiClient
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence, MenhirPublishFence
 
@@ -390,9 +393,15 @@ async def test_flag_on_without_surfaces_or_types_is_off() -> None:
         entity_mention_surfaces_mode="on",
         graph_backend=backend,
     )
-    state, binding = client._install_identity_match(fence, group_id="")  # noqa: SLF001
-    assert state is None and binding is None
+    monkeypatch.setattr(
+        graphiti_client_add_episode, "_IDENTITY_MATCH_PREREQUISITES_WARNED", False
+    )
+    for _ in range(2):
+        state, binding = client._install_identity_match(fence, group_id="")  # noqa: SLF001
+        assert state is None and binding is None
     assert backend.calls == []
+    # The operator is told once, not per episode.
+    assert caplog.text.count("identity match is disabled") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -675,3 +684,51 @@ async def test_publish_rollback_writes_no_surfaces() -> None:
     writes = await _surface_writes(forwarded)
     assert writes and writes[0]["uuid"] == "ext-1"
 
+
+
+# ---------------------------------------------------------------------------
+# An excluded pair stays excluded when the pooled dedupe prompt proposes it anyway
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bound", [True, False])
+async def test_gate_vetoes_a_pair_the_filter_excluded(bound: bool) -> None:
+    from graphiti_core.identity_gate import IdentityGateDecision
+
+    from menhir.infrastructure.graphiti_resolution_policy import MenhirIdentityGateHook
+
+    state = IdentityMatchState(reader=lambda uuid, ns: [], namespace="default")
+    state.exclude("ext-sam", "cand")
+    token = _bind(state) if bound else None
+    try:
+        gate = MenhirIdentityGateHook()
+
+        async def decide(extracted: Any) -> Any:
+            return await gate.evaluate_identity_gate(SimpleNamespace(
+                extracted_node=extracted, candidate_node=_person("Sam Lee", "cand"), edges=[],
+            ))
+
+        excluded = await decide(_person("Sam", "ext-sam"))
+        assert excluded is (IdentityGateDecision.VETO if bound else IdentityGateDecision.ALLOW)
+        # Exclusion is per pair: another node may still merge into the same candidate.
+        assert await decide(_person("Sam", "ext-other")) is IdentityGateDecision.ALLOW
+    finally:
+        if token is not None:
+            _reset(token)
+
+
+async def test_telemetry_does_not_count_an_excluded_person_as_offered() -> None:
+    from menhir.infrastructure import graphiti_resolution_policy as policy
+
+    policy.start_resolution_telemetry()
+    token = _bind(IdentityMatchState(reader=lambda uuid, ns: [], namespace="default"))
+    try:
+        await _filter(
+            MenhirCandidateFilterHook(), _person("Hansen", "ext-1"), _person("Hanson", "cand-1")
+        )
+        details = policy._resolution_telemetry.get().as_details()
+        assert details["candidate_count_max"] == 0
+        assert details["no_candidates_new"] == 1
+    finally:
+        _reset(token)
+        policy._resolution_telemetry.set(None)

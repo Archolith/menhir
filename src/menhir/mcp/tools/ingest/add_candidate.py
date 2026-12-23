@@ -163,8 +163,22 @@ class AddCandidateTool(BaseTextTool):
             **scope,
         )
 
+        if not result.get("created") and (
+            result.get("approval_state") == "done"
+            or (result.get("scope") or "CANDIDATE") != "CANDIDATE"
+        ):
+            return (
+                f"Candidate uuid={result.get('uuid')}, cluster_id={result.get('cluster_id')} was "
+                "already approved; nothing was changed."
+            )
+        conflict = (
+            " The structured payload stored earlier was kept and differs from this one; reject "
+            "that candidate first to replace it."
+            if result.get("structured_conflict") else ""
+        )
         return (
             f"{'Created' if result.get('created') else 'Refreshed'} CANDIDATE uuid={result.get('uuid')}, "
             f"cluster_id={result.get('cluster_id')}, evidence_strength={result.get('evidence_strength')}, "
             f"distinct_sessions={result.get('distinct_sessions')} (held for review; not recalled until approved)"
+            f"{conflict}"
         )

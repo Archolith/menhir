@@ -18,6 +18,7 @@ lifecycle auto-promote shortcut, which skips the contradiction check we require 
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -32,6 +33,8 @@ from menhir.domain.namespace import (
 )
 from typing import Any
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
 
 # A candidate's stored notes are capped to keep the node compact and the review
 # surface readable; painscan clusters can accrue dozens of evidence rows.
@@ -61,13 +64,16 @@ def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
     """Add the parsed ``structured`` payload and ``approval_state`` to a fetched candidate row.
 
     The store keeps the payload as its canonical JSON string; reads expose it parsed as a dict
-    (or None). A row that is not a dict is returned unchanged.
+    (or None). An unreadable payload reads as None, so one bad row cannot fail a whole list; the
+    promote and approve statements check the stored property themselves.
     """
     raw = row.pop("structured_json", None)
+    row["structured"] = None
     if raw:
-        row["structured"] = json.loads(raw)
-    else:
-        row["structured"] = None
+        try:
+            row["structured"] = json.loads(raw)
+        except ValueError:
+            logger.warning("Candidate %s has an unreadable structured payload", row.get("uuid"))
     row.setdefault("approval_state", None)
     return row
 
@@ -304,7 +310,8 @@ class CandidateRepository:
                 n.candidate_distinct_sessions AS distinct_sessions,
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
-                n.candidate_structured AS stored_structured
+                n.candidate_structured AS stored_structured,
+                n.approval_state AS approval_state
             """,
             {
                 "source": source,
@@ -352,7 +359,7 @@ class CandidateRepository:
 
         Guarded on scope='CANDIDATE' so this never touches SESSION/PERSISTENT nodes, and on
         ``candidate_structured IS NULL`` so a structured candidate cannot be promoted by this
-        plain path at all (its approval saga lands later). Candidate provenance (source,
+        plain path at all (``services/candidate_approval.py`` approves those). Candidate provenance (source,
         cluster_id, evidence_strength, ...) is retained for traceability. The caller is
         responsible for running the contradiction check first - this method only performs the
         scope transition.

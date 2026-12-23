@@ -192,7 +192,10 @@ class CandidateService:
                 if state.get("approval_state") == "done":
                     return {"status": "already_approved", "uuid": uuid}
                 if state.get("approval_state") in ("binding", "ingesting"):
-                    return {"status": "approval_in_progress", "uuid": uuid}
+                    return {
+                        "status": "approval_in_progress", "uuid": uuid,
+                        "phase": state["approval_state"],
+                    }
                 # Spec R4.4 / S5: a structured candidate that owns an evidence episode (either form)
                 # or is mid-reject erases every episode first, under a reject claim token.
                 outcome = await reject_structured_candidate(

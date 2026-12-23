@@ -62,9 +62,10 @@ async def _reject(
     if status == "rejected":
         return f"Rejected candidate {uuid}; it was deleted."
     if status == "approval_in_progress":
+        phase = _PHASE_TEXT.get(str(outcome.get("phase") or ""))
         raise McpToolRefusal(
-            f"Candidate {uuid} is being approved or rejected by another caller; "
-            "retry shortly.",
+            f"Candidate {uuid} is {phase or 'being approved or rejected by another caller'}; "
+            "it cannot be rejected until that finishes.",
             code="approval_in_progress",
         )
     if status == "already_approved":
@@ -119,7 +120,8 @@ async def _approve(backend: MemoryBackend, uuid: str, scope: dict[str, Any]) -> 
         if refusal is not None:
             raise refusal
         if result.get("status") == "already_approved":
-            return f"Candidate {uuid} was already approved; it is a PERSISTENT memory."
+            # Only structured candidates answer this: their approval writes facts, not a memory.
+            return f"Candidate {uuid} was already approved; its facts are written."
     if not isinstance(result, dict) or result.get("status") != "approved":
         await _not_found(backend, uuid, scope)
     # A structured approval writes typed assertions to a subject entity; there is no

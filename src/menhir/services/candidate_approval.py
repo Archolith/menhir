@@ -392,6 +392,47 @@ def _episode_sources(episode_uuid: str, proc: dict[str, Any] | None) -> tuple[st
     return (episode_uuid, str(twin)) if twin else (episode_uuid,)
 
 
+async def _claim_mention(
+    adapter: ApprovalAdapter,
+    uuid: str,
+    state: dict[str, Any],
+    *,
+    namespace: str | None,
+    evidence_tier: str,
+    ingest_service: IngestQueue | None,
+    resume_only: bool,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Claim a ``pending``/``failed`` candidate for ingest.
+
+    Returns ``(claimed state, None)``, or ``(state, outcome)`` when the caller must answer with
+    ``outcome``.
+    """
+    # Availability BEFORE the claim, so an unavailable ingest leaves the state untouched.
+    if not resume_only and not ingest_available(ingest_service):
+        return state, _outcome("unsupported", uuid, reason="ingest_unavailable")
+    # R4.2: the claim keeps a stored episode only while it is usable, and clears it otherwise.
+    keep = str(state.get("approval_episode_uuid") or "") or None
+    if keep and not resume_only:
+        stored = await asyncio.to_thread(adapter.fetch_episode_processing, keep)
+        if _episode_unusable(stored):
+            keep = None
+    claimed = await asyncio.to_thread(
+        adapter.claim_candidate_ingest,
+        uuid=uuid,
+        namespace=namespace,
+        token=str(uuidlib.uuid4()),
+        tier=evidence_tier,
+        started_at=datetime.now(UTC).isoformat(),
+        allowed_from=_claim_allowed_from(resume_only),
+        keep_episode_uuid=keep,
+    )
+    if claimed is None:
+        return state, await _claim_lost_outcome(
+            adapter, uuid, namespace=namespace, resume_only=resume_only
+        )
+    return {**state, **claimed}, None
+
+
 async def _approve_mention(
     adapter: ApprovalAdapter,
     uuid: str,
@@ -418,30 +459,12 @@ async def _approve_mention(
         return _in_progress(uuid, "rejecting")
 
     if current in ("pending", "failed"):
-        # Availability BEFORE the claim, so an unavailable ingest leaves the state untouched.
-        if not resume_only and not ingest_available(ingest_service):
-            return _outcome("unsupported", uuid, reason="ingest_unavailable")
-        # R4.2: the claim keeps a stored episode only while it is usable, and clears it otherwise.
-        keep = str(state.get("approval_episode_uuid") or "") or None
-        if keep and not resume_only:
-            stored = await asyncio.to_thread(adapter.fetch_episode_processing, keep)
-            if _episode_unusable(stored):
-                keep = None
-        claimed = await asyncio.to_thread(
-            adapter.claim_candidate_ingest,
-            uuid=uuid,
-            namespace=namespace,
-            token=str(uuidlib.uuid4()),
-            tier=evidence_tier,
-            started_at=datetime.now(UTC).isoformat(),
-            allowed_from=_claim_allowed_from(resume_only),
-            keep_episode_uuid=keep,
+        state, outcome = await _claim_mention(
+            adapter, uuid, state, namespace=namespace, evidence_tier=evidence_tier,
+            ingest_service=ingest_service, resume_only=resume_only,
         )
-        if claimed is None:
-            return await _claim_lost_outcome(
-                adapter, uuid, namespace=namespace, resume_only=resume_only
-            )
-        state = {**state, **claimed}
+        if outcome is not None:
+            return outcome
         current = "ingesting"
 
     if current == "binding":

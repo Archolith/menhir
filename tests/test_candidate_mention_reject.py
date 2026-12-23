@@ -223,7 +223,9 @@ def test_an_ingesting_or_binding_candidate_is_refused_before_any_erase(
     erasure = FakeErasure("erased")
     outcome = _run(adapter, erasure, namespace=NAMESPACE)
 
-    assert outcome == {"status": "approval_in_progress", "uuid": CANDIDATE}
+    assert outcome == {
+        "status": "approval_in_progress", "uuid": CANDIDATE, "phase": approval_state_name,
+    }
     assert erasure.calls == []
     assert "begin_candidate_reject" not in adapter.calls
     assert "reject_candidate" not in adapter.calls

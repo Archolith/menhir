@@ -639,7 +639,8 @@ def test_reject_of_a_binding_or_done_structured_candidate_is_refused(
     loop_thread = threading.get_ident()
     result = asyncio.run(_service(adapter).reject(CANDIDATE_UUID, namespace=NAMESPACE))
 
-    assert result == {"status": expected, "uuid": CANDIDATE_UUID}
+    phase = {"phase": approval_state} if expected == "approval_in_progress" else {}
+    assert result == {"status": expected, "uuid": CANDIDATE_UUID, **phase}
     assert "reject_candidate" not in adapter.calls
     assert [name for name, ident in adapter.threads if ident == loop_thread] == []
 

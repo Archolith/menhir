@@ -2,9 +2,8 @@
 
 An ordinary candidate is content plus provenance. A STRUCTURED candidate additionally names
 who it is about (an existing ``entity_uuid`` or a ``mention`` + ``kind``) and carries typed
-rows to write on approval, each grounded in a quote. This unit only stores, validates, reads
-and guards the payload: approving a structured candidate is refused until the approval saga
-lands (a later unit), so nothing here writes an assertion or a fact.
+rows to write on approval, each grounded in a quote. This module only validates and renders the
+payload; ``services/candidate_approval.py`` writes the rows when the candidate is approved.
 
 Pure and deterministic: no I/O, no graph, no LLM. ``parse_structured_candidate`` validates a
 JSON-shaped payload and returns a frozen dataclass; ``to_json`` renders the canonical JSON the
@@ -16,6 +15,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC
 from typing import Any
 
 from menhir.domain.entity_kinds import KIND_LABELS
@@ -182,16 +182,22 @@ def _parse_row_value(raw: Mapping[str, Any], index: int) -> object:
 
 
 def _parse_row_at(raw: Mapping[str, Any], index: int) -> str:
-    """The row's ``at``, an optional ISO-8601 date or datetime string."""
+    """The row's ``at`` as a UTC ISO-8601 instant, or '' when absent.
+
+    One spelling per instant: the graph write accepts fewer forms than the parser does.
+    """
     at = raw.get("at", "")
     if at is None:
         at = ""
     if not isinstance(at, str):
         raise ValueError(f"rows[{index}].at must be an ISO-8601 date or datetime string")
     at = at.strip()
-    if at and parse_iso8601(at) is None:
+    if not at:
+        return ""
+    parsed = parse_iso8601(at)
+    if parsed is None:
         raise ValueError(f"rows[{index}].at is not a valid ISO-8601 date or datetime")
-    return at
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _parse_row(raw: object, index: int) -> StructuredRow:

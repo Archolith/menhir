@@ -285,3 +285,17 @@ def test_copula_role_for_near_misses(subject: str, text: str) -> None:
 def test_copula_role_for_requires_the_subject_at_a_sentence_start() -> None:
     assert rs.copula_role_for("Sam", "I met Sam is my brother.") is None
     assert rs.copula_role_for("Sam", "Sam is my brother. Sam is my boss.") == "brother"
+
+
+def test_a_possessive_role_names_someone_else() -> None:
+    from menhir.domain.relation_said import find_relations
+
+    assert find_relations("Lena is the user's brother's wife") == frozenset()
+    assert find_relations("the user's brother is Sam") == frozenset({"brother"})
+
+
+def test_a_curly_apostrophe_reads_like_a_straight_one() -> None:
+    from menhir.domain.relation_said import find_relations, parse_relation_said
+
+    assert parse_relation_said("the user\u2019s brother") == "brother"
+    assert find_relations("Sam is the user\u2019s brother") == frozenset({"brother"})

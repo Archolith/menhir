@@ -172,7 +172,7 @@ def test_blank_row_at_falls_back_to_fallback_valid_at() -> None:
 def test_stated_row_at_is_used_with_explicit_time_basis() -> None:
     write = _build([_row(at="2026-03-04")])
     assertion = write.rows[0]
-    assert assertion.valid_at == "2026-03-04"
+    assert assertion.valid_at == "2026-03-04T00:00:00+00:00"
     assert assertion.time_basis == "explicit"
 
 
@@ -413,3 +413,18 @@ def test_row_params_come_from_the_shared_param_builder(
     assert len(params["rows"]) == len(write.rows)
     assert params["rows"][0]["claim_ordinal"] == 0
     assert params["rows"][1]["claim_ordinal"] == 1
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_row_instants_are_encoded_only_for_a_native_engine(native: bool) -> None:
+    from types import SimpleNamespace
+
+    from menhir.infrastructure.candidate_write_repository import _row_params
+    from menhir.infrastructure.falkor_instant import encode_instant
+
+    write = _build([_row(at="2026-03-04T10:00:00+02:00")])
+    row = _row_params(write, SimpleNamespace(native=native))[0]  # type: ignore[arg-type]
+
+    plain = write.rows[0].valid_at
+    assert plain == "2026-03-04T08:00:00+00:00"
+    assert row["valid_at"] == (encode_instant(plain) if native else plain)

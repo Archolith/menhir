@@ -399,17 +399,21 @@ class CorrelationMergeMixin:
                  size(episodes) AS episodes_rebound
             // Carry the absorbed edges' surfaces onto the survivor's edge for the same episode: the
             // MERGE above drops edge properties. Survivor's own surfaces keep their order and come
-            // first; only missing ones are appended. Ends in an aggregate so the merge always reaches
-            // the final DELETE.
+            // first; only ones held by none of its parallel edges for that episode are appended,
+            // because unmerge subtracts against their union. Ends in an aggregate so the merge
+            // always reaches the final DELETE.
             CALL {
                 WITH survivor, absorbed
                 MATCH (ep:Episodic)-[am:MENTIONS]->(absorbed)
                 WHERE am.surfaces IS NOT NULL
                 UNWIND am.surfaces AS surface
                 WITH survivor, ep, collect(DISTINCT surface) AS moved
-                MATCH (ep)-[sm:MENTIONS]->(survivor)
-                SET sm.surfaces = coalesce(sm.surfaces, [])
-                    + [x IN moved WHERE NOT x IN coalesce(sm.surfaces, [])]
+                MATCH (ep)-[own:MENTIONS]->(survivor)
+                WITH moved, collect(own) AS edges, collect(coalesce(own.surfaces, [])) AS held
+                WITH edges, [x IN moved WHERE NOT any(h IN held WHERE x IN h)] AS added
+                UNWIND edges AS sm
+                SET sm.surfaces = CASE WHEN size(added) = 0 THEN sm.surfaces
+                                       ELSE coalesce(sm.surfaces, []) + added END
                 RETURN count(sm) AS mention_surfaces_merged
             }
             WITH survivor, absorbed, known_rel_ids, facts_moved, edges_bridged, episodes_rebound
