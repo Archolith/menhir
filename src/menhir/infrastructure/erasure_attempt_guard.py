@@ -11,7 +11,8 @@ the two error types) are reused from ``erasure_fence_attempts``; the guard never
 
 Exempt: the View rebuild runs after the attempt's release, without the attempt
 (``repair_erased_projections``). It finds its receipts by the erase's op id and reads only surviving
-rows, so it cannot restore erased text.
+rows. Until View writers check the fence, a later erase that deletes one of those rows during the
+rebuild can still race its View write.
 """
 
 from __future__ import annotations

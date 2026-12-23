@@ -810,13 +810,17 @@ def test_erased_repair_selects_one_erase_or_every_erase_but_no_activation() -> N
     assert one["erase_op_id"] == OP and "operation_kinds" not in one
     assert every["operation_kinds"] == ["MEMORY_DELETE", "NAMESPACE_DELETE"]
     assert "erase_op_id" not in every
+    # A namespace that is being erased is left for a later pass, whoever asks.
+    assert one["skip_erasing"] is True and every["skip_erasing"] is True
+    # No fixed time: a value stored during a long pass must not count as future.
+    assert "as_of" not in one and "as_of" not in every
 
 
 def test_erased_repair_goes_on_after_a_full_page_that_repaired_something(caplog) -> None:
     adapter, calls, _ = _repair_adapter([(199, 1, 200), (3, 1, 4)])
 
     assert adapter.repair_erased_projections() == {"repaired": 202, "failed": 1}
-    assert len(calls) == 2 and calls[0]["as_of"] == calls[1]["as_of"]
+    assert len(calls) == 2
     assert "202 repaired, 1 still pending" in caplog.text
 
 
@@ -841,9 +845,9 @@ def test_erased_repair_finds_every_receipt_of_the_erase_whatever_its_suffix() ->
             return [r for r in receipts if r["operation_id"].startswith(params["erase_op_prefix"])]
 
     class _Scalar:
-        def repair_pending_deletions(self, *, limit, as_of, erase_op_id):
+        def repair_pending_deletions(self, *, limit, erase_op_id, skip_erasing):
             found = TypedAssertionRepository(_Store()).pending_projection_repairs(
-                erase_op_id=erase_op_id, limit=limit)
+                erase_op_id=erase_op_id, limit=limit, skip_erasing=skip_erasing)
             keys = [r["repair_key"] for r in found]
             repaired.extend(keys)
             return {"repaired": keys, "failed": [], "examined": len(found)}

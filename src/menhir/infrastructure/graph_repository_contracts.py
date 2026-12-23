@@ -1039,6 +1039,7 @@ class TypedAssertionRepositoryContract(Protocol):
         limit: int = 200,
         erase_op_id: str | None = None,
         operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
     def purge_scalar_state_nodes(self) -> dict[str, Any]: ...
     # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
