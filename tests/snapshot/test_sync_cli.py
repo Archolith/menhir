@@ -92,8 +92,9 @@ def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
     result = runner.invoke(app, ["sync", str(repo), "--check"])
     assert result.exit_code == 1
     assert "REFUSED" in result.output
-    assert "--allow-path .env" in result.output
-    assert "not remembered" in result.output
+    assert "menhir sync --approve .env" in result.output
+    assert "any edit voids it" in result.output
+    assert "--allow-path" in result.output
 
 
 def test_explicit_override_clears_the_block(repo: Path) -> None:
@@ -101,7 +102,51 @@ def test_explicit_override_clears_the_block(repo: Path) -> None:
     result = runner.invoke(app, ["sync", str(repo), "--check", "--allow-path", ".env"])
     assert result.exit_code == 0, result.output
     assert "REFUSED" not in result.output
-    assert "sent on --allow-path" in result.output
+    assert "sent anyway" in result.output
+
+
+def test_approve_records_the_contents_and_then_sends(repo: Path) -> None:
+    _list_dotenv(repo)
+    approved = runner.invoke(app, ["sync", "--approve", str(repo / ".env")])
+    assert approved.exit_code == 0, approved.output
+    assert "approved .env  sha256:" in approved.output
+    assert "approve sha256:" in (repo / ".menhir-sync").read_text()
+    check = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert check.exit_code == 0, check.output
+    assert "sent anyway" in check.output
+
+
+def test_editing_an_approved_file_voids_the_approval(repo: Path) -> None:
+    _list_dotenv(repo)
+    assert runner.invoke(app, ["sync", "--approve", str(repo / ".env")]).exit_code == 0
+    (repo / ".env").write_text("SECRET=changed\n")
+    check = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert check.exit_code == 1
+    assert "changed since it was approved" in check.output
+
+
+def test_approve_skips_a_file_no_rule_matches(repo: Path) -> None:
+    result = runner.invoke(app, ["sync", "--approve", str(repo / "src" / "main.py")])
+    assert result.exit_code == 0, result.output
+    assert "needs no approval" in result.output
+    assert not (repo / ".menhir-sync").exists()
+
+
+def test_approve_refuses_a_path_outside_the_repository(repo: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere.env"
+    outside.write_text("X=1\n")
+    _list_dotenv(repo)
+    result = runner.invoke(
+        app, ["sync", "--approve", str(repo / ".env"), "--approve", str(outside)]
+    )
+    assert result.exit_code == 1
+    assert "nothing approved" in result.output
+    assert "approve sha256:" not in (repo / ".menhir-sync").read_text()
+
+
+def test_approve_is_used_alone(repo: Path) -> None:
+    result = runner.invoke(app, ["sync", str(repo), "--check", "--approve", ".env"])
+    assert result.exit_code == 2
 
 
 def test_name_override_is_used(repo: Path) -> None:

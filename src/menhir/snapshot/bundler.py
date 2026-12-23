@@ -38,7 +38,7 @@ from menhir.snapshot.policy import (
     secret_content_label,
     secret_risk_label,
 )
-from menhir.snapshot.sync_scope import SyncListError, SyncScope
+from menhir.snapshot.sync_scope import SYNC_LIST_NAME, SyncListError, SyncScope, write_approvals
 from menhir.snapshot.protocol import (
     CONTENT_PREFIX,
     MANIFEST_NAME,
@@ -56,6 +56,7 @@ from menhir.snapshot.protocol import (
 )
 
 __all__ = [
+    "approve_secret_paths",
     "BundlePlan",
     "BundlerError",
     "Refusal",
@@ -73,6 +74,7 @@ ERR_GIT_FAILED = "snapshot.source.git_failed"
 ERR_UNMERGED = "snapshot.source.unmerged_paths"
 ERR_CONTENT_CHANGED = "snapshot.bundle.content_changed_during_write"
 ERR_SYNC_LIST = "snapshot.source.sync_list_invalid"
+ERR_APPROVE_PATH = "snapshot.source.approve_path_invalid"
 ERR_LIMIT_FILE_COUNT = "snapshot.limit.file_count"
 ERR_LIMIT_TOTAL_BYTES = "snapshot.limit.total_bytes"
 
@@ -308,6 +310,55 @@ def _read_contained(root_resolved: Path, absolute: Path) -> bytes:
         os.close(fd)
 
 
+def approve_secret_paths(
+    paths: Sequence[str | os.PathLike[str]],
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    runner: GitRunner | None = None,
+) -> list[tuple[str, str | None]]:
+    """Approve each file a secret rule matches for exactly its current bytes, in `.menhir-sync`.
+
+    *paths* are relative to *cwd* (default: the current directory) and must be regular files
+    inside one repository, the one holding the first of them. Returns ``(repo_path, sha256)`` for each file approved and
+    ``(repo_path, None)`` for one no secret rule matches, which needs no approval and gets none.
+    Nothing is written unless every path is valid.
+    """
+    base = Path(os.path.abspath(cwd if cwd is not None else os.getcwd()))
+    # Resolve each parent only, so a symlinked file is refused by the read, not followed.
+    targets = [
+        (raw, Path(os.path.realpath(candidate.parent)) / candidate.name)
+        for raw in paths
+        for candidate in [Path(raw) if os.path.isabs(raw) else base / raw]
+    ]
+    if not targets:
+        return []
+    first_dir = targets[0][1].parent
+    if not first_dir.is_dir():
+        raise BundlerError(ERR_APPROVE_PATH, f"{os.fspath(targets[0][0])} is not in a directory.")
+    repo_root = resolve_repo_root(first_dir, runner=runner)
+    root_resolved = repo_root.resolve()
+    results: list[tuple[str, str | None]] = []
+    for raw, absolute in targets:
+        try:
+            relative = absolute.relative_to(root_resolved).as_posix()
+            path = normalize_bundle_path(relative)
+            data = _read_contained(root_resolved, absolute)
+        except (ValueError, OSError) as exc:
+            raise BundlerError(
+                ERR_APPROVE_PATH,
+                f"{os.fspath(raw)} is not a regular file inside the repository; nothing approved.",
+            ) from exc
+        matched = secret_risk_label(path) or secret_content_label(data)
+        results.append((path, sha256_hex(data) if matched else None))
+    approved = {path: digest for path, digest in results if digest is not None}
+    if approved:
+        try:
+            write_approvals(repo_root, approved)
+        except (SyncListError, OSError) as exc:
+            raise BundlerError(ERR_SYNC_LIST, str(exc)) from exc
+    return results
+
+
 def build_plan(
     root: str | os.PathLike[str],
     *,
@@ -392,7 +443,10 @@ def build_plan(
             # `.env` included -- and is declared so the server does not read it as deleted.
             omissions.append(Omission(path=path, reason=OmissionReason.NOT_SELECTED))
             continue
-        if verdict.decision is Decision.REFUSE:
+        # A `.menhir-sync` approval binds a secret match to exact bytes, so a name match it
+        # covers is read and hashed before it is decided (#814, owner decision Dec 23, 2026).
+        approved_digest = scope.approvals.get(path)
+        if verdict.decision is Decision.REFUSE and approved_digest is None:
             refusals.append(Refusal(path=path, label=verdict.explanation))
             continue
 
@@ -413,11 +467,30 @@ def build_plan(
             # invariant 6 applies server-side, for the same reason.
             omissions.append(Omission(path=path, reason=OmissionReason.OVERSIZE))
             continue
+        digest = sha256_hex(data)
         content_verdict = active_policy.classify_content(path, data)
-        if content_verdict.decision is Decision.REFUSE:
-            refusals.append(Refusal(path=path, label=content_verdict.explanation))
-            continue
-        if path in active_policy.allowed_secret_paths and (
+        secret_label = (
+            verdict.explanation
+            if verdict.decision is Decision.REFUSE
+            else content_verdict.explanation
+            if content_verdict.decision is Decision.REFUSE
+            else None
+        )
+        if secret_label is not None:
+            if approved_digest != digest:
+                refusals.append(
+                    Refusal(
+                        path=path,
+                        label=secret_label
+                        if approved_digest is None
+                        else f"{secret_label}; changed since it was approved in "
+                        f"{SYNC_LIST_NAME}, so check it and approve it again",
+                    )
+                )
+                continue
+            # Approved for exactly these bytes.
+            overridden.append(path)
+        elif path in active_policy.allowed_secret_paths and (
             secret_risk_label(path) or secret_content_label(data)
         ):
             # Sent on the user's one-run override. The manifest says so, so the server's own
@@ -434,7 +507,7 @@ def build_plan(
             FileRecord(
                 path=path,
                 size=len(data),
-                sha256=sha256_hex(data),
+                sha256=digest,
                 executable=entry.mode == "100755",
             )
         )

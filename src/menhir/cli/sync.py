@@ -17,6 +17,7 @@ from menhir.config import MemorySettings
 from menhir.snapshot.bundler import (
     BundlePlan,
     BundlerError,
+    approve_secret_paths,
     build_plan,
     estimate_archive_upper_bound,
     write_bundle,
@@ -92,7 +93,10 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
 
     if manifest.allowed_secret_paths:
         echo("")
-        echo(f"sent on --allow-path  {len(manifest.allowed_secret_paths)} path(s) a secret rule matched:")
+        echo(
+            f"sent anyway     {len(manifest.allowed_secret_paths)} path(s) a secret rule matched, "
+            "approved in .menhir-sync or on --allow-path:"
+        )
         for path in manifest.allowed_secret_paths:
             echo(f"  - {path}")
 
@@ -103,10 +107,12 @@ def _report(plan: BundlePlan, *, limits=PROVISIONAL_LIMITS) -> None:
             echo(f"  - {refusal.path}  ({refusal.label})")
         echo("")
         echo("Nothing is uploaded while a refusal stands. Either remove the file from the")
-        echo("repository, or, if it is genuinely safe to send, re-run with:")
+        echo("repository, or, if it is genuinely safe to send (a test fixture, say), approve")
+        echo("its current contents in .menhir-sync with:")
         for refusal in plan.refusals[:3]:
-            echo(f"  --allow-path {refusal.path}")
-        echo("An override applies to the run you type it on; it is not remembered.")
+            echo(f"  menhir sync --approve {refusal.path}")
+        echo("An approval covers those exact bytes; any edit voids it. Use --allow-path")
+        echo("instead to send it on one run without recording anything.")
 
 
 def _remote_target(settings: MemorySettings, *, observation: bool = False) -> tuple[str, str]:
@@ -272,6 +278,26 @@ def _observation(
     )
 
 
+def _approve(paths: list[str], cwd: Path) -> None:
+    try:
+        results = approve_secret_paths(paths, cwd=cwd)
+    except BundlerError as exc:
+        typer.echo(f"{exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    approved = 0
+    for repo_path, digest in results:
+        if digest is None:
+            typer.echo(f"{repo_path}: no secret rule matches it, so it needs no approval.")
+        else:
+            approved += 1
+            typer.echo(f"approved {repo_path}  sha256:{digest}")
+    if approved:
+        typer.echo(
+            f"Wrote {approved} approval(s) to .menhir-sync. Commit it so reviewers see each one; "
+            "editing an approved file voids its approval."
+        )
+
+
 def sync(
     path: Annotated[
         Path | None, typer.Argument(help="Project directory (default: current directory).")
@@ -307,12 +333,29 @@ def sync(
             help="Upload this secret-risk path anyway. Repeatable; applies to this run only.",
         ),
     ] = None,
+    approve: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--approve",
+            metavar="FILE",
+            help=(
+                "Record in .menhir-sync that this file's current contents may be sent although a "
+                "secret rule matches it. Repeatable. Any later edit voids the approval. "
+                "Sends nothing."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Preview structural metadata or send a source archive to a remote Menhir.
 
     Use --check --observation for an offline metadata preview. Use --check alone
     to inspect the source archive plan. Plain sync uploads selected source files.
     """
+    if approve:
+        if path or check or observation or send_observation is not None or allow_path or name:
+            typer.echo("Use --approve on its own. Nothing approved, no files sent.", err=True)
+            raise typer.Exit(code=2)
+        return _approve(approve, Path.cwd())
     if observation or send_observation is not None:
         preview = observation and check and send_observation is None
         send = bool(send_observation) and not observation and not check

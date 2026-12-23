@@ -349,10 +349,17 @@ everything under any `docs/` directory.
 
 Every file that would be sent is still checked. A private key, a cloud or Git credential file,
 Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,
-`.config/gcloud/` or `.config/gh/`, and any file that contains a private key or an AWS access key
-id blocks the sync rather than being sent. If one is genuinely safe to send, add
-`--allow-path <path>`; the override applies to that run only, and the server is told which paths
-you approved.
+`.config/gcloud/` or `.config/gh/`, and any file that contains a private key, an AWS access key
+id or a common access token (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI, Google) blocks the
+sync rather than being sent.
+
+If a matched file is genuinely safe to send, such as a test fixture, approve it:
+`menhir sync --approve <file>` adds a line `approve sha256:<digest> <path>` to `.menhir-sync`.
+The approval covers those exact contents. Any edit to the file voids it, and the next sync refuses
+the file again until you look at it and approve it once more. Commit `.menhir-sync` so reviewers
+see every approval. To send a matched file once without recording anything, add
+`--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
+A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

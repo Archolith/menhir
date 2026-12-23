@@ -26,15 +26,14 @@ and the P3 shadow-scan parity gate would fail for a reason no one could see in t
 **Why secret detection is mostly a name denylist, and what that costs.** Names, key-file prefixes
 and conventional secret directories (``.ssh/``, ``.aws/``, ``.gnupg/``, ``.secrets/``) are checked
 before a file is read. It will refuse a harmless ``fixtures/dummy.pem``. That asymmetry is
-deliberate: the false positive is visible and overridable in one command, the false negative is
+deliberate: the false positive is visible and approvable in one command, the false negative is
 invisible either way, and a rules-based sanitizer is the security-critical component here -- it
 fails open and the failure is one-directional.
 
 A name cannot see a secret in ``config/settings.py``, so the bytes of every file that would be
-bundled are also checked for two things that are almost never anything else: an armored private
-key block with a body, and an AWS access key id (#814). Broader token patterns are left out on
-purpose: test suites carry realistic fake tokens, and refusing them would block the sync of the
-repositories most likely to have them.
+bundled are also checked for an armored private key, an AWS access key id and common access tokens
+(#814). Test suites carry realistic fake ones, so a file that must be sent anyway is approved by
+its content hash in `.menhir-sync` (see ``snapshot.sync_scope``); any edit voids the approval.
 """
 
 from __future__ import annotations
@@ -196,6 +195,22 @@ _AWS_ACCESS_KEY_ID = re.compile(
     rb"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}(?![A-Z0-9])"
 )
 
+#: Access tokens refused in the bytes of a file that would be sent (#814). A test fixture that
+#: needs one is approved by content hash in `.menhir-sync`, so these can block without a
+#: realistic fake token in a test suite blocking every sync.
+_FILE_TOKEN_PATTERN = re.compile(
+    rb"(?<![A-Za-z0-9_])(?:"
+    rb"github_pat_[A-Za-z0-9_]{22,}"
+    rb"|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}"
+    rb"|(?:glpat|gldt|glft|glsoat|glrt)-[A-Za-z0-9_\-]{20,}"
+    rb"|xox[abposr]-[0-9]+-[A-Za-z0-9-]{10,}"
+    rb"|(?:sk|rk)_live_[A-Za-z0-9]{24,}"
+    rb"|sk-ant-[A-Za-z0-9_\-]{32,}"
+    rb"|sk-proj-[A-Za-z0-9_\-]{32,}"
+    rb"|AIza[0-9A-Za-z_\-]{35}"
+    rb")"
+)
+
 #: Credentials removed from the free text an observation carries (signatures, docstring lines,
 #: descriptions, routes, dependency names) before it leaves the machine, and refused by the server
 #: if one is still there. Wider than the file check above, because a false match here only blanks
@@ -331,12 +346,14 @@ def secret_text_found(text: str) -> bool:
 
 
 def secret_content_label(data: bytes) -> str | None:
-    """Return a short label when *data* holds a private key block or an AWS access key id."""
+    """A short label when *data* holds a private key, an AWS access key id or an access token."""
     if _PRIVATE_KEY_BLOCK.search(data) or _holds_encoded_private_key(data):
         return "file contains a private key"
     for match in _AWS_ACCESS_KEY_ID.finditer(data):
         if not match.group(0).endswith(b"EXAMPLE"):
             return "file contains an AWS access key id"
+    if _FILE_TOKEN_PATTERN.search(data):
+        return "file contains an access token"
     return None
 
 
@@ -379,7 +396,8 @@ class SelectionPolicy:
         """Refuse a file that :meth:`classify` included when its bytes hold a secret (#814).
 
         Run on the bytes that would be bundled, so nothing is read twice. The same per-run
-        ``allowed_secret_paths`` override applies, so a fixture key is one ``--allow-path`` away.
+        ``allowed_secret_paths`` override applies. A lasting approval of a fixture is bound to its
+        bytes by the bundler (``.menhir-sync`` ``approve`` lines), not decided here.
         """
         secret = secret_content_label(data)
         if secret and path not in self.allowed_secret_paths:

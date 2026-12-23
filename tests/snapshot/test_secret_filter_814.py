@@ -327,6 +327,119 @@ def test_an_invalid_sync_list_stops_the_sync_with_a_clear_error(repo: Path) -> N
         build_plan(repo)
 
 
+# --- approvals tied to file contents (owner decision, December 23, 2026) -----------------------
+
+
+def _approve(repo: Path, rel: str) -> None:
+    from menhir.snapshot.protocol import sha256_hex
+    from menhir.snapshot.sync_scope import approval_line
+
+    digest = sha256_hex((repo / rel).read_bytes())
+    _commit(repo, ".menhir-sync", (approval_line(rel, digest) + "\n").encode())
+
+
+def test_an_approved_fixture_is_sent_for_exactly_its_contents(repo: Path) -> None:
+    _commit(repo, "tests/fixtures/key.py", b'KEY = """' + PEM_KEY + b'"""\n')
+    _approve(repo, "tests/fixtures/key.py")
+
+    plan = build_plan(repo)
+
+    assert not plan.blocked
+    assert "tests/fixtures/key.py" in {f.path for f in plan.manifest.files}
+    assert plan.manifest.allowed_secret_paths == ("tests/fixtures/key.py",)
+
+
+def test_editing_an_approved_file_refuses_it_again(repo: Path) -> None:
+    _commit(repo, "tests/fixtures/key.py", b'KEY = """' + PEM_KEY + b'"""\n')
+    _approve(repo, "tests/fixtures/key.py")
+    _write(repo, "tests/fixtures/key.py", b'KEY = """' + PEM_KEY + b'"""\nOTHER = 1\n')
+
+    plan = build_plan(repo)
+
+    (refusal,) = plan.refusals
+    assert refusal.path == "tests/fixtures/key.py"
+    assert "changed since it was approved" in refusal.label
+
+
+def test_an_approval_covers_a_name_match_and_puts_the_file_in_scope(repo: Path) -> None:
+    _approve(repo, "id_rsa_work")
+
+    plan = build_plan(repo)
+
+    assert "id_rsa_work" in {f.path for f in plan.manifest.files}
+    assert "id_rsa_work" in plan.manifest.allowed_secret_paths
+    assert not plan.blocked
+
+
+def test_an_approval_does_not_cover_another_file(repo: Path) -> None:
+    _commit(repo, "src/a.py", b'A = "' + AWS_KEY_ID + b'"\n')
+    _commit(repo, "src/b.py", b'B = "' + AWS_KEY_ID + b'"\n')
+    _approve(repo, "src/a.py")
+
+    plan = build_plan(repo)
+
+    assert {r.path for r in plan.refusals} == {"src/b.py"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "approve sha256:abc src/a.py",
+        "approve src/a.py",
+        "approve sha256:" + "0" * 64,
+        "approve sha256:" + "0" * 64 + " ../outside.py",
+        "approve sha256:" + "0" * 64 + " /etc/passwd",
+    ],
+)
+def test_a_malformed_approval_is_rejected(line: str) -> None:
+    from menhir.snapshot.sync_scope import SyncListError, parse_sync_list
+
+    with pytest.raises(SyncListError):
+        parse_sync_list(line + "\n")
+
+
+def test_writing_approvals_replaces_a_stale_digest_and_keeps_patterns(tmp_path: Path) -> None:
+    from menhir.snapshot.sync_scope import approval_line, parse_sync_list, write_approvals
+
+    old, new = "1" * 64, "2" * 64
+    (tmp_path / ".menhir-sync").write_text(f"config/\n{approval_line('src/a.py', old)}\n")
+
+    write_approvals(tmp_path, {"src/a.py": new})
+
+    patterns, approvals = parse_sync_list((tmp_path / ".menhir-sync").read_text())
+    assert patterns == ("config/",)
+    assert approvals == {"src/a.py": new}
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "ghp_" + "a1" * 18,
+        "github_pat_" + "B2" * 20,
+        "glpat-" + "c3" * 10,
+        "xoxb-1234567890-" + "d" * 12,
+        "sk_live_" + "e4" * 12,
+        "sk-ant-api03-" + "f5" * 20,
+        "AIza" + "g" * 35,
+    ],
+)
+def test_an_access_token_in_a_source_file_is_detected(token: str) -> None:
+    assert secret_content_label(f'TOKEN = "{token}"\n'.encode()) == "file contains an access token"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"risk-ant-model = 1\n",
+        b'prefix = "ghp_"\n',
+        b"desk_live_feed = True\n",
+        b"name = 'sk-ant-'\n",
+    ],
+)
+def test_token_prefixes_alone_are_not_flagged(body: bytes) -> None:
+    assert secret_content_label(body) is None
+
+
 @pytest.mark.parametrize(
     ("pattern", "path", "expected"),
     [

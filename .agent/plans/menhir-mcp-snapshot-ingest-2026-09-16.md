@@ -50,8 +50,15 @@ so the denylist could not be the boundary. The owner chose a redesign with three
   matches unless the manifest's `allowed_secret_paths` approved it. This guards against an old or
   careless client only; a sender can approve its own secrets.
 
-Out of scope here and still open: hash-bound approvals, a server-side scope check, and UTF-16 or
-otherwise re-encoded key material beyond base64.
+- **Approvals are bound to contents** (owner decision December 23, 2026, completing decision 4's
+  "hash-bound approval is the eventual answer"). `menhir sync --approve FILE` writes
+  `approve sha256:<digest> <path>` into the committed `.menhir-sync`; the bundler sends a matched
+  file only while its bytes hash to that digest, and refuses it as changed otherwise. The file check
+  also covers common access tokens in source, since fixtures can now be approved instead of
+  exempted. `--allow-path` stays one-run and unrecorded.
+
+Out of scope here and still open: a server-side scope check, and UTF-16 or otherwise re-encoded
+key material beyond base64.
 
 ## Why and scope
 

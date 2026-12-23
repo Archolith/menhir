@@ -27,6 +27,13 @@ Blank lines and lines starting with ``#`` are ignored. A listed file is still ch
 names and contents and refused like any other; listing it widens what may be sent, never what may
 be sent unchecked. There is no way to remove a default file here: `.gitignore` already does that.
 
+**Approvals are tied to content.** A line ``approve sha256:<hex> <path>`` (written by
+`menhir sync --approve <path>`) sends that file although a secret rule matches it, as long as its
+bytes still hash to that digest. Any edit voids the approval and the file is refused again, so an
+approval says "these bytes are a known fixture", never "this path may hold anything" (owner
+decisions of September 16 and December 23, 2026). An approved path is in scope. Approvals live in
+the committed file, so a reviewer sees each one.
+
 `--allow-path` also puts its path in scope, because naming a path is asking to send it.
 """
 
@@ -34,6 +41,8 @@ from __future__ import annotations
 
 import fnmatch
 import posixpath
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,7 +53,10 @@ __all__ = [
     "SYNC_LIST_NAME",
     "SyncListError",
     "SyncScope",
+    "approval_line",
+    "parse_sync_list",
     "scanner_reads",
+    "write_approvals",
 ]
 
 #: The project's own list, at the repository root.
@@ -66,6 +78,9 @@ _DESCRIPTION_NAMES = frozenset({"claude.md", "agents.md"})
 _README_SUFFIXES = frozenset({"", ".md", ".rst", ".txt", ".adoc"})
 #: `gradlew`'s presence picks `./gradlew test` over `gradle test`.
 _ALWAYS_NAMES = frozenset({".gitignore", "gradlew", SYNC_LIST_NAME})
+
+
+_APPROVAL = re.compile(r"^approve\s+sha256:([0-9a-f]{64})\s+(\S(?:.*\S)?)$")
 
 
 class SyncListError(ValueError):
@@ -116,6 +131,8 @@ class SyncScope:
     """The default set plus the project's listed patterns."""
 
     patterns: tuple[str, ...] = ()
+    #: Path -> the sha256 its bytes must have for a secret match to be sent anyway.
+    approvals: Mapping[str, str] = field(default_factory=dict)
     #: Send every file a policy rule does not stop: the behaviour before #814, kept for callers
     #: that test enumeration rather than scope.
     everything: bool = False
@@ -126,7 +143,11 @@ class SyncScope:
             return True
         cached = self._cache.get(path)
         if cached is None:
-            cached = scanner_reads(path) or any(_matches(p, path) for p in self.patterns)
+            cached = (
+                scanner_reads(path)
+                or path in self.approvals
+                or any(_matches(p, path) for p in self.patterns)
+            )
             self._cache[path] = cached
         return cached
 
@@ -146,15 +167,36 @@ class SyncScope:
             raise SyncListError(f"{SYNC_LIST_NAME} is not UTF-8 text") from exc
         except OSError as exc:
             raise SyncListError(f"{SYNC_LIST_NAME} could not be read") from exc
-        return cls(patterns=parse_sync_list(text))
+        patterns, approvals = parse_sync_list(text)
+        return cls(patterns=patterns, approvals=approvals)
 
 
-def parse_sync_list(text: str) -> tuple[str, ...]:
-    """The patterns in a `.menhir-sync` body, in order, normalised to `/` separators."""
+def _check_path(path: str) -> str:
+    segments = path.split("/")
+    if path.startswith("/") or "" in segments or "." in segments or ".." in segments:
+        raise SyncListError(f"{SYNC_LIST_NAME} approves a path outside the repository")
+    return path
+
+
+def approval_line(path: str, sha256: str) -> str:
+    return f"approve sha256:{sha256} {path}"
+
+
+def parse_sync_list(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
+    """The patterns (in order, `/`-separated) and approvals in a `.menhir-sync` body."""
     patterns: list[str] = []
+    approvals: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        if line.split(None, 1)[0] == "approve":
+            match = _APPROVAL.match(line)
+            if match is None:
+                raise SyncListError(
+                    f"{SYNC_LIST_NAME} has an approval that is not `approve sha256:<hex> <path>`"
+                )
+            approvals[_check_path(match.group(2).replace("\\", "/"))] = match.group(1)
             continue
         if line.startswith("!"):
             raise SyncListError(
@@ -165,6 +207,30 @@ def parse_sync_list(text: str) -> tuple[str, ...]:
         if not segments or ".." in segments or segments == ["."]:
             raise SyncListError(f"{SYNC_LIST_NAME} has a pattern outside the repository")
         patterns.append(pattern)
-    if len(patterns) > MAX_SYNC_LIST_PATTERNS:
-        raise SyncListError(f"{SYNC_LIST_NAME} has more than {MAX_SYNC_LIST_PATTERNS} patterns")
-    return tuple(patterns)
+    if len(patterns) + len(approvals) > MAX_SYNC_LIST_PATTERNS:
+        raise SyncListError(f"{SYNC_LIST_NAME} has more than {MAX_SYNC_LIST_PATTERNS} lines")
+    return tuple(patterns), approvals
+
+
+def write_approvals(repo_root: Path, approved: Mapping[str, str]) -> Path:
+    """Add or replace the approval lines for *approved* in `.menhir-sync`, keeping the rest.
+
+    Each path's old approval is dropped, so approving a changed file replaces its digest rather than
+    leaving the stale one beside it. The result is parsed again before it is written.
+    """
+    list_path = Path(repo_root) / SYNC_LIST_NAME
+    if list_path.is_symlink():
+        raise SyncListError(f"{SYNC_LIST_NAME} must be a regular file")
+    existing = list_path.read_text(encoding="utf-8") if list_path.exists() else ""
+    kept: list[str] = []
+    for raw in existing.splitlines():
+        match = _APPROVAL.match(raw.strip())
+        if match and match.group(2).replace("\\", "/") in approved:
+            continue
+        kept.append(raw)
+    for path in sorted(approved):
+        kept.append(approval_line(_check_path(path), approved[path]))
+    body = "\n".join(kept).strip("\n") + "\n"
+    parse_sync_list(body)
+    list_path.write_text(body, encoding="utf-8")
+    return list_path
