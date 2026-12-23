@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from menhir.infrastructure.graph_operations_graph_step import (
@@ -166,6 +166,100 @@ class _GraphOperationsReadsMixin:
                 (split_op_id,),
             ).fetchall()
         return [str(r[0]) for r in rows]
+
+    def standing_split_rows(
+        self, original_uuids: Sequence[str]
+    ) -> list[dict[str, Any]]:
+        """STANDING ENTITY_SPLIT rows for ``original_uuids``, oldest first (Unit 4a).
+
+        A split is STANDING when its state is not FAILED and no COMMITTED ENTITY_SPLIT_UNDO
+        reverses it (``reverses_op_id``). Returns only op_id, state, original_uuid (the row's
+        ``target_uuid``) and request_json -- never snapshots. The IN list is split into chunks of
+        500 so a large candidate set cannot hit SQLite's parameter limit, and there is no row cap.
+        """
+        self._ensure_ready()
+        targets = list(dict.fromkeys(str(u) for u in original_uuids if u))
+        if not targets:
+            return []
+        found: list[tuple[str, int, dict[str, Any]]] = []
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
+            for start in range(0, len(targets), 500):
+                chunk = targets[start:start + 500]
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = conn.execute(
+                    "SELECT s.op_id, s.state, s.target_uuid AS original_uuid, s.request_json, "
+                    "s.created_at, s.rowid AS _rk "
+                    "FROM graph_operations s "
+                    "WHERE s.operation_kind = 'ENTITY_SPLIT' "
+                    f"AND s.target_uuid IN ({placeholders}) "
+                    "AND s.state != 'FAILED' "
+                    "AND NOT EXISTS ("
+                    "SELECT 1 FROM graph_operations u "
+                    "WHERE u.operation_kind = 'ENTITY_SPLIT_UNDO' "
+                    "AND u.reverses_op_id = s.op_id AND u.state = 'COMMITTED') "
+                    "ORDER BY s.created_at ASC, s.rowid ASC",
+                    tuple(chunk),
+                ).fetchall()
+                for r in rows:
+                    found.append((
+                        str(r["created_at"]),
+                        int(r["_rk"]),
+                        {
+                            "op_id": str(r["op_id"]),
+                            "state": str(r["state"]),
+                            "original_uuid": str(r["original_uuid"] or ""),
+                            "request_json": r["request_json"],
+                        },
+                    ))
+        found.sort(key=lambda item: (item[0], item[1]))
+        return [item[2] for item in found]
+
+    def row_is_older(self, op_id: str, than_op_id: str) -> bool:
+        """True only when both rows exist and ``op_id`` has a smaller created_at AND rowid."""
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT op_id, created_at, rowid AS _rk FROM graph_operations "
+                "WHERE op_id IN (?, ?)",
+                (op_id, than_op_id),
+            ).fetchall()
+        by_id = {str(r[0]): (str(r[1]), int(r[2])) for r in rows}
+        if op_id not in by_id or than_op_id not in by_id:
+            return False
+        left, right = by_id[op_id], by_id[than_op_id]
+        return left[0] < right[0] and left[1] < right[1]
+
+    def unresolved_requests(self, operation_kinds: Sequence[str]) -> list[dict[str, Any]]:
+        """Request payloads of UNRESOLVED rows (PREPARED or NEEDS_REVIEW) of these kinds.
+
+        Returns op_id, operation_kind and request_json only, oldest first. Called by the split /
+        unmerge guards, which inspect the request to decide whether a fact is touched.
+        """
+        self._ensure_ready()
+        kinds = list(dict.fromkeys(str(k) for k in operation_kinds if k))
+        if not kinds:
+            return []
+        placeholders = ", ".join("?" for _ in kinds)
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.text_factory = lenient_text_factory
+            rows = conn.execute(
+                "SELECT op_id, operation_kind, request_json FROM graph_operations "
+                f"WHERE operation_kind IN ({placeholders}) "
+                "AND state IN ('PREPARED', 'NEEDS_REVIEW') "
+                "ORDER BY created_at ASC, rowid ASC",
+                tuple(kinds),
+            ).fetchall()
+        return [
+            {
+                "op_id": str(r["op_id"]),
+                "operation_kind": str(r["operation_kind"]),
+                "request_json": r["request_json"],
+            }
+            for r in rows
+        ]
 
     def merge_rows_for_pair(
         self, target_key: str, *, states: tuple[str, ...] = ("PREPARED", "NEEDS_REVIEW", "COMMITTED"),

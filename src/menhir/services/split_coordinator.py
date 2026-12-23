@@ -67,6 +67,7 @@ from menhir.services.saga_writer_outcomes import (
     commit_or_settle,
     quarantine_after_graph_work,
 )
+from menhir.services.split_unmerge_guard import find_unmerge_blocking_split
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,7 @@ ALREADY_UNDONE = "already_undone"
 NOT_COMMITTED = "not_committed"
 INVALID_SNAPSHOT = "invalid_snapshot"
 SNAPSHOT_TOO_LARGE = "MERGE_SNAPSHOT_TOO_LARGE"
+UNMERGE_IN_PROGRESS = "unmerge_in_progress"
 
 
 class SplitGraphAdapter(Protocol):
@@ -163,6 +165,30 @@ def _as_int(value: object) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _unmerge_refusal(
+    unmerge_op_id: str,
+    *,
+    op_id: str,
+    original_uuid: str,
+    new_uuid: str,
+    split_op_id: str | None = None,
+) -> dict[str, object]:
+    """The refusal for an unresolved ENTITY_UNMERGE touching one of this op's moved facts."""
+    details: dict[str, object] = {
+        "op_id": op_id,
+        "original_uuid": original_uuid,
+        "new_uuid": new_uuid,
+        "unmerge_op_id": unmerge_op_id,
+        "message": (
+            f"cannot proceed: unmerge operation {unmerge_op_id} is unresolved and touches "
+            "one of the moved facts"
+        ),
+    }
+    if split_op_id is not None:
+        details["split_op_id"] = split_op_id
+    return _refused(UNMERGE_IN_PROGRESS, details)
 
 
 def _plan_fields(plan: SplitPlan) -> dict[str, object]:
@@ -449,6 +475,19 @@ class SplitCoordinator:
             op_id=split_op_id,
         )
 
+        blocking = find_unmerge_blocking_split(
+            self.journal,
+            moved_fact_uuids=sorted(plan.moved_fact_uuids),
+            own_op_id=split_op_id,
+        )
+        if blocking is not None:
+            return _unmerge_refusal(
+                blocking,
+                op_id=split_op_id,
+                original_uuid=original_uuid,
+                new_uuid=new_uuid,
+            )
+
         try:
             self._decision_store().record(original_uuid, new_uuid, mpd.KEEP_SEPARATE)
         except Exception as exc:  # noqa: BLE001 -- fail closed before preparing anything
@@ -603,6 +642,20 @@ class SplitCoordinator:
         loaded = self._load_snapshot_for_apply(
             row, request=request, owner_token=owner_token
         )
+        blocking = find_unmerge_blocking_split(
+            self.journal,
+            moved_fact_uuids=_str_list(request.get("moved_fact_uuids")),
+            own_op_id=op_id,
+        )
+        if blocking is not None:
+            self.journal.mark_failed(
+                op_id,
+                owner_token=owner_token,
+                reason=f"{UNMERGE_IN_PROGRESS}: unmerge operation {blocking} is unresolved",
+            )
+            return _unmerge_refusal(
+                blocking, op_id=op_id, original_uuid=original, new_uuid=new_uuid
+            )
         return self._mutate_split(
             request,
             loaded=loaded,
@@ -880,6 +933,19 @@ class SplitCoordinator:
             "requested_at": requested_at,
             "expected_before_sha256": before_fp,
         }
+        blocking = find_unmerge_blocking_split(
+            self.journal,
+            moved_fact_uuids=sorted(record.moved_fact_uuids),
+            own_op_id=undo_op_id,
+        )
+        if blocking is not None:
+            return _unmerge_refusal(
+                blocking,
+                op_id=undo_op_id,
+                original_uuid=record.original_uuid,
+                new_uuid=record.new_uuid,
+                split_op_id=split_id,
+            )
         token = oo.new_claim_token()
         try:
             self.journal.prepare(
@@ -977,6 +1043,24 @@ class SplitCoordinator:
             raise MergeDrift(
                 f"undo split {original} -> {new_uuid} (op {op_id}): "
                 f"{diag['observed_error']}; NOT mutating"
+            )
+        blocking = find_unmerge_blocking_split(
+            self.journal,
+            moved_fact_uuids=_str_list(request.get("moved_fact_uuids")),
+            own_op_id=op_id,
+        )
+        if blocking is not None:
+            self.journal.mark_failed(
+                op_id,
+                owner_token=owner_token,
+                reason=f"{UNMERGE_IN_PROGRESS}: unmerge operation {blocking} is unresolved",
+            )
+            return _unmerge_refusal(
+                blocking,
+                op_id=op_id,
+                original_uuid=original,
+                new_uuid=new_uuid,
+                split_op_id=split_id,
             )
         return self._mutate_undo(request, owner_token=owner_token)
 
@@ -1233,6 +1317,7 @@ __all__ = [
     "TOO_MANY",
     "UNDO_BLOCKED",
     "UNDO_KIND",
+    "UNMERGE_IN_PROGRESS",
     "SplitCoordinator",
     "SplitGraphAdapter",
 ]

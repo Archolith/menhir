@@ -45,6 +45,12 @@ from menhir.services.merge_coordinator import (
     merge_state_fingerprint,
     pair_key,
 )
+from menhir.services.split_unmerge_guard import (
+    SPLIT_SINCE_MERGE,
+    SplitBlock,
+    find_split_blocking_unmerge,
+    split_block_message,
+)
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -57,6 +63,31 @@ SURVIVOR_MISSING = "SURVIVOR_MISSING"
 ALREADY_PRESENT = "ALREADY_PRESENT"
 MISSING_PEER = "MISSING_PEER"
 PREPARE_FAILED = "PREPARE_FAILED"
+
+
+def _legacy_split_refusal(
+    block: SplitBlock,
+    degradations: list[str],
+    *,
+    op_id: str | None = None,
+) -> dict[str, Any]:
+    """SPLIT_SINCE_MERGE refusal for the legacy lane, keeping exact=False and degradations."""
+    diagnostics: dict[str, Any] = {
+        "merge_op_id": None,
+        "split_op_id": block.split_op_id,
+        "original_uuid": block.original_uuid,
+        "rule": block.rule,
+    }
+    if op_id is not None:
+        diagnostics["op_id"] = op_id
+    return {
+        "restored": 0,
+        "exact": False,
+        "reason": SPLIT_SINCE_MERGE,
+        "message": split_block_message(block),
+        "degradations": degradations,
+        "diagnostics": diagnostics,
+    }
 
 
 
@@ -130,6 +161,18 @@ class LegacyUnmergeCoordinator:
                 "degradations": degradations,
                 "diagnostics": {"absorbed_uuid": absorbed_uuid},
             }
+
+        # --- SPLIT GUARD (Unit 4a): G1 only. The legacy lane has no merge op to prove a split
+        # older than, so any standing split of the survivor refuses, acknowledged or not.
+        conflict = find_split_blocking_unmerge(
+            self.journal,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            facts=(),
+            merge_op_id=None,
+        )
+        if conflict is not None:
+            return _legacy_split_refusal(conflict, degradations)
 
         out_rels, in_rels = ls.relationships(entry)
         # Episodes that mentioned the absorbed node come back as incoming MENTIONS edges.
@@ -234,6 +277,23 @@ class LegacyUnmergeCoordinator:
         with owned_mutation(
             self.journal, op_id, operation_kind="LEGACY_ENTITY_UNMERGE", owner_token=token
         ):
+            # G1 re-check just before the graph write: a split may have appeared after the
+            # pre-check. Refuse here by mark_failed; nothing has been written.
+            conflict = find_split_blocking_unmerge(
+                self.journal,
+                survivor_uuid=survivor_uuid,
+                absorbed_uuid=absorbed_uuid,
+                facts=(),
+                merge_op_id=None,
+                own_op_id=op_id,
+            )
+            if conflict is not None:
+                self.journal.mark_failed(
+                    op_id,
+                    owner_token=token,
+                    reason=f"{SPLIT_SINCE_MERGE}: {split_block_message(conflict)}",
+                )
+                return _legacy_split_refusal(conflict, degradations, op_id=op_id)
             try:
                 result = self.graph_adapter.restore_merge_snapshot(
                     survivor_uuid=survivor_uuid,
@@ -292,4 +352,5 @@ __all__ = [
     "ALREADY_PRESENT",
     "MISSING_PEER",
     "PREPARE_FAILED",
+    "SPLIT_SINCE_MERGE",
 ]

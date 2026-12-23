@@ -1106,3 +1106,291 @@ def test_classify_prepared_row_forecasts_split_and_undo_states(
     })
     outcome, _ = coord.classify_prepared_row(prepared)
     assert outcome == WOULD_MARK_ALREADY_APPLIED
+
+
+# --------------------------------------------------------------------------- G4 split/unmerge guard (Unit 4b)
+
+from menhir.services.split_coordinator import UNMERGE_IN_PROGRESS  # noqa: E402
+
+_MERGE_S, _MERGE_A, _MERGE_P = "merge-s", "merge-a", "merge-peer"
+_MERGED_STATE = {"survivor_present": True, "absorbed_present": False, "lineage_recorded": True}
+_RESTORED_STATE = {
+    "survivor_present": True, "absorbed_present": True, "lineage_recorded": False,
+}
+
+
+def _insert_unmerge(journal, op_id, *, fact_uuids=None, state="PREPARED"):
+    request = {
+        "op_id": op_id,
+        "merge_op_id": "merge-op-1",
+        "survivor_uuid": f"unmerge-survivor-{op_id}",
+        "absorbed_uuid": f"unmerge-absorbed-{op_id}",
+        "requested_at": "2026-01-01T00:00:00+00:00",
+    }
+    if fact_uuids is not None:
+        request["fact_uuids"] = list(fact_uuids)
+    token = f"token-{op_id}"
+    journal.prepare(
+        operation_kind="ENTITY_UNMERGE",
+        request_json=json.dumps(request),
+        target_uuid=f"unmerge-absorbed-{op_id}",
+        target_key=f"unmerge-pair-{op_id}",
+        expected_after_sha256="after",
+        op_id=op_id,
+        owner_token=token,
+    )
+    if state == "COMMITTED":
+        journal.mark_committed(op_id, owner_token=token)
+    elif state == "NEEDS_REVIEW":
+        journal.mark_needs_review(op_id, owner_token=token, observed_error="test")
+    elif state == "FAILED":
+        journal.mark_failed(op_id, owner_token=token, reason="test")
+    return journal.get(op_id)
+
+
+def _insert_unmerge_during_apply(coord, journal, monkeypatch, method_name, unmerge_id):
+    real = getattr(coord, method_name)
+
+    def wrapped(*args, **kwargs):
+        outcome = real(*args, **kwargs)
+        _insert_unmerge(journal, unmerge_id, fact_uuids=["fact-1"])
+        return outcome
+
+    monkeypatch.setattr(coord, method_name, wrapped)
+
+
+def test_split_refused_before_prepare_while_unresolved_unmerge_shares_a_moved_fact(
+    coord, graph, journal, decisions
+):
+    _insert_unmerge(journal, "unmerge-blocking", fact_uuids=["fact-1"])
+    rows_before = _rows(journal)
+
+    result = _split(coord)
+
+    assert result["status"] == "refused"
+    assert result["reason"] == UNMERGE_IN_PROGRESS
+    assert result["details"]["unmerge_op_id"] == "unmerge-blocking"
+    assert _rows(journal) == rows_before
+    assert not any(r["operation_kind"] == SPLIT_KIND for r in _rows(journal))
+    assert graph.split_calls == 0
+    assert decisions.get(O, "any") is None
+
+
+def test_undo_split_refused_before_prepare_while_unresolved_unmerge_shares_a_moved_fact(
+    coord, graph, journal, decisions
+):
+    split = _split_and_commit(coord)
+    _insert_unmerge(journal, "unmerge-blocking", fact_uuids=["fact-1"])
+    rows_before = _rows(journal)
+
+    result = coord.undo_split(split["op_id"], execute=True)
+
+    assert result["status"] == "refused"
+    assert result["reason"] == UNMERGE_IN_PROGRESS
+    assert result["details"]["unmerge_op_id"] == "unmerge-blocking"
+    assert result["details"]["split_op_id"] == split["op_id"]
+    assert _rows(journal) == rows_before
+    assert not any(r["operation_kind"] == UNDO_KIND for r in _rows(journal))
+    assert graph.undo_calls == 0
+    assert journal.get(split["op_id"])["state"] == "COMMITTED"
+    assert decisions.get(O, split["new_uuid"])["decision"] == KEEP_SEPARATE
+
+
+def test_split_refused_inside_apply_when_unmerge_appears_after_prepare(
+    coord, graph, journal, decisions, monkeypatch
+):
+    _insert_unmerge_during_apply(
+        coord, journal, monkeypatch, "_classify_split_row", "unmerge-late"
+    )
+
+    result = _split(coord)
+
+    assert result["status"] == "refused"
+    assert result["reason"] == UNMERGE_IN_PROGRESS
+    assert result["details"]["unmerge_op_id"] == "unmerge-late"
+    assert graph.split_calls == 0
+    split_row = next(r for r in _rows(journal) if r["operation_kind"] == SPLIT_KIND)
+    assert split_row["state"] == "FAILED"
+    assert _locks(journal, split_row["op_id"]) == []
+    new_uuid = json.loads(split_row["request_json"])["new_uuid"]
+    assert decisions.get(O, new_uuid)["decision"] == KEEP_SEPARATE
+
+
+def test_undo_split_refused_inside_apply_when_unmerge_appears_after_prepare(
+    coord, graph, journal, decisions, monkeypatch
+):
+    split = _split_and_commit(coord)
+    _insert_unmerge_during_apply(
+        coord, journal, monkeypatch, "_classify_undo_row", "unmerge-late"
+    )
+
+    result = coord.undo_split(split["op_id"], execute=True)
+
+    assert result["status"] == "refused"
+    assert result["reason"] == UNMERGE_IN_PROGRESS
+    assert result["details"]["unmerge_op_id"] == "unmerge-late"
+    assert result["details"]["split_op_id"] == split["op_id"]
+    assert graph.undo_calls == 0
+    undo_row = next(r for r in _rows(journal) if r["operation_kind"] == UNDO_KIND)
+    assert undo_row["state"] == "FAILED"
+    assert _locks(journal, undo_row["op_id"]) == []
+    assert journal.get(split["op_id"])["state"] == "COMMITTED"
+    assert decisions.get(O, split["new_uuid"])["decision"] == KEEP_SEPARATE
+
+
+def test_unresolved_unmerge_with_other_facts_does_not_block_split_or_undo(
+    coord, graph, journal, decisions
+):
+    _insert_unmerge(journal, "unmerge-other", fact_uuids=["fact-other"])
+
+    split = _split(coord)
+
+    assert split["status"] == "split", split
+    assert graph.split_calls == 1
+    undone = coord.undo_split(split["op_id"], execute=True)
+    assert undone["status"] == "undone", undone
+    assert graph.undo_calls == 1
+
+
+@pytest.mark.parametrize("kind", ["split", "undo"])
+def test_unresolved_unmerge_without_fact_uuids_blocks(
+    kind, coord, graph, journal, decisions
+):
+    split = _split_and_commit(coord) if kind == "undo" else None
+    _insert_unmerge(journal, "unmerge-no-facts")
+    rows_before = _rows(journal)
+
+    result = (
+        _split(coord)
+        if kind == "split"
+        else coord.undo_split(split["op_id"], execute=True)
+    )
+
+    assert result["status"] == "refused"
+    assert result["reason"] == UNMERGE_IN_PROGRESS
+    assert result["details"]["unmerge_op_id"] == "unmerge-no-facts"
+    assert _rows(journal) == rows_before
+    if kind == "split":
+        assert graph.split_calls == 0
+        assert decisions.get(O, "any") is None
+    else:
+        assert graph.undo_calls == 0
+        assert decisions.get(O, split["new_uuid"])["decision"] == KEEP_SEPARATE
+
+
+@pytest.mark.parametrize("state", ["COMMITTED", "FAILED"])
+def test_resolved_unmerge_does_not_block_split_or_undo(state, coord, graph, journal):
+    _insert_unmerge(journal, f"unmerge-{state.lower()}", fact_uuids=["fact-1"], state=state)
+
+    split = _split(coord)
+    assert split["status"] == "split", split
+
+    undone = coord.undo_split(split["op_id"], execute=True)
+    assert undone["status"] == "undone", undone
+    assert graph.split_calls == 1 and graph.undo_calls == 1
+
+
+class _MergeReplayGraph:
+    def __init__(self):
+        self.state = dict(_MERGED_STATE)
+        self.restore_calls = 0
+
+    def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
+        return dict(self.state)
+
+    def peers_exist(self, uuids):
+        return set(uuids)
+
+    def restore_merge_snapshot(self, **kwargs):
+        self.restore_calls += 1
+        self.state = dict(_RESTORED_STATE)
+        return {"restored": 1}
+
+
+def _merge_props(uuid):
+    return {
+        "uuid": uuid, "summary": "summary", "content": "content",
+        "source": "claude-code", "source_confidence": 0.7,
+    }
+
+
+def _merge_snapshot_json():
+    from menhir.domain import merge_snapshot as ms
+
+    fact_rel = {
+        "type": "RELATES_TO",
+        "direction": "out",
+        "peer_uuid": _MERGE_P,
+        "peer_labels": ["Entity"],
+        "peer_identity": {"uuid": _MERGE_P},
+        "properties": {"uuid": "fact-1", "fact": "a fact"},
+    }
+    snap = ms.build_snapshot(
+        survivor=ms.encode_node(
+            uuid=_MERGE_S, labels=["Entity"], properties=_merge_props(_MERGE_S), relationships=[]
+        ),
+        absorbed=ms.encode_node(
+            uuid=_MERGE_A, labels=["Entity"], properties=_merge_props(_MERGE_A),
+            relationships=[fact_rel],
+        ),
+        similarity=0.97,
+    )
+    return ms.dumps(snap)
+
+
+def _prepare_recovery_unmerge(journal, op_id="unmerge-crash"):
+    from menhir.services.merge_coordinator import merge_state_fingerprint, pair_key
+
+    token = f"token-{op_id}"
+    request = {
+        "op_id": op_id,
+        "merge_op_id": "merge-op-1",
+        "survivor_uuid": _MERGE_S,
+        "absorbed_uuid": _MERGE_A,
+        "requested_at": "2026-01-01T00:00:00+00:00",
+        "expected_before_sha256": merge_state_fingerprint(_MERGED_STATE, op_id=op_id),
+        "fact_uuids": ["fact-1"],
+    }
+    journal.prepare(
+        operation_kind="ENTITY_UNMERGE",
+        request_json=json.dumps(request),
+        target_uuid=_MERGE_A,
+        target_key=pair_key(_MERGE_S, _MERGE_A),
+        before_snapshot_json=_merge_snapshot_json(),
+        expected_after_sha256=merge_state_fingerprint(_RESTORED_STATE, op_id=op_id),
+        reverses_op_id="merge-op-1",
+        op_id=op_id,
+        owner_token=token,
+    )
+    return journal.get(op_id)
+
+
+def test_crash_with_prepared_unmerge_and_split_fails_first_and_completes_second(
+    coord, graph, journal, decisions, monkeypatch
+):
+    from menhir.services.unmerge_coordinator import UnmergeCoordinator
+
+    prepared_split = _crash_after_prepare(coord, journal, monkeypatch, "split")
+    assert prepared_split["state"] == "PREPARED"
+    unmerge_row = _prepare_recovery_unmerge(journal)
+    merge_graph = _MergeReplayGraph()
+    unmerge_coord = UnmergeCoordinator(graph_adapter=merge_graph, journal=journal)
+
+    unmerge_coord.replay_prepared_row(
+        unmerge_row, owner_token=unmerge_row["owner_token"]
+    )
+
+    assert journal.get(unmerge_row["op_id"])["state"] == "FAILED"
+    assert merge_graph.restore_calls == 0
+    assert _locks(journal, unmerge_row["op_id"]) == []
+    assert journal.get(prepared_split["op_id"])["state"] == "PREPARED"
+
+    outcome, diag = coord.replay_prepared_row(
+        journal.get(prepared_split["op_id"]),
+        owner_token=prepared_split["owner_token"],
+    )
+
+    assert outcome == "REPLAYED", diag
+    assert journal.get(prepared_split["op_id"])["state"] == "COMMITTED"
+    assert graph.split_calls == 1
+    assert _locks(journal, prepared_split["op_id"]) == []

@@ -58,6 +58,15 @@ class _Journal:
     def _ensure_ready(self):
         pass
 
+    def standing_split_rows(self, original_uuids):
+        return []
+
+    def row_is_older(self, op_id, than_op_id):
+        return False
+
+    def unresolved_requests(self, operation_kinds):
+        return []
+
     def get(self, op_id):
         return {"expected_after_sha256": self.expected_after}
 
