@@ -63,7 +63,7 @@ namespace delete and unmerge do not depend on either switch.
   addressed. The REST reply carries `deleted`, true only for a complete erasure, and the `reason`
   the erasure saga reported, so a caller can tell `graph_already_absent` from `nothing_to_erase`.
   When the saga recorded why an erasure was incomplete, the reply also lists those codes in
-  `incomplete_reasons` (for example `foreign_target` for an id that is not a Menhir memory).
+  `incomplete_reasons` (for example `foreign_target` when the id belongs to another namespace).
   A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
