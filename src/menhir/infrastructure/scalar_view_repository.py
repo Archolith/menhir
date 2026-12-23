@@ -30,6 +30,7 @@ from menhir.domain.namespace import (
     verified_memory_scope_cypher,
 )
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.infrastructure.publish_fence import NewText
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.scalar_read_guards import (
     SCALAR_ERASURE_CLEAR,
@@ -176,8 +177,8 @@ class ScalarViewRepositoryMixin:
     # ------------------------------------------------------------------ counter (QuantState) API
 
     def record_counter(
-        self, *, subject: str, counter: str, value: float, namespace: str | None = None,
-        valid_at: str | None = None, source: str = "consolidation", source_confidence: float = 0.6,
+        self, *, subject: str, counter: str, value: float, read_epoch: int | NewText,
+        namespace: str | None = None, valid_at: str | None = None, source: str = "consolidation", source_confidence: float = 0.6,
         episode_uuids: list[str] | None = None, name_embedding: list[float] | None = None,
         audit: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -185,7 +186,7 @@ class ScalarViewRepositoryMixin:
         keeps `qs_key`/`value` for back-compat. `audit` is provenance-only node metadata (never
         signature, never embedding) — e.g. the perception gate's decision receipt."""
         res = self.record(
-            "counter", subject=subject, namespace=namespace, source=source,
+            "counter", subject=subject, namespace=namespace, source=source, read_epoch=read_epoch,
             source_confidence=source_confidence, name_embedding=name_embedding, audit_props=audit,
             counter=counter, value=float(value), valid_at=valid_at,
             episode_uuids=list(episode_uuids or []),
@@ -196,7 +197,8 @@ class ScalarViewRepositoryMixin:
 
     def record_scalar_state(
         self, *, subject: str, subject_uuid: str, attribute: str, scope: str, value_kind: str,
-        unit: str, value: Any, display: str | None = None, namespace: str | None = None,
+        unit: str, value: Any, read_epoch: int | NewText, display: str | None = None,
+        namespace: str | None = None,
         valid_at: str | None = None, source: str = "scalar-state",
         source_confidence: float = 0.6, episode_uuids: list[str] | None = None,
         name_embedding: list[float] | None = None, audit: dict[str, Any] | None = None,
@@ -211,6 +213,7 @@ class ScalarViewRepositoryMixin:
         time via ScalarStateService), but the node snapshot never contradicts it."""
         res = self.record(
             "scalar_state", subject=subject, subject_uuid=subject_uuid, namespace=namespace,
+            read_epoch=read_epoch,
             source=source, source_confidence=source_confidence, name_embedding=name_embedding,
             audit_props=audit, refresh_props=audit, authoritative=True,
             attribute=attribute, scope=scope, value_kind=value_kind, unit=unit,
@@ -664,7 +667,7 @@ class ScalarViewRepositoryMixin:
         unit: str, entries: list[Any], history_signature: str,
         operation_counts: dict[str, int], entry_count: int,
         payload_entry_count: int | None = None, omitted_entry_count: int | None = None,
-        first_valid_at: str, last_valid_at: str,
+        first_valid_at: str, last_valid_at: str, read_epoch: int | NewText,
         namespace: str | None = None, source: str = "scalar-history",
         source_confidence: float = 0.6, episode_uuids: list[str] | None = None,
         name_embedding: list[float] | None = None, audit: dict[str, Any] | None = None,
@@ -682,6 +685,7 @@ class ScalarViewRepositoryMixin:
         """
         res = self.record(
             "scalar_history", subject=subject, subject_uuid=subject_uuid, namespace=namespace,
+            read_epoch=read_epoch,
             source=source, source_confidence=source_confidence, name_embedding=name_embedding,
             audit_props=audit, refresh_props=audit, authoritative=True,
             attribute=attribute, scope=scope, value_kind=value_kind, unit=unit,

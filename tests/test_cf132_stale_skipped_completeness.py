@@ -28,6 +28,7 @@ from menhir.services.typed_scalar_perception import (
     TypedScalarDecision,
     TypedScalarProposal,
 )
+from tests._erasure_fence_fakes import OpenGate
 
 
 def _state_row(**over: Any) -> dict[str, Any]:
@@ -64,7 +65,7 @@ class _AssertionSource:
         return [r for r in self._rows if r.get("subject_uuid") == subject_uuid]
 
 
-class _ViewSink:
+class _ViewSink(OpenGate):
     def __init__(self, *, stale_skipped: bool = False) -> None:
         self.stale_skipped = stale_skipped
         self.records: list[dict[str, Any]] = []

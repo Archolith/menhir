@@ -49,12 +49,15 @@ def close_after_failed_mutation(
     owner_token: str,
     exc: BaseException,
     prove_before: Callable[[], bool],
+    refused: str | None = None,
 ) -> bool:
     """Record the failed attempt, then close the row FAILED if -- and only if -- it is provable.
 
     Returns whether the row was closed. Never swallows ``exc``: the caller re-raises it either way.
     ``prove_before`` re-reads the graph and returns True only when it is at the op's before-state;
     if it raises, nothing is proven and the row stays PREPARED for a reconciler.
+    ``refused`` is the caller's word that ``exc`` means the statement matched nothing and wrote
+    nothing (an erase fence refusal); it replaces the rollback proof and starts the stored reason.
     """
     error = f"{type(exc).__name__}: {exc}"
     try:
@@ -63,27 +66,28 @@ def close_after_failed_mutation(
     except Exception:  # the caller re-raises the mutation's error; this must not replace it
         logger.warning("op %s: could not record the failed attempt", op_id, exc_info=True)
         return False
-    if not server_rolled_back(exc):
+    if refused is None and not server_rolled_back(exc):
         return False
+    cause = refused or "rolled back by the server"
     try:
         proven = bool(prove_before())
     except Exception:  # an unreadable graph proves nothing
         logger.warning(
-            "op %s: server rolled back, but the before-state re-read failed; leaving PREPARED",
-            op_id, exc_info=True,
+            "op %s: %s, but the before-state re-read failed; leaving PREPARED",
+            op_id, cause, exc_info=True,
         )
         return False
     if not proven:
         logger.warning(
-            "op %s: server rolled back, but the graph is not at the before-state; leaving PREPARED",
-            op_id,
+            "op %s: %s, but the graph is not at the before-state; leaving PREPARED",
+            op_id, cause,
         )
         return False
     try:
         journal.mark_failed(
             op_id,
             owner_token=owner_token,
-            reason=f"rolled back by the server; graph re-read at the before-state: {error}",
+            reason=f"{cause}; graph re-read at the before-state: {error}",
         )
     except StaleTransitionError as stale:
         logger.warning("op %s: claim lost before FAILED could be written: %s", op_id, stale)
@@ -91,7 +95,7 @@ def close_after_failed_mutation(
     except Exception:  # same: never replace the mutation's own error
         logger.warning("op %s: could not write FAILED; leaving PREPARED", op_id, exc_info=True)
         return False
-    logger.info("op %s closed FAILED after a server rollback (#427): %s", op_id, error)
+    logger.info("op %s closed FAILED (#427): %s: %s", op_id, cause, error)
     return True
 
 

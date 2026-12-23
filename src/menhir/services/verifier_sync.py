@@ -25,6 +25,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol
 
+from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced
 from menhir.infrastructure.view_repository import ViewRepository
 from menhir.domain.namespace import normalize_namespace
 from menhir.services.seam_types import Embed
@@ -210,14 +211,25 @@ def sync_verifiers(
                 verifier_uuid=vid, new_value=res.value, display=res.display, at=now
             )
 
-        rec = graph_adapter.record_counter(
-            subject=subject,
-            counter=counter,
-            value=res.value,
-            namespace=register_namespace,
-            source="verifier-sync",
-            name_embedding=name_embedding,
-        )
+        try:
+            rec = graph_adapter.record_counter(
+                subject=subject,
+                counter=counter,
+                value=res.value,
+                read_epoch=NEW_TEXT,  # probed from the environment, not copied from a memory
+                namespace=register_namespace,
+                source="verifier-sync",
+                name_embedding=name_embedding,
+            )
+        except CopyFenced as fenced:
+            # An erase lists the register's namespace. The old value stays, so the next sync sees
+            # the change again and writes it.
+            logger.info("verifier %s: register write refused (namespace=%s): %s",
+                        vid, register_namespace, fenced.reason)
+            _stamp_probe(repo, vid, "error")
+            results.append({"verifier": vid, "kind": kind, "status": "error",
+                            "error": f"register write refused: {fenced.reason}"})
+            continue
         register_uuid = str(rec.get("uuid") or "")
         if not register_uuid or repo.ensure_verified_edge(register_uuid=register_uuid, verifier_uuid=vid) is False:
             _stamp_probe(repo, vid, "error")

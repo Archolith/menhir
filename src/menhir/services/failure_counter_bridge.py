@@ -15,7 +15,12 @@ anyone who prunes). See the workspace-root Metric plan (Parts A6/B, and the scop
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Protocol
+
+from menhir.infrastructure.publish_fence import CopyFenced
+
+logger = logging.getLogger(__name__)
 
 
 class _Store(Protocol):
@@ -50,17 +55,22 @@ def sync_failure_counters(
         op = str(group["operation"]).strip().lower().replace(" ", "_")
         err = str(group["error_type"]).strip().lower().replace(" ", "_")
         counter = f"{op}_{err}_failed"
-        res = coordinator.record_telemetry_absolute(
-            subject=subject,
-            counter=counter,
-            source_table="failure_events",
-            grouping={"operation": group["operation"], "error_type": group["error_type"]},
-            cutoff_id=cutoff,
-            absolute_count=float(group["count"]),
-            row_ids=list(group.get("row_ids") or []),
-            namespace=namespace,
-            source="failure-telemetry",
-        )
+        try:
+            res = coordinator.record_telemetry_absolute(
+                subject=subject,
+                counter=counter,
+                source_table="failure_events",
+                grouping={"operation": group["operation"], "error_type": group["error_type"]},
+                cutoff_id=cutoff,
+                absolute_count=float(group["count"]),
+                row_ids=list(group.get("row_ids") or []),
+                namespace=namespace,
+                source="failure-telemetry",
+            )
+        except CopyFenced as fenced:  # an erase lists the namespace; see the next counter
+            logger.info("failure counter %s refused (namespace=%s): %s",
+                        counter, namespace, fenced.reason)
+            continue
         res.update({"counter": counter, "count": group["count"]})
         results.append(res)
     return results

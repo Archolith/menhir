@@ -214,6 +214,11 @@ class _Corpus:
         func = call.func
         if isinstance(func, ast.Attribute) and cls is not None:
             receiver = func.value
+            if isinstance(receiver, ast.Call) and _call_name(receiver) == "super":
+                inherited = [h for _, node in self.classes.get(cls, []) for base in node.bases
+                             for h in self._method(_ref_name(base) or "", name)]
+                if inherited:
+                    return inherited
             if isinstance(receiver, ast.Name) and receiver.id in ("self", "cls"):
                 own = self._method(cls, name)
                 if not own:

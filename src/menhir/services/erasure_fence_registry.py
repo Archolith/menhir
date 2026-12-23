@@ -7,7 +7,7 @@ writer has no entry here, when an entry matches no writer any more, when an UNFE
 R2/P5/owner-accepted/UNTRIAGED tag, or when a claimed gate shows no evidence in the function.
 
 An entry is a CLAIM about one (module, function). The lint checks the claim has evidence for the
-gates it can see (G_Q, G_CREATE, G_COPY, G_FENCED); EXEMPT and G_PUBLISH are reviewed by hand.
+gates it can see (G_Q, G_CREATE, G_COPY, G_STMT, G_FENCED); EXEMPT and G_PUBLISH are reviewed by hand.
 
 Gate meanings (plan v2 section 2.2):
 
@@ -16,6 +16,11 @@ Gate meanings (plan v2 section 2.2):
 * ``G_COPY``: ``execute_copy_fenced``, the write admission of ADR 0028 (epoch unchanged unless
   ``NEW_TEXT``, no erasing op, no marked source or anchor, no recorded retry key, no
   ``rederive_pending`` source).
+* ``G_STMT``: the check of ``G_COPY``'s epoch and erase list written into the function's own
+  statements, for statements that take the fence lock themselves (FalkorDB's fence lock is not
+  reentrant, so they cannot run under ``execute_copy_fenced``). Every statement that locks the
+  fence carries ``fence_idle_cypher`` and compares ``erasure_epoch`` with ``$read_epoch``. No
+  source or anchor marker check.
 * ``G_FENCED``: ``run_fenced`` / ``check_fence`` post-claim write.
 * ``G_PUBLISH``: runs inside the fork's publish transaction (``MenhirPublishFence`` extras).
 * ``EXEMPT``: needs no gate; the note names why (erase path, one-off migration, tooling, fresh text
@@ -36,6 +41,7 @@ class Gate(str, Enum):
     G_Q = "G-q"
     G_CREATE = "G-create"
     G_COPY = "G-copy"
+    G_STMT = "G-statement"
     G_FENCED = "G-fenced"
     G_PUBLISH = "G-publish"
     EXEMPT = "exempt"
@@ -234,20 +240,26 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",
-        "view text derived from live evidence episodes", Gate.UNFENCED,
-        "P5 lane G O-3: gated by the namespace fence lock (generation) plus a live-evidence "
-        "recheck, not erasing_ops/epoch/marker; empty $eps passes vacuously. Decide whether that "
-        "satisfies G-copy",
+        "view text derived from live evidence episodes", Gate.G_STMT,
+        "after the fence lock each statement requires no listed erase and, for text read from "
+        "memory, an unmoved epoch (NEW_TEXT skips the epoch only). No erase-marker check: an erase "
+        "deletes a source's assertions in its own statement, so a later read cannot return them, "
+        "and the self entity's old marker is permanent, so requiring none would block every "
+        "rebuild. Contributor turns are locked through guard_fence_keys and checked by "
+        "generation. The METRIC unchanged-value touch takes no lock and writes lifecycle stamps "
+        "only",
     ),
     CopierEntry(
         _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._refresh_fact_provenance",
-        "view provenance refresh (n += $refresh)", Gate.UNFENCED,
-        "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
+        "view provenance refresh (n += $refresh)", Gate.G_STMT,
+        "same epoch and listed-erase check in the statement as _write_version; no marker check, "
+        "for the same reason",
     ),
     CopierEntry(
         _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._replace_fact_provenance",
-        "view provenance replace (n += $refresh)", Gate.UNFENCED,
-        "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
+        "view provenance replace (n += $refresh)", Gate.G_STMT,
+        "same epoch and listed-erase check in the statement as _write_version; no marker check, "
+        "for the same reason",
     ),
     CopierEntry(
         _I + "verifier_repository", "VerifierRepository.flag_referencing_beliefs",

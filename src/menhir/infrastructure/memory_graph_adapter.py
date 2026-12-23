@@ -35,6 +35,7 @@ from typing import Any
 
 import uuid as uuidlib
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.publish_fence import NEW_TEXT
 from menhir.infrastructure.view_models import ViewKind
 from menhir.infrastructure.episode_repository import (
     PolicyStampResult,
@@ -369,6 +370,9 @@ class MemoryGraphAdapter(
         with jittered backoff, until it lands or the attempt cap or time budget runs out.
 
         One call is one verdict and one record (#622); its retries share ``verdict_id``.
+
+        The row is not copied from a memory (``NEW_TEXT``). While its namespace lists an erase the
+        write raises ``CopyFenced``, which is not retried here.
         """
         from menhir.infrastructure.view_write_repository import ViewWriteConflict
 
@@ -381,6 +385,7 @@ class MemoryGraphAdapter(
                 return self._views.record(
                     "admission_audit",
                     subject=subject,
+                    read_epoch=NEW_TEXT,
                     namespace=namespace,
                     source=source,
                     source_confidence=source_confidence,

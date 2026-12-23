@@ -18,6 +18,7 @@ from menhir.domain.scalar_state_fold import (
     fold_assertions,
 )
 from menhir.services.scalar_state_service import ScalarStateService
+from tests._erasure_fence_fakes import OpenGate, row_namespace
 
 
 def _row(**over):
@@ -477,9 +478,10 @@ class _FakeAssertions:
         # mirrors the repo: current + fully-bound only (drops binding_pending); optional namespace scope.
         return [r for r in self._rows
                 if r["subject_uuid"] == subject_uuid and not r.get("binding_pending", False)
-                and (namespace is None or r.get("namespace") == namespace)]
+                and (namespace is None or row_namespace(r) == namespace)]
 
-    def pending_projection_repairs(self, *, operation_id=None, namespaces=None, limit=200):
+    def pending_projection_repairs(self, *, operation_id=None, namespaces=None, limit=200,
+                                   skip_erasing=False):
         rows = self._repairs
         if operation_id is not None:
             rows = [r for r in rows if r.get("operation_id") == operation_id]
@@ -495,7 +497,7 @@ class _FakeAssertions:
         return self._repairs[:limit]
 
 
-class _FakeViews:
+class _FakeViews(OpenGate):
     def __init__(self, existing=None, stale_skip=False):
         self.calls = []
         self.retired = []
@@ -571,7 +573,7 @@ def test_delete_repair_rebuilds_as_of_now_then_completes_receipt():
 
     out = svc.repair_pending_deletions(operation_id="op-1", as_of=evaluation)
 
-    assert out == {"repaired": ["repair-1"], "failed": [], "examined": 1}
+    assert out == {"repaired": ["repair-1"], "failed": [], "refused": [], "examined": 1}
     assert views.retired == ["vk-owned"]
     assert assertions.completed_repairs == ["repair-1"]
 

@@ -228,6 +228,7 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         DecisionTimeline,
         _materialize,
     )
+    from menhir.extensions import ExtensionViewRepository
     from menhir.infrastructure.view_repository import ViewRepository
 
     views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
@@ -245,7 +246,8 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         token,
         derivation_id="deriv-1",
         materialize=lambda tx, tok: _materialize(
-            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+            ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok
         ),
     )
     current = timeline.current(namespace="tenant-a", project="proj")
@@ -265,7 +267,8 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         token2,
         derivation_id="deriv-2",
         materialize=lambda tx, tok: _materialize(
-            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+            ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok
         ),
     )
     current2 = timeline.current(namespace="tenant-a", project="proj")
@@ -296,6 +299,7 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
         ProjectionLifecycleCorruptionError,
         StaleProjectionWorkError,
     )
+    from menhir.extensions import ExtensionViewRepository
     from menhir.infrastructure.view_repository import ViewRepository
 
     views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
@@ -311,7 +315,8 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
 
     # 1. Stale snapshot: mutate the decision row after _materialize snapshotted it.
     def materialize_then_mutate(tx: Any, tok: Any) -> str:
-        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        digest = _materialize(ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok)
         falkor_repo.execute(
             "MATCH (n:ExampleProjectDecision {decision_id: 'd1'}) SET n.decision = 'Mutated'"
         )
@@ -325,7 +330,8 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
     # 2. Certification fence failure: bump work generation after materialize so cert step fails,
     #    proving FalkorDBLite rolls back the View write staged before the cert step.
     def materialize_then_bump_work(tx: Any, tok: Any) -> str:
-        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        digest = _materialize(ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok)
         falkor_repo.execute(
             "MATCH (w:ProjectionWorkState {work_key: $k}) SET w.generation = w.generation + 1",
             params={"k": tok.work_key},

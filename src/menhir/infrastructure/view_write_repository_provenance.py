@@ -9,6 +9,12 @@ from typing import Any
 from menhir.infrastructure.view_models import ViewClass, _label_for, _log_missing_episodes
 from menhir.infrastructure.view_write_repository_core import logger, _LOST_UPDATE_PREFIX
 
+FACT_REFUSED_GENERIC = (
+    "FACT View write refused: every declared contributor UUID must resolve to live "
+    ":Episodic or :TurnEvidence evidence"
+)
+
+
 class ViewWriteProvenanceMixin:
     """Refusal diagnosis and episode linking."""
 
@@ -45,8 +51,7 @@ class ViewWriteProvenanceMixin:
         """
         from menhir.domain.namespace import tenant_scope_params
 
-        generic = ("FACT View write refused: every declared contributor UUID must resolve to live "
-                   ":Episodic or :TurnEvidence evidence")
+        generic = FACT_REFUSED_GENERIC
         try:
             rows = self._execute_view_mutation(
                 f"""

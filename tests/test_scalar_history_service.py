@@ -19,6 +19,7 @@ from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service import ScalarStateService
 from menhir.domain.scalar_history import HistoryEntry
 from menhir.infrastructure.view_repository import ViewRepository
+from tests._erasure_fence_fakes import OpenGate, row_namespace
 
 
 # ---- fake adapters -----------------------------------------------------------
@@ -48,7 +49,7 @@ class FakeAssertionSource:
         return [r for r in self._rows if r.get("subject_uuid") == subject_uuid]
 
 
-class FakeViewSink:
+class FakeViewSink(OpenGate):
     """Minimal view sink that records calls for verification."""
 
     def __init__(self):
@@ -427,7 +428,7 @@ def test_coordinator_history_failure_does_not_fail_state():
 def test_rebuild_history_skips_unsupported_sink():
     """A sink without record_scalar_history returns skipped=True."""
 
-    class MinimalSink:
+    class MinimalSink(OpenGate):
         def record_scalar_state(self, **kwargs): return {}
         def list_scalar_state_views(self, **kwargs): return []
         def retire_scalar_state(self, **kwargs): return False
@@ -539,6 +540,15 @@ class FakeAssertionSourceWithLifecycle(FakeAssertionSource):
                 r["subject_uuid"] = survivor_uuid
                 moved += 1
         return {"rebound": moved, "source_keys": []}
+
+    def namespaces_for_operation(self, *, merge_op_id, absorbed_uuid=None):
+        moved = {rb["assertion_id"] for rb in self.rebinds if rb["op"] == merge_op_id}
+        return sorted({
+            row_namespace(r) for r in self._rows
+            if r.get("assertion_id") in moved or r.get("subject_uuid") == absorbed_uuid})
+
+    def namespaces_for_unmerge(self, *, unmerge_op_id, merge_op_id):
+        return self.namespaces_for_operation(merge_op_id=merge_op_id)
 
     def restore_rebound_assertions(self, *, merge_op_id, namespace=None):
         recs = [rb for rb in self.rebinds if rb["op"] == merge_op_id]

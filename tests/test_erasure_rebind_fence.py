@@ -21,6 +21,7 @@ import pytest
 from menhir.domain.typed_assertion import AssertionRebindFenced
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services.scalar_state_service import ScalarStateService
+from tests._erasure_fence_fakes import OpenGate
 
 pytestmark = pytest.mark.unit
 
@@ -185,12 +186,15 @@ class _FencedAssertions:
             raise AssertionRebindFenced
         return {"rebound": 0, "source_keys": []}
 
+    def namespaces_for_operation(self, *, merge_op_id, absorbed_uuid=None):
+        return []
+
     def record_reconcile_receipt(self, *, operation_id, operation_kind, merge_op_id=None,
                                  namespace=None):
         self.receipts.add((operation_id, operation_kind, namespace))
 
 
-class _RecordingViews:
+class _RecordingViews(OpenGate):
     """Records which Views were retired."""
 
     def __init__(self, assertions: _FencedAssertions) -> None:
@@ -275,7 +279,7 @@ class _ReplayAssertions:
         return [None]
 
 
-class _EmptyViews:
+class _EmptyViews(OpenGate):
     def list_scalar_state_views(self, *, subject_uuid, namespace=None):
         return []
 

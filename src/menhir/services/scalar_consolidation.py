@@ -413,6 +413,9 @@ def run_scalar_consolidation(
         scalar_due_claimed = int(projection_repair.get("claimed", 0))
         scalar_delete_repaired = len(projection_repair.get("repaired", []))
         scalar_delete_repair_failed = len(projection_repair.get("failed", []))
+        # Rows the erase fence refused; they stay pending.
+        scalar_repair_refused = (int(binding_repair.get("refused", 0))
+                                 + len(projection_repair.get("refused", [])))
 
         scalar_recon_repaired = 0
         scalar_orphans_repaired = 0
@@ -454,8 +457,11 @@ def run_scalar_consolidation(
         scalar_delete_repaired = 0
         scalar_delete_repair_failed = 0
         scalar_due_claimed = 0
+        scalar_repair_refused = 0
 
     return {
+        # Key only when there were any, like the other optional keys.
+        **({"scalar_repair_refused": scalar_repair_refused} if scalar_repair_refused else {}),
         "scalar_namespaces_dirty": len(scalar_targets),
         "scalar_namespaces_processed": scalar_processed,
         "scalar_namespaces_failed": scalar_namespaces_failed,

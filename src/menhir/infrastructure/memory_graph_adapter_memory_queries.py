@@ -111,6 +111,11 @@ class MemoryQueryMixin:
                     "namespace %s deleted with %d scalar projection repair(s) pending retry",
                     namespace, len(repair["failed"]),
                 )
+            if repair.get("refused"):
+                logger.info(
+                    "namespace %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", namespace, len(repair["refused"]),
+                )
         return int(result["deleted"])
 
     def flag_memory(
@@ -185,6 +190,11 @@ class MemoryQueryMixin:
                     "memory %s deleted with %d scalar projection repair(s) pending retry",
                     node_uuid, len(repair["failed"]),
                 )
+            if repair.get("refused"):
+                logger.info(
+                    "memory %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", node_uuid, len(repair["refused"]),
+                )
         return result
 
     def repair_erased_projections(self, *, op_id: str | None = None) -> dict[str, int]:
@@ -215,6 +225,10 @@ class MemoryQueryMixin:
         if failed:
             logger.warning(
                 "erased scalar views: %d repaired, %d still pending retry", repaired, failed)
+        refused = len(result.get("refused") or ())
+        if refused:
+            logger.info(
+                "erased scalar views: %d refused while an erase runs; still pending", refused)
         return {"repaired": repaired, "failed": failed}
 
     def fetch_candidate_metadata(

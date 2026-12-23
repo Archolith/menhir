@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = (REPO / "src" / "menhir", REPO / "scripts")
 
 #: Recorded ceiling for UNFENCED registry entries (ratchet: lower it when R2 closes entries).
-UNFENCED_ALLOWLIST_MAX = 5  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge, undo, assertions
+UNFENCED_ALLOWLIST_MAX = 2  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge, undo, assertions
 
 _PH = "__X__"
 
@@ -576,7 +576,12 @@ def _units(stmts: list[ast.stmt], mod: _Mod, res: _Resolver, cls: str) -> list[t
     return units
 
 
-def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
+_STMT_FENCE_PARTS = ("__CALL_fence_idle_cypher__", "erasure_epoch", "$read_epoch")
+
+
+def _evidence(
+    stmts: list[ast.stmt], text: str, units: list[tuple[str, int]] = (),
+) -> tuple[str, ...]:
     # Python identifiers plus resolved query units. Raw source includes comments
     # and docstrings, which can describe a missing gate as easily as a real one.
     names = set()
@@ -603,6 +608,12 @@ def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
         ev.append("g_q")
     if ("fence_lock_cypher" in both or "EvidenceNamespaceFence" in both) and "created_epoch" in both:
         ev.append("g_create")
+    # Per statement, not pooled: one checked statement must not cover an unchecked one.
+    locking = [
+        _blank_strings(t) for t, _ in units if "MERGE (f:EvidenceNamespaceFence" in t
+    ]
+    if locking and all(part in t for t in locking for part in _STMT_FENCE_PARTS):
+        ev.append("stmt_fence")
     return tuple(ev)
 
 
@@ -616,7 +627,7 @@ def _scan_unit_set(
         for var, labs in _bindings(text).items():
             func_bind[var] |= labs
     all_text = "\n".join(t for t, _ in units)
-    evidence = _evidence(stmts, all_text)
+    evidence = _evidence(stmts, all_text, units)
     sites: list[Site] = []
     seen: set[tuple[str, str, int]] = set()
     for text, line in units:
@@ -741,6 +752,7 @@ def test_unfenced_allowlist_only_shrinks() -> None:
 
 _EVIDENCE_FOR_GATE = {
     "G_COPY": {"copy_fenced"},
+    "G_STMT": {"stmt_fence"},
     "G_FENCED": {"run_fenced", "check_fence", "copy_fenced"},
     "G_Q": {"g_q"},
     "G_CREATE": {"g_create"},
@@ -1034,3 +1046,27 @@ def guarded(neo):
     assert {site.function: site.gate_evidence for site in sites} == {
         "w": (), "guarded": ("run_fenced",),
     }
+
+
+@pytest.mark.parametrize("missing", ["", "idle", "epoch", "param", "second"])
+def test_statement_fence_evidence_needs_every_part_in_every_locking_statement(
+    tmp_path, missing,
+) -> None:
+    where = " AND ".join(part for name, part in (
+        ("idle", "{fence_idle_cypher('f')}"),
+        ("epoch", "coalesce(f.erasure_epoch, 0) = 0"),
+        ("param", "$read_epoch IS NULL"),
+    ) if name != missing)
+    statement = (
+        'f"MERGE (f:EvidenceNamespaceFence {{namespace_key: $k}}) WITH f WHERE '
+        + where + ' MATCH (n:Entity) SET n.content = $c"'
+    )
+    body = f"def w(neo):\n    neo.execute({statement})\n"
+    if missing == "second":
+        body += (
+            "    neo.execute('MERGE (f:EvidenceNamespaceFence {namespace_key: $k}) "
+            "WITH f MATCH (n:Entity) SET n.content = $c')\n"
+        )
+    sites = collect_text_writers([_write_tree(tmp_path, body)])
+    assert sites
+    assert all(("stmt_fence" in s.gate_evidence) is (missing == "") for s in sites)
