@@ -37,7 +37,7 @@ DEFAULT_CLIENT_NAME = "hermes"
 _MAX_TIMEOUT_SECONDS = 6.0
 _CONFIG_FIELDS = frozenset({"base_url", "write_namespace", "client_name", "write_enabled",
                             "max_tokens", "timeout_seconds"})
-# Menhir's REST layer does not validate a namespace; a bad one is accepted and fails in enrichment.
+# Checked here so a bad namespace is a configuration error, not a 400 on every memory write.
 _NAMESPACE_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _CLIENT_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
 _TRUE_STRINGS = frozenset({"true", "yes", "y", "1", "on"})
