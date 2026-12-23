@@ -155,8 +155,9 @@ def resolve(
     kind = str(row.get("operation_kind"))
     if kind == ERASURE_KIND:
         return _refuse(
-            "a partial erasure must be completed, not abandoned: use live replay at the next "
-            "Menhir start (MENHIR_SAGA_RECONCILE_STARTUP_MODE=live) instead of resolve",
+            "a partial erasure must be completed, not abandoned, so resolve does not apply. Menhir "
+            "retries it automatically (about every minute) once the attempt has ended or its owner "
+            "is proven gone; after a killed process, attest its claim token (`menhir saga attest`)",
             kind=kind,
         )
     handler = handlers.get(kind)
@@ -235,11 +236,21 @@ def _planned_close(
 def clear_review(journal: Any, op_id: str, *, to_state: str, by: str) -> dict[str, Any]:
     if not (by or "").strip():
         return _refuse("--by is required")
+    kind = (journal.get(op_id) or {}).get("operation_kind")
     try:
         journal.clear_needs_review(op_id, to_state=to_state, operator=by)
     except (GraphOperationError, StaleTransitionError) as exc:
         return _refuse(str(exc), op_id=op_id, to_state=to_state)
-    return {"ok": True, "op_id": op_id, "to_state": to_state, "operator": by}
+    result = {"ok": True, "op_id": op_id, "to_state": to_state, "operator": by}
+    if to_state == "COMMITTED" and kind == ERASURE_KIND:
+        result["warning"] = _CLOSED_UNFINISHED_WARNING
+    return result
+
+
+_CLOSED_UNFINISHED_WARNING = (
+    "this erase was closed without finishing its purge, so some text may remain; writes are open "
+    "again within a few minutes, while the server is running"
+)
 
 
 def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -250,10 +261,11 @@ def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
         reason = f"row is kind {kind!r}, not {ERASURE_KIND}; complete-erasure is erasure-only"
     elif state == "PREPARED":
         reason = (
-            "row is PREPARED, not quarantined: it is finished by live replay at the next Menhir "
-            "start after its owner is gone (MENHIR_SAGA_RECONCILE_STARTUP_MODE=live), not "
-            "complete-erasure; if that replay meets a memory the erase never listed, the row "
-            "moves to NEEDS_REVIEW"
+            "row is PREPARED, not quarantined: complete-erasure does not apply. Menhir retries it "
+            "automatically (about every minute) once the attempt has ended or its owner is proven "
+            "gone; live replay at startup can also finish it. After a killed command, attest the "
+            "claim token once it has exited (`menhir saga attest`); no restart is needed. If a "
+            "retry meets a memory the erase never listed, the row moves to NEEDS_REVIEW"
         )
     elif state != "NEEDS_REVIEW":
         reason = f"row is {state}, not NEEDS_REVIEW; only a quarantined erasure can be completed"
@@ -322,6 +334,28 @@ def _graph_step_status(
         return None, None
     recorded, unrecorded = status(op_id)
     return recorded, unrecorded
+
+
+def _newer_members(handler: ErasureCoordinator, op_id: str) -> int | None:
+    """Members added by an earlier ``--include-newer`` run; None when it cannot be told."""
+    count = getattr(handler, "namespace_newer_members", None)
+    if not callable(count):
+        return None
+    try:
+        return count(op_id)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _newer_warning(newer_members: int | None) -> str | None:
+    if not newer_members:
+        return None
+    one = newer_members == 1
+    return (
+        f"{newer_members} memor{'y' if one else 'ies'} stored after the erase "
+        f"{'was' if one else 'were'} added to it by an earlier --include-newer run and will be "
+        "deleted too"
+    )
 
 
 def _member_warning(unrecorded_members: int | None, *, namespace_without_record: bool) -> str | None:
@@ -422,6 +456,7 @@ def complete_erasure(
         subjects_total=subjects_total,
         graph_step_finished=graph_step_finished,
         unrecorded_members=unrecorded_members,
+        newer_members=_newer_members(handler, op_id),
         namespace_without_record=namespace_without_record,
         record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
     )
@@ -435,6 +470,7 @@ def _dry_run_result(
     subjects_total: int,
     graph_step_finished: bool | None,
     unrecorded_members: int | None,
+    newer_members: int | None,
     namespace_without_record: bool,
     record_damaged: bool,
 ) -> dict[str, Any]:
@@ -448,13 +484,15 @@ def _dry_run_result(
         "subjects_total": subjects_total,
         "graph_step_finished": graph_step_finished,
         "unrecorded_members": unrecorded_members,
+        "newer_members": newer_members,
     }
     warning = _member_warning(
         unrecorded_members, namespace_without_record=namespace_without_record
     )
     if graph_step_finished is not None and unrecorded_members is None:
         warning = f"{_UNREADABLE_MEMBERSHIP_REFUSAL}; --apply will refuse"
-    warnings = [w for w in (_DAMAGED_RECORD_WARNING if record_damaged else None, warning) if w]
+    damaged = _DAMAGED_RECORD_WARNING if record_damaged else None
+    warnings = [w for w in (damaged, warning, _newer_warning(newer_members)) if w]
     if warnings:
         result["warning"] = "; ".join(warnings)
     return result
@@ -529,8 +567,8 @@ def _restore_needs_review(
     except Exception:  # noqa: BLE001
         message += (
             "; the row could not be moved back to NEEDS_REVIEW. Check `menhir saga show`: if it "
-            "is PREPARED, attest this claim token once this command has exited, then restart "
-            "the server with MENHIR_SAGA_RECONCILE_STARTUP_MODE=live"
+            "is PREPARED, attest this claim token once this command has exited; Menhir then "
+            "retries it automatically, no restart needed"
         )
         if isinstance(exc, Exception):
             return _refuse(message, quarantined=False, **context)

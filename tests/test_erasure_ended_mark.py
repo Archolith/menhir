@@ -396,7 +396,7 @@ def test_a_tenancy_refusal_at_the_seal_stays_a_permission_error(tmp_path, shape)
     with pytest.raises(PermissionError) as caught, reporting_unfinished():
         rig.erase(shape)
 
-    assert caught.value is refusal and rig.ended() == (True, 1)
+    assert caught.value is refusal and rig.row()["state"] == "FAILED"
 
 
 def test_a_permission_error_under_a_closed_fence_gets_the_notice(tmp_path):
