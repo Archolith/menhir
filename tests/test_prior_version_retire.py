@@ -11,11 +11,12 @@ from __future__ import annotations
 import os
 import threading
 import uuid as uuidlib
+from contextlib import suppress
 from typing import Any
 
 import pytest
 
-from menhir.infrastructure.publish_fence import GateFence
+from menhir.infrastructure.publish_fence import CopyFenced, GateFence
 from menhir.domain.typed_assertion import TypedAssertion, perceiver_rank
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.reversion_repository import PerceptionReversionRepository
@@ -24,6 +25,8 @@ from menhir.services.scalar_consolidation import (
     ScalarConsolidationConfig,
     run_scalar_consolidation,
 )
+
+from tests._erasure_fence_fakes import admit_copies
 
 _OLD, _NEW, _NEWER = "v1.0", "v1.1", "v1.2"
 _NOW = "2026-07-01T00:00:00+00:00"
@@ -385,8 +388,10 @@ def _driver():
 
 
 def _cypher_of(fn) -> tuple[str, dict]:
-    cap = _Capture()
-    fn(cap)
+    cap = admit_copies(_Capture())
+    # The capture returns no row, which the assertion write reports as a refusal.
+    with suppress(CopyFenced):
+        fn(cap)
     return cap.calls[-1]
 
 
