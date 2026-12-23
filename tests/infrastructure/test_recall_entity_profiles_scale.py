@@ -232,6 +232,7 @@ async def _complete_fan_out(
 
 
 @pytest.mark.online
+@pytest.mark.timeout(120)  # the retries alone may take 30 s of the default 60
 async def test_recall_profiles_are_ranked_bounded_and_fast(
     store: Any, scale_graph: list[str]
 ) -> None:
