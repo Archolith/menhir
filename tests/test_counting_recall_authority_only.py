@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -493,3 +494,38 @@ async def test_namespaceless_recall_suppresses_against_default_silo(
     monkeypatch.setattr(svc, "_plan_view_authority_suppression", record_scope)
     await svc.recall(QUERY, namespace=None)
     assert seen == ["default"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_recall_drops_only_the_memory_that_holds_the_replaced_value(
+    stub_graphiti_client, stub_memory_graph_adapter,
+):
+    # Fails if a memory is dropped only because its source message also held an outdated value (#568),
+    # or if the memory of that outdated value comes back.
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    job, weight = stub_memory_graph_adapter.candidate_metadata
+    job.update(namespace="proj", name="Harbor bakery", content="user works at the Harbor bakery")
+    weight.update(namespace="proj", name="body weight", content="user weighs 82 kg")
+    row = {
+        "subject_uuid": "me", "subject_display": "user", "attribute": "weight", "scope": "",
+        "value_kind": "measurement", "unit": "kg", "stale_value": "82", "view_value": "78",
+        "stale_span": "I weigh 82 kg", "evidence_tier": "user", "view_current": True,
+        "is_sole_current": True, "stale_valid_at": "2026-01-01T00:00:00Z",
+        "view_valid_at": "2026-03-01T00:00:00Z",
+    }
+    seen: list = []
+
+    def provenance(*, namespace, candidate_uuids):
+        seen.append(namespace)
+        return [{**row, "candidate_uuid": uuid} for uuid in candidate_uuids]
+
+    stub_memory_graph_adapter.backend = SimpleNamespace(suppressible_provenance=provenance)
+    svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
+    ids = _ids(await svc.recall("What is my weight now, and where do I work?", namespace="proj"))
+    assert "entity-1" in ids and "entity-2" not in ids
+    assert seen == ["proj"]
+    uncued = _ids(await svc.recall("What is my weight?", namespace="proj"))
+    assert "entity-1" in uncued and "entity-2" in uncued
+    assert seen == ["proj"]

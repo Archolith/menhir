@@ -27,6 +27,7 @@ import pytest
 from menhir.domain.scalar_view_authority import QueryIntent
 from menhir.domain.scalar_view_suppression import plan_view_suppression
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+from menhir.services.replaced_value_match import mark_replaced_value_rows
 
 OLD = "2026-07-01T00:00:00Z"
 NOW = "2026-07-15T00:00:00Z"
@@ -53,6 +54,11 @@ CREATE (currA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'a
 CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$ns,
     ss_attribute:'owned', ss_scope:'', ss_kind:'count', ss_unit:'', view_current:true})
 """
+
+
+def _plan(query, rows, ids):
+    texts = {ids["stale_mem"]: "user owns 20 rare coins", ids["curr_mem"]: "user owns 37 rare coins"}
+    return plan_view_suppression(query, mark_replaced_value_rows(query, rows, texts), set(texts))
 
 
 @pytest.fixture
@@ -109,9 +115,7 @@ def test_end_to_end_current_state_query_suppresses_stale_candidate(seeded):
     rows = TypedAssertionRepository(repo).suppressible_provenance(
         namespace=ids["ns"], candidate_uuids=[ids["stale_mem"], ids["curr_mem"]]
     )
-    plan = plan_view_suppression(
-        "How many rare coins do I own right now?", rows, {ids["stale_mem"], ids["curr_mem"]}
-    )
+    plan = _plan("How many rare coins do I own right now?", rows, ids)
     assert plan.intent is QueryIntent.CURRENT_STATE
     assert plan.suppressed_uuids == frozenset({ids["stale_mem"]}), plan.decisions
 
@@ -123,9 +127,7 @@ def test_historical_query_suppresses_nothing(seeded):
     rows = TypedAssertionRepository(repo).suppressible_provenance(
         namespace=ids["ns"], candidate_uuids=[ids["stale_mem"], ids["curr_mem"]]
     )
-    plan = plan_view_suppression(
-        "How many rare coins did I used to own?", rows, {ids["stale_mem"], ids["curr_mem"]}
-    )
+    plan = _plan("How many rare coins did I used to own?", rows, ids)
     assert plan.intent is QueryIntent.PREVIOUS_VALUE and not plan.any_suppressed
 
 
@@ -156,6 +158,6 @@ def test_mixed_default_spellings_suppress_only_stale_memory(test_neo4j_repo, leg
     repo = TypedAssertionRepository(test_neo4j_repo)
     for namespace in ("default", ""):
         rows = repo.suppressible_provenance(namespace=namespace, candidate_uuids=candidates)
-        plan = plan_view_suppression("How many rare coins do I own right now?", rows, set(candidates))
+        plan = _plan("How many rare coins do I own right now?", rows, ids)
         assert plan.suppressed_uuids == {ids["stale_mem"]}
     assert repo.suppressible_provenance(namespace="other", candidate_uuids=candidates) == []

@@ -24,6 +24,7 @@ def _row(**over):
         candidate_uuid="ep-stale", subject_uuid="self", attribute="owned", scope="",
         value_kind="count", unit="", view_value=37, view_valid_at=NOW, evidence_tier="agent",
         view_current=True, is_sole_current=True, stale_value=20, stale_valid_at=OLD,
+        holds_only_replaced_value=True,
     )
     base.update(over)
     return base
@@ -93,3 +94,32 @@ def test_multiple_rows_only_eligible_suppressed():
     ]
     plan = plan_view_suppression("What is true now?", rows, {"ep-a", "ep-b", "ep-c"})
     assert plan.suppressed_uuids == frozenset({"ep-a", "ep-c"})
+
+
+# --------------------------------------------------------------- planner: the memory's own text (#568)
+@pytest.mark.parametrize("mark", [False, None, "yes"])
+def test_memory_that_does_not_hold_only_the_replaced_value_is_kept(mark):
+    plan = plan_view_suppression(
+        "What is true now?", [_row(holds_only_replaced_value=mark)], {"ep-stale"})
+    assert not plan.any_suppressed and plan.decisions[0].gate == "candidate"
+
+
+def test_unmarked_row_is_kept():
+    row = _row()
+    del row["holds_only_replaced_value"]
+    plan = plan_view_suppression("What is true now?", [row], {"ep-stale"})
+    assert not plan.any_suppressed and plan.decisions[0].gate == "candidate"
+
+
+# --------------------------------------------------------------- planner: the question's subject (#1253)
+def test_question_about_another_subject_keeps_the_memory():
+    plan = plan_view_suppression(
+        "How many cars do I own now?", [_row(subject_uuid="dad")], {"ep-stale"}, query_subjects={"self"})
+    assert not plan.any_suppressed and plan.decisions[0].gate == "subject"
+
+
+def test_question_about_the_rows_subject_still_suppresses():
+    plan = plan_view_suppression(
+        "How many cars do dad and I own now?", [_row(subject_uuid="dad")], {"ep-stale"},
+        query_subjects={"self", "dad"})
+    assert plan.suppressed_uuids == {"ep-stale"}

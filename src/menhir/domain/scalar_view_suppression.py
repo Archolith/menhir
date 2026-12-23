@@ -8,7 +8,8 @@ six-gate :func:`menhir.domain.scalar_view_authority.decide_view_authority`; noth
 The suppression source is provenance-linked ONLY (owner decision): a candidate may be suppressed
 solely when it is the source episode of a superseded predecessor assertion whose current sibling
 carries a current View for the same slot. No fuzzy text/slot matching -- a candidate with no such
-provenance edge is never touched.
+provenance edge is never touched. A shared episode alone is not enough either (#568): the caller must
+also have found that the candidate's own text holds only the replaced value.
 
 Intent mapping is conservative: authority applies ONLY to a query with an EXPLICIT current cue.
 A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
@@ -17,9 +18,11 @@ A bare query with no temporal cue is AMBIGUOUS -> advisory (never suppresses).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from typing import Any, Collection, Iterable, Mapping
 
 from menhir.domain.scalar_view_authority import (
+    AuthorityDecision,
+    AuthorityOutcome,
     AuthorityQuery,
     OverlappingFact,
     QueryIntent,
@@ -97,13 +100,19 @@ def plan_view_suppression(
     query_text: str,
     provenance_rows: Iterable[Mapping[str, Any]],
     candidate_uuids: Iterable[str],
+    *,
+    query_subjects: Collection[str] = (),
 ) -> SuppressionPlan:
     """Decide which candidate uuids a current View may suppress. Pure; never raises.
 
     ``provenance_rows`` each describe one superseded predecessor: {candidate_uuid (its source
     episode), subject_uuid, attribute, scope, value_kind, unit, view_value, view_valid_at,
-    evidence_tier, view_current, is_sole_current, stale_value, stale_valid_at}. Only rows whose
-    ``candidate_uuid`` is actually present in ``candidate_uuids`` are considered.
+    evidence_tier, view_current, is_sole_current, stale_value, stale_valid_at,
+    holds_only_replaced_value}. Only rows whose ``candidate_uuid`` is actually present in
+    ``candidate_uuids`` are considered. A row not marked ``holds_only_replaced_value`` stays advisory.
+
+    ``query_subjects`` are the subjects the question is about, resolved without these rows (#1253).
+    When it is empty the question does not say, and the subject gate accepts the row's own subject.
     """
     intent = authority_query_intent(query_text)
     present = {str(u) for u in candidate_uuids}
@@ -115,10 +124,15 @@ def plan_view_suppression(
         if not cand or cand not in present:
             continue
         subject_uuid = str(row.get("subject_uuid") or "")
-        q = AuthorityQuery(intent=intent, subject_uuid=subject_uuid)
+        asked = subject_uuid if not query_subjects or subject_uuid in query_subjects else min(query_subjects)
+        q = AuthorityQuery(intent=intent, subject_uuid=asked)
         view = _view_from_row(row, subject_uuid)
         fact = _fact_from_row(row, subject_uuid)
         d = decide_view_authority(q, view, fact)
+        if d.suppress and row.get("holds_only_replaced_value") is not True:
+            d = AuthorityDecision(
+                AuthorityOutcome.ADVISORY, "candidate",
+                "the memory does not hold only the replaced value")
         decisions.append(SuppressionDecision(
             candidate_uuid=cand, slot_attribute=view.attribute,
             outcome=d.outcome.value, gate=d.gate, reason=d.reason,
