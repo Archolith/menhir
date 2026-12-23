@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
+from menhir.cli.cli_setup_falkor import _atomic_write_text
 from menhir.domain.recall_visibility import memory_lifecycle_note
 
 from menhir.services.context_builder import (
@@ -75,10 +76,21 @@ def should_run_this_turn(
     # turn instead of every Nth. The gate degraded in the expensive direction. A missing file is
     # NOT that case: it is the ordinary first run, and must still return True or a fresh install
     # never recalls at all.
+    #
+    # Damaged content is skipped once and then rewritten below. Nothing else repairs the file, so
+    # leaving it would turn recall off for every session.
     data: dict[str, dict] = {}
+    damaged = False
     if counter_path.exists():
         try:
             loaded = json.loads(counter_path.read_text())
+        except ValueError as exc:
+            print(
+                f"menhir hook: turn counter damaged, skipping recall this turn and resetting it "
+                f"({type(exc).__name__}: {counter_path})",
+                file=sys.stderr,
+            )
+            loaded, damaged = {}, True
         except Exception as exc:
             print(
                 f"menhir hook: turn counter unreadable, skipping recall this turn "
@@ -88,11 +100,11 @@ def should_run_this_turn(
             return False
         if not isinstance(loaded, dict):
             print(
-                f"menhir hook: turn counter is not an object, skipping recall this turn "
+                f"menhir hook: turn counter is not an object, skipping recall this turn and resetting it "
                 f"({counter_path})",
                 file=sys.stderr,
             )
-            return False
+            loaded, damaged = {}, True
         data = loaded
 
     raw_entry = data.get(session_id, {"count": 0, "ts": time.time()})
@@ -115,8 +127,8 @@ def should_run_this_turn(
     # same count, so an unwritable counter pins the gate open forever. The warning is what makes
     # failing closed safe -- silently skipping every turn would disable recall with no signal.
     try:
-        counter_path.parent.mkdir(parents=True, exist_ok=True)
-        counter_path.write_text(json.dumps(data))
+        # Required because sessions share this file: two plain writes at once can leave a mix of both.
+        _atomic_write_text(counter_path, json.dumps(data))
     except Exception as exc:
         print(
             f"menhir hook: turn counter unwritable, skipping recall this turn "
@@ -125,7 +137,7 @@ def should_run_this_turn(
         )
         return False
 
-    return count % frequency == 0
+    return not damaged and count % frequency == 0
 
 
 # ---------------------------------------------------------------------------
