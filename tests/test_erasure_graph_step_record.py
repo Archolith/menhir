@@ -16,7 +16,7 @@ import pytest
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.domain.erasure import is_erased_marker
-from menhir.infrastructure.erasure_fence import ErasureFenceRepository, SealResult
+from menhir.infrastructure.erasure_fence import ErasureFenceRepository, ReleaseResult, SealResult
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_graph_step import (
@@ -80,6 +80,18 @@ def _revision_values(db, node_uuid: str) -> list[tuple]:
         ).fetchall()
 
 
+def _attempt_surface(fence: Mock) -> None:
+    """The attempt calls a replay makes on a real fence; release still lands on ``release``."""
+    fence.lists_op.return_value = False
+    fence.read_purge_receipt_nodes.return_value = []
+
+    def release_attempt(op_id, _attempt_id):
+        fence.release(op_id)
+        return ReleaseResult(released=["ns-1"])
+
+    fence.release_attempt.side_effect = release_attempt
+
+
 def _fence(adapter: FakeAdapter) -> Mock:
     adapter.backend = Mock()
     fence = Mock(spec=ErasureFenceRepository)
@@ -88,6 +100,7 @@ def _fence(adapter: FakeAdapter) -> Mock:
     fence.rederive_flagged_uuids.return_value = set()
     fence.read_purge_receipt.return_value = (set(), set())
     fence.seal_namespace.return_value = SealResult(namespace_keys=["ns-1"], sealed_epoch=5)
+    _attempt_surface(fence)
     return fence
 
 
@@ -181,7 +194,7 @@ def test_crash_before_record_captures_records_then_deletes_and_purges(tmp_path):
     _seed_revision(db, "new", "NEW MEMORY")
 
     outcome, diag = coord.replay_prepared_row(
-        coord.journal.get(op_id), owner_token=oo.process_owner_token()
+        coord.journal.get(op_id), owner_token=oo.process_owner_token(), include_newer=True
     )
 
     assert adapter.deleted_namespaces == ["ns-1"]
@@ -208,7 +221,7 @@ def test_capture_failure_on_replay_aborts_without_delete_or_release(tmp_path):
     op_id = _namespace_erasure_prepared(db)
 
     with pytest.raises(MembershipCaptureFailedError):
-        coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
+        coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token(), include_newer=True)
 
     assert adapter.deleted_namespaces == []
     assert _row(coord.journal, op_id)["state"] == "PREPARED"
@@ -247,7 +260,7 @@ def test_replay_whose_graph_delete_raises_does_not_release_then_a_later_replay_d
     coord = _real_coordinator(db, adapter, ErasureSubjectStore(db_path=db))
     op_id = _namespace_erasure_prepared(db)
 
-    def boom(group_id, *, namespace=None):
+    def boom(group_id, *, namespace=None, attempt=None):
         raise RuntimeError("graph exploded")
 
     adapter.delete_namespace = boom
@@ -256,7 +269,7 @@ def test_replay_whose_graph_delete_raises_does_not_release_then_a_later_replay_d
     fence.release.assert_not_called()
     assert _graph_step(coord.journal, op_id) is None
 
-    adapter.delete_namespace = lambda group_id, *, namespace=None: 1
+    adapter.delete_namespace = lambda group_id, *, namespace=None, attempt=None: 1
     coord.replay_prepared_row(coord.journal.get(op_id), owner_token=oo.process_owner_token())
     fence.release.assert_called_once_with(op_id)
 

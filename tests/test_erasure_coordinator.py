@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository, SealResult
+from menhir.infrastructure.namespace_erase_members import NamespaceMembers
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
@@ -48,7 +49,10 @@ class FakeAdapter:
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
         return list(self.members)
 
-    def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+    def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
+        return NamespaceMembers(frozenset(self.members), frozenset(), 0)
+
+    def delete_namespace(self, group_id: str, *, namespace: str | None = None, attempt=None) -> int:
         self.deleted_namespaces.append(group_id)
         return len(self.members)
 
@@ -373,6 +377,11 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
     fence.sealed_closure_uuids.return_value = {"root"}
     fence.rederive_flagged_uuids.return_value = set()
     fence.read_purge_receipt.side_effect = [({"edge", "absorbed"}, {"live"}), (set(), set())]
+    from tests.test_erasure_graph_step_record import _attempt_surface
+
+    _attempt_surface(fence)
+    receipt = [("n1", ["edge", "absorbed"], ["live"])]
+    fence.read_purge_receipt_nodes.side_effect = [receipt, []]
     coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     for item in ("edge", "absorbed", "live", "unrelated"):
@@ -391,10 +400,12 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
             ("DERIVED_UUID", "absorbed"), ("FLAGGED_UUID", "live"),
         }
 
-    fence.clear_purge_receipt.side_effect = validate_handoff
+    fence.clear_purge_receipt_nodes.side_effect = lambda a, _n: validate_handoff(a.op_id)
     result, _ = coord.replay_prepared_row({"op_id": "restart"}, owner_token=oo.process_owner_token())
     assert result == "REPLAYED"
-    fence.clear_purge_receipt.assert_called_once_with("restart")
+    fence.clear_purge_receipt_nodes.assert_called_once()
+    attempt, cleared = fence.clear_purge_receipt_nodes.call_args[0]
+    assert (attempt.op_id, cleared) == ("restart", receipt)
     assert adapter.deleted_nodes == ["root"]
     for item in ("edge", "absorbed", "live"):
         assert _revision_values(db, item) == [(None, None)]

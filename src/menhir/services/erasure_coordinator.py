@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import sqlite3
 import uuid as uuidlib
 from dataclasses import dataclass, field
@@ -26,7 +27,11 @@ from menhir.infrastructure.erasure_fence import (
     ErasureFenceRepository,
     SealResult,
 )
-from menhir.infrastructure.namespace_erase_members import NamespaceMembers
+from menhir.infrastructure.namespace_erase_members import (
+    ErasureUnlistedMembersError,
+    NamespaceMembers,
+    member_hash,
+)
 from menhir.infrastructure.erasure_receipts import merge_receipt_nodes
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
@@ -91,6 +96,14 @@ ERASED_INCOMPLETE = "erased_incomplete"
 # proved that current target content can become unaddressable, so "incomplete is only unrelated
 # historical corpus residue" is not a valid authorization/presentation assumption.
 DELETION_SUCCEEDED_REASONS = frozenset({ERASED, GRAPH_ALREADY_ABSENT})
+
+
+#: A replay met a node the erase never listed, or a stored list that cannot be read.
+UNLISTED_MEMBERS = "unlisted_members"
+UNREADABLE_MEMBER_LIST = "stored member list is unreadable"
+
+#: The stored form of a member: ``<label or uuid>|<sha256 hex>`` (see ``member_hash``).
+_MEMBER_HASH = re.compile(r"[^|]+\|[0-9a-f]{64}")
 
 
 class MembershipCaptureFailedError(RuntimeError):
@@ -492,6 +505,7 @@ class ErasureCoordinator:
         owner_token: str,
         *,
         memory: bool,
+        members: NamespaceMembers | None = None,
     ) -> tuple[SealResult | None, ErasureAttempt]:
         """Seal under a fresh attempt id and describe the attempt every graph write re-checks."""
         attempt_id = uuidlib.uuid4().hex
@@ -501,6 +515,7 @@ class ErasureCoordinator:
             op_id,
             attempt_id,
             sealed=bool(sealed and sealed.namespace_keys) or fence.lists_op(op_id),
+            members=members,
         )
         if memory:
             self._checkpoint_attempt_receipt(fence, attempt, owner_token)
@@ -560,13 +575,17 @@ class ErasureCoordinator:
         replace_invalid_record: bool = False,
         attempt_fence: ErasureFenceRepository | None = None,
         relist: Callable[[], NamespaceMembers | None] | None = None,
+        members: NamespaceMembers | None = None,
     ) -> dict[str, Any]:
         """Seal, delete graph state, release, purge the sidecar, verify, then transition.
 
-        ``attempt_fence`` is set for a first attempt on a real fence: the seal then records an
-        attempt id, every graph write re-checks it, and the release drops only that entry.
-        ``ErasureAttemptLostError`` leaves the fence and the journal to the attempt that replaced
-        this one. Without it (replay, other fences) the calls are unchanged.
+        ``attempt_fence`` is set on a real fence, first attempt and replay alike: the seal (or a
+        replay's take) records an attempt id, every graph write re-checks it, and the release drops
+        only that entry. ``ErasureAttemptLostError`` leaves the fence and the journal to the attempt
+        that replaced this one. Without it (other fences) the calls are unchanged.
+
+        ``members`` holds a namespace replay to the stored list. A delete that would remove anything
+        else quarantines the row: nothing is released or purged.
 
         ``seeded_graph_deleted`` and ``seeded_reasons`` come from a prior run's durable
         ``erasure_graph_step`` record: a replay that skips the graph step must still report the
@@ -582,7 +601,8 @@ class ErasureCoordinator:
         try:
             if seal is not None and attempt_fence is not None:
                 sealed, attempt = self._seal_attempt(
-                    attempt_fence, seal, op_id, owner_token, memory=not purge.namespaces
+                    attempt_fence, seal, op_id, owner_token, memory=not purge.namespaces,
+                    members=members,
                 )
             elif seal is not None:
                 result_seal = seal(op_id)
@@ -649,6 +669,16 @@ class ErasureCoordinator:
             graph_step_recorded = True
         except ErasureAttemptLostError:
             raise  # the replacement owns the journal row and the fence now
+        except ErasureUnlistedMembersError as exc:
+            # Either delete can raise it, and on FalkorDB an earlier statement may already have
+            # deleted something, so the row is always quarantined as after graph work.
+            observed = (
+                f"{UNLISTED_MEMBERS}: unlisted={exc.unlisted} unidentified={exc.unidentified}"
+            )
+            quarantine_after_graph_work(
+                self.journal, op_id, owner_token=owner_token, observed_error=observed
+            )
+            return {"reason": UNLISTED_MEMBERS, "op_id": op_id, "observed_error": observed}
         except Exception as exc:  # noqa: BLE001
             self.journal.record_attempt(
                 op_id,
@@ -925,6 +955,7 @@ class ErasureCoordinator:
         *,
         owner_token: str,
         replace_invalid_record: bool = False,
+        include_newer: bool = False,
     ) -> tuple[str, dict[str, Any]]:
         """Resume one crashed erasure from its durable subject inventory.
 
@@ -935,6 +966,10 @@ class ErasureCoordinator:
         A damaged graph-step record quarantines the row: repeating a namespace delete could remove
         memories stored since. Only the operator command passes ``replace_invalid_record``, after
         ``--include-newer`` accepted that; the outcome then stays incomplete.
+
+        On a real fence a namespace replay with no record deletes only what the stored member list
+        names, and anything else moves the row to NEEDS_REVIEW with the fence closed. Only
+        ``include_newer`` (the operator) adds current members to the list and deletes unheld.
         """
         op_id = str(row.get("op_id") or "")
         try:
@@ -971,43 +1006,37 @@ class ErasureCoordinator:
         # floor or delete again (invariant A): a replay only finishes the sidecar purge and releases
         # the fence if it is still held.
         namespace_done = group is not None and record is not None
+        attempt_fence = fence if isinstance(fence, ErasureFenceRepository) else None
 
-        def seal(op: str) -> SealResult | None:
-            if namespace_done:
-                # The graph partition was already deleted; re-sealing would re-open the fence over
-                # text written since.
-                return None
-            if fence is None:
-                return None
-            if group:
-                # Namespace seals have no member markers. Reacquire the fence and
-                # publish its new floor even if the first attempt already released it.
-                return fence.seal_namespace(op, scope or group)
-            # Even when all markers are already inventoried, they prove the
-            # memory seal committed. Avoid re-expanding a completed closure.
-            if markers or not node_uuids:
-                return None
-            return fence.seal_memory(
-                op, sorted(node_uuids), caller_namespace=derived["caller_namespace"]
-            )
-
-        def delete_graph(op: str, closure: list[str]) -> int:
-            if namespace_done:
-                # Invariant A/B: the record proves this op's namespace graph delete returned.
-                return 0
-            if group:
-                # Invariant C: capture current membership, record anything not already a durable
-                # subject, then delete. An unreadable membership aborts before the delete.
-                self._record_namespace_members_replay(
-                    op_id, group, scope, recorded=node_uuids
+        members: NamespaceMembers | None = None
+        if attempt_fence is not None and group and not namespace_done and not include_newer:
+            members = self._stored_members(op_id)
+            if members is None:
+                return self._quarantine_replay(
+                    op_id, UNREADABLE_MEMBER_LIST, owner_token=owner_token
                 )
-                return self._delete_namespace_graph(group, namespace=scope)
-            targets = sorted(node_uuids.union(closure))
-            return self._delete_memory_targets(op, targets, derived) if targets else 0
+
+        seal = self._replay_seal_step(
+            fence,
+            group=group,
+            scope=scope,
+            namespace_done=namespace_done,
+            markers=markers,
+            node_uuids=node_uuids,
+            derived=derived,
+        )
+        delete_graph = self._replay_delete_step(
+            op_id,
+            owner_token=owner_token,
+            group=group,
+            scope=scope,
+            namespace_done=namespace_done,
+            include_newer=include_newer,
+            node_uuids=node_uuids,
+            derived=derived,
+        )
 
         with owned_mutation(self.journal, op_id, operation_kind=ERASURE_KIND, owner_token=owner_token):
-            if isinstance(fence, ErasureFenceRepository) and not namespaces:
-                self._checkpoint_graph_receipt(fence, op_id)
             result = self._erase_and_verify(
                 op_id=op_id,
                 owner_token=owner_token,
@@ -1019,6 +1048,8 @@ class ErasureCoordinator:
                 seeded_graph_deleted=int(record["graph_deleted"]) if record else 0,
                 seeded_reasons=recorded_reasons,
                 replace_invalid_record=replace_invalid_record,
+                attempt_fence=attempt_fence,
+                members=members,
             )
         try:
             self.release_orphaned_erasing_ops()
@@ -1026,6 +1057,8 @@ class ErasureCoordinator:
             raise
         except Exception as exc:  # noqa: BLE001
             logger.warning("orphaned erasing-op release failed: %s", type(exc).__name__)
+        if result.get("reason") == UNLISTED_MEMBERS:
+            return DRIFTED, {"observed_error": result["observed_error"]}
         if result.get("reason") == RESIDUAL_CONTENT:
             return DRIFTED, {
                 "observed_error": (
@@ -1071,6 +1104,90 @@ class ErasureCoordinator:
         """
         row = self.journal.get(op_id) or {}
         return parse_graph_step_record(row.get("erasure_graph_step"))
+
+    def _replay_seal_step(
+        self,
+        fence: ErasureFenceRepository | None,
+        *,
+        group: str | None,
+        scope: str | None,
+        namespace_done: bool,
+        markers: set[str],
+        node_uuids: set[str],
+        derived: dict[str, Any],
+    ) -> Callable[..., SealResult | None]:
+        """The replay's seal, or its take of a fence that must not be sealed again."""
+        attempt_fence = fence if isinstance(fence, ErasureFenceRepository) else None
+
+        def seal(op: str, **claim: str | Callable[[], bool]) -> SealResult | None:
+            if fence is None:
+                return None
+            if namespace_done:
+                # The graph partition was already deleted; re-sealing would re-open the fence over
+                # text written since. An attempt only takes over a fence that still lists the op.
+                if attempt_fence is not None:
+                    attempt_fence.take_attempt_for_namespace_replay(
+                        op, claim["attempt_id"], claim["owns"]
+                    )
+                return None
+            if group:
+                # Namespace seals have no member markers. Reacquire the fence and
+                # publish its new floor even if the first attempt already released it.
+                return fence.seal_namespace(op, scope or group, **claim)
+            # Even when all markers are already inventoried, they prove the
+            # memory seal committed. Avoid re-expanding a completed closure.
+            if markers or not node_uuids:
+                if attempt_fence is not None:
+                    attempt_fence.take_attempt_for_memory_replay(
+                        op, claim["attempt_id"], claim["owns"]
+                    )
+                return None
+            return fence.seal_memory(
+                op, sorted(node_uuids), caller_namespace=derived["caller_namespace"], **claim
+            )
+
+        return seal
+
+    def _replay_delete_step(
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        group: str | None,
+        scope: str | None,
+        namespace_done: bool,
+        include_newer: bool,
+        node_uuids: set[str],
+        derived: dict[str, Any],
+    ) -> Callable[..., int]:
+        """The replay's graph delete, in the shape ``_erase_and_verify`` calls."""
+
+        def delete_graph(
+            op: str, closure: list[str], **guard: ErasureAttempt | Callable[..., None]
+        ) -> int:
+            if namespace_done:
+                # Invariant A/B: the record proves this op's namespace graph delete returned.
+                return 0
+            if group:
+                attempt = guard.get("attempt")
+                # Invariant C: capture current membership, record anything not already a durable
+                # subject, then delete. An unreadable membership aborts before the delete. An
+                # attempt is held to the stored list instead, unless the operator accepted newer.
+                if attempt is None or include_newer:
+                    self._record_namespace_members_replay(
+                        op_id, group, scope, recorded=node_uuids, record=guard.get("record")
+                    )
+                    if attempt is not None:
+                        self._record_relisted(
+                            op_id, owner_token, self._capture_members(group, scope)
+                        )
+                return self._delete_namespace_graph(group, namespace=scope, attempt=attempt)
+            targets = sorted(node_uuids.union(closure))
+            return (
+                self._delete_memory_targets(op, targets, derived, **guard) if targets else 0
+            )
+
+        return delete_graph
 
     def _replay_early_exit(
         self,
@@ -1143,6 +1260,21 @@ class ErasureCoordinator:
             self.subjects.record_subjects(op_id, [("FLAGGED_UUID", u) for u in sorted(repaired)])
         return node_uuids, namespaces, derived_uuids
 
+    def _stored_members(self, op_id: str) -> NamespaceMembers | None:
+        """The member list a replay is held to, or ``None`` when a stored value is damaged.
+
+        Read from ALL rows, purged ones too. No ``GRAPH_MEMBER`` row (an erase from an older
+        version) is an EMPTY list, so nothing is deleted unheld. A read error raises.
+        """
+        rows = self.subjects.fetch_subjects(op_id)
+        hashes = [r["subject_value"] for r in rows if r["subject_type"] == "GRAPH_MEMBER"]
+        if not all(isinstance(h, str) and _MEMBER_HASH.fullmatch(h) for h in hashes):
+            return None
+        uuids = {str(r["subject_value"]) for r in rows if r["subject_type"] == "NODE_UUID"}
+        return NamespaceMembers(
+            frozenset(uuids) if hashes else frozenset(), frozenset(hashes), 0
+        )
+
     @staticmethod
     def _recorded_reason_diag(reasons: "list[str]") -> dict[str, Any]:
         return {"incomplete_reasons": list(reasons)} if reasons else {}
@@ -1164,6 +1296,7 @@ class ErasureCoordinator:
         scope: str | None,
         *,
         recorded: "set[str]",
+        record: Callable[[list[tuple[str, str]]], None] | None = None,
     ) -> None:
         """Capture current namespace members, then record any not already durable subjects (invariant C).
 
@@ -1179,7 +1312,11 @@ class ErasureCoordinator:
         unrecorded = {str(u) for u in members} - set(recorded)
         if not unrecorded:
             return
-        self.subjects.record_subjects(op_id, [("NODE_UUID", u) for u in sorted(unrecorded)])
+        rows = [("NODE_UUID", u) for u in sorted(unrecorded)]
+        if record is not None:
+            record(rows)
+        else:
+            self.subjects.record_subjects(op_id, rows)
 
     def namespace_graph_step_status(self, op_id: str) -> tuple[bool | None, int | None]:
         """Public read-only check for the operator command (Unit 2 consumes it).
@@ -1198,18 +1335,25 @@ class ErasureCoordinator:
         recorded = _has_valid_record(row)
         if recorded:
             return True, 0
-        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
-        namespaces = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NAMESPACE"}
+        rows = self.subjects.fetch_subjects(op_id)
+        namespaces = {str(r["subject_value"]) for r in rows if r["subject_type"] == "NAMESPACE"}
         group, scope = _replay_namespace_scope(row, namespaces)
         if group is None:
             return recorded, 0
         recorded_members = {
-            str(r["subject_value"]) for r in pending if r["subject_type"] == "NODE_UUID"
+            str(r["subject_value"]) for r in rows if r["subject_type"] == "NODE_UUID"
         }
+        hashes = {str(r["subject_value"]) for r in rows if r["subject_type"] == "GRAPH_MEMBER"}
         members = self._capture_namespace_uuids(group, scope)
         if members is None:
             return recorded, None
-        return recorded, len({str(u) for u in members} - recorded_members)
+        return recorded, len(
+            {
+                str(u)
+                for u in members
+                if str(u) not in recorded_members and member_hash(f"uuid|{u}") not in hashes
+            }
+        )
 
     def is_namespace_erase_without_record(self, op_id: str) -> bool:
         """True when ``op_id`` is a namespace erase whose graph step is not durably recorded.
@@ -1223,8 +1367,8 @@ class ErasureCoordinator:
             return False
         if _has_valid_record(row):
             return False
-        pending = self.subjects.fetch_subjects(op_id, unpurged_only=True)
-        namespaces = {str(r["subject_value"]) for r in pending if r["subject_type"] == "NAMESPACE"}
+        rows = self.subjects.fetch_subjects(op_id)
+        namespaces = {str(r["subject_value"]) for r in rows if r["subject_type"] == "NAMESPACE"}
         group, _scope = _replay_namespace_scope(row, namespaces)
         return group is not None
 
