@@ -189,7 +189,7 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
-    #: (namespace, subject) whose latest rebuild after a retire in this pass did not complete.
+    #: (namespace, subject) whose latest rebuild in this pass did not complete.
     rebuilds_failed: set[tuple[str, str]] = set()
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
@@ -277,6 +277,7 @@ def run_scalar_consolidation(
                     scalar_persisted += int(perception.get("persisted", 0) or 0)
                     scalar_mismatched += int(perception.get("mismatched", 0) or 0)
                     scalar_views_rebuilt += int(perception.get("rebuilt", 0) or 0)
+                    _note_rebuilds(rebuilds_failed, perception.get("results"), namespace)
                     if rank > 0:
                         reversion = _retire_prior_scalar_version(
                             graph_adapter, scalar_state_service, namespace, turn_ids,
@@ -370,6 +371,8 @@ def run_scalar_consolidation(
         )
         scalar_repaired = int(binding_repair.get("repaired", 0))
         scalar_repair_pending = int(binding_repair.get("still_pending", 0))
+        # The repair may have just rebuilt a subject that failed on its page.
+        _note_rebuilds(rebuilds_failed, binding_repair.get("results"))
 
         # Finish durable deletion receipts only after an as-of-now rebuild/retirement succeeds.
         projection_repair = scalar_state_service.activate_due_assertions(
@@ -448,6 +451,23 @@ def run_scalar_consolidation(
         "scalar_orphans_repaired": scalar_orphans_repaired,
         "scalar_orphans_unresolved": scalar_orphans_unresolved,
     }
+
+
+def _note_rebuilds(
+    failed: set[tuple[str, str]], results: list[dict[str, Any]] | None, namespace: str = "",
+) -> None:
+    """Update `failed` from result entries that attempted a rebuild; the latest attempt decides.
+    A deferred rebuild is no attempt: the retire step that runs it reports the outcome."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    for entry in results or []:
+        if "rebuild" not in entry or (entry["rebuild"] or {}).get("deferred"):
+            continue
+        key = (str(entry.get("namespace") or namespace), str(entry.get("subject_uuid") or ""))
+        if _rebuild_succeeded(entry["rebuild"]):
+            failed.discard(key)
+        else:
+            failed.add(key)
 
 
 def _turn_key(row: dict[str, Any]) -> tuple[str, str]:
