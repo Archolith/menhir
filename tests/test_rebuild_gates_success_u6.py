@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.scalar_state_fold import fold_assertions
 from menhir.domain.typed_assertion import normalize_scalar
 from menhir.infrastructure.projection_coverage_repository import ProjectionCoverageRepository
@@ -151,6 +152,9 @@ class _Graph:
 
     def list_counting_dirty_namespaces(self, **kw):
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         return list(self.pages[0]) if self.pages else []

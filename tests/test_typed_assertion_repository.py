@@ -12,6 +12,11 @@ from decimal import Decimal
 
 import pytest
 
+from menhir.infrastructure.publish_fence import (
+    COPY_FLAGGED_CYPHER,
+    COPY_RECHECK_CYPHER,
+    fence_lock_cypher,
+)
 from menhir.domain.namespace import silo_key_cypher
 from menhir.domain.typed_assertion import (
     IDENTITY_VERSION,
@@ -41,6 +46,21 @@ class FakeNeo4j:
             if sub in query:
                 return rows
         return self.default
+
+    def execute_write(self, work):
+        return work(_FakeTx(self))
+
+
+class _FakeTx:
+    """Answers the write admission's own statements (never erased) without recording them."""
+
+    def __init__(self, fake):
+        self.fake = fake
+
+    def execute(self, query, params=None):
+        if query in (COPY_RECHECK_CYPHER, fence_lock_cypher("$namespace_key"), COPY_FLAGGED_CYPHER):
+            return [{"epoch": 0, "erasing_ops": 0, "marked": False, "flagged": 0}]
+        return self.fake.execute(query, params)
 
 
 @pytest.mark.unit
@@ -176,7 +196,7 @@ def test_money_decimal_serialization_and_hydration_preserve_exact_scale():
     fake = FakeNeo4j(default=[{"assertion_id": "money-1", "created": True}])
     assertion = _assertion(value_kind="money", unit="usd", value=Decimal("1200.50"))
 
-    TypedAssertionRepository(fake).record_assertion(assertion)
+    TypedAssertionRepository(fake).record_assertion(assertion, read_epoch=0)
 
     params = fake.executed[0][1]
     assert params["value_norm"] == "1200.5"
@@ -384,7 +404,7 @@ def test_record_write_is_a_single_atomic_statement_head_locked_on_source_key():
     # BINDING-STABLE source_key (its DB-unique identity), so there is no read-before-write preflight
     # to race, and two concurrent first writes for one source claim converge on one head.
     fake = _record_fake()
-    out = TypedAssertionRepository(fake).record_assertion(_assertion())
+    out = TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     assert len(fake.executed) == 1                          # single atomic statement, no preflight
     q, _ = fake.executed[0]
     assert "MERGE (h:TypedAssertionHead {source_key: $source_key})" in q  # atomic lock on source_key
@@ -403,7 +423,7 @@ def test_record_cypher_adopts_resolved_binding_for_a_pending_row():
     # its head, or the subject_uuid-keyed fold would never retrieve it. (Live MERGE semantics are the
     # C.4.4 Neo4j gate; this asserts the adoption clause is present and correctly gated.)
     fake = _record_fake()
-    TypedAssertionRepository(fake).record_assertion(_assertion())
+    TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     q, params = fake.executed[0]
     assert "fully_bound" in q and "was_pending" in q                 # gated on real entity + prior pending
     assert "SET a.subject_uuid = $subject_uuid" in q                 # adopt onto the assertion
@@ -420,7 +440,7 @@ def test_record_cypher_rejects_already_bound_identity_mismatch():
     # NOT gated on the presented entity existing, so an unresolved `unbound:` sentinel also counts as a
     # different identity and cannot de-authorize A. (Live MERGE is the C.4.4 Neo4j gate.)
     fake = _record_fake()
-    out = TypedAssertionRepository(fake).record_assertion(_assertion())
+    out = TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     q, _ = fake.executed[0]
     normalized = " ".join(q.split())
     # computed from the pre-existing current `cur`, gated on cur being a bound owner that differs.
@@ -443,7 +463,7 @@ def test_record_cypher_rejects_already_bound_identity_mismatch():
 def test_record_reports_binding_mismatch_from_return():
     fake = FakeNeo4j(default=[{"assertion_id": "aid-3", "created": False, "superseded_prior": False,
                                "binding_pending": False, "binding_mismatch": True}])
-    out = TypedAssertionRepository(fake).record_assertion(_assertion())
+    out = TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     assert out["binding_mismatch"] is True and out["binding_pending"] is False
 
 
@@ -451,7 +471,7 @@ def test_record_reports_binding_mismatch_from_return():
 def test_record_maps_keys_and_ranks_into_params():
     fake = _record_fake()
     a = _assertion(perceiver_version="v3", evidence_tier="user")
-    TypedAssertionRepository(fake).record_assertion(a)
+    TypedAssertionRepository(fake).record_assertion(a, read_epoch=0)
     _, params = fake.executed[0]
     assert params["claim_key"] == a.claim_key and params["assertion_key"] == a.assertion_key
     assert params["source_key"] == a.source_key
@@ -464,7 +484,7 @@ def test_record_maps_keys_and_ranks_into_params():
 def test_record_reports_supersede_and_binding_pending_from_return():
     fake = FakeNeo4j(default=[{"assertion_id": "aid-2", "created": True,
                                "superseded_prior": True, "binding_pending": True}])
-    out = TypedAssertionRepository(fake).record_assertion(_assertion())
+    out = TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     assert out["superseded_prior"] is True     # the query decided a prior current was out-ranked
     assert out["binding_pending"] is True       # entity/episode not yet present -> flagged, not lost
 
@@ -485,7 +505,7 @@ def test_supersession_is_strict_rank_and_same_version_does_not_replace():
     # strictly out-ranks it, OR it IS the current (idempotent). A same-version different-value write
     # (equal rank) does NOT satisfy will_supersede, so it stays superseded=true (non-current audit).
     fake = _record_fake()
-    TypedAssertionRepository(fake).record_assertion(_assertion())
+    TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     q = fake.executed[0][0]
     # supersede only on a STRICT rank win
     assert "$perceiver_rank > coalesce(cur.perceiver_rank, -1)" in q
@@ -498,7 +518,7 @@ def test_supersession_is_strict_rank_and_same_version_does_not_replace():
 def test_monotonic_tier_upgrade_is_in_the_write():
     # An idempotent re-write (same assertion_key) must be able to UPGRADE the tier, never downgrade.
     fake = _record_fake()
-    TypedAssertionRepository(fake).record_assertion(_assertion())
+    TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     q = fake.executed[0][0]
     assert "evidence_rank > coalesce(a.evidence_rank, -1)" in q  # guarded upgrade
     assert "ON MATCH SET" in q
@@ -795,7 +815,7 @@ def test_write_stamps_identity_version_on_create_only():
     # ONLY on ON CREATE — so the stamp always reflects the contract the node was created under and a
     # later idempotent re-write can never silently "upgrade" a legacy node's version label.
     fake = _record_fake()
-    TypedAssertionRepository(fake).record_assertion(_assertion())
+    TypedAssertionRepository(fake).record_assertion(_assertion(), read_epoch=0)
     q, params = fake.executed[0]
     assert params["identity_version"] == IDENTITY_VERSION
     assert "h.identity_version = $identity_version" in q

@@ -176,6 +176,8 @@ async def phase3_run_impl(
         scalar_states_written=int(result.get("scalar_states_written", 0) or 0),
         scalar_advisory=int(result.get("scalar_advisory", 0) or 0),
         scalar_repair_pending=int(result.get("scalar_repair_pending", 0) or 0),
+        scalar_namespaces_erase_refused=int(
+            result.get("scalar_namespaces_erase_refused", 0) or 0),
         counting_enabled=bool(getattr(settings, "personal_memory_counting_enabled", False)),
         counting_namespaces_processed=int(
             result.get("counting_namespaces_processed", 0) or 0),
@@ -190,6 +192,8 @@ async def phase3_run_impl(
             result.get("counting_namespaces_busy", 0) or 0),
         counting_namespaces_fenced=int(
             result.get("counting_namespaces_fenced", 0) or 0),
+        counting_namespaces_erase_refused=int(
+            result.get("counting_namespaces_erase_refused", 0) or 0),
         counting_dirty_after=counting_dirty_after,
         counting_decided_counted=result.get("counting_decided_counted"),
         counting_decided_uncertain=result.get("counting_decided_uncertain"),

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.counting_consolidation import (
@@ -67,7 +68,10 @@ class _Adapter:
     def ensure_self_entity(self, _ns):
         return "self-1"
 
-    def record_typed_assertion(self, assertion):
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
+    def record_typed_assertion(self, assertion, *, read_epoch):
         self.log.append(("record", assertion.source_key))
         return {"assertion_id": f"id-{assertion.source_key[:8]}", "binding_pending": False,
                 "binding_mismatch": False}
@@ -92,7 +96,7 @@ def _perceive(llm, *, k=2, **kw):
     out = service.perceive_and_persist(
         _EPISODES, llm, k=k, threshold=1.0, namespace="ns-1",
         system_prompt=COUNTING_SYSTEM_PROMPT, allowed_operations=COUNTING_OPERATIONS,
-        claim_ordinal=1, **kw)
+        claim_ordinal=1, **kw, read_epoch=0)
     return out, log, adapter
 
 
@@ -123,7 +127,7 @@ def test_a_rule_rejection_of_the_quoted_span_still_counts_as_reading_the_turn():
     out = service.perceive_and_persist(
         episodes, _SeqLlm(reply), k=2, threshold=1.0, namespace="ns-1",
         system_prompt=COUNTING_SYSTEM_PROMPT, allowed_operations=COUNTING_OPERATIONS,
-        claim_ordinal=1, defer_rebuild=True)
+        claim_ordinal=1, defer_rebuild=True, read_epoch=0)
     assert out["spans"] == {"clean_turns": ["t1"], "proposed": [], "committed": []}
     old = [_prior("plan", "t1", 0, 30)]
     assert reversion_carried(old, out["spans"], []) == []

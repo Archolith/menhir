@@ -8,7 +8,10 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.publish_fence import GateFence
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,8 @@ class ScalarConsolidationGraph(Protocol):
     ) -> list[str]: ...
 
     def scalar_state_service(self, *, scalar_history_enabled: bool = False) -> Any: ...
+
+    def read_gate_fence(self, namespace: str) -> GateFence: ...
 
     def load_next_scalar_batch(
         self,
@@ -160,6 +165,7 @@ def run_scalar_consolidation(
     """Run the typed-scalar backfill and repair phases with the shared LLM budget."""
 
     from menhir.domain.typed_assertion import perceiver_rank
+    from menhir.infrastructure.publish_fence import CopyFenced
     from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
     from menhir.services.typed_scalar_perception import (
         ScalarStateNotActivatedError,
@@ -189,6 +195,7 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
+    scalar_namespaces_erase_refused = 0
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
     try:
@@ -218,10 +225,17 @@ def run_scalar_consolidation(
             if call_budget is not None and counting_llm.calls >= call_budget:
                 break
             namespace_touched = False
+            erase_refused: str | None = None
             # Truncation-safe pagination advances only through processed episodes. The shared
             # invocation counter keeps counter + scalar work under one scheduler-run budget.
             while True:
                 if call_budget is not None and counting_llm.calls >= call_budget:
+                    break
+                # ADR 0028: the epoch is read before the page, so an erase that starts after this
+                # line refuses every assertion perceived from these rows.
+                gate = graph_adapter.read_gate_fence(namespace)
+                if gate.erasing_ops > 0:
+                    erase_refused = "erasing_ops"
                     break
                 rows = graph_adapter.load_next_scalar_batch(
                     namespace,
@@ -250,23 +264,28 @@ def run_scalar_consolidation(
                         namespace, turn_ids, perceiver_rank=rank) if rank > 0 else [])
                     owed = (set(graph_adapter.scalar_owed_subjects(
                         namespace, turn_ids, perceiver_rank=rank)) if rank > 0 else set())
-                    perception = scalar_service.perceive_and_persist(
-                        episodes,
-                        counting_llm,
-                        k=k,
-                        threshold=threshold,
-                        namespace=namespace,
-                        episode_reference_time=reference_by_uuid.get,
-                        reconcile_attribute=config.reconcile_attribute,
-                        reconcile_scope=config.reconcile_scope,
-                        reconcile_subject=config.reconcile_subject,
-                        canonical_self=config.canonical_self,
-                        approximate=config.approximate_enabled,
-                        # Rebuild once after the retire, so no View holds old and new together.
-                        **({"defer_rebuild": True} if prior else {}),
-                        **({"report_clean_turns": True}
-                           if config.evaluation_receipts_enabled else {}),
-                    )
+                    try:
+                        perception = scalar_service.perceive_and_persist(
+                            episodes,
+                            counting_llm,
+                            read_epoch=gate.epoch,
+                            k=k,
+                            threshold=threshold,
+                            namespace=namespace,
+                            episode_reference_time=reference_by_uuid.get,
+                            reconcile_attribute=config.reconcile_attribute,
+                            reconcile_scope=config.reconcile_scope,
+                            reconcile_subject=config.reconcile_subject,
+                            canonical_self=config.canonical_self,
+                            approximate=config.approximate_enabled,
+                            # Rebuild once after the retire, so no View holds old and new together.
+                            **({"defer_rebuild": True} if prior else {}),
+                            **({"report_clean_turns": True}
+                               if config.evaluation_receipts_enabled else {}),
+                        )
+                    except CopyFenced as exc:
+                        erase_refused = exc.reason
+                        break
                     clean_turns = set(perception.get("clean_turns") or ())
                     scalar_states_written += int(perception.get("bound", 0))
                     scalar_advisory += int(perception.get("advisory", 0))
@@ -342,6 +361,16 @@ def run_scalar_consolidation(
                 )
                 if len(rows) < config.batch_size:
                     break
+
+            if erase_refused is not None:
+                # The cursor stays behind the refused page, so a later run reads it again. No
+                # prior-version retire, receipt or counter retirement happens for this namespace.
+                scalar_namespaces_erase_refused += 1
+                logger.info("scalar: namespace %s refused by an erase (%s); cursor left as last "
+                            "advanced", namespace, erase_refused)
+                if namespace_touched:
+                    scalar_processed += 1
+                continue
 
             # Typed scalar follows the counter pass, so duplicate counter Views are retired only
             # after the authoritative scalar surface exists. Reconciliation stays non-fatal.
@@ -423,6 +452,7 @@ def run_scalar_consolidation(
         "scalar_namespaces_dirty": len(scalar_targets),
         "scalar_namespaces_processed": scalar_processed,
         "scalar_namespaces_failed": scalar_namespaces_failed,
+        "scalar_namespaces_erase_refused": scalar_namespaces_erase_refused,
         "scalar_batches": scalar_batches,
         "scalar_states_written": scalar_states_written,
         "scalar_advisory": scalar_advisory,

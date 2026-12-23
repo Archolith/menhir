@@ -28,6 +28,9 @@ Three gaps remain. They were found by reading the code at `06218335`; the races 
   entries: 8 in the product and 2 operator scripts. A typed-assertion write checks only for an
   `ErasureMarker` on its source. A namespace erase writes no per-member markers, so an assertion
   perceived before the erase can commit after it (#927).
+  (Closed for typed assertions in step 3, 2026-12-23: `record_assertion` runs under
+  `execute_copy_fenced` with the epoch read before its source. The subject is not checked for a
+  marker: the self entity is recreated under its old uuid, whose marker is permanent.)
 - **An erase forgets the retry keys it deleted.** `write_turn_evidence` merges on `turn_key`. After
   an erase, no node or marker carries that key, so a late client retry stores the text again
   (#1345). `add_memory` has the same shape: the erase removes `ingest_key` from the tombstone, so

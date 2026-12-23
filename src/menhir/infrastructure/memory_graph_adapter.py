@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from menhir.infrastructure.graph_backend import GraphBackend
+    from menhir.infrastructure.publish_fence import GateFence
     from menhir.extensions import RuntimeExtensions
     from menhir.infrastructure.view_repository import ViewRepository
 
@@ -33,6 +34,7 @@ from dataclasses import (
 from typing import Any
 
 import uuid as uuidlib
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.view_models import ViewKind
 from menhir.infrastructure.episode_repository import (
     PolicyStampResult,
@@ -236,19 +238,27 @@ class MemoryGraphAdapter(
         `enable_scalar_state` is set, in addition to (not instead of) bootstrap_phase_one."""
         return self._typed_assertions.activate_scalar_state()
 
-    def record_typed_assertion(self, assertion: Any) -> dict[str, Any]:
+    def read_gate_fence(self, namespace: str | None) -> GateFence:
+        """The erase epoch and open-erase count of ``namespace``'s fence (ADR 0028). Read it before
+        loading the text a write will copy, and pass the epoch to that write."""
+        return self._backend.read_gate_fence(normalize_namespace(namespace))
+
+    def record_typed_assertion(self, assertion: Any, *, read_epoch: int) -> dict[str, Any]:
         """Persist one durable :TypedAssertion (ScalarStateView Piece C.1 store). Delegates to the
-        typed-assertion repository; used by the C.4.3 typed-scalar perception path AFTER activation."""
-        return self._typed_assertions.record_assertion(assertion)
+        typed-assertion repository; used by the C.4.3 typed-scalar perception path AFTER activation.
+        Raises ``CopyFenced`` when an erase forbids the write."""
+        return self._typed_assertions.record_assertion(assertion, read_epoch=read_epoch)
 
     def pending_advisory_assertions(
-        self, *, namespaces: list[str] | None = None, limit: int = 200
+        self, *, namespaces: list[str] | None = None, limit: int = 200,
+        assertion_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Current :TypedAssertion rows needing binding repair — binding_pending advisories OR
         projection_pending (bound, View not yet rebuilt) — in fairness order (unattempted-first, then
         least-recently attempted), optionally restricted to a namespace allowlist under one global
         limit (ScalarStateView C.4.4). See TypedAssertionRepository."""
-        return self._typed_assertions.pending_advisory_assertions(namespaces=namespaces, limit=limit)
+        return self._typed_assertions.pending_advisory_assertions(
+            namespaces=namespaces, limit=limit, assertion_ids=assertion_ids)
 
     def mark_binding_repair_attempted(self, assertion_ids: list[str], *, at: str) -> int:
         """Stamp `binding_repair_attempted_at` on the rows the repair pass examined, advancing the

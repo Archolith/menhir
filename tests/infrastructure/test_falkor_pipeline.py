@@ -1149,7 +1149,7 @@ def test_native_scalar_assertion_fold_and_rebuild(native_repo):
         name_embedding=[1.0, 0.0],
         embed_version="controlled",
     )
-    result = adapter.record_typed_assertion(assertion)
+    result = adapter.record_typed_assertion(assertion, read_epoch=0)
     assert result["created"] and not result["binding_pending"]
     observations = adapter._memory_queries.search_assertion_embeddings(
         [1.0, 0.0], namespaces=["tenant-a"]

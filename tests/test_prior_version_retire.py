@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.typed_assertion import TypedAssertion, perceiver_rank
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.reversion_repository import PerceptionReversionRepository
@@ -64,6 +65,9 @@ class _ScalarGraph:
 
     def scalar_state_service(self, *, scalar_history_enabled=False):
         return self.state
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_scalar_batch(self, namespace, *, perceiver_version, limit):
         return self.pages.pop(0) if self.pages else []
@@ -289,7 +293,7 @@ def test_scalar_retire_takes_only_current_lower_rank_agent_readings_on_the_turns
     same = _scalar(ns, "t1", 20, _NEW, value=3)
     user = _scalar(ns, "t1", 30, _OLD, value=4, tier="user")
     other_turn = _scalar(ns, "t2", 0, _OLD, value=5)
-    ids = {k: str(adapter.record_typed_assertion(a)["assertion_id"])
+    ids = {k: str(adapter.record_typed_assertion(a, read_epoch=0)["assertion_id"])
            for k, a in {"old": old, "kept": kept, "same": same, "user": user,
                         "other": other_turn}.items()}
 
@@ -312,18 +316,18 @@ def test_a_stale_lower_version_writer_cannot_make_a_reading_current_on_a_re_read
     # current. Equal or higher versions, user-tier writes and other turns are unaffected.
     repo, adapter, ns = env
     old = _scalar(ns, "t1", 0, _OLD)
-    adapter.record_typed_assertion(old)
+    adapter.record_typed_assertion(old, read_epoch=0)
     _retire_scalar(adapter, ns, ["t1"], _NEW)
 
-    adapter.record_typed_assertion(old)                                  # exact replay
+    adapter.record_typed_assertion(old, read_epoch=0)                                  # exact replay
     late = _scalar(ns, "t1", 40, _OLD, value=9)
-    adapter.record_typed_assertion(late)                                 # a fresh head
+    adapter.record_typed_assertion(late, read_epoch=0)                                 # a fresh head
     assert _state(repo, "TypedAssertion", old.source_key) == [(_OLD, 0, "scalar_reversion")]
     assert _state(repo, "TypedAssertion", late.source_key) == [(_OLD, 0, None)]
 
     for a in (_scalar(ns, "t1", 50, _NEW, value=7), _scalar(ns, "t1", 60, _OLD, tier="user"),
               _scalar(ns, "t2", 0, _OLD)):
-        adapter.record_typed_assertion(a)
+        adapter.record_typed_assertion(a, read_epoch=0)
         assert _state(repo, "TypedAssertion", a.source_key)[0][1] == 1, a
 
 
@@ -333,15 +337,15 @@ def test_mixed_versions_converge_on_the_highest_and_a_downgrade_retires_nothing(
     # marker (a v1.0 writer could become current again), if v1.1 retires the v1.2 reading, or if
     # v1.1's own late reading becomes current over v1.2's.
     repo, adapter, ns = env
-    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _OLD))
+    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _OLD), read_epoch=0)
     newer = _scalar(ns, "t1", 10, _NEWER, value=2)
-    adapter.record_typed_assertion(newer)
+    adapter.record_typed_assertion(newer, read_epoch=0)
     _retire_scalar(adapter, ns, ["t1"], _NEWER)
 
     assert _retire_scalar(adapter, ns, ["t1"], _NEW)["retired"] == 0     # downgrade: nothing
     assert _state(repo, "TypedAssertion", newer.source_key) == [(_NEWER, 1, None)]
     mid = _scalar(ns, "t1", 20, _NEW, value=3)
-    adapter.record_typed_assertion(mid)
+    adapter.record_typed_assertion(mid, read_epoch=0)
     assert _state(repo, "TypedAssertion", mid.source_key) == [(_NEW, 0, None)]
     marker = repo.execute("MATCH (m:TypedReadMarker {marker_key: $k}) RETURN m.rank AS r",
                           {"k": f"scalar:{ns}:t1"})
@@ -354,8 +358,8 @@ def test_a_new_version_reading_on_the_same_head_still_supersedes_in_place(env):
     # already current, and the retire neither retires it nor revives v1.0.
     repo, adapter, ns = env
     old = _scalar(ns, "t1", 0, _OLD)
-    adapter.record_typed_assertion(old)
-    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _NEW, value=2))
+    adapter.record_typed_assertion(old, read_epoch=0)
+    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _NEW, value=2), read_epoch=0)
     assert _retire_scalar(adapter, ns, ["t1"], _NEW)["retired"] == 0
     assert _state(repo, "TypedAssertion", old.source_key) == [(_OLD, 0, None), (_NEW, 1, None)]
 
@@ -404,7 +408,7 @@ def _existing_marker(adapter, ns, existing):
     # An earlier write on the turn creates its marker (rank -1): the lock must not depend on the
     # write being the one that creates it.
     if existing:
-        adapter.record_typed_assertion(_scalar(ns, "t1", 100, _OLD, value=8, subject="s2"))
+        adapter.record_typed_assertion(_scalar(ns, "t1", 100, _OLD, value=8, subject="s2"), read_epoch=0)
 
 
 @pytest.mark.online
@@ -415,7 +419,7 @@ def test_a_record_in_flight_when_the_retire_runs_is_retired(env, existing):
     repo, adapter, ns = env
     _existing_marker(adapter, ns, existing)
     late = _scalar(ns, "t1", 0, _OLD)
-    q, p = _cypher_of(lambda cap: TypedAssertionRepository(cap).record_assertion(late))
+    q, p = _cypher_of(lambda cap: TypedAssertionRepository(cap).record_assertion(late, read_epoch=0))
     driver = _driver()
     try:
         with driver.session() as s:
@@ -447,7 +451,7 @@ def test_a_record_that_waits_on_the_retire_sees_the_new_marker(env, existing):
         with driver.session() as s:
             tx = s.begin_transaction()
             tx.run(q, p).consume()
-            t, box = _in_thread(lambda: adapter.record_typed_assertion(late))
+            t, box = _in_thread(lambda: adapter.record_typed_assertion(late, read_epoch=0))
             t.join(1.5)
             assert t.is_alive(), "the write must wait on the marker the retire holds"
             tx.commit()
@@ -462,7 +466,7 @@ def test_a_record_that_waits_on_the_retire_sees_the_new_marker(env, existing):
 def test_erasing_the_evidence_deletes_its_read_markers(env):
     # Markers are keyed by turn id; erasure must not leave them behind (#170 item 5).
     repo, adapter, ns = env
-    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _OLD))
+    adapter.record_typed_assertion(_scalar(ns, "t1", 0, _OLD), read_epoch=0)
     # A marker left by the archived event lane (same shape it wrote); erasure must still remove it.
     repo.execute(
         "CREATE (:TypedReadMarker {marker_key: 'event:' + $tid, turn_id: $tid, rank: 0, "
