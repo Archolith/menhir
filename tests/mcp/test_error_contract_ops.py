@@ -41,7 +41,7 @@ NS = "tenant-a"
 
 async def _scoped_only_unscoped_hits(uuid, namespace=None, **_kw):
     """Lookup that finds the object only without a namespace: it lives in another silo."""
-    return None if namespace else {"uuid": uuid}
+    return None if namespace else {"uuid": uuid, "namespace": "tenant-b"}
 
 
 def _backend(**attrs):
@@ -128,7 +128,7 @@ async def test_link_memory_to_todo_unsupported_relation() -> None:
 async def test_link_memory_to_todo_outside_namespace(which: str) -> None:
     backend = _foreign_backend()
     if which == "memory":
-        backend.get_todo = AsyncMock(return_value={"uuid": "t"})
+        backend.get_todo = AsyncMock(return_value={"uuid": "t", "namespace": NS})
     out = await _run(
         LinkMemoryToTodoTool(), backend,
         memory_uuid="m", todo_uuid="t", relation="mentions", namespace=NS,
@@ -218,7 +218,8 @@ async def test_link_artifacts_failures() -> None:
     backend = _backend(
         get_artifact=AsyncMock(
             side_effect=lambda uuid, namespace=None: (
-                {"uuid": uuid} if (uuid == "s" or not namespace) else None
+                {"uuid": uuid, "namespace": NS if uuid == "s" else "tenant-b"}
+                if (uuid == "s" or not namespace) else None
             )
         )
     )
@@ -252,7 +253,8 @@ async def test_supersede_artifact_failures() -> None:
     backend = _backend(
         get_artifact=AsyncMock(
             side_effect=lambda uuid, namespace=None: (
-                {"uuid": uuid} if (uuid == "n" or not namespace) else None
+                {"uuid": uuid, "namespace": NS if uuid == "n" else "tenant-b"}
+                if (uuid == "n" or not namespace) else None
             )
         )
     )
@@ -260,6 +262,7 @@ async def test_supersede_artifact_failures() -> None:
         SupersedeArtifactTool(), backend, new_uuid="n", old_uuid="o", namespace=NS
     )
     error_of(out, code="outside_namespace")
+    assert "artifact o" in text_of(out)
     backend = _backend(supersede_artifact=AsyncMock(return_value={"applied": False}))
     out = await _run(SupersedeArtifactTool(), backend, new_uuid="n", old_uuid="o")
     error_of(out, code="refused")

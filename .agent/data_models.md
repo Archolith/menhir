@@ -462,6 +462,16 @@ plus the shared bucket — so a client pinned via `MENHIR_CLIENT_NAMESPACES` see
 rather than nothing. `get_todo` is a direct uuid lookup, so it enforces the filter only when one
 is given and always reports the TODO's namespace.
 
+Writes are exact (#941). Closing, deleting, superseding, resolving or reopening a todo under a
+namespace requires the todo to be in exactly that namespace, as `close_stale_todos`
+already required, so a pinned client can read shared todos but not change them. Artifact writes
+(`supersede_artifact`, `link_artifacts` source, `relocate_artifact_source`) follow the same rule,
+as `transition_artifact_status` already did. A record the write only points at (a link's
+target or todo, a supersession's replacement) may still be shared. The rule is enforced where a
+caller is scoped: the MCP tools and the backend methods. The repository's own pairwise rule
+(`namespaces_are_compatible`) is looser, and document-declared supersession
+(`declare_from_frontmatter`, reached today only from tests and a dev smoke script) follows it.
+
 `group_id` is empty string on pre-2026-08-02 nodes and is vestigial — not written, not read.
 
 **Hook injection**: open TODOs (up to 5, sorted by priority then age) are injected into every hook bootstrap output under `### TODOs (N open)`. Agents see them automatically without calling `list_todos`.
