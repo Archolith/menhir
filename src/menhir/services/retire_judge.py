@@ -81,10 +81,10 @@ def _text(row: dict[str, Any]) -> str:
 
 
 _PAST_RE = re.compile(
-    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|ha(?:s|ve) (?:been|[a-z]+ed))\b",
-    re.IGNORECASE,
-)
-_PRESENT_RE = re.compile(r"\b(?:is|are|am|has|have|does|do)(?:n[\'\u2019]t)?\b", re.IGNORECASE)
+    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|(?:has|have) been)\b", re.IGNORECASE)
+#: "has" counts only before a number or an article: "has won 3 trophies" is about the past.
+_PRESENT_RE = re.compile(
+    r"\b(?:(?:is|are|does|do)(?:n[\'\u2019]t)?|I am|(?:has|have) (?:an?|the|no|\d+))\b", re.IGNORECASE)
 
 
 def _says_it_is_so_now(text: str, subject: str) -> bool:
@@ -92,7 +92,8 @@ def _says_it_is_so_now(text: str, subject: str) -> bool:
 
     "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
     asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
-    Anything else counts as history, which only leaves the memory without this signal.
+    Anything else counts as history ("I own ..." too, since "I read ..." could be either), which only
+    leaves the memory without this signal.
     """
     if _PAST_RE.search(text):
         return False
