@@ -1915,7 +1915,7 @@ async def _run_recall(
                     top_results,
                     anchored_uuid=self_uuid_for_namespace(namespace),
                     inferred_uuid=inferred_self_uuid_for_namespace(namespace),
-                    replaced_apart=tuning.enable_change_labels,
+                    replaced_apart=tuning.enable_change_labels and temporal.cutoff is None,
                 )
     except Exception:  # degraded mode: log and continue with empty temporal_facts
         logger.exception("Temporal facts enrichment failed; continuing with empty facts")

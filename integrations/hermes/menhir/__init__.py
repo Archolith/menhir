@@ -574,6 +574,12 @@ class MenhirMemoryProvider(MemoryProvider):
                                 fact for fact in item["temporal_facts"]
                                 if fact.get("temporal_role") != "superseded_belief"][:3]
                 if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    told: list[Any] = []  # Each change once is enough.
+                    for item in (*memories, *source_summary):
+                        new = [change for change in item.pop("changed_values", ()) if change not in told]
+                        told += new
+                        item.update({"changed_values": new} if new else {})
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
                     for item in (*memories, *source_summary):
                         item.pop("changed_values", None)
                         for fact in item.get("temporal_facts") or ():

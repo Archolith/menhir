@@ -268,6 +268,7 @@ _SELF_SUBJECT_RE = re.compile(
 _SELF_MENTION_RE = re.compile(r"\b(?:user|i|me|my|mine|we|our|us)\b", re.IGNORECASE)
 #: A memory says "above the user's bed" where the user said "above my bed".
 _SELF_POSSESSIVE_RE = re.compile(r"\b(?:(?:the\s+)?user['\u2019]s|our)\b", re.IGNORECASE)
+_IS_RE = re.compile(r"\b(?:is|are|was|were|costs?|takes?|starts?|ends?)\b", re.IGNORECASE)
 _MY_THING_RE = re.compile(r"\bmy((?:\s+[\w'\u2019-]+){1,4})", re.IGNORECASE)
 _THIRD_PERSON_RE = re.compile(r"\b(?:he|she|his|her|hers|him|they|their|who|whose|whom)\b", re.IGNORECASE)
 #: "The user mentioned that they own", "user reported owning": the user's own statement about themselves.
@@ -284,7 +285,8 @@ _NOT_HELD_RE = re.compile(
     r"\b(?:sells?|sold|selling|buys?|bought|buying|gave|gives?|giving|donated|lost|found|wants?|wanted|plans?|"
     r"planned|planning|hopes?|hoped|hoping|wishes|wished|aims?|aiming|dreams?|dreaming|tries|trying|should|will|"
     r"going\s+to|would|could|(?-i:may)|might|needs?|consider\w*|goal|target|not|never|no|if|applied|interviewed|hired|saw|"
-    r"seen|watched|borrowed|rented|fostered|repaired|spoke|dating|helped|visited|outside)\b|n['\u2019]t\b",
+    r"seen|watched|borrowed|rented|fostered|repaired|spoke|dating|helped|visited|outside|stopped|quit|left|turned\s+down|"
+    r"recruiting|traded|paid\s+off)\b|n['\u2019]t\b",
     re.IGNORECASE)
 _AGE_RE = re.compile(r"^\W*\w+(?:\W+\w+)?\W+years?\W+old\b", re.IGNORECASE)
 #: Where what comes before no longer governs the value: "bought a coin and now owns 20".
@@ -400,9 +402,13 @@ def _about_someone_else(sentence: str, row: Mapping[str, Any], old: object, memo
     said = known | (topic_stems(row) - _ROLE_STEMS if one_clause else set())
     placed = _WORDING | _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
     # "my mentor works at Acme": what is "mine" has to be the thing the slot is about.
-    for thing in _MY_THING_RE.findall(rest if by_user else before):
-        words = [word for word in _WORD_TOKEN_RE.findall(thing) if word.lower() not in placed][:2]
-        if words and not any(_any_same(_token_stem(word), said, prefix=True) for word in words):
+    for thing in _MY_THING_RE.finditer(rest if by_user else before):
+        words = [word for word in _WORD_TOKEN_RE.findall(thing.group(1)) if word.lower() not in placed][:2]
+        if words and not _any_same(_token_stem(words[0]), known, prefix=True) and not (
+            # "my go-to sauce is ...", where "my fiancé works at ..." and "my flatmate's rent is ..." are not mine.
+            _IS_RE.search(thing.string, thing.start()) and not re.search(r"\w['\u2019]s\b", thing.group(1))
+            and any(_any_same(_token_stem(word), said, prefix=True) for word in words)
+        ):
             return True
     if named:
         return False
@@ -472,10 +478,11 @@ def _sentence_states(sentence: str, row: Mapping[str, Any], old: object, memory_
         # "runs a vegetarian blog" states no diet, and "is vegetarian and runs a blog" does.
         return not _says_something_else(_CLAUSE_START_RE.split(sentence)[0], row, old)
     before = _up_to_value(sentence, row, old)
-    if row.get("value_kind") == "count" and (
-        _PRICE_RE.search(before) or _SHARE_RE.search(sentence[len(before):])
-    ):
-        return False
+    if row.get("value_kind") == "count":
+        # "is allergic to cats and has two dogs" counts no cats.
+        counted = _CLAUSE_START_RE.split(before)[-1] + _CLAUSE_START_RE.split(sentence[len(before):])[0]
+        if _PRICE_RE.search(before) or _SHARE_RE.search(sentence[len(before):]) or not _on_topic(counted, row):
+            return False
     if _AGE_RE.search(sentence[len(before):]) or any(
         not _any_same(_token_stem(match.group().split()[0]), topic_stems(row, quoted=False))
         for match in _NOT_HELD_RE.finditer(_CLAUSE_START_RE.split(before)[-1])
