@@ -41,7 +41,7 @@ REPLACED_VALUE_FIELDS = """
     c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
     lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
     true AS view_current, (view_count = 1) AS is_sole_current,
-    current_value, current_display, current_valid_at, current_basis,
+    current_value, current_display, current_valid_at, current_basis, current_view_uuid,
     c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
 """
 
@@ -72,10 +72,10 @@ def replaced_value_match_cypher(dialect: CypherDialect, *, carry: str, only_late
                                            THEN v END) AS eligible_view_count,
                        max(v.ss_value) AS current_value, max(v.ss_display) AS current_display,
                        max(toString(v.valid_at)) AS current_valid_at,
-                       max(v['scalar_basis']) AS current_basis
+                       max(v['scalar_basis']) AS current_basis, max(v.uuid) AS current_view_uuid
             }}
             WITH {carry}, c, view_count, eligible_view_count,
-                 current_value, current_display, current_valid_at, current_basis
+                 current_value, current_display, current_valid_at, current_basis, current_view_uuid
             WHERE view_count = 1 AND eligible_view_count = 1 {later}
             CALL {{
                 WITH c

@@ -950,7 +950,7 @@
     "query": 5
   },
   "src/menhir/infrastructure/typed_assertion_change_reads.py": {
-    "query": 4
+    "query": 6
   },
   "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
     "query": 8,

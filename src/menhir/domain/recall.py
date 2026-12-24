@@ -125,8 +125,9 @@ class TemporalFact:
     # Two-tier self: True when the inferred self tier holds a near-duplicate of this anchored fact
     # (the inferred copy is dropped from the same result). Set only with MENHIR_INFERRED_SELF_MODE on.
     corroborated: bool = False
-    # The value stated since, when the one this fact states has changed (#1672); the memory's
-    # ``changed_values`` has the dates. The graph may still hold the fact as a current belief.
+    # What was stated since, when a value this fact states has changed (#1672): "rare coins owned:
+    # later 37". The memory's ``changed_values`` has the dates. The graph may still hold the fact as a
+    # current belief.
     later_value: str | None = None
 
 

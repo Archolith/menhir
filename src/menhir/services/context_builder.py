@@ -20,6 +20,7 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     ScoredMemory,
     SourceMemory,
+    TemporalFact,
     WardenExecutionStatus,
 )
 from menhir.domain.profile_line import render_profile_line
@@ -113,9 +114,20 @@ def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
         memory.is_superseded_view, memory.is_scalar_authority, memory.warden_label,
         memory.stale_anchor_info, memory.needs_review, memory.review_reason,
         # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
-        memory.verifier_evidence, memory.temporal_facts, provenance_label(memory.provenance),
-        memory.breakdown.conflict_bonus == 1.0, memory.changed_values,
+        memory.verifier_evidence, provenance_label(memory.provenance),
+        # A label must not split two copies that combine without it; `_with_labels_of` keeps it.
+        tuple(replace(fact, later_value=None) for fact in memory.temporal_facts),
+        memory.breakdown.conflict_bonus == 1.0,
     )
+
+
+def _with_labels_of(kept: ScoredMemory, dropped: ScoredMemory) -> ScoredMemory:
+    """The copy that stays, with the change labels of the other when it has none of its own."""
+    if kept.changed_values or not dropped.changed_values:
+        return kept
+    return replace(
+        kept, changed_values=tuple(replace(change, lines=()) for change in dropped.changed_values),
+        temporal_facts=dropped.temporal_facts)
 
 
 def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
@@ -134,8 +146,8 @@ def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
         for position in slots:
             winner, _, previous = unique[position]
             if annotations == previous:
-                if memory.final_score > winner.final_score:
-                    unique[position] = entry
+                better, other = (memory, winner) if memory.final_score > winner.final_score else (winner, memory)
+                unique[position] = (_with_labels_of(better, other), unique[position][1], annotations)
                 break
         else:
             slots.append(len(unique))
@@ -146,8 +158,10 @@ def _deduplicate(memories: list[ScoredMemory]) -> list[ScoredMemory]:
         memory, words, annotations = entry
         for position, (winner, prior_words, prior_annotations) in enumerate(kept):
             if words and annotations == prior_annotations and _jaccard(words, prior_words) > 0.8:
-                if memory.final_score > winner.final_score:
-                    kept[position] = entry
+                better, other, its_words = (
+                    (memory, winner, words) if memory.final_score > winner.final_score
+                    else (winner, memory, prior_words))
+                kept[position] = (_with_labels_of(better, other), its_words, annotations)
                 break
         else:
             kept.append(entry)
@@ -158,11 +172,14 @@ class _LabelView:
     """How much of the change labels to print when room is short (#1672)."""
 
     changes: int = MAX_LABELLED_CHANGES
-    #: Whether a fact whose change the memory's label spells out also gets its own line.
+    #: Whether a fact that the memory's text already states, with its change labelled, also gets a line.
     labelled_facts: bool = True
 
     def _shown(self, changes: Sequence[ValueChange]) -> list[ValueChange]:
         return [change for change in changes if change.rank <= self.changes]
+
+    def ranks(self, changes: Sequence[ValueChange]) -> set[int]:
+        return {change.rank for change in self._shown(changes)}
 
     def label(self, changes: Sequence[ValueChange], spelled: Collection[int]) -> str:
         """In full, the changes that no entry has given yet; ``spelled`` holds the ranks of the others."""
@@ -171,9 +188,26 @@ class _LabelView:
 
     def marks(self, changes: Sequence[ValueChange], spelled: Collection[int], line: int | None = None) -> str:
         """After a text that repeats a change: only the later value."""
+        here = [change for change in changes if line is None or line in change.lines]
         return "".join(
-            f" {change.mark}" for change in self._shown(changes)
-            if change.rank in spelled and (line is None or line in change.lines))
+            f" [{change.mark(named=len(here) > 1)}]" for change in self._shown(here) if change.rank in spelled)
+
+    def belief(self, fact: TemporalFact, memory: ScoredMemory) -> str | None:
+        """What came after a fact that the graph still holds, because it never linked the two."""
+        if not fact.later_value or not self.changes:
+            return None
+        return next(
+            (change.mark(named=False) for change in memory.changed_values if change.short_label == fact.later_value),
+            fact.later_value)
+
+
+    def covers(self, fact: TemporalFact, memory: ScoredMemory) -> bool:
+        """Whether the memory says all of ``fact`` without its line: the same text, and what came later."""
+        if not fact.later_value:
+            return False
+        shown = {change.short_label for change in self._shown(memory.changed_values)}
+        return set(fact.later_value.split("; ")) <= shown and " ".join(fact.fact.split()) in {
+            " ".join(line.split()) for line in (memory.content or "").splitlines()}
 
 
 def _source_time_lines(memory: ScoredMemory, view: _LabelView = _LabelView()) -> list[str]:
@@ -181,7 +215,7 @@ def _source_time_lines(memory: ScoredMemory, view: _LabelView = _LabelView()) ->
     facts = memory.temporal_facts
     if not view.labelled_facts:
         # One line stays, so a memory never claims that its source time is unknown.
-        facts = tuple(fact for fact in facts if not fact.later_value) or facts[:1]
+        facts = tuple(fact for fact in facts if not view.covers(fact, memory)) or facts[:1]
     if not facts:
         return ["  Source time: unknown."]
 
@@ -199,9 +233,8 @@ def _source_time_lines(memory: ScoredMemory, view: _LabelView = _LabelView()) ->
         belief_role = temporal_fact.temporal_role.replace("_", " ")
         if temporal_fact.temporal_role == "ended":
             belief_role = f"current belief, ended {invalid_at}"
-        if temporal_fact.later_value and view.changes and belief_role == "current belief":
-            # The graph never linked the two, so it still holds the older one. Say what came later.
-            belief_role = f"later value {temporal_fact.later_value}"
+        if belief_role == "current belief":
+            belief_role = view.belief(temporal_fact, memory) or belief_role
         said = f" | said {temporal_fact.said_at}" if temporal_fact.said_at else ""
         lines.append(f"  - {happened}{said} | {fact} | belief: {belief_role}")
     return lines
@@ -272,11 +305,14 @@ class ContextResult:
 SOURCE_MEMORY_HEADER = "Source memories (raw episodes, oldest first):"
 
 
-def _source_line(sm: SourceMemory, view: _LabelView = _LabelView(), spelled: Collection[int] = ()) -> str:
-    tag = " [retired]" if sm.retired else ""
-    label = view.label(sm.changed_values, spelled)
-    marks = view.marks(sm.changed_values, spelled)
-    return _one_block(f"  - {sm.reference_time or 'unknown time'}{tag} | {sm.content}{label}{marks}")
+def _source_lines(sources: Sequence[SourceMemory], view: _LabelView, spelled: Collection[int]) -> list[str]:
+    lines, spelled = [], set(spelled)
+    for sm in sources:
+        tag = " [retired]" if sm.retired else ""
+        said = view.label(sm.changed_values, spelled) + view.marks(sm.changed_values, spelled)
+        lines.append(_one_block(f"  - {sm.reference_time or 'unknown time'}{tag} | {sm.content}{said}"))
+        spelled |= view.ranks(sm.changed_values)
+    return lines
 
 
 def _pack_source_memories(
@@ -308,7 +344,7 @@ def _pack_source_memories(
     for i in order:
         trial = sorted((*admitted, i))
         candidate = "\n".join(
-            [SOURCE_MEMORY_HEADER, *(_source_line(sources[j], view, spelled) for j in trial)]
+            [SOURCE_MEMORY_HEADER, *_source_lines([sources[j] for j in trial], view, spelled)]
         )
         candidate_tokens = tokens_for(candidate)
         if candidate_tokens > remaining_tokens:
@@ -467,7 +503,7 @@ def _memory_blocks(
     # memory's own blank lines are collapsed or a cut could drop its advisory (#873).
     name = _BLANK_LINES.sub("\n", mem.name or "")
     content = _BLANK_LINES.sub("\n", mem.content or "")
-    if mem.changed_values:
+    if view.ranks(mem.changed_values):
         content = "\n".join(
             line + view.marks(mem.changed_values, spelled, i)
             for i, line in enumerate(line for line in content.splitlines() if line.strip()))
@@ -559,7 +595,7 @@ def _pack_entries(
     for idx, mem in enumerate(memories, start=1):
         if budget.offer(*_memory_blocks(idx, mem, include_scores=include_scores, view=view, spelled=spelled)):
             memory_ids.append(mem.uuid)
-            spelled |= {change.rank for change in mem.changed_values if change.rank <= view.changes}
+            spelled |= view.ranks(mem.changed_values)
             shown.add(("memory", str(idx)))
 
     shown |= _pack_sources(recall_result, budget, view, spelled)
@@ -606,11 +642,11 @@ def _pack_with_labels(
 
     full = attempt(_LabelView())
     profiles = sum(kind == "profile" for kind, _ in full[2])  # A profile left out does not count as a cut.
-    if not full[0].truncated and profiles == len(recall_result.entity_profiles or ()):
-        return full[0], full[1]
-    plain = attempt(_LabelView(changes=0))
     labelled = (*memories, *(recall_result.source_memories or ()))
     most = max((change.rank for item in labelled for change in item.changed_values), default=0)
+    if not most or not full[0].truncated and profiles == len(recall_result.entity_profiles or ()):
+        return full[0], full[1]
+    plain = attempt(_LabelView(changes=0))
     for changes in range(most, -1, -1):
         for labelled_facts in (True, False):
             packed, memory_ids, shown = attempt(_LabelView(changes, labelled_facts))

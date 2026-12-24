@@ -52,13 +52,15 @@ class ValueChange:
 
     @property
     def short_label(self) -> str:
-        """For a list entry that repeats a change the reader has already seen in full."""
-        return f"{self.name}: later {self.new_value}"
+        """Beside a single fact, or a change the reader has already seen in full. It names the thing,
+        because the fact can say more than the one that changed."""
+        whose = "" if self.subject.lower() in ("user", "the user", "i", "me", "myself") else f"{self.subject}'s "
+        return f"{whose}{self.name}: later {self.new_value}"
 
-    @property
-    def mark(self) -> str:
-        """Set after a text that repeats a change the reader has already seen in full."""
-        return f"[later {self.new_value}]"
+    def mark(self, *, named: bool) -> str:
+        """Set after a text that repeats a change the reader has already seen in full. ``named``: the text
+        can have more than one, so say which."""
+        return self.short_label if named else f"later {self.new_value}"
 
 
 def as_value_change(change: ValueChange | Mapping[str, object]) -> ValueChange:

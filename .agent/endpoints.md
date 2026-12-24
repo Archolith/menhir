@@ -77,7 +77,8 @@ Public REST:
     source memory whose text states a value that has changed since carries `changed_values`
     (`subject`, `name`, `old_value`, `old_date`, `new_value`, `new_date`, `rank`; at most three
     changes per recall, the ones closest to the question), and the fact that states it carries
-    `later_value`. Both are null otherwise, and for an `as_of` question.
+    `later_value` (`rare coins owned: later 37`). Both are absent otherwise, and for an `as_of` question. A recall
+    without a namespace labels only values of the default one, like the scalar verdicts.
     `MENHIR_RECALL_CHANGE_LABELS_ENABLED=false` returns the output from before. When event-history authority
     is enabled (default off) and a namespace is present, may also attach `event_authority_layer` (removed 2026-10-28) (a
     structured first-person latest/predecessor verdict; see the Event-history surface section below).

@@ -226,18 +226,31 @@ class HermesMenhirProviderTests(unittest.TestCase):
                   "new_value": "37", "new_date": "2026-02-01", "rank": 1}
         self.provider._opener = _Opener({
             "results": [{"uuid": "m1", "content": "user owns 20 rare coins", "changed_values": [change],
-                         "temporal_facts": [{"fact": "user owns 20 rare coins", "later_value": "37"}]},
+                         "temporal_facts": [{"fact": "user owns 20 rare coins", "later_value": "rare coins owned: later 37"}]},
                         {"uuid": "m2", "content": "x", "changed_values": None, "temporal_facts": [
                             {"fact": "x", "later_value": None}]}],
             "source_memories": [{"uuid": "t", "content": "I own 20 rare coins", "changed_values": [change]}],
         })
         result = json.loads(self.provider.handle_tool_call("menhir_recall", {"query": "coins", "limit": 3}))
-        shown = [{key: value for key, value in change.items() if key not in ("subject", "rank")}]
+        shown = [{key: value for key, value in change.items() if key != "rank"}]
         self.assertEqual(result["results"][0]["changed_values"], shown)
-        self.assertEqual(result["results"][0]["temporal_facts"][0]["later_value"], "37")
+        self.assertEqual(result["results"][0]["temporal_facts"][0]["later_value"], "rare coins owned: later 37")
         self.assertEqual(result["source_memories"][0]["changed_values"], shown)
         self.assertNotIn("changed_values", result["results"][1])
         self.assertNotIn("later_value", result["results"][1]["temporal_facts"][0])
+
+    def test_changed_values_never_cost_a_memory_its_place(self):
+        self._init()
+        change = {"subject": "user", "name": "rare coins owned", "old_value": "20", "new_value": "37"}
+        old = {"fact": "user owned 12 rare coins last year", "temporal_role": "superseded_belief"}
+        def recall(extra, facts):
+            items = [{"uuid": str(i), "content": "c" * 640, "temporal_facts": facts, **extra} for i in range(10)]
+            self.provider._opener = _Opener({"results": items, "source_memories": items})
+            result = self.provider.handle_tool_call("menhir_recall", {"query": "coins", "limit": 10})
+            self.assertLessEqual(len(result), 20_000)
+            result = json.loads(result)
+            return result["count"], result["source_count"]
+        self.assertEqual(recall({"changed_values": [change] * 3}, [old, old]), recall({}, []))
 
     def test_large_recall_result_remains_bounded_valid_json(self):
         self._init()

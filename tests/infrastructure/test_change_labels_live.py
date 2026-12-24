@@ -6,6 +6,8 @@ come from the production code, and only the episode Graphiti would have written 
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,13 +16,16 @@ import pytest
 from menhir.domain.recall import SourceMemory
 from menhir.domain.temporal import RecallTemporalContext
 from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.typed_assertion_change_reads import MENTION_CAP
+from menhir.services.typed_scalar_service import TypedScalarPerceptionService
 from menhir.services.value_change_labels import label_recall
 from tests.infrastructure.test_user_turn_suppression_live import (  # noqa: F401 - store and ns are fixtures
     NEW,
     OLD,
     OTHER,
     PRIYA,
+    _say,
     ns,
     store,
 )
@@ -117,10 +122,56 @@ def test_a_memory_that_many_messages_mention_is_not_traced(store: Any, ns: str) 
 
 
 def test_a_retired_message_labels_nothing(store: Any, ns: str) -> None:  # noqa: F811
-    asked = {"memory_uuids": [ns + OLD], "episode_uuids": [_episodes(store, ns)[OLD]]}
-    assert set(_changed(store, ns, **asked)) == {ns + OLD, _episodes(store, ns)[OLD]}
-    store.execute("MATCH (t:TurnEvidence {turn_id: $turn}) SET t.memory_retired = true", {"turn": _old_turn(store, ns)})
+    """Retiring marks the queue row and the episode, not the turn, which an agent's memory may still cite."""
+    episode = _episodes(store, ns)[OLD]
+    store.execute(
+        "MATCH (t:TurnEvidence {turn_id: $turn}) CREATE (e:Episodic {uuid: $e, group_id: $ns, content: 'x'}) "
+        "CREATE (e)-[:ADMITTED_ON]->(t)", {"turn": _old_turn(store, ns), "e": "agent" + ns, "ns": ns})
+    asked = {"memory_uuids": [ns + OLD], "episode_uuids": [episode, "agent" + ns]}
+    assert set(_changed(store, ns, **asked)) == {ns + OLD, episode, "agent" + ns}
+    store.execute(
+        "MATCH (q:Episodic) WHERE q.uuid = $e OR q.resolved_episode_uuid = $e SET q.memory_retired = true", {"e": episode})
     assert _changed(store, ns, **asked) == {}
+
+
+def _sell(store: Any, ns: str) -> str:  # noqa: F811
+    """A later "I sold 17", folded into the current value by the real service: 37 becomes 20 on 1 March."""
+    adapter = MemoryGraphAdapter(neo4j=store)
+    turn = _say(adapter, ns, "I sold 17 rare coins", "2026-03-01T00:00:00Z", ["sold"])
+    page = adapter.load_next_scalar_batch(ns, perceiver_version="v1")
+    index = next(i for i, row in enumerate(page) if "sold" in row["content"])
+    reply = json.dumps([{"episode": index, "observations": [{
+        "subject": "user", "attribute": "rare_coins_owned", "scope": "", "value_kind": "count", "unit": "",
+        "operation": "delta", "value": -17, "importance": "tracked", "stated_span": "I sold 17 rare coins"}]}])
+    outcome = TypedScalarPerceptionService(
+        adapter, adapter.scalar_state_service(), perceiver_version="v1",
+    ).perceive_and_persist(
+        [SimpleNamespace(uuid=row["uuid"], content=row["content"]) for row in page], lambda *_: reply,
+        k=1, threshold=1.0, namespace=ns, canonical_self=True, read_epoch=adapter.read_gate_fence(ns).epoch,
+        episode_reference_time={row["uuid"]: str(row["valid_at"]) for row in page}.get)
+    assert outcome["bound"] == 1, outcome
+    return turn
+
+
+@pytest.mark.parametrize("withhold", [
+    "MATCH (t:TurnEvidence {turn_id: $t}) SET t.evidence_quarantined = true",
+    "CREATE (:ErasureMarker {subject_uuid: $t})",
+    "MATCH (t:TurnEvidence {turn_id: $t}) DETACH DELETE t",
+])
+def test_a_later_value_never_rests_on_a_withheld_message(store: Any, ns: str, withhold: str) -> None:  # noqa: F811
+    turn = _sell(store, ns)
+    asked = {"memory_uuids": [ns + NEW]}
+    (row,) = _changed(store, ns, **asked)[ns + NEW]
+    assert (row["stale_value"], row["current_value"], row["current_valid_at"][:10]) == ("37", "20", "2026-03-01")
+    store.execute(withhold, {"t": turn})
+    assert _changed(store, ns, **asked) == {}
+
+
+def test_a_value_whose_own_message_is_withheld_labels_nothing(store: Any, ns: str) -> None:  # noqa: F811
+    rows = store.execute(
+        "MATCH (a:TypedAssertion {namespace: $ns}) RETURN a.assertion_id AS id", {"ns": ns})
+    store.execute("MATCH (t:TurnEvidence {turn_id: $t}) SET t.evidence_quarantined = true", {"t": _old_turn(store, ns)})
+    assert _changed(store, ns, assertion_ids=[row["id"] for row in rows]) == {}
 
 
 def test_nothing_asked_reads_nothing(store: Any) -> None:  # noqa: F811

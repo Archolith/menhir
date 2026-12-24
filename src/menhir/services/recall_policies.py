@@ -214,7 +214,8 @@ def replaced_fact_texts(
 def _same_wording(a: object, b: object) -> bool:
     """Whether two facts differ only in case, punctuation or articles, as a user's fact and an agent's do."""
     first, second = (
-        [w for w in re.findall(r"\w+", str(text or "").lower()) if w not in ("the", "a", "an")] for text in (a, b))
+        [w for w in str(text or "").lower().replace(",", " ").rstrip(" .!").split() if w not in ("the", "a", "an")]
+        for text in (a, b))
     return first == second
 
 
@@ -320,14 +321,14 @@ def _tier_facts_match(a: frozenset[str], b: frozenset[str]) -> bool:
 
 
 def label_and_collapse_self_tiers(
-    results: list[ScoredMemory], *, anchored_uuid: str, inferred_uuid: str,
+    results: list[ScoredMemory], *, anchored_uuid: str, inferred_uuid: str, replaced_apart: bool = True,
 ) -> list[ScoredMemory]:
     """Label the two self entities by tier and collapse cross-tier duplicate facts.
 
     An inferred fact is dropped only when a near-duplicate anchored fact is visible on the
-    anchored item of the same result, which is then marked ``corroborated``. A replaced fact is never
-    a duplicate of one that still holds, however alike they read ("has 20 coins", "has 37 coins").
-    Recall-time only.
+    anchored item of the same result, which is then marked ``corroborated``. With ``replaced_apart``
+    (#1672) a replaced fact is never a duplicate of one that still holds, however alike they read
+    ("has 20 coins", "has 37 coins"). Recall-time only.
     """
     anchored_idx = next((i for i, sm in enumerate(results) if sm.uuid == anchored_uuid), None)
     inferred_idx = next((i for i, sm in enumerate(results) if sm.uuid == inferred_uuid), None)
@@ -349,8 +350,8 @@ def label_and_collapse_self_tiers(
         tokens = _tier_fact_tokens(tf.fact)
         hits = [
             i for i, a in enumerate(anchored_tokens)
-            if (anchored_facts[i].temporal_role == "superseded_belief") == (tf.temporal_role == "superseded_belief")
-            and _tier_facts_match(tokens, a)
+            if _tier_facts_match(tokens, a) and not (replaced_apart and (
+                (anchored_facts[i].temporal_role == "superseded_belief") != (tf.temporal_role == "superseded_belief")))
         ]
         if not hits:
             kept.append(tf)

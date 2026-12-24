@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "http://127.0.0.1:8100/api"
 _MAX_RESPONSE_BYTES = 262_144
 _MAX_EPISODE_CHARS = 4_000
+_MAX_RECALL_CHARS = 20_000
 _CACHE_SECONDS = 45.0
 _CIRCUIT_FAILURES = 3
 _CIRCUIT_COOLDOWN_SECONDS = 30.0
@@ -178,7 +179,7 @@ def _changed_values(item: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     if not isinstance(changes, list) or not changes:
         return {}
     return {"changed_values": [
-        {key: str(change[key])[:80] for key in ("name", "old_value", "old_date", "new_value", "new_date")
+        {key: str(change[key])[:80] for key in ("subject", "name", "old_value", "old_date", "new_value", "new_date")
          if change.get(key) is not None}
         for change in changes[:3] if isinstance(change, dict)
     ]}
@@ -563,7 +564,18 @@ class MenhirMemoryProvider(MemoryProvider):
                     "note": ("Historical claims; inspect provenance and validity before relying on them. "
                              "source_memories are raw stored statements, not yet consolidated."),
                 }
-                while len(json.dumps(output, ensure_ascii=False)) > 20_000 and (
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    # What was said later is an extra: it goes before any memory or source does.
+                    for item in memories:
+                        if isinstance(item.get("temporal_facts"), list):
+                            item["temporal_facts"] = [
+                                fact for fact in item["temporal_facts"] if fact.get("temporal_role") != "superseded_belief"]
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    for item in (*memories, *source_summary):
+                        item.pop("changed_values", None)
+                        for fact in item.get("temporal_facts") or ():
+                            fact.pop("later_value", None)
+                while len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS and (
                         output["results"] or output["source_memories"]):
                     # Shed the longer list first so neither section is emptied for the other.
                     trimmed = "results" if len(output["results"]) >= len(output["source_memories"]) \

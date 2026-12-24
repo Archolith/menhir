@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from menhir.domain.recall import SourceMemory, TemporalFact
@@ -35,7 +36,7 @@ async def test_the_change_is_spelled_out_once_before_the_text_and_marked_after()
     result = replace(
         _recall_result([
             _labelled("a", "user owns 20 rare coins\nthey are silver", COINS,
-                      facts=[_fact("user owns 20 rare coins", later="37")]),
+                      facts=[_fact("user owns 20 rare coins", later="rare coins owned: later 37")]),
             _labelled("b", "silver ones\nuser has 20 rare coins", COINS, lines=(1,)),
         ]), source_memories=(_source("s", "I own 20 rare coins", COINS),))
     text = (await _context(result)).context
@@ -44,7 +45,7 @@ async def test_the_change_is_spelled_out_once_before_the_text_and_marked_after()
     assert "[Memory 2] collection: silver ones\nuser has 20 rare coins [later 37]\n" in text
     assert "| I own 20 rare coins [later 37]" in text
     # The graph never marked this fact, so calling it a current belief would contradict the label.
-    assert "| user owns 20 rare coins | belief: later value 37" in text
+    assert "| user owns 20 rare coins | belief: later 37" in text
 
 
 async def test_a_source_message_is_labelled_when_no_memory_is():
@@ -53,15 +54,16 @@ async def test_a_source_message_is_labelled_when_no_memory_is():
 
 
 async def test_a_replaced_fact_keeps_the_graphs_own_mark():
-    memory = _labelled("a", "x", COINS, facts=[_fact("user owns 20 rare coins", "superseded_belief", "37")])
+    memory = _labelled("a", "x", COINS, facts=[_fact("user owns 20 rare coins", "superseded_belief", "rare coins owned: later 37")])
     assert "| belief: superseded belief" in (await _context(_recall_result([memory]))).context
 
 
 def _crowded():
     memories = [
-        _labelled("a", "user owns 20 rare coins", COINS, facts=[_fact("user owns 20 rare coins", later="37")]),
+        _labelled("a", "user owns 20 rare coins", COINS, facts=[
+            _fact("user keeps them in a safe"), _fact("user owns 20 rare coins", later="rare coins owned: later 37")]),
         _labelled("b", "user pays 1500 a month", RENT, facts=[
-            _fact("user pays 1500 a month", later="1700 usd"), _fact("user lived in Oslo", "superseded_belief")]),
+            _fact("user pays 1500 a month", later="monthly rent: later 1700 usd"), _fact("user lived in Oslo", "superseded_belief")]),
         _mem("c", "nurse", "Dana is a nurse", .8),
     ]
     sources = (_source("s", "I own 20 rare coins", COINS), _source("t", "My rent is 1500", RENT))
@@ -74,6 +76,12 @@ def _plain(result):
             for m in result.results]
     return replace(result, results=bare,
                    source_memories=tuple(replace(s, changed_values=()) for s in result.source_memories))
+
+
+def _lines(text: str) -> set[str]:
+    """What each entry says, without the labels and the belief that a label replaces."""
+    said = re.sub(r" \[[^\]]*later [^\]]*\]|\| belief: .*", "", text)
+    return {re.sub(r"^\[Memory \d+\] ", "", line).strip() for line in said.splitlines() if line.strip()}
 
 
 ENTRIES = ("user owns 20 rare coins", "user pays 1500 a month", "Dana is a nurse", "| I own 20 rare coins",
@@ -94,7 +102,44 @@ async def test_no_budget_shows_less_with_labels_than_without():
     assert labelled_when_cut, "the closest change is still labelled in budgets too small for everything"
 
 
+async def test_a_fact_line_goes_only_when_the_text_says_the_same():
+    """The fact on Otto, and the rent whose own label did not fit, are said nowhere else."""
+    memory = _labelled("a", "user owns 20 rare coins", COINS, replace(RENT, lines=()), facts=[
+        _fact("user owns 20 rare coins", later="rare coins owned: later 37"),
+        _fact("user owns 20 rare coins, inherited from Otto", later="rare coins owned: later 37"),
+        _fact("user pays 1500 usd rent to Dana", later="monthly rent: later 1700 usd")])
+    result = replace(_recall_result([memory]), source_memories=())
+    trimmed = 0
+    for budget in range(20, 260, 2):
+        shown, plain = await _context(result, budget), await _context(_plain(result), budget)
+        assert _lines(shown.context) >= _lines(plain.context) - {
+            "- 2026-01-01 | user owns 20 rare coins"}, budget
+        trimmed += LABEL in shown.context and shown.context.count("| user owns 20 rare coins |") == 0
+    assert trimmed
+
+
+async def test_copies_combine_as_they_do_without_labels():
+    kept, copy = _labelled("b", "user owns 20 rare coins today.", COINS), _mem("a", "coins", "user owns 20 rare coins today", .95)
+    context = await _context(_recall_result([copy, kept]))
+    assert context.memory_ids == ["a"] and LABEL in context.context
+
+
+async def test_several_messages_with_one_change_spell_it_once():
+    sources = tuple(_source(f"s{i}", f"I own 20 rare coins {i}", COINS) for i in range(3))
+    text = (await _context(replace(_recall_result([]), source_memories=sources))).context
+    assert text.count(LABEL) == 1 and text.count("[later 37]") == 2
+
+
+async def test_a_text_with_two_changes_names_each():
+    first = _labelled("a", "user owns 20 rare coins and pays 1500", COINS, RENT)
+    both = _labelled("b", "20 rare coins, 1500 rent", COINS, RENT, facts=[
+        _fact("both", later="rare coins owned: later 37; monthly rent: later 1700 usd")])
+    text = (await _context(_recall_result([first, both]))).context
+    assert "20 rare coins, 1500 rent [rare coins owned: later 37] [monthly rent: later 1700 usd]\n" in text
+    assert "| both | belief: rare coins owned: later 37; monthly rent: later 1700 usd" in text
+
+
 async def test_without_changes_the_context_is_what_it_was():
     plain = _plain(_crowded())
     text = (await _context(plain)).context
-    assert "later" not in text and text.count("current belief") == 2
+    assert "later" not in text and text.count("current belief") == 3

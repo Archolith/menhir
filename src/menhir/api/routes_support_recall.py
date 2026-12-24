@@ -61,7 +61,7 @@ class RecallTemporalFact(BaseModel):
     is_current_belief: bool = True
     temporal_role: str = "current_belief"
     said_at: str | None = None
-    # The value stated since, when the one this fact states has changed (see ``changed_values``).
+    # What was stated since, when a value this fact states has changed: "rare coins owned: later 37".
     later_value: str | None = None
 
 

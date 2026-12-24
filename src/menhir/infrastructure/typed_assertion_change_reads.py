@@ -20,6 +20,7 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
+from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.replaced_value_cypher import REPLACED_VALUE_FIELDS, replaced_value_match_cypher
@@ -30,6 +31,8 @@ from menhir.infrastructure.scalar_read_guards import (
     scalar_episode_visible,
     scalar_erasure_gate,
     scalar_row_visible,
+    scalar_source_lookup,
+    scalar_view_sources_check,
 )
 
 __all__ = ["TypedAssertionChangeReadMixin"]
@@ -94,6 +97,9 @@ class TypedAssertionChangeReadMixin:
             WITH c, c.assertion_id AS assertion_id
             {scalar_assertion_erasure_gate("c", "assertion_id, c")}
             {scalar_effective_by_cutoff(dialect, assertion="c", bindings="assertion_id, c")}
+            WITH assertion_id, c, c AS a
+            {scalar_source_lookup(dialect)}
+            WITH assertion_id, c, turn, episode WHERE turn IS NOT NULL OR episode IS NOT NULL
             {replaced_value_match_cypher(dialect, carry="assertion_id", only_later=True)}
             RETURN assertion_id, c.episode_uuid AS source_id, {REPLACED_VALUE_FIELDS}
             """,
@@ -102,6 +108,7 @@ class TypedAssertionChangeReadMixin:
                 "scalar_read_cutoff": datetime.now(UTC).isoformat(),
             },
         )
+        rows = self._still_stated(rows, scope)
         found: dict[str, list[dict[str, Any]]] = defaultdict(list)
         named = set(assertion_ids)
         for row in rows:
@@ -110,6 +117,46 @@ class TypedAssertionChangeReadMixin:
             if row["assertion_id"] in named:
                 found[str(row["assertion_id"])].append(dict(row))
         return dict(found)
+
+    def _still_stated(self, rows: list[dict[str, Any]], scope: dict[str, Any]) -> list[dict[str, Any]]:
+        """The rows whose message was not retired and whose current value rests only on readable messages.
+
+        A View also folds later changes such as "I sold 17", so its latest setter being readable does not
+        show that all of its value is. This is the check of `fetch_current_scalar_view_for_slot`.
+        """
+        if not rows:
+            return []
+        native = dialect_for(self._neo4j).native
+        evidence = (
+            "CALL { WITH n OPTIONAL MATCH (e)-[:MENTIONS]->(n) RETURN collect(e) AS view_evidence }" if native else "")
+        visible = default_recall_visibility_cypher(
+            "n", incoming_evidence="view_evidence" if native else None, native=native)
+        views = {
+            row["uuid"] for row in self._execute(
+                f"""
+                MATCH (n:Entity) WHERE n.uuid IN $views AND {verified_memory_scope_cypher("n")}
+                {evidence}
+                {scalar_view_sources_check("n")}
+                RETURN n.uuid AS uuid, CASE WHEN {visible} AND withheld_view_sources = 0
+                                            THEN true ELSE false END AS eligible
+                """,
+                params={**scope, "views": sorted({str(row["current_view_uuid"]) for row in rows})},
+            ) if row["eligible"]
+        }
+        # Retiring a message marks its queue row and episode, never the turn itself.
+        retired = {
+            row["turn"] for row in self._execute(
+                f"""
+                MATCH (t:TurnEvidence) WHERE t.turn_id IN $turns
+                MATCH (q:Episodic)-[:ADMITTED_ON]->(t)
+                WHERE q.evidence_projection_of = t.turn_id AND {stored_memory_retired_cypher("q")}
+                  AND {verified_memory_scope_cypher("q")}
+                RETURN DISTINCT t.turn_id AS turn
+                """,
+                params={**scope, "turns": sorted({str(row["source_id"]) for row in rows})},
+            )
+        }
+        return [row for row in rows if row["current_view_uuid"] in views and row["source_id"] not in retired]
 
     def _mentioning_episodes(
         self, memory_uuids: list[str], scope: dict[str, Any],

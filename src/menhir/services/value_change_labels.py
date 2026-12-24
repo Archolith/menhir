@@ -140,6 +140,7 @@ def _changed(row: Mapping[str, Any]) -> bool:
         old is not None and new is not None and old < new
         and row.get("current_basis") != "counted"  # "at least 7 you mentioned" replaces nothing.
         and value_changed(row)
+        and _shown(row, _old_display(row)) != _new_display(row)  # Long texts that differ past the cut.
     )
 
 
@@ -161,6 +162,10 @@ def _old_display(row: Mapping[str, Any]) -> str:
     })
 
 
+def _new_display(row: Mapping[str, Any]) -> str:
+    return _shown(row, str(row.get("current_display") or row["current_value"]))
+
+
 def _name(row: Mapping[str, Any]) -> str:
     name = _collapse(str(row.get("attribute") or "").replace("_", " ")).removeprefix("is ")
     scope = _collapse(str(row.get("scope") or "").replace("_", " "))
@@ -170,11 +175,13 @@ def _name(row: Mapping[str, Any]) -> str:
 def _to_change(row: Mapping[str, Any]) -> ValueChange:
     old, new = _instant(row["stale_valid_at"]), _instant(row["current_valid_at"])
     assert old is not None and new is not None  # _changed checked both.
-    stamp = "%Y-%m-%d %H:%M" if old.date() == new.date() else "%Y-%m-%d"
+    stamp = "%Y-%m-%d"
+    if old.date() == new.date():
+        stamp += " %H:%M" if old.replace(second=0, microsecond=0) != new.replace(second=0, microsecond=0) else " %H:%M:%S"
     return ValueChange(
         subject=excerpt(row.get("subject_display"), limit=_MAX_VALUE) or "user", name=_name(row),
         old_value=_shown(row, _old_display(row)), old_date=old.strftime(stamp),
-        new_value=_shown(row, str(row.get("current_display") or row["current_value"])), new_date=new.strftime(stamp),
+        new_value=_new_display(row), new_date=new.strftime(stamp),
     )
 
 
@@ -202,12 +209,16 @@ class _Labeller:
         self._seen: dict[_Key, Mapping[str, Any]] = {}
         self._kept: dict[_Key, ValueChange] = {}
 
-    def match(self, text: str, item_uuids: Iterable[str], *, name: str | None, stated: bool = False) -> set[_Key]:
-        """The changes whose old value ``text`` states. ``stated``: the text is the user's own quote."""
+    def match(
+        self, text: str, item_uuids: Iterable[str], *, name: str | None = None, message: bool = False,
+        stated: bool = False,
+    ) -> set[_Key]:
+        """The changes whose old value ``text`` states. ``message``: it is a whole source message;
+        ``stated``: it is the user's own quote."""
         keys: set[_Key] = set()
         for uuid in item_uuids:
             for row in self._rows.get(uuid, ()):
-                if stated or states_changed_value(text, row, memory_name=name):
+                if stated or states_changed_value(text, row, memory_name=name, message=message):
                     key = (_slot(row), str(row.get("stale_value")))
                     # Said more than once: the last time is the one the current value follows.
                     seen = self._seen.get(key)
@@ -264,7 +275,7 @@ def attach_value_changes(
         keys: dict[str, set[_Key]] = {}
         if memory.memory_type == "OBSERVATION":
             text = memory.content or ""
-            keys[_collapse(text)] = labeller.match(text, [memory.uuid], name=None, stated=True)
+            keys[_collapse(text)] = labeller.match(text, [memory.uuid], stated=True)
         elif _is_ordinary(memory):
             known = nodes.get(memory.uuid, _NodeFacts()).episodes
             texts = [_collapse(line) for line in _lines(memory.content)]
@@ -272,7 +283,7 @@ def attach_value_changes(
             for text in dict.fromkeys(texts):
                 keys[text] = labeller.match(text, known.get(text) or [memory.uuid], name=memory.name)
         line_keys.append(keys)
-    source_keys = [labeller.match(sm.content, [sm.uuid], name=None) for sm in source_memories or ()]
+    source_keys = [labeller.match(sm.content, [sm.uuid], message=True) for sm in source_memories or ()]
     labeller.choose()
 
     labelled: list[ScoredMemory] = []
@@ -281,7 +292,7 @@ def attach_value_changes(
         facts = []
         for fact in memory.temporal_facts:
             found = labeller.labels(keys.get(_collapse(fact.fact), ()))
-            facts.append(replace(fact, later_value=found[0].new_value) if found else fact)
+            facts.append(replace(fact, later_value="; ".join(c.short_label for c in found)) if found else fact)
         # Only a line that is a stored fact stands on its own, so only those can move.
         behind = {text for text, found in keys.items() if found and text in known}
         behind |= set(replaced_facts.get(memory.uuid, ()))

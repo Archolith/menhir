@@ -13,6 +13,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from menhir.domain.identity_match import _KIN_ROLES
@@ -256,37 +257,67 @@ def mark_replaced_value_rows(
 
 # --- Labels (#1672): does a text state the old value of something that has changed since? ---------------
 #
-# Looser than the check above, because a label that says what changed stays true beside other words, and
-# a missed one leaves an old value reading as current. It still has to be about the same thing, and not
-# plainly about someone else.
+# Looser than the check above: other words may stand beside the value, because a label removes nothing.
+# A wrong label is still a bigger fault than a missing one, so a sentence is read only when it is about
+# the slot and nothing in it, up to the value, names or points to someone else.
 
-_SELF_WORD = r"(?:the\s+user|user|i|we)"
-#: The user as the one the sentence is about: "user owns", "the user and Dana own", not "user's sister".
-_SELF_SUBJECT_RE = re.compile(rf"^\W*{_SELF_WORD}\b(?!['\u2019]s\b)", re.IGNORECASE)
+#: The user as the one the sentence is about, also with someone: "user owns", "the user and Dana own".
+_SELF_SUBJECT_RE = re.compile(
+    r"^\W*(?:(?:the\s+)?user|i|we)\b(?!['\u2019]s\b)(?:\s+and\s+[A-Z][\w'\u2019-]*(?=\s+[a-z]))?", re.IGNORECASE)
 _SELF_MENTION_RE = re.compile(r"\b(?:user|i|me|my|mine|we|our|us)\b", re.IGNORECASE)
 #: A memory says "above the user's bed" where the user said "above my bed".
 _SELF_POSSESSIVE_RE = re.compile(r"\b(?:(?:the\s+)?user['\u2019]s|our)\b", re.IGNORECASE)
-_THIRD_PERSON_RE = re.compile(r"\b(?:he|she|his|her|hers|him)\b", re.IGNORECASE)
+_MY_THING_RE = re.compile(r"\bmy((?:\s+[\w'\u2019-]+){1,4})", re.IGNORECASE)
+_THIRD_PERSON_RE = re.compile(r"\b(?:he|she|his|her|hers|him|they|their|who|whose|whom)\b", re.IGNORECASE)
 #: What follows is someone else's statement or thought: "user says Priya owns 20 rare coins".
 _REPORTS_RE = re.compile(
     r"\b(?:says?|said|tells?|told|mentions?|mentioned|thinks?|thought|believes?|believed|hears?|heard|"
     r"knows?|knew|asks?|asked|reports?|reported|that)\b", re.IGNORECASE)
+#: Not a statement that the value holds: something done with it, wished, denied, or an age.
+_NOT_HELD_RE = re.compile(
+    r"\b(?:sells?|sold|selling|buys?|bought|buying|gave|gives?|giving|donated|lost|found|wants?|wanted|plans?|"
+    r"planned|planning|hopes?|hoped|wishes|wished|will|going\s+to|would|could|might|goal|target|not|never|no|if|years?\s+old)\b"
+    r"|n['\u2019]t\b", re.IGNORECASE)
+#: The number is a price or a share, not an amount of the thing.
+_OTHER_NUMBER_RE = re.compile(r"[$€£]\s*\d|\d\s*(?:%|percent\b)")
 _NAME_RE = re.compile(r"\b[A-Z][\w'\u2019-]*")
-_OPENING_WORDS = frozenset("the a an this that these those there it its at in on for by with as my our".split())
+_VALUE_START_RE = re.compile(rf"\d|\b(?:{_SOURCE_NUMBER_WORDS}|once|twice|thrice)\b", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?;])\s+|\s*\n\s*")
+#: Capitalised without being a person's name.
+_PLAIN_CAPITALS = frozenset(
+    "the a an this that these those there it its at in on for by with as my our user i we now currently since today "
+    "january february march april may june july august september october november december jan feb mar apr jun "
+    "jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday".split())
+#: More people a sentence can be about, beside `_PEOPLE_STEMS`.
+_ROLE_STEMS = _PEOPLE_STEMS | frozenset(_token_stem(word) for word in (
+    "assistant buddy client coach customer director doctor employee employer's guest intern investor "
+    "landlord lawyer mate mentor nanny nurse owner patient professor student supervisor teacher tenant "
+    "therapist trainer").split())
 
 
 def word_stems(text: str) -> set[str]:
     """The stems of the words of ``text`` that do more than phrase it."""
-    return {_token_stem(word) for word in _WORD_TOKEN_RE.findall(text) if word.lower() not in _WORDING}
+    return set(_topic_words(text))
 
 
-def topic_stems(row: Mapping[str, Any]) -> set[str]:
-    """The words that name what the slot is about: its attribute and scope, and the user's own words."""
-    placed = _WORDING | _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
-    slot = f"{row.get('attribute') or ''} {row.get('scope') or ''}".replace("_", " ")
-    words = _WORD_TOKEN_RE.findall(f"{slot} {_NUMBER_WORD_RE.sub(' ', str(row.get('stale_span') or ''))}")
-    stems = {_token_stem(word) for word in words if word.lower() not in placed}
-    return stems - _stems(_as_text(_value(row.get("stale_value")))) - _PEOPLE_STEMS
+@lru_cache(maxsize=2_048)
+def _topic_words(text: str) -> frozenset[str]:
+    return frozenset(_token_stem(word) for word in _WORD_TOKEN_RE.findall(text) if word.lower() not in _WORDING)
+
+
+def topic_stems(row: Mapping[str, Any], *, quoted: bool = True) -> set[str]:
+    """The words that name what the slot is about: its attribute and scope, and with ``quoted`` the user's own."""
+    text = f"{row.get('attribute') or ''} {row.get('scope') or ''}".replace("_", " ")
+    if quoted:
+        text += " " + _NUMBER_WORD_RE.sub(" ", str(row.get("stale_span") or ""))
+    return set(_slot_stems(text, str(row.get("value_kind") or ""), str(row.get("stale_value"))))
+
+
+@lru_cache(maxsize=2_048)
+def _slot_stems(text: str, kind: str, stale_value: str) -> frozenset[str]:
+    placed = _WORDING | _VALUE_WORDING.get(kind, frozenset())
+    stems = {_token_stem(word) for word in _WORD_TOKEN_RE.findall(text) if word.lower() not in placed}
+    return frozenset(stems - _stems(_as_text(_value(stale_value))) - _PEOPLE_STEMS)
 
 
 def _current_value(row: Mapping[str, Any]) -> object:
@@ -297,64 +328,126 @@ def _current_value(row: Mapping[str, Any]) -> object:
 
 def value_changed(row: Mapping[str, Any]) -> bool:
     """Whether the slot's current value differs from the stated one as a value: 1500.00 is 1500."""
-    raw = row.get("current_value")
-    return raw is not None and not is_current_value(str(row.get("stale_value")), raw)
+    stated, raw = row.get("stale_value"), row.get("current_value")
+    return stated is not None and raw is not None and not is_current_value(str(stated), raw)
 
 
-def _known_words(row: Mapping[str, Any]) -> set[str]:
-    """The slot's own words and its old value. Not the quote: "Dana and I work at Acme" names Dana."""
-    slot = f"{row.get('attribute') or ''} {row.get('scope') or ''}".replace("_", " ")
-    return _stems(f"{slot} {_as_text(_value(row.get('stale_value')))}")
+def _any_same(word: str, stems: Iterable[str], *, prefix: bool = False) -> bool:
+    return any(_same_word(word, stem, prefix=prefix) for stem in stems)
 
 
-def _other_name(text: str, known: set[str]) -> bool:
-    """Whether ``text`` opens with a name that the slot does not account for."""
-    opening = _NAME_RE.match(text.lstrip(" \"'(*-\u2022"))
-    return opening is not None and opening.group().lower() not in _OPENING_WORDS and not any(
-        _same_word(_token_stem(opening.group().split("'")[0].split("\u2019")[0]), stem, prefix=False)
-        for stem in known)
+def _up_to_value(sentence: str, row: Mapping[str, Any], old: object) -> str:
+    """The part of ``sentence`` that says whose value it is: everything before the value, if that is clear."""
+    if row.get("value_kind") == "status":
+        at = sentence.lower().find(str(old).strip().lower())
+        return sentence[:at] if at >= 0 else sentence
+    start = _VALUE_START_RE.search(sentence)
+    return sentence[: start.start()] if start else sentence
 
 
-def _about_someone_else(text: str, row: Mapping[str, Any], memory_name: str | None) -> bool:
-    """Whether the sentence is plainly about someone other than the slot's subject, or names nobody."""
+def _about_someone_else(sentence: str, row: Mapping[str, Any], old: object, memory_name: str | None) -> bool:
+    """Whether the sentence may be about someone other than the slot's subject, or does not say whom."""
     subject = str(row.get("subject_display") or "").strip()
     if subject and subject.lower() not in SELF_TOKENS:
-        return not (_names(subject, text) or memory_name is not None and _names(subject, memory_name))
-    known = _known_words(row)
-    singular = re.sub(r"s\b", "", text)  # "brothers" and "brother" have different stems.
-    others = (_stems(text) | _stems(singular)) & (_PEOPLE_STEMS - known)  # "Sweet Baby Ray's" is a sauce.
-    if _SELF_SUBJECT_RE.search(text):
-        return bool(_REPORTS_RE.search(text) and (
-            others or _THIRD_PERSON_RE.search(text)
-            or any(not any(_same_word(_token_stem(name.group()), stem, prefix=False) for stem in known)
-                   for name in _NAME_RE.finditer(text) if name.group().lower() not in SELF_TOKENS | {"the"})))
-    if others or _THIRD_PERSON_RE.search(text) or _other_name(text, known):
+        return not (_names(subject, sentence) or memory_name is not None and _names(subject, memory_name))
+    # The slot's own words and its old value. Not the quote: "Dana and I work at Acme" names Dana.
+    known = topic_stems(row, quoted=False) | _stems(_as_text(old))
+    before = _up_to_value(sentence, row, old)
+    rest = _SELF_SUBJECT_RE.sub("", before)
+    singular = re.sub(r"s\b", "", rest)  # "brothers" and "brother" have different stems.
+    quote = str(row.get("stale_span") or "")
+    one_clause, by_user = not _MORE_CLAUSES_RE.search(quote), _SELF_SUBJECT_RE.search(sentence) is not None
+    # "I lead a team of 4 engineers" makes the team the user's own, when the sentence says it of the user too.
+    own = known | (_stems(quote) if one_clause and by_user and _SELF_SUBJECT_RE.search(quote) else set())
+    if (
+        _THIRD_PERSON_RE.search(rest) or _REPORTS_RE.search(rest)
+        or any(not _any_same(stem, own) for stem in (_stems(rest) | _stems(singular)) & _ROLE_STEMS)
+        or any(_unknown_name(name, known) for name in _NAME_RE.findall(rest))
+    ):
         return True
-    if _SELF_MENTION_RE.search(text):
+    said = known | (topic_stems(row) - _ROLE_STEMS if one_clause else set())
+    placed = _WORDING | _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
+    # "my mentor works at Acme": what is "mine" has to be the thing the slot is about.
+    for thing in _MY_THING_RE.findall(before):
+        words = [word for word in _WORD_TOKEN_RE.findall(thing) if word.lower() not in placed][:2]
+        if words and not any(_any_same(_token_stem(word), said, prefix=True) for word in words):
+            return True
+    if by_user or _SELF_MENTION_RE.search(before):
         return False
-    # "owns 20 rare coins" names nobody, so whose value it is shows only in the memory's own name.
-    return memory_name is not None and _other_name(memory_name, known)
+    # "owns 20 rare coins" names nobody: every word has to be the slot's, and the memory's name nobody else's.
+    return any(
+        word.lower() not in placed and not _any_same(_token_stem(word), said, prefix=True)
+        for word in _WORD_TOKEN_RE.findall(before)
+    ) or (memory_name is not None and any(_unknown_name(name, known) for name in _NAME_RE.findall(memory_name)[:1]))
 
 
-def states_changed_value(text: str, row: Mapping[str, Any], *, memory_name: str | None = None) -> bool:
-    """Whether ``text`` states the row's old value, about the row's subject, and not the current one."""
-    text = " ".join(text.split())
+def _unknown_name(name: str, known: Iterable[str]) -> bool:
+    word = re.split("['\u2019]", name)[0]
+    return word.lower() not in _PLAIN_CAPITALS and not _any_same(_token_stem(word), known)
+
+
+@lru_cache(maxsize=2_048)
+def _sentences(text: str) -> tuple[str, ...]:
+    """The sentences of a statement, with the user written as "my" where something is theirs."""
+    parts = (_SELF_POSSESSIVE_RE.sub("my", " ".join(part.split())) for part in _SENTENCE_END_RE.split(text))
+    return tuple(part for part in parts if part)
+
+
+def _on_topic(sentence: str, row: Mapping[str, Any]) -> bool:
+    """Whether the sentence has a word for what the slot is about."""
+    quote = str(row.get("stale_span") or "")
+    # "I have 2 cats and 2 dogs" is no proof that a sentence on dogs is about the cats.
+    topic = topic_stems(row, quoted=not _MORE_CLAUSES_RE.search(quote))
+    words = _topic_words(sentence) - _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
+    if any(_any_same(word, topic, prefix=True) for word in words):
+        return True
+    # "I'm a nurse" has no word for its topic, so neither has a memory of it.
+    return (
+        row.get("value_kind") == "status" and bool(quote) and _SELF_SUBJECT_RE.search(sentence) is not None
+        and not topic_stems({**row, "attribute": "", "scope": ""}))
+
+
+@lru_cache(maxsize=2_048)
+def _numbers_in(text: str) -> frozenset[Decimal]:
+    return frozenset(_stated_numbers(text))
+
+
+def _sentence_states(sentence: str, row: Mapping[str, Any], old: object, memory_name: str | None) -> bool:
+    if row.get("value_kind") in ("count", "money", "measurement") and not (
+        _numbers_in(_as_text(old)) <= _numbers_in(sentence)
+    ):
+        return False  # The full check below reads every number again, for every value of a long memory.
+    if not _on_topic(sentence, row) or not _states_value(row, old, sentence):
+        return False
+    if row.get("value_kind") == "boolean":
+        return not _says_something_else(sentence, row, old)  # "runs a vegetarian blog" states no diet.
+    if row.get("value_kind") == "count" and _OTHER_NUMBER_RE.search(sentence):
+        return False
+    if any(
+        not _any_same(_token_stem(match.group().split()[0]), topic_stems(row, quoted=False))
+        for match in _NOT_HELD_RE.finditer(sentence)
+    ):
+        return False
+    return not _about_someone_else(sentence, row, old, memory_name)
+
+
+def states_changed_value(
+    text: str, row: Mapping[str, Any], *, memory_name: str | None = None, message: bool = False,
+) -> bool:
+    """Whether ``text`` states the row's old value as the row's subject's, and not the current one.
+
+    ``message``: the text is a whole source message, which states what its quote says.
+    """
     quote = " ".join(str(row.get("stale_span") or "").split())
-    if len(quote.split()) >= 3 and quote.lower() in text.lower():
-        return True  # The user's own words, in the message that said them.
-    if not text or len(text) > _MAX_TEXT:
+    if message and len(quote.split()) >= 3 and re.search(
+            rf"(?<!\w){re.escape(quote)}(?!\w)", " ".join(text.split()), re.IGNORECASE):
+        return True
+    if not text.strip() or len(text) > _MAX_TEXT:
         return False
     old, new = (
         _SELF_POSSESSIVE_RE.sub("my", value) if isinstance(value, str) else value
         for value in (_value(row.get("stale_value")), _current_value(row))
     )
-    stated = _SELF_POSSESSIVE_RE.sub("my", text)
-    if not _states_value(row, old, stated) or _states_value(row, new, stated):
-        return False
-    topic = topic_stems(row)
-    words = word_stems(text) - _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
-    on_topic = any(_same_word(word, stem, prefix=True) for word in words for stem in topic)
-    if not on_topic and row.get("value_kind") == "status" and _SELF_SUBJECT_RE.search(text):
-        # "I'm a nurse" has no word for its topic, so neither has a memory of it.
-        on_topic = bool(quote) and not topic_stems({**row, "attribute": "", "scope": ""})
-    return on_topic and not _about_someone_else(text, row, memory_name)
+    sentences = _sentences(text)
+    return any(_sentence_states(sentence, row, old, memory_name) for sentence in sentences) and not any(
+        _states_value(row, new, sentence) for sentence in sentences)

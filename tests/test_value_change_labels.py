@@ -111,6 +111,8 @@ SHELF = _stored(_row("status", "above my bed", "in the hall", attribute="shelf_l
     ("user runs three times a week", _stored(RUN, "5")),
     ("user starts work at 9:00 am", _stored(START, "10:00")),
     ("user weighs 82 kg", _stored(_row(), "78")),
+    ("Dana is a nurse. The user owns 20 rare coins.", _coins()),
+    ("In May the user weighed 82 kg", _stored(_row(), "78")),
 ])
 def test_a_text_that_states_the_old_value_is_labelled(text, row):
     assert value_changed(row) and states_changed_value(text, row)
@@ -130,6 +132,26 @@ def test_a_text_that_states_the_old_value_is_labelled(text, row):
     ("user waited 20 minutes", None, _coins()),
     ("Dana is a nurse", "Dana", _coins()),
     ("user wants to visit Acme park", None, _stored({**WORK, "stale_span": "I started at Acme"}, "Globex")),
+    ("user is married to Dana, who works at Acme", None, _stored(WORK, "Globex")),
+    ("user met Priya, who owns 20 rare coins", None, _coins()),
+    ("user's mentor works at Acme", None, _stored({**WORK, "stale_span": "My mentor and I both work at Acme"}, "Globex")),
+    ("user's landlord owns 20 rare coins", None, _coins()),
+    ("In Berlin, Priya owns 20 rare coins", None, _coins()),
+    ("The collector Priya owns 20 rare coins", "collector", _coins()),
+    ("Dana works at Acme", "Dana", _stored({**WORK, "stale_span": "works at Acme"}, "Globex")),
+    # One message, two things: the slot is only one of them.
+    ("user has 2 dogs", None, _stored({**CATS, "stale_value": "2", "stale_span": "I have 2 cats and 2 dogs"}, "3")),
+    ("user swims 3 times a week", None, _stored({**RUN, "stale_span": "I run and swim 3 times a week"}, "5")),
+    ("I own 200 rare stamps", None, _coins()),
+    # The words of a yes/no slot in another statement.
+    ("user runs a vegetarian blog", None, _stored(VEGETARIAN, "false")),
+    ("user cooks vegetarian food for Dana", None, _stored(VEGETARIAN, "false")),
+    # Not a statement that the user has them.
+    ("user sold 20 rare coins", None, _coins()),
+    ("user wants to own 20 rare coins", None, _coins()),
+    ("user does not own 20 rare coins", None, _coins()),
+    ("user is 20 years old and collects rare coins", None, _coins()),
+    ("user paid $20 for rare coins", None, _coins()),
     # The current value, alone or beside the old one.
     ("user owns 37 rare coins", None, _coins()),
     ("user went from 20 to 37 rare coins", None, _coins()),
@@ -152,10 +174,26 @@ async def test_no_label_without_a_later_and_different_value(over, why):
     assert (results[0].changed_values, note) == ((), None), why
 
 
+def test_a_message_states_what_its_quote_says():
+    said = "Dana and I met at noon. By the way, I own 20 rare coins, he has more."
+    assert states_changed_value(said, _coins(), message=True)
+    assert not states_changed_value(said.replace("20 rare coins", "200 rare stamps"), _coins(), message=True)
+
+
+async def test_a_row_that_cannot_be_read_costs_only_its_own_label():
+    long = "the shelf in the long corridor on the second floor, just beside the big window on the "
+    shelf = _stored(_row("status", long + "left", None, attribute="shelf_location", unit="", span="x"), long + "right")
+    memories = [_memory("m", "user owns 20 rare coins"), _memory("n", f"user's shelf location is {long}left")]
+    results, _, note = await _label(
+        "coins?", memories, rows={"m": [{**_coins(), "stale_value": None}, _coins()], "n": [shelf]})
+    assert ([c.label for c in results[0].changed_values], results[1].changed_values, note) == ([COINS_LABEL], (), None)
+
+
 def test_the_label_states_the_change_and_no_verdict():
     change = ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01")
     assert change.label == COINS_LABEL == as_value_change(asdict(change)).label
-    assert change.mark == "[later 37]"
+    assert (change.mark(named=False), change.mark(named=True)) == ("later 37", "rare coins owned: later 37")
+    assert replace(change, subject="Dana").short_label == "Dana's rare coins owned: later 37"
     assert replace(change, new_date="2027-02-01").label.endswith("later 37 on 1 Feb 2027")
     same_day = replace(change, old_date="2026-01-01 09:30", new_date="2026-01-01 18:05")
     assert same_day.label == "user's rare coins owned: 20 on 1 Jan 2026 09:30, later 37 on 1 Jan 18:05"
@@ -173,7 +211,7 @@ async def test_every_text_that_states_the_change_carries_it():
     assert note is None
     assert [[c.label for c in m.changed_values] for m in results] == [[COINS_LABEL], [], []]
     assert [c.label for c in sources[0].changed_values] == [COINS_LABEL]
-    assert results[0].temporal_facts[0].later_value == "37"
+    assert results[0].temporal_facts[0].later_value == "rare coins owned: later 37"
     assert [m.content for m in results] == [m.content for m in memories]
 
 
@@ -271,11 +309,20 @@ def test_replaced_facts_fill_only_the_slots_that_current_facts_leave():
     assert [role for _, role in asked] == ["current_belief"] * 2 + ["superseded_belief"] * 3
 
 
+def test_facts_that_differ_in_a_symbol_are_two_facts():
+    gone = "2026-03-01T00:00:00Z"
+    facts = [_edge("m", "codes in C++", 2, expired=gone), _edge("m", "codes in C#", 3)]
+    assert [f for f, _ in _shown(facts, include_invalidated=False, replaced_last=True)] == ["codes in C#", "codes in C++"]
+
+
 def test_a_current_inferred_fact_is_not_dropped_for_a_replaced_anchored_one():
-    old, new = _fact("user owns 20 rare coins", "superseded_belief"), _fact("user owns 37 rare coins")
+    old, new = _fact("user owns 20 rare coins", "superseded_belief"), _fact("user owns 20 rare coins")
     anchored, inferred = replace(_memory("a", ""), temporal_facts=(old,)), replace(_memory("i", ""), temporal_facts=(new,))
     shown = label_and_collapse_self_tiers([anchored, inferred], anchored_uuid="a", inferred_uuid="i")
     assert shown[1].temporal_facts == (new,)
+    before = label_and_collapse_self_tiers(
+        [anchored, inferred], anchored_uuid="a", inferred_uuid="i", replaced_apart=False)
+    assert before[1].temporal_facts == ()
 
 
 # --- What callers receive --------------------------------------------------------------------------------------
@@ -336,6 +383,6 @@ async def test_recall_labels_its_results(stub_graphiti_client, stub_memory_graph
     memory = next(m for m in result.results if m.uuid == "entity-1")
     assert [c.label for c in memory.changed_values] == ([COINS_LABEL] if enabled else [])
     assert [(f.fact, f.later_value, f.temporal_role) for f in memory.temporal_facts] == [
-        (fact, "37" if enabled else None, "current_belief"),
+        (fact, "rare coins owned: later 37" if enabled else None, "current_belief"),
         *([("user sold a bike", None, "superseded_belief")] if enabled else [])]
     assert bool(reader.calls) is enabled
