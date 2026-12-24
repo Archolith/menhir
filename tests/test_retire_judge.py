@@ -526,30 +526,15 @@ def test_gather_evidence_passes_namespace_and_withholds_secret_straddling_clip()
     assert svc.WITHHELD in texts[0]
 
 
-@pytest.mark.parametrize(("text", "now"), [
-    ("user owns 20 rare coins", True),
-    ("user currently works at Acme", True),
-    ("user is not married", True),
-    ("user's typing speed is 60 wpm", True),
-    ("user has a red car", True),
-    ("user has 20 rare coins", True),
-    ("dad works at Globex", True),
-    ("user owned 20 rare coins", False),
-    ("user won 3 trophies", False),
-    ("user read 20 books", False),
-    ("user has visited 3 countries", False),
-    ("user has won 3 trophies", False),
-    ("user woke up at 7:30 AM", False),
-    ("user always ate 3 eggs", False),
-    ("3 trophies won by user\ntrophies", False),
-    ("Coins\nuser owns 20 rare coins", True),
-    ("I'm a nurse", True),
-    ("user has two cats", True),
-    ("user currently has about twenty rare coins", True),
-    ("user has $500 in savings", True),
-    ("user sometimes ate 3 eggs", False),
-    ("user wasn't married", False),
-    ("user no longer owns 20 rare coins", False),
+@pytest.mark.parametrize(("kind", "unit", "display", "shown"), [
+    ("duration", "seconds", "27:30", "27:30  (valid"),
+    ("measurement", "kg", "75", "75 kg (valid"),
+    ("count", "", "37", "37  (valid"),
 ])
-def test_only_a_memory_about_the_present_can_be_replaced(text, now):
-    assert svc._says_it_is_so_now(text, "dad") is now
+def test_the_judge_reads_the_current_value_with_its_unit(kind, unit, display, shown):
+    cand = {"uuid": "m", "label": "Episodic", "signals": ["scalar_replaced"], "scalar": {
+        "attribute": "slot", "value_kind": kind, "unit": unit, "current_display": display,
+        "current_valid_at": "2026-02-01", "stale_span": "", "stale_value": "old", "stale_valid_at": "2026-01-01"}}
+    svc.gather_evidence([cand], SimpleNamespace())
+    (evidence,) = cand["evidence"]
+    assert shown in evidence["text"] and "said: old (valid" in evidence["text"]

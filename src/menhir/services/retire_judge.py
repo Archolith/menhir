@@ -9,7 +9,6 @@ same guards `retire_memory` refuses on, so a nominated memory is one `retire_mem
 from __future__ import annotations
 
 import logging
-import re
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -80,35 +79,6 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
-_PAST_RE = re.compile(
-    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|(?:has|have) been)\b", re.IGNORECASE)
-_NUMBER = (r"(?:[$€£]?\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|(?:twen|thir|for|fif|six|seven"
-           r"|eigh|nine)ty)\b)")
-#: "has" counts only before an amount or an article: "has won 3 trophies" is about the past.
-_PRESENT_RE = re.compile(
-    r"\b(?:(?:is|are|does|do)(?:n['\u2019]t)?\b|I(?: am|['\u2019]m)\b|(?:has|have) (?:(?:an?|the|no)\b"
-    rf"|(?:(?:about|around|over|under|almost|nearly|exactly|only) )?{_NUMBER}))", re.IGNORECASE)
-
-
-def _says_it_is_so_now(text: str, subject: str) -> bool:
-    """Whether the memory speaks of the present, so a newer value can put it out of date.
-
-    ``text`` is what the memory says, without its name unless that is all there is: a name is often a noun
-    phrase, and "user trophies" is not something the user does.
-
-    "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
-    asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
-    Anything else counts as history ("I own ..." too, since "I read ..." could be either), which only
-    leaves the memory without this signal.
-    """
-    if _PAST_RE.search(text):
-        return False
-    who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
-    adverbs = "currently|now|still|also|usually|always|only"
-    verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always|sometimes|perhaps)\b)[a-z]+s\b"
-    return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
-
-
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
     old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
@@ -116,31 +86,25 @@ def _was_replaced(row: dict[str, Any]) -> bool:
             and not is_current_value(row["stale_value"], row["current_value"]))
 
 
-def _memory_texts(row: dict[str, Any]) -> tuple[str, str]:
-    """A memory with its name, and what it says without it (the name when that is all there is).
+def _memory_text(row: dict[str, Any]) -> str:
+    """All a memory says. The name can say who it is about, and the summary more than the content.
 
-    The name can say who the memory is about, and the summary can say more than the content. The name
-    goes last: a yes/no value is read from the words before the topic's first mention.
+    The name goes last: a yes/no value is read from the words before the topic's first mention.
     """
-    fields = [str(row[key]) for key in ("content", "summary", "name") if row.get(key)]
-    said = fields[:-1] if row.get("name") and len(fields) > 1 else fields
-    return "\n".join(dict.fromkeys(fields)), "\n".join(said)
+    return "\n".join(dict.fromkeys(str(row[key]) for key in ("content", "summary", "name") if row.get(key)))
 
 
-def _replaced_value_rows(
-    backend: GraphBackend, namespace: str, memories: dict[str, tuple[str, str]],
-) -> list[dict[str, Any]]:
+def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
     """The provenance rows whose memory says nothing but a value that has since been replaced.
 
     A row only shows that the memory and the old value share a source, and one message can mention
-    many things. There is no question here, hence the empty one.
+    many things. There is no question here, hence the empty one. This only nominates: "user won 3
+    trophies" stays true when the count is 5, and the judge, who reads the memory, tells that apart.
     """
-    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(memories))
-    texts = {uuid: with_name for uuid, (with_name, _said) in memories.items()}
+    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
         if row["is_replaced_value_memory"] and _was_replaced(row)
-        and _says_it_is_so_now(memories[row["candidate_uuid"]][1], row["subject_display"])
     ]
 
 
@@ -166,7 +130,7 @@ def nominate(
         scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
-    memories: dict[str, tuple[str, str]] = {}
+    texts: dict[str, str] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
     for row in rows:
@@ -199,13 +163,13 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
-        memories[uuid] = _memory_texts(row)
+        texts[uuid] = _memory_text(row)
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in _replaced_value_rows(backend, ns, {u: memories[u] for u in chunk}):
+        for prov in _replaced_value_rows(backend, ns, {u: texts[u] for u in chunk}):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue
@@ -252,9 +216,11 @@ def gather_evidence(
 
         scalar = cand.get("scalar")
         if scalar:
+            # A duration's display already carries its unit (27:30).
+            unit = "" if scalar.get("value_kind") == "duration" else scalar.get("unit") or ""
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {scalar.get('unit') or ''} "
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {unit} "
                 f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
                 f"{scalar.get('stale_span') or scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
