@@ -27,7 +27,7 @@ from menhir.domain.secret_scrub import detect_secrets
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
-from menhir.services.replaced_value_match import mark_replaced_value_rows, same_stored_value
+from menhir.services.replaced_value_match import is_current_value, mark_replaced_value_rows
 
 logger = logging.getLogger(__name__)
 
@@ -80,15 +80,21 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
-#: A memory that says what used to be is not out of date.
-_TELLS_THE_PAST_RE = re.compile(r"\b(?:was|were|had|used to|formerly|previously)\b", re.IGNORECASE)
+#: A memory that says what used to be is not out of date. A plain "-ed" word counts as past unless "is",
+#: "are" or "am" makes it a state ("is retired"). Reading too much as past only leaves a memory unlisted.
+_TELLS_THE_PAST_RE = re.compile(
+    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|went|ran|drove|rode|kept"
+    r"|paid|spent|slept|ate|drank|taught|sold|bought|got|held|led|left|made|sat|wore|wrote"
+    r"|(?<!\bis )(?<!\bare )(?<!\bam )[a-z]+ed)\b",
+    re.IGNORECASE,
+)
 
 
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
     old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
     return (old_at is not None and new_at is not None and old_at < new_at
-            and not same_stored_value(row["stale_value"], row["current_value"]))
+            and not is_current_value(row["stale_value"], row["current_value"]))
 
 
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
@@ -217,9 +223,9 @@ def gather_evidence(
         if scalar:
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('current_value')} "
-                f"(valid {scalar.get('current_valid_at')}). This memory's source recorded "
-                f"{scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} "
+                f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
+                f"{scalar.get('stale_span')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")

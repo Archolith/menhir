@@ -347,9 +347,9 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # toggling it changes only what is recorded, never what consolidation does. Read it back with the
     # get_consolidation_audit ops tool or menhir.infrastructure.consolidation_audit helpers.
     personal_memory_consolidation_audit_enabled: bool = False
-    # Recall audit trail. OFF by default and behavior-neutral: when on, the recall path emits a
-    # structured, replayable event at each Step 7 View-authority suppression decision (query intent,
-    # candidate set, suppressible-provenance rows, per-gate advisory reason, final suppressed set) to
+    # Recall audit trail. OFF by default and behavior-neutral: when on, the recall path emits
+    # structured, replayable events for the authority verdicts it adds to a result. The Step 7
+    # suppression events are not emitted while HIDE_REPLACED_MEMORIES is off (#1672). Events go to
     # the telemetry lifecycle_events store under component='recall_audit'. Emission is best-effort and
     # can never raise into recall, so toggling it changes only what is recorded, never what recall
     # returns. Read it back with menhir.infrastructure.audit_trail.RECALL or the inspect script.

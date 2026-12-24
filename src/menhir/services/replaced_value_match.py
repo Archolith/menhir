@@ -37,7 +37,7 @@ from menhir.services.typed_scalar_rules_grounding import (
 from menhir.services.typed_scalar_rules_proposal import _CLOCK_SOURCE_RE, _clock_time_from_source
 from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 
-__all__ = ["mark_replaced_value_rows", "resolve_query_subjects", "same_stored_value"]
+__all__ = ["is_current_value", "mark_replaced_value_rows", "resolve_query_subjects"]
 
 _FIRST_PERSON_QUERY_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our)\b")
 #: Words that only phrase a statement. Not here: words that change what is said ("not", "wants", "from",
@@ -108,9 +108,17 @@ def _value(raw: object) -> object:
         return raw
 
 
-def same_stored_value(a: object, b: object) -> bool:
-    """Whether two stored values say the same thing: 1500 and 1500.00, "Nurse" and "nurse"."""
-    return normalize_scalar(_value(a)).lower() == normalize_scalar(_value(b)).lower()
+def is_current_value(stated: str, current: object) -> bool:
+    """Whether a stated value (JSON text) is the View's ``current_value`` (already normalized text).
+
+    1500 and 1500.00 are the same, and so are "Nurse" and "nurse". The version "3.10" is not 3.1: the
+    View's text is never read as JSON, which would turn it into a number.
+    """
+    try:
+        value = json.loads(stated, parse_float=Decimal)
+    except ValueError:
+        value = stated
+    return normalize_scalar(value).lower() == str(current).lower()
 
 
 def _clock_times(text: str) -> set[str | None]:
