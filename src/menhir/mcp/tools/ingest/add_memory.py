@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from menhir.core.backend_protocol import MemoryBackend
 from menhir.mcp.formatters import _queue_summary
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
-from menhir.domain.erased_write import ERASED_CODE, ErasedWriteRefusedError
+from menhir.domain.erased_write import (
+    ERASE_IN_PROGRESS_CODE,
+    ERASED_CODE,
+    ErasedWriteRefusedError,
+)
 from menhir.domain.ingest import (
     IDEMPOTENCY_CONFLICT_MESSAGE,
     IdempotencyKeyConflict,
@@ -69,6 +76,59 @@ def idempotent_replay_note(result: dict) -> str:
     if str(result.get("processing_state") or "").upper() == "FAILED":
         note += " That write failed: inspect or repair its episode instead of writing again."
     return note
+
+
+#: What a direct write an erase forbids says: nothing was stored, and unlike the queue path there
+#: is no idempotency key to advise on, so the advice names only the erasure.
+ERASE_WRITE_ADVICE = {
+    ERASED_CODE: "it cites erased content. Do not retry with that citation.",
+    ERASE_IN_PROGRESS_CODE: "an erase is in progress. Try again later.",
+}
+
+
+def erase_write_refusal(
+    prefix: str,
+    exc: ErasedWriteRefusedError,
+    *,
+    erased: str = ERASE_WRITE_ADVICE[ERASED_CODE],
+) -> McpToolRefusal:
+    """The refusal for a direct write (a dated reminder, a todo) an erase forbade.
+
+    ``erased`` is what a permanent refusal advises: it differs per caller, because what the write
+    cited and what may be done instead are not the same for a reminder, a todo and a candidate.
+    """
+    advice = erased if exc.code == ERASED_CODE else ERASE_WRITE_ADVICE[exc.code]
+    return McpToolRefusal(f"{prefix}: it was not stored, {advice}", code=exc.code)
+
+
+async def create_temporal_guarded(
+    backend: MemoryBackend,
+    *,
+    text: str,
+    valid_at: str,
+    source: str,
+    flagged: bool,
+    namespace: str,
+    turn_evidence_uuid: str | None,
+    bootstrap_scope: str | None,
+    refusal_prefix: str,
+) -> dict[str, Any]:
+    """Run the direct TEMPORAL write, turning an erase refusal into an MCP refusal."""
+    scope_kwargs: dict[str, object] = {}
+    if bootstrap_scope is not None:
+        scope_kwargs["bootstrap_scope"] = bootstrap_scope
+    try:
+        return await backend.create_temporal(
+            content=text,
+            target_date=valid_at,
+            source=source,
+            flagged=flagged,
+            namespace=namespace or None,
+            turn_evidence_uuid=turn_evidence_uuid,
+            **scope_kwargs,
+        )
+    except ErasedWriteRefusedError as exc:
+        raise erase_write_refusal(refusal_prefix, exc) from exc
 
 
 async def add_memory(
@@ -188,17 +248,16 @@ class AddMemoryTool(BaseTextTool):
 
         # TEMPORAL direct-write path — bypasses Graphiti enrichment queue
         if type.upper() == "TEMPORAL" and valid_at:
-            scope_kwargs: dict[str, object] = {}
-            if normalized_bootstrap_scope is not None:
-                scope_kwargs["bootstrap_scope"] = normalized_bootstrap_scope
-            result = await backend.create_temporal(
-                content=text,
-                target_date=valid_at,
+            result = await create_temporal_guarded(
+                backend,
+                text=text,
+                valid_at=valid_at,
                 source=source,
                 flagged=flagged,
-                namespace=namespace or None,
+                namespace=namespace,
                 turn_evidence_uuid=turn_evidence_uuid,
-                **scope_kwargs,
+                bootstrap_scope=normalized_bootstrap_scope,
+                refusal_prefix=self.write_refusal_prefix,
             )
             flag_note = ", flagged=true" if flagged else ""
             if normalized_bootstrap_scope is not None:

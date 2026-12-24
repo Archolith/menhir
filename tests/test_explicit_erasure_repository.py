@@ -147,8 +147,11 @@ def test_view_repairs_use_approved_status_and_deterministic_source_families() ->
     assert "rr.reconstructible = size(coalesce" not in mutation
     assert "rr.view_subtype = repair.view.view_subtype" in mutation
     assert "rr.subject_uuid = repair.view.view_subject_uuid" in mutation
-    assert "rr.predicate = repair.view.view_predicate" in mutation
-    assert "rr.domain = coalesce(repair.view.view_domain, '')" in mutation
+    assert "rr.view_key = CASE WHEN" in mutation
+    assert "rr.predicate = CASE WHEN" in mutation
+    assert "THEN repair.view.view_predicate ELSE null END" in mutation
+    assert "rr.domain = CASE WHEN" in mutation
+    assert "THEN coalesce(repair.view.view_domain, '') ELSE null END" in mutation
     assert "rr.fence_generation = head(fences).generation" in mutation
 
 
@@ -171,7 +174,8 @@ def test_direct_turn_purge_fences_generation_and_removes_all_related_state() -> 
     assert "stale_repair:ViewProjectionRepair" in query
     assert "ELSE 'terminal_not_rebuildable'" in query
     assert "rr.subject_uuid = repair.view.view_subject_uuid" in query
-    assert "rr.domain = coalesce(repair.view.view_domain, '')" in query
+    assert "rr.domain = CASE WHEN" in query
+    assert "THEN coalesce(repair.view.view_domain, '') ELSE null END" in query
     assert "rr.fence_generation = f.generation" in query
     assert params["namespace_key"] == "project"
 

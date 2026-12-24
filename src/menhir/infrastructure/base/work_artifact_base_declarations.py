@@ -27,6 +27,7 @@ from menhir.domain.work_artifact import (
     namespace_compatibility_cypher,
     normalize_declarations,
 )
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 
 
 class DeclarationMixin(ABC):
@@ -135,30 +136,38 @@ class DeclarationMixin(ABC):
             for ref in references
         ]
 
-        # MERGE on (owner, key, raw_target): re-ingesting unchanged frontmatter
-        # must not accumulate duplicate declarations, and an existing record
-        # keeps its uuid so anything referring to it stays valid.
-        self.neo4j.execute(
-            """
-            MATCH (a:WorkArtifact {artifact_uuid: $uuid})
-            UNWIND $rows AS row
-            MERGE (a)-[:DECLARES]->(d:ArtifactDeclaration {
-                key: row.key, raw_target: row.raw_target
-            })
-            ON CREATE SET d.declaration_uuid = row.declaration_uuid,
-                          d.kind             = row.kind,
-                          d.declared_at      = row.declared_at,
-                          d.resolution_status = $unresolved,
-                          d.unresolved_reason = 'not_yet_resolved',
-                          d.schema_version   = row.schema_version
-            SET d.ordinal = row.ordinal, d.last_seen_at = row.declared_at
-            """,
-            {
-                "uuid": artifact_uuid,
-                "rows": rows,
-                "unresolved": DeclarationStatus.UNRESOLVED,
-            },
-        )
+        def work(tx: FenceExecutor) -> None:
+            # MERGE on (owner, key, raw_target): re-ingesting unchanged frontmatter
+            # must not accumulate duplicate declarations, and an existing record
+            # keeps its uuid so anything referring to it stays valid.
+            tx.execute(
+                """
+                MATCH (a:WorkArtifact {artifact_uuid: $uuid})
+                UNWIND $rows AS row
+                MERGE (a)-[:DECLARES]->(d:ArtifactDeclaration {
+                    key: row.key, raw_target: row.raw_target
+                })
+                ON CREATE SET d.declaration_uuid = row.declaration_uuid,
+                              d.kind             = row.kind,
+                              d.declared_at      = row.declared_at,
+                              d.resolution_status = $unresolved,
+                              d.unresolved_reason = 'not_yet_resolved',
+                              d.schema_version   = row.schema_version
+                SET d.ordinal = row.ordinal, d.last_seen_at = row.declared_at
+                """,
+                {
+                    "uuid": artifact_uuid,
+                    "rows": rows,
+                    "unresolved": DeclarationStatus.UNRESOLVED,
+                },
+            )
+
+        # ADR 0028: the creating write is one admission for the artifact's own silo. A
+        # missing artifact keeps today's answer: the declarations are counted as declared,
+        # nothing is written and nothing resolves.
+        found, _ = self._admit_artifact_write(artifact_uuid, work)
+        if not found:
+            return {"declared": len(rows), "ignored": ignored, "results": []}
 
         results = self.resolve_declarations(artifact_uuid)
         return {"declared": len(rows), "ignored": ignored, "results": results}

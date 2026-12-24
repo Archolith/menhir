@@ -14,6 +14,7 @@ from menhir.infrastructure.todo_repository import (
 )
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
 from menhir.cli.output import format_hook_output
+from tests._erasure_fence_fakes import admit_copies
 from tests.mcp.error_contract import error_of, text_of
 
 
@@ -26,6 +27,9 @@ from tests.mcp.error_contract import error_of, text_of
 class _StubNeo4j:
     responses: list[list[dict]] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict | None = None) -> list[dict]:
         self.calls.append({"query": query, "params": params or {}})

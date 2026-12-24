@@ -10,6 +10,7 @@ import pytest
 from menhir.api.routes_support import _BACKEND_METHODS, _required_tier_for_operation
 from menhir.domain.work_artifact import ArtifactStatus, ArtifactType
 from menhir.mcp.tools import ALL_TOOLS
+from tests._erasure_fence_fakes import admit_copies
 from tests.mcp.error_contract import text_of
 
 _ARTIFACT_OPS = {
@@ -325,7 +326,7 @@ def test_provenance_and_falkor_todo_created_from_apply_tenant_scope() -> None:
 
     class _TodoCreate(FalkorTodoCreateMixin):
         def __init__(self) -> None:
-            self._repo = _FalkorRepo()
+            self._repo = admit_copies(_FalkorRepo())
 
         def _write_locations(self, *_a, **_k):
             return [], []

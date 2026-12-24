@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from menhir.services.candidate_service import CandidateService
+from tests._erasure_fence_fakes import admit_copies
 
 
 @dataclass
@@ -192,11 +193,15 @@ def test_group5_candidate_and_todo_writers_scrub_source_type_and_strength() -> N
     falkor_cand_params: list[dict[str, Any]] = []
 
     class _FalkorCandRepo:
+        cypher_engine = "falkor"
+
         def execute(self, _q, params=None):
-            falkor_cand_params.append(params or {})
+            # The erase admission reads through this repo too; only the candidate write counts.
+            if "MERGE (n:Entity" in _q:
+                falkor_cand_params.append(params or {})
             return []
 
-    FalkorCandidateRepository(_FalkorCandRepo()).create_candidate(
+    FalkorCandidateRepository(admit_copies(_FalkorCandRepo())).create_candidate(
         content="ok", source=f"src-{secret}", cluster_id="c1", label="lbl"
     )
     assert secret not in str(falkor_cand_params[0]["source"])
@@ -210,7 +215,7 @@ def test_group5_candidate_and_todo_writers_scrub_source_type_and_strength() -> N
 
     class _Neo4jTodo(TodoCreateMixin):
         def __init__(self) -> None:
-            self.neo4j = _Neo4j()
+            self.neo4j = admit_copies(_Neo4j())
 
         def _known_projects(self, _ns):
             return frozenset()
@@ -230,7 +235,7 @@ def test_group5_candidate_and_todo_writers_scrub_source_type_and_strength() -> N
 
     class _FalkorTodo(FalkorTodoCreateMixin):
         def __init__(self) -> None:
-            self._repo = _FalkorRepo()
+            self._repo = admit_copies(_FalkorRepo())
 
         def _write_locations(self, *_a, **_k):
             return [], []

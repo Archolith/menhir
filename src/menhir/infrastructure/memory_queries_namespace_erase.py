@@ -38,6 +38,11 @@ from menhir.infrastructure.namespace_erase_members import (
     reset_namespaces_cypher,
     split_member_rows,
 )
+from menhir.infrastructure.view_erase_blank import (
+    blank_view_text,
+    scalar_view_kind_predicate,
+    view_anchored_on_erased_assertion,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
@@ -93,6 +98,7 @@ def doomed_selection_cypher(
                       WHERE evidence IN doomed
                   }"""
     )
+    anchored_view = view_anchored_on_erased_assertion("anchor IN doomed", events=True)
     # FalkorDB hashes the whole list for every row when a list is a grouping key, which makes an
     # erase quadratic. So on that engine each collect runs alone inside a CALL block.
     return f"""{'CALL { ' if native else ''}OPTIONAL MATCH (n)
@@ -112,6 +118,7 @@ def doomed_selection_cypher(
                   any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN doomed_uuids)
                   OR v.turn_evidence_uuid IN doomed_uuids
                   OR {doomed_mentions_view}
+                  OR {anchored_view}
               )
             {'THEN v ELSE null END) AS dependent_views }' if native else f'WITH {carry}doomed, doomed_uuids, collect(DISTINCT v) AS dependent_views'}
             WITH {carry}doomed, doomed_uuids, dependent_views,
@@ -342,6 +349,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
                  dependent_namespaces,"""
         )
         members = attempt is not None and attempt.members is not None
+        scalar_kind = scalar_view_kind_predicate("repair.view.view_kind")
         scalar_repair_foreach = f"""FOREACH (repair IN repairs |
                 MERGE (rr:ScalarProjectionRepair {{
                     repair_key: {self._scalar_repair_key_expression('NAMESPACE_DELETE')}
@@ -428,7 +436,9 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'NAMESPACE_ERASURE',
                               rr.view_uuid = repair.view.uuid,
-                              rr.view_key = coalesce(repair.view.view_key, repair.view.qs_key),
+                              rr.view_key = CASE WHEN {scalar_kind}
+                                  THEN coalesce(repair.view.view_key, repair.view.qs_key)
+                                  ELSE null END,
                               rr.view_kind = repair.view.view_kind,
                               rr.namespace = coalesce(
                                   repair.view.namespace, repair.view.group_id, 'default'),
@@ -436,8 +446,10 @@ class NamespaceEraseMixin(MemoryQueryBase):
                               rr.fence_generation = f.generation,
                               rr.view_subtype = repair.view.view_subtype,
                               rr.subject_uuid = repair.view.view_subject_uuid,
-                              rr.predicate = repair.view.view_predicate,
-                              rr.domain = coalesce(repair.view.view_domain, ''),
+                              rr.predicate = CASE WHEN {scalar_kind}
+                                  THEN repair.view.view_predicate ELSE null END,
+                              rr.domain = CASE WHEN {scalar_kind}
+                                  THEN coalesce(repair.view.view_domain, '') ELSE null END,
                               rr.source_family = repair.source_family,
                               rr.reconstructible = repair.reconstructible,
                               rr.remaining_evidence_count = size(
@@ -453,6 +465,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
                               END,
                               rr.started_at = {self._erasure_clock_expression}
             )
+            FOREACH (blanked IN dependent_views | {blank_view_text("blanked")})
             WITH f, repairs, doomed, dependent_views, current_views,
                  dependent_namespaces
             CALL {{

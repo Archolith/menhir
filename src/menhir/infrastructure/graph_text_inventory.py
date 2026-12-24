@@ -207,6 +207,43 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "MENTIONS", "relationship", ("surfaces",),
         (HolderSelector.PROVENANCE_EDGE,), EraseAction.DELETE,
     ),
+    # Owned todo and work-artifact records: the namespace erase reaches them through the seal
+    # closure (memory_queries_core.NAMESPACE_SUBORDINATES_CALL) and deletes them with their owner.
+    # Only the free-text and path properties are listed; ids, states and timestamps are not text.
+    TextHolder(
+        "Todo", "node", ("content", "code_ref"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # raw_segment is the author's verbatim segment (prose when it is not a path), path and
+        # symbol come from normalizing it (domain.todo_location.ParsedLocation.as_properties).
+        "TodoLocation", "node", ("raw_segment", "path", "symbol"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "WorkArtifact", "node", ("title", "status_raw", "status_unresolved_reason"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # The locator legs (domain.work_artifact.ArtifactSourceSpec.as_properties); medium,
+        # version, integrity and the observation hashes/counts are identifiers and states.
+        "ArtifactSource", "node", ("locator_repository", "locator_path"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "ArtifactLocation", "node", ("raw_segment", "path", "symbol"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # raw_target keeps the author's frontmatter text verbatim (domain.work_artifact.
+        # DeclaredReference); key is a fixed declaration key and the rest are states/ids/times.
+        "ArtifactDeclaration", "node", ("raw_target",),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "OpenQuestion", "node", ("text", "raw_segment"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
 )
 
 

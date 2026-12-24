@@ -16,6 +16,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.erased_keys import CANDIDATE_KEY, candidate_stored_key
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.structured_candidate import StructuredCandidate
 from menhir.infrastructure.candidate_repository import normalize_candidate_inputs, _with_structured
@@ -24,6 +25,9 @@ from menhir.infrastructure.cypher import (
     RETRY_STATE_RESET_SET,
     non_derived_view_cypher,
 )
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.episode_maintenance import _ORPHAN_EPISODE_MIN_AGE_DAYS
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.verifier_repository import (
@@ -80,8 +84,8 @@ class FalkorCandidateRepository:
             now=now,
         )
         structured_json = structured.to_json() if structured is not None else None
-        rows = self._repo.execute(
-            """
+        node_uuid = str(uuid4())
+        query = """
             MERGE (n:Entity {
                 source: $source,
                 candidate_cluster_id: $cluster_id,
@@ -96,6 +100,7 @@ class FalkorCandidateRepository:
                 n.namespace = $stamped_namespace,
                 n.type = $type,
                 n.scope = 'CANDIDATE',
+                n.candidate_source = $source,
                 n.candidate_kind = $kind,
                 n.candidate_type = $candidate_type,
                 n.candidate_label = $label,
@@ -114,6 +119,7 @@ class FalkorCandidateRepository:
                 n.edge_count = 0,
                 n.sharpness = 0.0
             ON MATCH SET
+                n.candidate_source = coalesce(n.candidate_source, $source),
                 n.candidate_evidence_strength =
                     CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
@@ -137,29 +143,44 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
                 n.approval_state AS approval_state
-            """,
-            {
-                "source": normalized.source,
-                "cluster_id": cluster_id,
-                "stamped_namespace": normalized.stamped_namespace,
-                "group_id": normalized.group_id,
-                "uuid": (node_uuid := str(uuid4())),
-                "name": normalized.name,
-                "content": normalized.content,
-                "type": normalized.type,
-                "kind": normalized.kind,
-                "candidate_type": normalized.candidate_type,
-                "label": normalized.label,
-                "evidence_strength": normalized.evidence_strength,
-                "distinct_sessions": normalized.distinct_sessions,
-                "first_seen": normalized.first_seen,
-                "last_seen": normalized.last_seen,
-                "notes": normalized.notes,
-                "structured_json": structured_json,
-                "source_confidence": normalized.source_confidence,
-                "now": now,
-            },
+            """
+        write_params = {
+            "source": normalized.source,
+            "cluster_id": cluster_id,
+            "stamped_namespace": normalized.stamped_namespace,
+            "group_id": normalized.group_id,
+            "uuid": node_uuid,
+            "name": normalized.name,
+            "content": normalized.content,
+            "type": normalized.type,
+            "kind": normalized.kind,
+            "candidate_type": normalized.candidate_type,
+            "label": normalized.label,
+            "evidence_strength": normalized.evidence_strength,
+            "distinct_sessions": normalized.distinct_sessions,
+            "first_seen": normalized.first_seen,
+            "last_seen": normalized.last_seen,
+            "notes": normalized.notes,
+            "structured_json": structured_json,
+            "source_confidence": normalized.source_confidence,
+            "now": now,
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=write_params))
+
+        retry_key = candidate_stored_key(
+            normalized.stamped_namespace, normalized.source, normalized.cluster_id
         )
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self._repo,
+                normalize_namespace(normalized.stamped_namespace),
+                NEW_TEXT,
+                (),
+                work,
+                retry_keys=[(CANDIDATE_KEY, retry_key)],
+            )
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
         stored_structured = row.pop("stored_structured", None)
