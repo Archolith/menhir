@@ -6,7 +6,7 @@
 **Pinned version / state:** SpannerCG `74ada9f2` (2026-12-23, v0.1.19); CodeGraph `decc07ca` (2026-12-24, v1.6.7)
 **License:** MIT, both. Cloud Spanner is a paid service and Spanner Omni has its own terms.
 **Evidence tier:** `oss_primary_sources`
-**Menhir baseline:** `v0.3.22` at `9f482ba7`
+**Menhir baseline:** commit `9f482ba7`
 
 **What was checked.** SpannerCG's code and docs were read at the pinned revision. CodeGraph was read
 only for its version, licence and file list. Neither tool was run, so nothing here measures their
