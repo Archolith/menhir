@@ -13,6 +13,7 @@ from menhir.infrastructure.base import work_artifact_base_register as register
 from menhir.infrastructure.base import work_artifact_base_write as writer
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_work import FalkorWorkArtifactRepository
 from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
+from tests._erasure_fence_fakes import admit_copies
 
 NOW = "2026-01-02T03:04:05+00:00"
 DECLARED_ARTIFACT_ID = "11111111-1111-4111-8111-111111111111"
@@ -37,6 +38,7 @@ CASES = [
 
 class _Recorder:
     def __init__(self) -> None:
+        admit_copies(self)
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.created_ids: set[str] = set()
         self.claimed_keys: set[str] = set()
@@ -102,8 +104,11 @@ def test_work_artifact_create_keeps_current_namespace_and_namespace_only_shape(
     monkeypatch: pytest.MonkeyPatch, engine: str, scope_input: dict[str, str | None], logical: str,
 ) -> None:
     result, calls = _record_create(monkeypatch, engine, scope_input)
-    (query, create), (source_query, source), (structure_query, structure), (location_query, location), (
-        move_query, move,
+    # The known-projects read runs during preparation, before the admitted write, so it
+    # is calls[0] and the create statement is calls[1].
+    (
+        (structure_query, structure), (query, create), (source_query, source),
+        (location_query, location), (move_query, move),
     ) = calls
     assert "CREATE (a:WorkArtifact {" in query and "$namespace" in query
     assert "group_id" not in query and "group_id" not in create
@@ -120,7 +125,8 @@ def test_work_artifact_create_keeps_current_namespace_and_namespace_only_shape(
     assert "RETURN count(s) AS updated" in move_query
     assert move["uuid"] == GENERATED_ARTIFACT_ID and move["props"] == {"locator_path": MOVED_DOCUMENT}
     assert move["version"] == "fixture-v2"
-    for query_text, params in calls[1:]:
+    # Every statement but the create: the structure read plus the three writes.
+    for query_text, params in calls[:1] + calls[2:]:
         assert "$namespace" not in query_text and "$group_id" not in query_text
         assert not {"namespace", "group_id"} & params.keys()
     for props in (source["props"], *location["rows"], move["props"]):
@@ -183,9 +189,11 @@ def test_only_work_artifact_storage_uses_the_stamp_encoder(
 
     monkeypatch.setattr(writer, "stamped_namespace", synthetic_stamp)
     result, calls = _record_create(monkeypatch, engine, {"namespace": " default "})
+    # The known-projects read precedes the admitted write now: it is calls[0], the create calls[1].
+    others = calls[:1] + calls[2:]
     assert inputs == ["default"]
-    assert calls[0][1]["namespace"] == physical_stamp
+    assert calls[1][1]["namespace"] == physical_stamp
     assert result["namespace"] == "default"
-    assert all("namespace" not in params and "group_id" not in params for _, params in calls[1:])
+    assert all("namespace" not in params and "group_id" not in params for _, params in others)
     if physical_stamp:
-        assert all(physical_stamp not in str(params) for _, params in calls[1:])
+        assert all(physical_stamp not in str(params) for _, params in others)

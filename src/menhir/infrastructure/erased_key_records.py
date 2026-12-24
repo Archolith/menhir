@@ -1,15 +1,23 @@
 """Erased-key records, written before an erase deletes (ADR 0028 decision 2).
 
-One ``ErasedRetryKey`` node per turn or episode retry key the erase removes. The node has no
-``namespace``, ``group_id`` or ``uuid``, so no namespace erase, reset or export selects it, and it
-holds no memory text and no stored key. Called through ``ErasureFenceRepository``.
+One ``ErasedRetryKey`` node per retry key the erase removes: an episode ingest key, a turn key,
+or the composite key of a candidate memory node (normalized namespace, source, cluster id). The
+record has no ``namespace``, ``group_id`` or ``uuid``, so no namespace erase, reset or export
+selects it, and it holds no memory text and no stored key. Called through
+``ErasureFenceRepository``.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
+from menhir.domain.erased_keys import (
+    CANDIDATE_KEY,
+    INGEST_KEY,
+    TURN_KEY,
+    candidate_stored_key,
+    erased_record_key,
+)
 from menhir.domain.namespace import (
     normalize_namespace,
     silo_key_cypher,
@@ -29,14 +37,31 @@ from menhir.infrastructure.namespace_erase_scope import _NAMESPACE_ERASE_START
 #: Keys selected, checked and recorded per ``run_checked`` round of a namespace erase.
 BATCH_SIZE = 1000
 
+_RETURN = f"{identity_cypher('n')} AS identity, {silo_key_cypher('n')} AS silo_key, null AS op"
+
+#: Columns a candidate record is built from: the cluster id and the source its key starts with.
+_CANDIDATE_COLUMNS = (
+    "n.candidate_cluster_id AS cluster_id, coalesce(n.candidate_source, n.source) AS source"
+)
+
+#: Candidate members of the namespace erase, paged by uuid: the key is composite, so one record
+#: per node is built in Python. Only the group_id term of the predicate can match an ``:Entity``.
+_CANDIDATE_NAMESPACE_SELECT = (
+    f"MATCH (n:Entity) WHERE ({_NAMESPACE_ERASE_START}) AND n.candidate_cluster_id IS NOT NULL "
+    f"AND n.uuid > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
+    "ORDER BY cursor LIMIT $limit"
+)
+
+#: Candidate targets of a memory erase.
+_CANDIDATE_MEMORY_SELECT = (
+    "MATCH (n:Entity) WHERE n.uuid IN $uuids AND n.candidate_cluster_id IS NOT NULL "
+    f"RETURN {_CANDIDATE_COLUMNS}, {_RETURN}"
+)
+
 #: (label, key property, memory-delete id property, key type)
 _KEYED = (
     ("Episodic", "ingest_key", "uuid", INGEST_KEY),
     ("TurnEvidence", "turn_key", "turn_id", TURN_KEY),
-)
-
-_RETURN = (
-    f"{identity_cypher('n')} AS identity, {silo_key_cypher('n')} AS silo_key, null AS op"
 )
 
 _MERGE = (
@@ -46,12 +71,77 @@ _MERGE = (
 )
 
 
-def _record(key_type: str, row: dict[str, Any], namespace_key: str) -> dict[str, str]:
+def _record(key_type: str, stored_key: str, namespace_key: str) -> dict[str, str]:
     return {
-        "record_key": erased_record_key(key_type, row["key"]),
+        "record_key": erased_record_key(key_type, stored_key),
         "key_type": key_type,
         "namespace_key": namespace_key,
     }
+
+
+def _stored_key(key_type: str, row: dict[str, Any]) -> str | None:
+    """The key text of one selected node, or None when it cannot be keyed (no source)."""
+    if key_type != CANDIDATE_KEY:
+        return row["key"]
+    source = row["source"]
+    if source is None:
+        return None
+    return candidate_stored_key(row["silo_key"], source, row["cluster_id"])
+
+
+def _write_rows(
+    found: list[tuple[str, dict[str, Any]]], namespace_key: str | None = None
+) -> list[dict[str, str]]:
+    """The records of the selected nodes, leaving out a node that cannot be keyed.
+
+    A candidate with no source is left out here only: it was selected, checked and counted.
+    ``namespace_key`` stamps every record; None stamps each node's own silo key.
+    """
+    rows: list[dict[str, str]] = []
+    for key_type, row in found:
+        stored = _stored_key(key_type, row)
+        if stored is None:
+            continue
+        stamped = row["silo_key"] if namespace_key is None else namespace_key
+        rows.append(_record(key_type, stored, stamped))
+    return rows
+
+
+def _record_candidate_namespace_keys(
+    store: FenceStore, attempt: ErasureAttempt, group_id: str, namespace_key: str
+) -> int:
+    """Record the candidates the namespace erase removes, paged by uuid.
+
+    A candidate's key is composite, so one checked page writes one record per node. A page of
+    rows with no source writes nothing, but still counts toward the page size and moves the
+    cursor on, or that page would end the paging early.
+    """
+    scope = {"group_id": group_id, "namespace_key": namespace_key}
+    total = 0
+    after = ""
+    while True:
+
+        def work(tx: FenceExecutor, after: str = after) -> tuple[int, str]:
+            rows = tx.execute(
+                _CANDIDATE_NAMESPACE_SELECT,
+                params={**scope, "after": after, "limit": BATCH_SIZE},
+            )
+            if not rows:
+                return 0, after
+            if attempt.members is not None:
+                check_rows(attempt.members, rows, [], attempt.op_id)
+            records = _write_rows([(CANDIDATE_KEY, row) for row in rows], namespace_key)
+            if records:
+                tx.execute(_MERGE, params={"rows": records, "op_id": attempt.op_id})
+            return len(rows), str(rows[-1]["cursor"])
+
+        count, after = run_checked(
+            store, attempt, work, extra_keys=[namespace_key], require_listed=True
+        )
+        total += count
+        if count < BATCH_SIZE:
+            break
+    return total
 
 
 def record_namespace_keys(
@@ -60,12 +150,13 @@ def record_namespace_keys(
     """Record every retry key the namespace delete and the turn purge would remove.
 
     Keyset pages, each selected, held to ``attempt.members`` and merged in one checked write.
-    Returns the number of keyed nodes seen.
+    Candidates with a cluster id are recorded too, whatever their scope. Returns the number of
+    keyed nodes seen.
     """
     logical_namespace = str(namespace or group_id).strip()
     namespace_key = normalize_namespace(logical_namespace)
     params: dict[str, Any] = {"group_id": group_id, "namespace_key": namespace_key}
-    total = 0
+    total = _record_candidate_namespace_keys(store, attempt, group_id, namespace_key)
     for label, key_property, _, key_type in _KEYED:
         scope = _NAMESPACE_ERASE_START
         # The turn purge is a second delete with its own scope. A blank logical namespace skips
@@ -96,7 +187,9 @@ def record_namespace_keys(
                 tx.execute(
                     _MERGE,
                     params={
-                        "rows": [_record(key_type, row, namespace_key) for row in rows],
+                        "rows": [
+                            _record(key_type, row["key"], namespace_key) for row in rows
+                        ],
                         "op_id": attempt.op_id,
                     },
                 )
@@ -120,7 +213,8 @@ def record_memory_keys(
     """Record the retry keys of the nodes a memory delete of ``uuids`` would remove.
 
     Refuses, before writing, what the delete refuses: an unsealed target and a node outside the
-    caller's namespace. Returns the number of keyed nodes seen.
+    caller's namespace. Candidates with a cluster id are recorded too, whatever their scope; a
+    null-source row is checked but not recorded. Returns the number of keyed nodes seen.
     """
     scope = None if caller_namespace is None else normalize_namespace(caller_namespace)
 
@@ -134,6 +228,10 @@ def record_memory_keys(
                 params={"uuids": uuids},
             )
         ]
+        found += [
+            (CANDIDATE_KEY, row)
+            for row in tx.execute(_CANDIDATE_MEMORY_SELECT, params={"uuids": uuids})
+        ]
         if not found:
             return 0
         if not attempt.sealed:
@@ -144,13 +242,9 @@ def record_memory_keys(
             raise PermissionError(
                 "erase target is outside the caller's namespace; refusing a cross-namespace cascade"
             )
-        tx.execute(
-            _MERGE,
-            params={
-                "rows": [_record(key_type, row, row["silo_key"]) for key_type, row in found],
-                "op_id": attempt.op_id,
-            },
-        )
+        records = _write_rows(found)
+        if records:
+            tx.execute(_MERGE, params={"rows": records, "op_id": attempt.op_id})
         return len(found)
 
     return run_checked(store, attempt, work)

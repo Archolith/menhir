@@ -18,6 +18,7 @@ from menhir.infrastructure.falkor_backend.todos_and_artifacts import (
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
+from tests._erasure_fence_fakes import admit_copies
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -88,6 +89,9 @@ class _EchoNeo4j:
     count_key: str | None = None
     count: int = 1
     calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
         p = params or {}
@@ -244,6 +248,9 @@ class _EchoFalkor:
 
     count: int = 1
     calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
         self.calls.append({"query": query, "params": params or {}})

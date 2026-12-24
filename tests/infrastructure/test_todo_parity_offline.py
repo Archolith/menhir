@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests._erasure_fence_fakes import admit_copies
 from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
 
 pytestmark = pytest.mark.unit
@@ -21,6 +22,7 @@ class _StubFalkor:
     def __init__(self, responses: list[list[dict[str, Any]]] | None = None) -> None:
         self.responses = list(responses or [])
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        admit_copies(self)
 
     def execute(
         self, query: str, params: dict[str, Any] | None = None

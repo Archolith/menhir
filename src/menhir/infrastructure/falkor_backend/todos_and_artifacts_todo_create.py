@@ -17,8 +17,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.paths import default_workspace_marker
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import _VALID_PRIORITIES
 
 class FalkorTodoCreateMixin:
@@ -38,23 +41,20 @@ class FalkorTodoCreateMixin:
 
     def _write_locations(
         self,
+        executor: FenceExecutor,
         todo_uuid: str,
-        code_ref: str | None,
-        structure_project: str | None,
+        parsed_rows: list[dict[str, Any]],
         namespace: str,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        if not code_ref:
+        """Write the parsed location rows and link only individually unambiguous visible files.
+
+        ``parsed_rows`` is left untouched: ``work`` may run again after a rollback, so every
+        run writes and updates its own fresh copies.
+        """
+        if not parsed_rows:
             return [], []
-        locations = parse_code_ref(
-            code_ref,
-            structure_project=structure_project,
-            known_projects=self._known_projects(namespace),
-            workspace_marker=default_workspace_marker(),
-        )
-        if not locations:
-            return [], []
-        rows = [loc.as_properties() for loc in locations]
-        results = self._repo.execute(
+        rows = [dict(row) for row in parsed_rows]
+        results = executor.execute(
             f"""
             MATCH (t:Todo {{uuid: $uuid}})
             UNWIND $rows AS row
@@ -93,7 +93,7 @@ class FalkorTodoCreateMixin:
                    CASE WHEN candidate_count = 1 THEN head(candidates).structure_project ELSE null END AS linked_project
             ORDER BY ordinal
             """,
-            {
+            params={
                 "uuid": todo_uuid,
                 "rows": rows,
                 "namespace": namespace,
@@ -145,79 +145,107 @@ class FalkorTodoCreateMixin:
         ns = normalize_namespace(namespace)
         uid = str(uuid4())
         now = falkor_now()
-        self._repo.execute(
-            """
-            MERGE (n:Todo {uuid: $uuid})
-            ON CREATE SET
-                n.content = $content,
-                n.code_ref = $code_ref,
-                n.priority = $priority,
-                n.status = 'open',
-                n.source = $source,
-                n.created_at = $now,
-                n.closed_at = null,
-                n.due_date = $due_date,
-                n.namespace = $namespace
-            RETURN n.uuid AS uuid
-            """,
-            {
-                "uuid": uid,
-                "content": clean,
-                "code_ref": code_ref,
-                "priority": prio,
-                "source": source,
-                "namespace": stamped_namespace(ns),
-                "due_date": due_date,
-                "now": now,
-            },
-        )
-        reminder_uuid: str | None = None
-        if due_date:
-            reminder_uuid = str(uuid4())
-            self._repo.execute(
+        # Everything work reads is settled before the admission: work may run again after a
+        # rollback.
+        reminder_uuid: str | None = str(uuid4()) if due_date else None
+        reminder_name = clean[:60]
+        location_rows: list[dict[str, Any]] = []
+        if code_ref:
+            location_rows = [
+                loc.as_properties()
+                for loc in parse_code_ref(
+                    code_ref,
+                    structure_project=structure_project,
+                    known_projects=self._known_projects(ns),
+                    workspace_marker=default_workspace_marker(),
+                )
+            ]
+
+        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            tx.execute(
                 """
-                MATCH (t:Todo {uuid: $todo_uuid})
-                MERGE (r:Entity {uuid: $r_uuid})
+                MERGE (n:Todo {uuid: $uuid})
                 ON CREATE SET
-                    r.name          = $r_name,
-                    r.summary       = '',
-                    r.content       = $content,
-                    r.group_id      = $r_group_id,
-                    r.type          = 'TEMPORAL',
-                    r.target_date   = $due_date,
-                    r.status        = 'open',
-                    r.source        = $source,
-                    r.scope         = 'PERSISTENT',
-                    r.namespace     = $r_namespace,
-                    r.created_at    = $now,
-                    r.last_accessed = $now,
-                    r.freshness     = 'ACTIVE',
-                    r.edge_count    = 0,
-                    r.sharpness     = 1.0
-                MERGE (t)-[:HAS_REMINDER]->(r)
+                    n.content = $content,
+                    n.code_ref = $code_ref,
+                    n.priority = $priority,
+                    n.status = 'open',
+                    n.source = $source,
+                    n.created_at = $now,
+                    n.closed_at = null,
+                    n.due_date = $due_date,
+                    n.namespace = $namespace
+                RETURN n.uuid AS uuid
                 """,
-                {
-                    "todo_uuid": uid,
-                    "r_uuid": reminder_uuid,
-                    "r_name": clean[:60],
+                params={
+                    "uuid": uid,
                     "content": clean,
-                    "due_date": due_date,
+                    "code_ref": code_ref,
+                    "priority": prio,
                     "source": source,
+                    "namespace": stamped_namespace(ns),
+                    "due_date": due_date,
                     "now": now,
-                    "r_group_id": namespace_to_group_id(ns),
-                    "r_namespace": stamped_namespace(ns),
                 },
             )
-        if episode_uuid:
-            self._repo.execute(
-                f"""
-                MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
-                WHERE {tenant_scope_cypher("ep")}
-                MERGE (n)-[:CREATED_FROM]->(ep)
-                """,
-                {"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
+            if reminder_uuid is not None:
+                tx.execute(
+                    """
+                    MATCH (t:Todo {uuid: $todo_uuid})
+                    MERGE (r:Entity {uuid: $r_uuid})
+                    ON CREATE SET
+                        r.name          = $r_name,
+                        r.summary       = '',
+                        r.content       = $content,
+                        r.group_id      = $r_group_id,
+                        r.type          = 'TEMPORAL',
+                        r.target_date   = $due_date,
+                        r.status        = 'open',
+                        r.source        = $source,
+                        r.scope         = 'PERSISTENT',
+                        r.namespace     = $r_namespace,
+                        r.created_at    = $now,
+                        r.last_accessed = $now,
+                        r.freshness     = 'ACTIVE',
+                        r.edge_count    = 0,
+                        r.sharpness     = 1.0
+                    MERGE (t)-[:HAS_REMINDER]->(r)
+                    """,
+                    params={
+                        "todo_uuid": uid,
+                        "r_uuid": reminder_uuid,
+                        "r_name": reminder_name,
+                        "content": clean,
+                        "due_date": due_date,
+                        "source": source,
+                        "now": now,
+                        "r_group_id": namespace_to_group_id(ns),
+                        "r_namespace": stamped_namespace(ns),
+                    },
+                )
+            if episode_uuid:
+                tx.execute(
+                    f"""
+                    MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
+                    WHERE {tenant_scope_cypher("ep")}
+                    MERGE (n)-[:CREATED_FROM]->(ep)
+                    """,
+                    params={"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
+                )
+            return self._write_locations(tx, uid, location_rows, ns)
+
+        # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
+        # location writes. The anchor is the episode the todo is created from.
+        anchors = [episode_uuid] if episode_uuid else []
+        with refusing_erased_writes():
+            locations, linked_files = execute_copy_fenced(
+                self._repo,
+                ns,
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=anchors,
             )
-        locations, linked_files = self._write_locations(uid, code_ref, structure_project, ns)
         return {
             "uuid": uid,
             "content": clean,

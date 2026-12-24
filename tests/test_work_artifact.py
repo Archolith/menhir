@@ -26,6 +26,12 @@ from menhir.domain.work_artifact import (
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
+from tests._erasure_fence_fakes import admit_copies
+
+#: The erase admission's read of the target artifact's namespace (work_artifact_base_register).
+ARTIFACT_NAMESPACE_READ = (
+    "MATCH (a:WorkArtifact {artifact_uuid: $uuid}) RETURN a.namespace AS namespace"
+)
 
 
 @dataclass
@@ -33,7 +39,15 @@ class _StubNeo4j:
     responses: list[list[dict]] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        admit_copies(self)
+
     def execute(self, query: str, params: dict | None = None) -> list[dict]:
+        if query == ARTIFACT_NAMESPACE_READ:
+            # The named-artifact writers (attach, declarations, questions) admit against the
+            # artifact's own namespace; the artifact exists, and this read is a fence
+            # prelude, not a repository call and not one of the queued responses.
+            return [{"namespace": "default"}]
         self.calls.append({"query": query, "params": params or {}})
         if self.responses:
             return self.responses.pop(0)

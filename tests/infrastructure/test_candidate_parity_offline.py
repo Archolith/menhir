@@ -8,12 +8,13 @@ params each backend would write can be compared exactly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
 from menhir.infrastructure.candidate_repository import CandidateRepository
 from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import FalkorCandidateRepository
+from tests._erasure_fence_fakes import admit_copies
 
 pytestmark = pytest.mark.unit
 
@@ -22,20 +23,30 @@ GITHUB = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 
 
 class _StubRepo:
+    """Records the candidate write statement each engine runs; any other query returns ``[]``."""
+
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def execute(
         self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
     ) -> list[dict[str, Any]]:
-        self.calls.append((query, dict(params or {})))
+        # The erase admission reads through the same engine; only the write is compared.
+        if "MERGE (n:Entity" in query:
+            self.calls.append((query, dict(params or {})))
         return []
 
 
+class _FalkorStubRepo(_StubRepo):
+    """The same recorder, marked as the FalkorDBLite engine the admission dispatches on."""
+
+    cypher_engine: ClassVar[str] = "falkor"
+
+
 def _both(create_kwargs: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    neo_stub = _StubRepo()
+    neo_stub = admit_copies(_StubRepo())
     CandidateRepository(neo_stub).create_candidate(**create_kwargs)
-    falkor_stub = _StubRepo()
+    falkor_stub = admit_copies(_FalkorStubRepo())
     FalkorCandidateRepository(falkor_stub).create_candidate(**create_kwargs)
     return neo_stub.calls[0][1], falkor_stub.calls[0][1]
 

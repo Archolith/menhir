@@ -7,6 +7,7 @@ stale ledger before it touches anything.
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from menhir.domain.artifact_reconciliation import (
     plan_reconciliation,
     sha256_bytes,
 )
+from menhir.domain.erased_write import ERASE_IN_PROGRESS_CODE, ErasedWriteRefusedError
 from menhir.domain.work_artifact import ArtifactType
 from menhir.infrastructure.artifact_corpus_scanner import (
     GitEvidence,
@@ -40,6 +42,12 @@ from menhir.services.artifact_reconciliation_service import (
     ArtifactReconciliationService,
     CorpusRootUnavailableError,
 )
+from tests._erasure_fence_fakes import admit_copies
+
+#: The erase admission's read of the target artifact's namespace (work_artifact_base_register).
+ARTIFACT_NAMESPACE_READ = (
+    "MATCH (a:WorkArtifact {artifact_uuid: $uuid}) RETURN a.namespace AS namespace"
+)
 
 
 @dataclass
@@ -47,7 +55,15 @@ class _StubNeo4j:
     responses: list[list[dict]] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        admit_copies(self)
+
     def execute(self, query: str, params: dict | None = None) -> list[dict]:
+        if query == ARTIFACT_NAMESPACE_READ:
+            # The attach admission reads the artifact's own namespace first; the artifact
+            # exists, and this read is a fence prelude, not a repository call and not one
+            # of the queued responses.
+            return [{"namespace": "default"}]
         self.calls.append({"query": query, "params": params or {}})
         if self.responses:
             return self.responses.pop(0)
@@ -991,6 +1007,57 @@ def test_registration_persists_an_unrecognized_status_reason(tmp_path: Path) -> 
     assert registration["status_raw"] == "Marinating pending further thought"
     assert registration["status_unresolved_reason"] == "unrecognized_status"
 
+
+@pytest.mark.unit
+def test_an_erase_in_progress_skips_quietly_and_the_same_action_is_retried(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refused erase-fenced write is transient: no traceback, cursor held, plan intact."""
+    _write(tmp_path, ".agent/plans/a.md", "# A\n")
+    digest = ArtifactReconciliationService(_RecordingRepo()).audit(
+        tmp_path, repository="t"
+    ).plan_digest
+
+    class _ErasingRepo(_RecordingRepo):
+        refusing = True
+
+        def register_work_artifact(self, **kwargs):
+            self.calls.append(("register", kwargs))
+            if self.refusing:
+                raise ErasedWriteRefusedError(
+                    ERASE_IN_PROGRESS_CODE, reason="erasing_ops"
+                )
+            return {"applied": True, "artifact_uuid": "new"}
+
+    repo = _ErasingRepo()
+    service = ArtifactReconciliationService(repo)
+    caplog.clear()
+    with caplog.at_level(
+        logging.INFO, logger="menhir.services.artifact_reconciliation_service"
+    ):
+        first = service.apply(
+            tmp_path, expected_digest=digest, repository="t", allow_new_repository=True
+        )
+
+    assert len(first.skipped) == 1
+    assert first.skipped[0]["outcome"] == {
+        "applied": False,
+        "reason": "erase_in_progress",
+    }
+    assert first.cursor_advanced is False
+    assert first.cursor_reason == "writes_skipped"
+    assert all(record.exc_info is None for record in caplog.records)
+
+    repo.refusing = False
+    second = service.apply(
+        tmp_path, expected_digest=digest, repository="t", allow_new_repository=True
+    )
+    assert second.ok
+    assert len(second.applied) == 1
+    assert second.applied[0]["outcome"]["applied"] is True
+    assert {
+        key: value for key, value in second.applied[0].items() if key != "outcome"
+    } == {key: value for key, value in first.skipped[0].items() if key != "outcome"}
 
 @pytest.mark.unit
 def test_superseded_source_registration_remains_unresolved_without_replacement(

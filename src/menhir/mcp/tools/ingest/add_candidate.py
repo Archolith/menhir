@@ -5,10 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.candidate_write import EVIDENCE_TEXT_CAP, evidence_text_for
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.structured_candidate import parse_structured_candidate
 from menhir.mcp.tools.base import BaseTextTool
+from menhir.mcp.tools.ingest.add_memory import erase_write_refusal
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
+
+#: What a candidate refused for good says: the cluster it was staged under is gone with it, so the
+#: advice is a new cluster_id for a genuinely new topic -- not the reminder/todo "drop the citation".
+CANDIDATE_ERASED_ADVICE = (
+    "the candidate was erased; use a new cluster_id only for a genuinely new topic."
+)
 
 
 async def add_candidate(
@@ -145,23 +153,28 @@ class AddCandidateTool(BaseTextTool):
         # object, so OBJECT never described this tool. It stages tenant memory -- an approved
         # candidate becomes recalled memory -- and did so with a hardcoded default group_id.
         scope = {"namespace": namespace} if namespace else {}
-        result = await backend.create_candidate(
-            content=content,
-            source=source,
-            cluster_id=cluster_id,
-            label=label,
-            kind=kind,
-            candidate_type=candidate_type,
-            type=type,
-            evidence_strength=evidence_strength,
-            distinct_sessions=distinct_sessions,
-            first_seen=first_seen,
-            last_seen=last_seen,
-            notes=notes,
-            source_confidence=source_confidence,
-            structured=parsed_structured,
-            **scope,
-        )
+        try:
+            result = await backend.create_candidate(
+                content=content,
+                source=source,
+                cluster_id=cluster_id,
+                label=label,
+                kind=kind,
+                candidate_type=candidate_type,
+                type=type,
+                evidence_strength=evidence_strength,
+                distinct_sessions=distinct_sessions,
+                first_seen=first_seen,
+                last_seen=last_seen,
+                notes=notes,
+                source_confidence=source_confidence,
+                structured=parsed_structured,
+                **scope,
+            )
+        except ErasedWriteRefusedError as exc:
+            raise erase_write_refusal(
+                self.write_refusal_prefix, exc, erased=CANDIDATE_ERASED_ADVICE
+            ) from exc
 
         if not result.get("created") and (
             result.get("approval_state") == "done"

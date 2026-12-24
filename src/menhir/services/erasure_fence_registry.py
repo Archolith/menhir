@@ -24,9 +24,11 @@ Gate meanings (plan v2 section 2.2):
 * ``G_FENCED``: ``run_fenced`` / ``check_fence`` post-claim write.
 * ``G_PUBLISH``: runs inside the fork's publish transaction (``MenhirPublishFence`` extras).
 * ``EXEMPT``: needs no gate; the note names why (erase path, one-off migration, tooling, fresh text
-  with no erased source, or a property that is not memory text).
-* ``UNFENCED``: a current violator. The note MUST start with ``R2 <finding>``, ``P5 <item>``,
-  ``owner-accepted: <reason>`` or ``UNTRIAGED: <why>``. The count only shrinks.
+  with no erased source, a MATCH-based update of a node that must still exist, or a property that
+  is not memory text), and says why its text cannot come from an erased source or a retry.
+* ``UNFENCED``: a current violator at the recorded ceiling. No ``menhir.*`` module may have one:
+  the remaining entries are owner-accepted operator scripts and their note MUST start with
+  ``owner-accepted: <reason>``. The count only shrinks.
 """
 
 from __future__ import annotations
@@ -131,13 +133,18 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "falkor_backend.lifecycle_and_repairs", "FalkorCandidateRepository.create_candidate",
-        "candidate text supplied by the caller", Gate.EXEMPT,
-        "fresh caller-supplied text with a new identifier and no graph source",
+        "candidate text supplied by the caller", Gate.G_COPY,
+        "runs under execute_copy_fenced with NEW_TEXT and the candidate retry key "
+        "(CANDIDATE_KEY, candidate_stored_key); the text is fresh caller input under a new "
+        "uuid4 and the write copies no graph source",
     ),
     CopierEntry(
         _I + "falkor_backend.lifecycle_and_repairs", "FalkorCandidateRepository.promote_candidate",
         "the candidate's own content copied to its summary", Gate.EXEMPT,
-        "the write stays on the existing candidate so deletion removes both fields",
+        "MATCH-based SET on the candidate node itself (scope='CANDIDATE'): the only text written "
+        "is that node's own content copied to its own empty summary, so no erased source is read "
+        "(an erased candidate matches nothing) and a retry copies the same node's own text; "
+        "deleting the node removes both fields",
     ),
     CopierEntry(
         _I + "falkor_backend.lifecycle_and_repairs", "FalkorVerifierRepository.flag_referencing_beliefs",
@@ -152,13 +159,114 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "falkor_backend.todos_and_artifacts_artifacts", "FalkorArtifactRepository.create_artifact",
-        "artifact summary and body supplied by the caller", Gate.EXEMPT,
-        "fresh caller-supplied text with a new identifier and no graph source",
+        "artifact summary and body supplied by the caller", Gate.G_COPY,
+        "ONE statement runs under execute_copy_fenced with NEW_TEXT (fence key = the default "
+        "namespace; the artifact is written with group_id ''); the text is fresh caller input "
+        "under a new artifact uuid and no retry key, source or anchor is read from the graph",
     ),
     CopierEntry(
         _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin.create_todo",
-        "todo text supplied by the caller", Gate.EXEMPT,
-        "fresh caller-supplied text with a new identifier and no graph source",
+        "todo text, its reminder and its location rows supplied by the caller", Gate.G_COPY,
+        "one execute_copy_fenced admission (NEW_TEXT, anchor = the source episode) around the "
+        "todo, its TEMPORAL reminder, CREATED_FROM and the location writes",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin._write_locations",
+        "TodoLocation rows derived from the caller's code_ref", Gate.G_COPY,
+        "runs inside create_todo's execute_copy_fenced admission; its statement text lives in "
+        "this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "falkor_backend.todos_and_artifacts_todo_create",
+                 "FalkorTodoCreateMixin.create_todo"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_write", "WriteMixin._create_artifact_body",
+        "WorkArtifact title and status text from the caller", Gate.G_COPY,
+        "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
+        "statement text lives in this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_write", "WriteMixin._write_source",
+        "ArtifactSource locator properties supplied by the caller", Gate.G_COPY,
+        "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
+        "statement text lives in this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_write", "WriteMixin._write_locations",
+        "ArtifactLocation rows derived from the caller's code_refs", Gate.G_COPY,
+        "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
+        "statement text lives in this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_write", "WriteMixin._write_shape",
+        "shape verdict codes of the caller's document", Gate.G_COPY,
+        "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
+        "statement text lives in this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_write", "WriteMixin.relocate_source",
+        "new locator and version of an existing ArtifactSource", Gate.EXEMPT,
+        "MATCH-based SET on an ArtifactSource that must still exist (MATCH (a:WorkArtifact)"
+        "-[:EMBODIED_IN]->(s:ArtifactSource)); it writes the caller's new locator/version legs "
+        "and last_seen_at, never reads memory text, so its text cannot come from an erased "
+        "source, and a retry writes the same caller-supplied locator",
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_register", "RegisterMixin._register_body",
+        "work artifact, its embodiment and locator from the caller", Gate.G_COPY,
+        "run inside register_work_artifact's execute_copy_fenced admission (NEW_TEXT), around "
+        "both idempotency lookups, the create body and the source observation write; the fence "
+        "key is the artifact's normalized namespace",
+        gate_at=(_I + "base.work_artifact_base_register", "RegisterMixin.register_work_artifact"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_register", "RegisterMixin.attach_artifact_source",
+        "ArtifactSource locator properties supplied by the caller", Gate.G_COPY,
+        "runs inside _admit_artifact_write's execute_copy_fenced admission (NEW_TEXT, fence key "
+        "read from the stored artifact's namespace; an absent artifact writes nothing)",
+        gate_at=(_I + "base.work_artifact_base_register",
+                 "RegisterMixin._admit_artifact_write"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_declarations", "DeclarationMixin.declare_from_frontmatter",
+        "declared frontmatter raw_target text", Gate.G_COPY,
+        "runs inside _admit_artifact_write's execute_copy_fenced admission (NEW_TEXT); the MERGE "
+        "on (owner, key, raw_target) is the creating write",
+        gate_at=(_I + "base.work_artifact_base_register",
+                 "RegisterMixin._admit_artifact_write"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_declarations", "DeclarationMixin.record_shape",
+        "shape verdict codes of a document on disk", Gate.EXEMPT,
+        "MATCH-based SET on a WorkArtifact that must still exist; it writes only the recomputed "
+        "shape verdict (status enum and finding codes) from the document bytes, so its text "
+        "cannot come from an erased source, and a retry recomputes the same verdict",
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_questions", "QuestionMixin.add_open_questions",
+        "open-question text supplied by the caller", Gate.G_COPY,
+        "runs inside _admit_artifact_write's execute_copy_fenced admission (NEW_TEXT) and "
+        "creates the OpenQuestion rows on the existing artifact",
+        gate_at=(_I + "base.work_artifact_base_register",
+                 "RegisterMixin._admit_artifact_write"),
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_sources", "SourceMixin.refresh_artifact_source",
+        "re-observed integrity and locator of an existing ArtifactSource", Gate.EXEMPT,
+        "MATCH-based SET on an ArtifactSource that must still exist; it writes only the freshly "
+        "observed properties and last_seen_at, no memory text is read, so its text cannot come "
+        "from an erased source, and a retry writes the same observation",
+    ),
+    CopierEntry(
+        _I + "base.work_artifact_base_sources", "SourceMixin.relocate_artifact_source",
+        "new locator, medium and observation of an existing ArtifactSource", Gate.EXEMPT,
+        "MATCH-based SET on an ArtifactSource that must still exist, guarded by the old locator "
+        "and expected integrity; it writes the caller's new locator and observation, no memory "
+        "text is read, so its text cannot come from an erased source and a retry is refused as "
+        "stale once the locator moved",
     ),
     # ------------------------------------------------------------------ R2 / P5 violators
     CopierEntry(
@@ -269,14 +377,25 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         "scripts.repair_embedding_dimensions", "_reembed_relationships",
-        "current fact of each edge, written by elementId", Gate.UNFENCED,
-        "P5 plan v2 3.6 operator script: needs G-copy or an owner-accepted reason",
+        "search vector of the edge's own current fact, matched by element id", Gate.UNFENCED,
+        "owner-accepted: the statement SETs only r.fact_embedding, and its MATCH requires "
+        "the same relationship element id, the same uuid, both endpoint uuids and r.fact = $fact, so it replaces "
+        "the search vector of a fact that is still there with the same text and never writes "
+        "erased or altered text; the vector is recomputed from that live text (operator script)",
+    ),
+    CopierEntry(
+        "scripts.backfill_todo_locations", "replace_locations",
+        "TodoLocation rows parsed from the todo's own code_ref", Gate.G_COPY,
+        "one execute_copy_fenced admission (NEW_TEXT) per todo, keyed on the todo's namespace; "
+        "both statements MATCH the todo, so an erased todo gets no location",
     ),
     CopierEntry(
         "scripts.replay_fold_flags", "main",
         "episode content replayed from a file into new Episodic nodes", Gate.UNFENCED,
-        "P5 plan v2 3.6 operator script (replay_fold_flags.py:226): needs G-copy or an "
-        "owner-accepted reason",
+        "owner-accepted: bench replay into a throwaway namespace on the ephemeral test Neo4j "
+        "(MENHIR_TEST_NEO4J_URI, docker-compose.test.yml, tmpfs); main refuses to run when the "
+        "target host:port equals NEO4J_URI (the configured production graph) or the read-only "
+        "LME source (operator script)",
     ),
     CopierEntry(
         "scripts.falkordblite_prepared_materialization", "real_view_statement",
@@ -342,31 +461,44 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "artifact_repository", "ArtifactRepository.create_artifact",
-        "artifact summary and body from the caller", Gate.EXEMPT,
-        "new caller-supplied artifact text with a fresh uuid; no erased source",
+        "artifact summary and body from the caller", Gate.G_COPY,
+        "ONE statement runs under execute_copy_fenced with NEW_TEXT (fence key = the default "
+        "namespace; the artifact is written with group_id ''); fresh caller text under a new "
+        "uuid, no retry key, source or anchor is read from the graph",
     ),
     CopierEntry(
         _I + "candidate_repository", "CandidateRepository.create_candidate",
-        "candidate content from the caller", Gate.EXEMPT,
-        "new caller-supplied text (MCP add_candidate -> backend create_candidate); lane G O-8 "
-        "asked whether any internal caller builds it from episodes; only the MCP/backend callers "
-        "were found by grep",
+        "candidate content from the caller", Gate.G_COPY,
+        "runs under execute_copy_fenced with NEW_TEXT and the candidate retry key "
+        "(CANDIDATE_KEY, candidate_stored_key); the text is fresh caller-supplied input under a "
+        "new uuid4 (MCP add_candidate -> backend create_candidate) and no graph source is read",
     ),
     CopierEntry(
         _I + "candidate_repository", "CandidateRepository.promote_candidate",
         "the candidate's own content copied to its own empty summary on approval", Gate.EXEMPT,
-        "same node and same caller-supplied text as create_candidate (#431): no episode text is "
-        "read, and deleting the node removes both properties",
+        "MATCH-based SET on the candidate node itself (scope='CANDIDATE'): the only text written "
+        "is the node's own content copied to its own empty summary, so it reads no erased source "
+        "(an erased candidate matches nothing) and a retry copies the same node's own text; "
+        "deleting the node removes both properties",
     ),
     CopierEntry(
         _I + "temporal_repository", "TemporalRepository.create_temporal",
-        "temporal item text from the caller", Gate.EXEMPT,
-        "new caller-supplied text with a fresh uuid (lane G class 2 #29)",
+        "temporal item text from the caller", Gate.G_COPY,
+        "runs under execute_copy_fenced with NEW_TEXT and the caller's turn-evidence uuid as "
+        "anchor; the text is fresh caller input under a new uuid4 (lane G class 2 #29)",
     ),
     CopierEntry(
         _I + "todo_repository_create", "TodoCreateMixin.create_todo",
-        "todo text from the caller", Gate.EXEMPT,
-        "new caller-supplied text with a fresh uuid; no erased source",
+        "todo text, its reminder and its location rows supplied by the caller", Gate.G_COPY,
+        "one execute_copy_fenced admission (NEW_TEXT, anchor = the source episode) around the "
+        "todo, its TEMPORAL reminder, CREATED_FROM and the location writes",
+    ),
+    CopierEntry(
+        _I + "todo_repository_create", "TodoCreateMixin._write_locations",
+        "TodoLocation rows derived from the caller's code_ref", Gate.G_COPY,
+        "runs inside create_todo's execute_copy_fenced admission; its statement text lives in "
+        "this helper, which takes the admitted tx as executor",
+        gate_at=(_I + "todo_repository_create", "TodoCreateMixin.create_todo"),
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(

@@ -23,6 +23,7 @@ from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
     FalkorCandidateRepository,
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from tests._erasure_fence_fakes import admit_copies
 
 
 @dataclass
@@ -78,7 +79,7 @@ def test_cap_notes_truncates_count_and_length() -> None:
 
 @pytest.mark.unit
 def test_create_candidate_writes_candidate_scope_unflagged_and_idempotency_key() -> None:
-    neo4j = _EchoNeo4j()
+    neo4j = admit_copies(_EchoNeo4j())
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(
@@ -117,7 +118,7 @@ def test_create_candidate_writes_candidate_scope_unflagged_and_idempotency_key()
 
 @pytest.mark.unit
 def test_create_candidate_reemit_reports_not_created() -> None:
-    neo4j = _EchoNeo4j(echo_created_at="2020-01-01T00:00:00+00:00")
+    neo4j = admit_copies(_EchoNeo4j(echo_created_at="2020-01-01T00:00:00+00:00"))
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(
@@ -181,7 +182,7 @@ def test_reject_candidate_detach_deletes_only_candidates() -> None:
 
 @pytest.mark.unit
 def test_adapter_delegates_candidate_methods() -> None:
-    neo4j = _EchoNeo4j()
+    neo4j = admit_copies(_EchoNeo4j())
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     out = adapter.create_candidate(
@@ -263,7 +264,7 @@ class _StructuredEchoNeo4j:
 
 @pytest.mark.unit
 def test_create_candidate_stores_structured_json_and_pending_state() -> None:
-    neo4j = _StructuredEchoNeo4j()
+    neo4j = admit_copies(_StructuredEchoNeo4j())
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(
@@ -280,7 +281,7 @@ def test_create_candidate_stores_structured_json_and_pending_state() -> None:
 
 @pytest.mark.unit
 def test_create_candidate_without_structured_stores_null_payload() -> None:
-    neo4j = _StructuredEchoNeo4j()
+    neo4j = admit_copies(_StructuredEchoNeo4j())
     repo = CandidateRepository(neo4j)
 
     repo.create_candidate(content="c", source="s", cluster_id="P1", label="l")
@@ -291,7 +292,7 @@ def test_create_candidate_without_structured_stores_null_payload() -> None:
 
 @pytest.mark.unit
 def test_on_match_never_touches_structured_or_approval_state() -> None:
-    neo4j = _StructuredEchoNeo4j()
+    neo4j = admit_copies(_StructuredEchoNeo4j())
     repo = CandidateRepository(neo4j)
     repo.create_candidate(content="c", source="s", cluster_id="P1", label="l")
     query = neo4j.calls[0]["query"]
@@ -304,7 +305,7 @@ def test_on_match_never_touches_structured_or_approval_state() -> None:
 
 @pytest.mark.unit
 def test_on_match_guards_every_assignment_on_candidate_scope() -> None:
-    neo4j = _StructuredEchoNeo4j()
+    neo4j = admit_copies(_StructuredEchoNeo4j())
     repo = CandidateRepository(neo4j)
     repo.create_candidate(content="c", source="s", cluster_id="P1", label="l")
     on_match_block = neo4j.calls[0]["query"].split("ON MATCH SET", 1)[1].split("RETURN", 1)[0]
@@ -314,9 +315,9 @@ def test_on_match_guards_every_assignment_on_candidate_scope() -> None:
 
 @pytest.mark.unit
 def test_structured_conflict_true_when_stored_differs() -> None:
-    neo4j = _StructuredEchoNeo4j(
+    neo4j = admit_copies(_StructuredEchoNeo4j(
         stored_structured=_structured("my sister").to_json(), existing=True
-    )
+    ))
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(
@@ -329,7 +330,7 @@ def test_structured_conflict_true_when_stored_differs() -> None:
 
 @pytest.mark.unit
 def test_structured_conflict_true_when_none_vs_present() -> None:
-    neo4j = _StructuredEchoNeo4j(stored_structured=None, existing=True)
+    neo4j = admit_copies(_StructuredEchoNeo4j(stored_structured=None, existing=True))
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(
@@ -343,7 +344,7 @@ def test_structured_conflict_true_when_none_vs_present() -> None:
 @pytest.mark.unit
 def test_structured_conflict_false_when_stored_matches() -> None:
     payload = _structured()
-    neo4j = _StructuredEchoNeo4j(stored_structured=payload.to_json(), existing=True)
+    neo4j = admit_copies(_StructuredEchoNeo4j(stored_structured=payload.to_json(), existing=True))
     repo = CandidateRepository(neo4j)
 
     result = repo.create_candidate(

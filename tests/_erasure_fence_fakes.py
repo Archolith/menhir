@@ -10,6 +10,7 @@ from typing import Any
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.publish_fence import (
     _COPY_RECHECK_CYPHER_NATIVE,
+    COPY_ERASED_KEY_CYPHER,
     COPY_FLAGGED_CYPHER,
     COPY_NODE_KEY_CYPHER,
     COPY_RECHECK_CYPHER,
@@ -32,6 +33,8 @@ class FenceAnswering:
             return [{"fence_key": "default"}]
         if query in (COPY_RECHECK_CYPHER, _COPY_RECHECK_CYPHER_NATIVE):
             return [{"epoch": EPOCH, "erasing_ops": 0, "marked": False}]
+        if query == COPY_ERASED_KEY_CYPHER:
+            return [{"erased": 0}]
         if query == COPY_FLAGGED_CYPHER:
             return [{"flagged": 0}]
         if query == fence_lock_cypher("$namespace_key"):

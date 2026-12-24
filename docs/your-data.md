@@ -106,8 +106,13 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   is a new decision. `ingest_project` skips an unchanged project, so pass `force=True`.
 - **A namespace reset is not a privacy erase.** It records nothing, so the same data can be loaded
   again, including by a late retry. A reset does not lift the refusals of an earlier erase.
-- **Not covered:** a `TEMPORAL` memory with `valid_at` is written without this check, and items
-  erased by an older version have no record.
+- **`add_todo` and `add_candidate`** refuse a write an erase forbids with `erased` or, while an
+  erase is running, `erase_in_progress` (try again later).
+- **`TEMPORAL` memories with `valid_at`** are on the same admission and refuse the same way.
+- **Items erased by an older version** have no key record. Todos and reminders carry no retry key,
+  so the same text sent after an erase is stored as new; a citation of something removed by a
+  namespace erase is not recognised; and after an erase, startup reconciliation can register
+  documents still on disk again.
 
 ## What deletion does not remove yet
 
