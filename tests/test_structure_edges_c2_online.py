@@ -254,8 +254,8 @@ def engine_repo(request, tmp_path):
     if request.param == "neo4j":
         yield request.getfixturevalue("test_neo4j_repo")
         return
+    pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
-
     repo = FalkorLiteRepository(tmp_path / "xref.rdb")
     try:
         yield repo

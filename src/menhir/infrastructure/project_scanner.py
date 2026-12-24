@@ -451,9 +451,9 @@ class ProjectScanner:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
-        # `poly_import_names` stays out of the Python `import_name_map`: its values are
-        # (file, original_name) pairs, this map's are target-file sets (#1523).
-
+        # `poly_import_names` maps each file to its FileImports (scoped name bindings); it
+        # stays out of the Python `import_name_map`, which holds (file, original name) pairs
+        # (#1523).
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack)
         result.cross_project_refs = _detect_cross_project_refs(root, file_entries, project_name)
@@ -486,7 +486,9 @@ class ProjectScanner:
                     tl_lookup[(sym.file_path, sym.name)] = path
                 elif sym.kind == "method":
                     method_lookup[(sym.file_path, sym.parent, sym.name)] = path
-            poly_index = build_symbol_index(tl_lookup, method_lookup)
+            poly_index = build_symbol_index(
+                tl_lookup, method_lookup, poly_import_names, result.symbols
+            )
             imports_by_src: dict[str, set[str]] = {}
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
@@ -512,7 +514,7 @@ class ProjectScanner:
                             poly_text,
                             fe.rel_path,
                             poly_lang,
-                            poly_import_names.get(fe.rel_path, {}),
+                            poly_import_names.get(fe.rel_path),
                             tl_lookup,
                             method_lookup,
                             imported_files=imports_by_src.get(fe.rel_path),

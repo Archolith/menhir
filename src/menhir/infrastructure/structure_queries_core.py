@@ -113,19 +113,25 @@ def _suite_command(stack_root: str, runner: str) -> str:
     return _cd(stack_root, body)
 
 
-def _parenthesised_cd(line: str) -> str:
+def _parenthesised_cd(command: str) -> str:
     """A bare `cd` line would move the shell for every line after it in the same block."""
-    command, sep, comment = line.partition("  # ")
     if not command.startswith("cd "):
-        return line
-    return f"({command}){sep}{comment}"
+        return command
+    return f"({command})"
 
 
-def _join_test_commands(lines: list[str]) -> str:
-    """Join command lines into one shell block, keeping each `cd` line's directory change local."""
-    if len(lines) > 1:
-        lines = [_parenthesised_cd(line) for line in lines]
-    return "\n".join(lines)
+def _join_test_commands(commands: list[str], notes: list[str] | None = None) -> str:
+    """Join command lines into one shell block, keeping each `cd` line's directory change local.
+
+    A trailing note travels beside its command and is appended only after the command has been
+    parenthesised: a quoted stack root may itself contain `  # `, so the joined line cannot be
+    split on that separator afterwards (F13).
+    """
+    if notes is None:
+        notes = [""] * len(commands)
+    if len(commands) > 1:
+        commands = [_parenthesised_cd(command) for command in commands]
+    return "\n".join(f"{command}{note}" for command, note in zip(commands, notes))
 
 
 def _normalize_structure_path(path: str) -> str:

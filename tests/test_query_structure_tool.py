@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+import subprocess
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -396,6 +398,49 @@ def test_affected_tests_omits_fallback_sections_when_absent_or_empty(extra: dict
 
     assert "No specific tests selected for these changed files" not in out
     assert "No test runner known for:" not in out
+
+
+def _usable_bash() -> str | None:
+    """A `bash` that really runs: on Windows `bash` may be a WSL stub with no distro."""
+    found = shutil.which("bash")
+    if found is None:
+        return None
+    probe = subprocess.run([found, "-c", "true"], capture_output=True, check=False)
+    return found if probe.returncode == 0 else None
+
+
+def test_affected_tests_prints_the_runnable_command_block() -> None:
+    """F9: the printed block used to be the raw `test_commands`, i.e. bare `cd web && ...`."""
+    bash = _usable_bash()
+    if bash is None:
+        pytest.skip("bash is unavailable")
+    data = _affected_tests(
+        changed_files=["src/app.py", "web/src/x.ts"],
+        test_command=(
+            "pytest tests/test_app.py\n"
+            "(cd web && npx vitest run)  # no specific tests found — run full suite"
+        ),
+        test_commands=["pytest tests/test_app.py", "cd web && npx vitest run"],
+        suite_fallbacks=[
+            {
+                "stack_root": "web", "runner": "npx vitest run",
+                "command": "cd web && npx vitest run",
+                "changed_files": ["web/src/x.ts"],
+            },
+        ],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,web/src/x.ts")
+
+    _, heading, tail = out.partition("Commands (one per stack root):\n")
+    assert heading, "the commands heading is missing"
+    printed = [line[2:] for line in tail.splitlines() if line.startswith("  ")]
+    assert printed == data["test_command"].splitlines()
+
+    check = subprocess.run(
+        [bash, "-n"], input="\n".join(printed).encode("utf-8"), capture_output=True
+    )
+    assert check.returncode == 0, check.stderr
 
 
 @pytest.mark.parametrize("extra", [{}, {"suite_fallbacks": [], "no_runner_files": []}])

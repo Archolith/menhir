@@ -1,0 +1,67 @@
+"""Name bindings a non-Python file's imports bring into scope.
+
+Part of menhir.infrastructure.polyglot_treesitter; re-exported by that facade.
+
+A `FileImports` says, per scope, which local name names which `ImportTarget`, which files'
+top-level functions come into scope unqualified (`open_files`), and which package the file
+declares. Import edges between files are extracted separately and do not depend on this model.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+Scope = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ImportTarget:
+    """One definition a bound local name can name.
+
+    `file` holds the definition and `name` is that name as written there. `name == ""` means the
+    module itself: a Go package, a TS `* as ns`, or a Rust module leaf. `owner` is the class
+    holding a statically imported member. `file == ""` is a definition outside the scanned files:
+    the name is taken, so it never falls back to a local definition that shares it.
+    """
+
+    file: str
+    name: str
+    owner: str = ""
+
+
+@dataclass
+class FileImports:
+    """What one file's import statements bind, per scope (`()` for every language but Rust)."""
+
+    names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
+    open_files: dict[Scope, set[str]] = field(default_factory=dict)
+    package: str = ""
+    file_set: frozenset[str] = frozenset()
+    parent_visible: set[Scope] = field(default_factory=set)
+
+    def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
+        """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""
+        if local:
+            self.names.setdefault(scope, {}).setdefault(local, set()).add(target)
+
+    def bind_external(self, scope: Scope, local: str) -> None:
+        """Record that *local* names something no scanned file holds."""
+        self.bind(scope, local, ImportTarget("", local))
+
+    def open_file(self, scope: Scope, file: str) -> None:
+        """Make *file*'s top-level functions visible unqualified in *scope*."""
+        if file:
+            self.open_files.setdefault(scope, set()).add(file)
+
+    def targets(self, scope: Scope, local: str) -> set[ImportTarget]:
+        return self.names.get(scope, {}).get(local, set())
+
+    def open_in(self, scope: Scope) -> set[str]:
+        return self.open_files.get(scope, set())
+
+    def expose_parent(self, scope: Scope) -> None:
+        """Make the enclosing module scope visible from *scope* (`use super::*`)."""
+        self.parent_visible.add(scope)
+
+    def parent_is_visible(self, scope: Scope) -> bool:
+        return scope in self.parent_visible

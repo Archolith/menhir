@@ -42,11 +42,43 @@ from menhir.infrastructure.polyglot_treesitter_symbols import (
     extract_polyglot_symbols, _extract_c_declarator_name, _extract_go_receiver_name, _extract_go_receiver_type, _extract_rust_type_name, _read_go_module_path,
 )
 from menhir.infrastructure.polyglot_treesitter_imports import (
-    _resolve_ts_js_specifier, _extract_ts_js_imports_from_tree, _collect_ts_import_names, _extract_jvm_package_and_imports, _extract_go_imports, _extract_rust_uses, extract_polyglot_imports, _extract_c_includes, _resolve_c_include,
+    _resolve_ts_js_specifier, _extract_ts_js_imports_from_tree, _collect_ts_import_names, _extract_jvm_package_and_imports, _extract_go_imports, extract_polyglot_imports, _extract_c_includes, _resolve_c_include,
+)
+from menhir.infrastructure.polyglot_treesitter_bindings import (
+    FileImports, ImportTarget,
 )
 from menhir.infrastructure.polyglot_treesitter_resolve import (
-    _DECL_NODE_TYPES, _TYPE_NAME, _TYPE_QUALIFIERS, _resolve_rust_use, PolyglotSymbolIndex, build_symbol_index, _unique, _type_name, _decl_name, _declared_types, extract_polyglot_call_edges,
+    _DECL_NODE_TYPES, _TYPE_NAME, _TYPE_QUALIFIERS, PolyglotSymbolIndex, build_symbol_index, _unique, _type_name, _decl_name,
 )
+from menhir.infrastructure.polyglot_treesitter_call_resolve import (
+    extract_polyglot_call_edges as _extract_non_rust_call_edges,
+)
+from menhir.infrastructure.polyglot_treesitter_rust import (
+    extract_rust_call_edges,
+)
+
+
+def extract_polyglot_call_edges(
+    text: str,
+    rel_path: str,
+    lang: str,
+    file_imports: FileImports | None,
+    tl_lookup: dict[tuple[str, str], str],
+    method_lookup: dict[tuple[str, str, str], str],
+    imported_files: set[str] | None = None,
+    symbol_index: PolyglotSymbolIndex | None = None,
+) -> list[CallEdge]:
+    """Extract one file's intra-project CallEdges under its language's scoping rules."""
+    if lang == "rust":
+        return extract_rust_call_edges(
+            text, rel_path, file_imports, tl_lookup, method_lookup,
+            imported_files=imported_files, symbol_index=symbol_index,
+        )
+    return _extract_non_rust_call_edges(
+        text, rel_path, lang, file_imports, tl_lookup, method_lookup,
+        imported_files=imported_files, symbol_index=symbol_index,
+    )
+
 
 __all__ = [
     'logger',
@@ -83,11 +115,9 @@ __all__ = [
     '_collect_ts_import_names',
     '_extract_jvm_package_and_imports',
     '_extract_go_imports',
-    '_extract_rust_uses',
     'extract_polyglot_imports',
     '_extract_c_includes',
     '_resolve_c_include',
-    '_resolve_rust_use',
     'PolyglotSymbolIndex',
     'build_symbol_index',
     '_unique',
@@ -96,8 +126,9 @@ __all__ = [
     '_TYPE_QUALIFIERS',
     '_type_name',
     '_decl_name',
-    '_declared_types',
     'extract_polyglot_call_edges',
+    'FileImports',
+    'ImportTarget',
     'annotations',
     'logging',
     'os',
