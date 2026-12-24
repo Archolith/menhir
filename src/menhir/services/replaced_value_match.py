@@ -17,6 +17,7 @@ from typing import Any
 
 from menhir.domain.identity_match import _KIN_ROLES
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
+from menhir.domain.typed_assertion import normalize_scalar
 from menhir.services.typed_scalar_rules_binding import SELF_TOKENS
 from menhir.services.typed_scalar_rules_grounding import (
     _PAST_STATE_RE,
@@ -36,7 +37,7 @@ from menhir.services.typed_scalar_rules_grounding import (
 from menhir.services.typed_scalar_rules_proposal import _CLOCK_SOURCE_RE, _clock_time_from_source
 from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 
-__all__ = ["mark_replaced_value_rows", "resolve_query_subjects"]
+__all__ = ["mark_replaced_value_rows", "resolve_query_subjects", "same_stored_value"]
 
 _FIRST_PERSON_QUERY_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our)\b")
 #: Words that only phrase a statement. Not here: words that change what is said ("not", "wants", "from",
@@ -105,6 +106,11 @@ def _value(raw: object) -> object:
         return json.loads(raw)
     except ValueError:
         return raw
+
+
+def same_stored_value(a: object, b: object) -> bool:
+    """Whether two stored values say the same thing: 1500 and 1500.00, "Nurse" and "nurse"."""
+    return normalize_scalar(_value(a)).lower() == normalize_scalar(_value(b)).lower()
 
 
 def _clock_times(text: str) -> set[str | None]:

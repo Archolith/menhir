@@ -29,6 +29,8 @@ pytestmark = pytest.mark.online
 
 QUESTION = "How many rare coins do I own now?"
 OLD, NEW, OTHER = "user owns 20 rare coins", "user owns 37 rare coins", "Dana is a nurse"
+#: A memory whose text matches the old value, and only its name says it is about someone else.
+PRIYA = "Priya"
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -56,7 +58,8 @@ def _say(adapter: MemoryGraphAdapter, ns: str, text: str, occurred_at: str, memo
         SET p.resolved_episode_uuid = $twin, p.processing_state = 'READY'
         CREATE (e:Episodic {uuid: $twin, group_id: $ns, content: p.content})
         WITH e UNWIND $memories AS name
-        CREATE (e)-[:MENTIONS]->(:Entity {uuid: $ns + name, group_id: $ns, name: name, content: name})
+        CREATE (e)-[:MENTIONS]->(:Entity {uuid: $ns + name, group_id: $ns, name: name,
+                                          content: CASE name WHEN 'Priya' THEN 'owns 20 rare coins' ELSE name END})
         """,
         {"projection": projection.queue_uuid, "twin": uuid4().hex, "ns": ns, "memories": memories},
     )
@@ -80,7 +83,8 @@ def ns(store: Any) -> str:
     ns = "user-turn-" + uuid4().hex
     adapter = MemoryGraphAdapter(neo4j=store)
     turns = [
-        _say(adapter, ns, "I own 20 rare coins. Dana is a nurse.", "2026-01-01T00:00:00Z", [OLD, OTHER]),
+        _say(adapter, ns, "I own 20 rare coins. Dana is a nurse. Priya owns 20 rare coins.",
+             "2026-01-01T00:00:00Z", [OLD, OTHER, PRIYA]),
         _say(adapter, ns, "I own 37 rare coins", "2026-02-01T00:00:00Z", [NEW]),
     ]
     page = adapter.load_next_scalar_batch(ns, perceiver_version="v1")
@@ -131,7 +135,31 @@ async def test_only_the_switch_holds_the_old_memory_back(
 
 
 def test_retire_lists_only_the_memory_that_states_the_old_value(store: Any, ns: str) -> None:
-    """Dana came up in the same message, which says nothing about whether that memory is out of date."""
-    found = {c["content"]: c["signals"] for c in nominate(build_graph_backend(store), ns, limit=100)}
+    """The same message named Dana and Priya, which says nothing about whether those memories are old."""
+    found = {c["uuid"].removeprefix(ns): c["signals"]
+             for c in nominate(build_graph_backend(store), ns, limit=100)}
     assert "scalar_replaced" in found[OLD]
-    assert not any("scalar_replaced" in signals for text, signals in found.items() if text != OLD)
+    assert not any("scalar_replaced" in signals for name, signals in found.items() if name != OLD)
+
+
+async def test_a_held_back_row_does_not_decide_whom_the_question_is_about(store: Any, ns: str) -> None:
+    """Dad's job came from a user message. It must not change what a directly linked value does."""
+    question = "Where does dad work now?"
+    direct = {"uuid": ns + "direct", "name": "user works at Acme"}
+    rows = [
+        {"candidate_uuid": uuid, "subject_uuid": subject, "subject_display": display, "through_user_turn": turn,
+         "stale_span": f"works at {old}", "attribute": "work_place", "scope": "", "value_kind": "status",
+         "unit": "", "view_value": '"Initech"', "view_valid_at": "2026-02-01T00:00:00Z",
+         "evidence_tier": "agent", "view_current": True, "is_sole_current": True,
+         "stale_value": json.dumps(old), "stale_valid_at": "2026-01-01T00:00:00Z"}
+        for uuid, subject, display, old, turn in (
+            (direct["uuid"], "s-user", "user", "Acme", False), (ns + "dad", "s-dad", "dad", "Globex", True))
+    ]
+    memories = [direct, {"uuid": ns + "dad", "name": "dad works at Globex"}]
+
+    async def hidden(found: list[dict[str, Any]]) -> frozenset[str]:
+        backend = SimpleNamespace(suppressible_provenance=lambda **_: found)
+        service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=backend))
+        return await RecallFrontierMixin._plan_view_authority_suppression(service, question, ns, memories)
+
+    assert await hidden(rows) == await hidden(rows[:1]) == {direct["uuid"]}

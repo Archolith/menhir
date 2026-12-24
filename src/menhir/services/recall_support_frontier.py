@@ -443,6 +443,7 @@ class RecallFrontierMixin:
         hidden for now (`HIDE_THROUGH_USER_TURN`, #1672). Read-only; never mutates the graph."""
         from menhir.domain.scalar_view_authority import QueryIntent
         from menhir.domain.scalar_view_suppression import (
+            HIDE_THROUGH_USER_TURN,
             authority_query_intent,
             plan_view_suppression,
         )
@@ -482,7 +483,11 @@ class RecallFrontierMixin:
             str(c["uuid"]): " ".join(str(c[key]) for key in ("name", "content") if c.get(key))
             for c in candidate_inputs
         }
-        displays = {str(r.get("subject_uuid")): str(r.get("subject_display") or "") for r in rows}
+        # Rows the user-turn switch holds back must not decide whom the question is about either.
+        displays = {
+            str(r.get("subject_uuid")): str(r.get("subject_display") or "")
+            for r in rows if HIDE_THROUGH_USER_TURN or not r.get("through_user_turn")
+        }
         rows = await asyncio.to_thread(mark_replaced_value_rows, query, rows, texts)
         plan = plan_view_suppression(
             query, rows, uuids,

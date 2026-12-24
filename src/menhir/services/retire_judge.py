@@ -25,7 +25,7 @@ from menhir.domain.retire_judge import (
 from menhir.domain.secret_scrub import detect_secrets
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
-from menhir.services.replaced_value_match import mark_replaced_value_rows
+from menhir.services.replaced_value_match import mark_replaced_value_rows, same_stored_value
 
 logger = logging.getLogger(__name__)
 
@@ -79,14 +79,16 @@ def _text(row: dict[str, Any]) -> str:
 
 
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
-    """The provenance rows for these memories, less those a user turn links to an unrelated memory.
+    """The provenance rows whose memory says nothing but a value that has since been replaced.
 
-    A turn is the source of everything its message mentioned, so such a row also needs a memory that
-    says nothing but the replaced value. There is no question here, hence the empty one.
+    A row only shows that the memory and the old value share a source, and one message can mention
+    many things. There is no question here, hence the empty one.
     """
-    rows = mark_replaced_value_rows(
-        "", backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts)), texts)
-    return [r for r in rows if r["is_replaced_value_memory"] or not r.get("through_user_turn")]
+    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
+    return [
+        row for row in mark_replaced_value_rows("", rows, texts)
+        if row["is_replaced_value_memory"] and not same_stored_value(row["stale_value"], row["view_value"])
+    ]
 
 
 def nominate(
@@ -111,6 +113,7 @@ def nominate(
         scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
+    texts: dict[str, str] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
     for row in rows:
@@ -143,16 +146,16 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
+        # The name can say who the memory is about, so match on both, as recall does.
+        texts[uuid] = f"{row.get('name') or ''} {_text(row)}".strip()
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in _replaced_value_rows(backend, ns, {u: candidates[u]["content"] for u in chunk}):
+        for prov in _replaced_value_rows(backend, ns, {u: texts[u] for u in chunk}):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
-                continue
-            if prov.get("stale_value") == prov.get("view_value"):
                 continue
             cand["scalar"] = prov
             cand["signals"].append("scalar_replaced")

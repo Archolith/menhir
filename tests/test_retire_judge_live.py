@@ -379,15 +379,31 @@ CREATE (currEp)-[:MENTIONS]->(currMem)
 CREATE (staleA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$stale_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'20', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 20 rare coins',
     valid_at: datetime('2026-07-01T00:00:00Z'), superseded:false, test_tag:$tag})
 CREATE (currA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$curr_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'37', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 37 rare coins',
     valid_at: datetime('2026-07-15T00:00:00Z'), superseded:false, test_tag:$tag})
 CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$ns, namespace:$ns,
     ss_attribute:'owned', ss_scope:'', ss_kind:'count', ss_unit:'', view_current:true,
     test_tag:$tag})
 """
+
+
+def test_scalar_replaced_ignores_other_memories_of_the_same_episode(jenv):
+    ids = _seed_scalar(jenv)
+    dana = jenv.entity("dana", age_days=1, content="Dana is a nurse")
+    jenv.repo.execute("MATCH (e:Episodic {uuid:$e}), (n:Entity {uuid:$n}) CREATE (e)-[:MENTIONS]->(n)",
+                      {"e": ids["stale_ep"], "n": dana})
+    assert list(jenv.nominated()) == [ids["stale_mem"]]
+
+
+def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute("MATCH (a:TypedAssertion {episode_uuid:$e}) SET a.value_json = '20.00'", {"e": ids["curr_ep"]})
+    assert jenv.nominated() == {}
 
 
 def _seed_scalar(env: _Env) -> dict[str, str]:
