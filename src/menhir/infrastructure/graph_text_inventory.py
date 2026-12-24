@@ -86,6 +86,10 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "rederive_pending", "rederive_reason", "rederive_flagged_at", "created_epoch",
         "erasure_scrubbed_epoch", "raw_capture", "raw_capture_for", "absorbed_from",
         "merged_from", "merge_irreversible",
+        # Entity split bookkeeping: which original a split node came from (`split_from`), the op
+        # id of each split (`split_by_op`), and the audit list of one entry per split (an op id,
+        # a new uuid, an instant and three counts; never summary or content text).
+        "split_from", "split_by_op", "split_audit",
         # Write-lock tokens: a boolean set and removed in the same statement (#431), never stored.
         "_candidate_review_lock", "_artifact_supersede_lock", "_conflict_group_lock",
         "_merge_lock", "_correlation_lock", "_decay_compress_lock",

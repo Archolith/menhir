@@ -26,9 +26,14 @@ from menhir.infrastructure.typed_assertion_models import (
 )
 
 class TypedAssertionReconciliationMixin:
+    #: Limits claims ``a0`` to one stored namespace spelling. Exact on purpose: reconciliation runs
+    #: once per stored spelling and keys its receipts by it, so matching both spellings of the
+    #: default silo (``tenant_scope_cypher``) would move claims another receipt answers for.
+    _CLAIM_IN_NAMESPACE = " AND a0.namespace = $namespace"
+
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
-        namespace: str | None = None,
+        namespace: str | None = None, operation_kind: str = "ENTITY_MERGE",
     ) -> dict[str, Any]:
         """Rebind the absorbed entity's :TypedAssertion nodes onto the survivor after an
         ENTITY_MERGE, journaling one :AssertionRebind per moved assertion (idempotent per op via the
@@ -66,9 +71,12 @@ class TypedAssertionReconciliationMixin:
             raise ValueError("rebind_assertions requires non-blank absorbed and survivor uuids")
         if not merge_op_id.strip():
             raise ValueError("rebind_assertions requires a merge_op_id (lineage)")
+        if operation_kind not in self.RECONCILE_KINDS:
+            raise ValueError(
+                f"rebind_assertions needs operation_kind in {self.RECONCILE_KINDS}")
         if absorbed_uuid.strip() == survivor_uuid.strip():
             return {"rebound": 0, "source_keys": []}
-        ns_pred = " AND a0.namespace = $namespace" if namespace is not None else ""
+        ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
         rows = self._execute(
@@ -119,7 +127,7 @@ class TypedAssertionReconciliationMixin:
             // a move makes this op's completed receipt untrue until the survivor is rebuilt
             WITH refused_keys, moved, source_keys
             // (an unscoped move takes rows of every silo, so it reopens every silo's receipt)
-            OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: 'ENTITY_MERGE'}})
+            OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: $operation_kind}})
             WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key
             FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
                 SET rc.status = 'pending', rc.reopened_at = {self._instant_expression(None)})
@@ -132,8 +140,118 @@ class TypedAssertionReconciliationMixin:
             """,
             params={"absorbed": absorbed_uuid.strip(), "survivor": survivor_uuid.strip(),
                     "op": merge_op_id.strip(), "namespace": namespace,
+                    "operation_kind": operation_kind,
                     "rebind_nonce": rebind_nonce,
-                    "receipt_key": self._receipt_key(merge_op_id, "ENTITY_MERGE", namespace)},
+                    "receipt_key": self._receipt_key(merge_op_id, operation_kind, namespace)},
+        )
+        if not rows:
+            return {"rebound": 0, "source_keys": []}
+        row = rows[0]
+        if int(row.get("refused_keys", 0) or 0) > 0:
+            raise AssertionRebindFenced
+        return {"rebound": int(row.get("rebound", 0) or 0),
+                "source_keys": [str(c) for c in (row.get("source_keys") or [])]}
+
+    def rebind_split_assertions(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """After an ENTITY_SPLIT, move its journaled source-keyed claims from the original entity
+        onto the new entity N, only while N still exists as the node THIS split made
+        (`split_by_op`). The original entity need not exist (it may have been merged away) and its
+        claims still carry its uuid. Under the same all-or-nothing erasure fence as
+        `rebind_assertions`: collect candidate fence keys, lock them in sorted order, require the N
+        write lock and its split_by_op, re-MATCH the claims after the locks, refuse all-or-nothing,
+        then journal the op's :AssertionRebind rows, move subject_uuid on claims and heads, replace
+        the old owner HAS_ASSERTION edge with N's, re-arm counted rows and repeats on another
+        subject, and reopen this op's ENTITY_SPLIT receipt when anything moved. Returns
+        {rebound, source_keys}; blank ids raise, empty source_keys is a no-op with no query."""
+        if not original_uuid.strip() or not new_uuid.strip():
+            raise ValueError("rebind_split_assertions requires non-blank original and new uuids")
+        if not split_op_id.strip():
+            raise ValueError("rebind_split_assertions requires a split_op_id")
+        keys = [str(k).strip() for k in (source_keys or []) if str(k).strip()]
+        if not keys:
+            return {"rebound": 0, "source_keys": []}
+        ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
+        ns_pred_again = ns_pred.replace("a0.", "a1.")
+        now_expr = self._instant_expression(None)
+        rows = self._execute(
+            f"""
+            MATCH (a0:TypedAssertion {{subject_uuid: $original}})
+            WHERE a0.source_key IN $source_keys{ns_pred}
+            WITH collect(DISTINCT {fence_key_cypher("a0")}) AS chosen_keys
+            UNWIND chosen_keys AS lock_key
+            WITH lock_key ORDER BY lock_key
+            {fence_lock_cypher("lock_key", nonce_param="rebind_nonce", now_expression=now_expr)}
+            WITH collect(f) AS locked_fences
+            WHERE size(locked_fences) > 0
+            // N must still carry THIS split's op id; no N => no row => nothing written
+            MATCH (n:Entity {{uuid: $new, split_by_op: $op}})
+            SET n._merge_lock = true
+            REMOVE n._merge_lock
+            WITH n, locked_fences
+            WHERE n.split_by_op = $op
+            // MATCH the claims AGAIN, after the fence and target locks
+            OPTIONAL MATCH (a1:TypedAssertion {{subject_uuid: $original}})
+            WHERE a1.source_key IN $source_keys{ns_pred_again}
+            WITH n, collect(a1) AS fresh, collect(locked_fences) AS lock_sets
+            WITH n, fresh, head(lock_sets) AS locked_fences
+            WITH n, fresh,
+                 [g IN locked_fences WHERE {fence_idle_cypher("g")} | g.namespace_key] AS open_keys,
+                 size([g IN locked_fences WHERE NOT ({fence_idle_cypher("g")}) | g.namespace_key]) AS closed
+            WITH n, fresh, closed + size([c IN fresh
+                 WHERE NOT ({fence_key_cypher("c")}) IN open_keys | c.assertion_id]) AS refused_keys
+            WITH n, refused_keys,
+                 CASE WHEN refused_keys = 0 AND size(fresh) > 0 THEN fresh ELSE [null] END AS movable
+            UNWIND movable AS a
+            FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
+                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                  ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
+                                r.from_uuid = $original, r.to_uuid = $new,
+                                r.source_key = a.source_key, r.namespace = a.namespace,
+                                r.rebound_at = {now_expr}
+                SET a.subject_uuid = $new, a.rebound_at = {now_expr})
+            // counted occurrences are re-armed, not demoted; their recorded status stays as-is
+            FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
+                SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true)
+            WITH n, refused_keys, collect(a) AS moved, collect(DISTINCT a.source_key) AS source_keys
+            OPTIONAL MATCH (o:Entity {{uuid: $original}})
+            WITH n, o, refused_keys, moved, source_keys
+            // drop O's owner edge to each moved claim (O may be gone), then merge N's below
+            CALL {{
+                WITH o, moved
+                UNWIND (CASE WHEN o IS NULL THEN [] ELSE moved END) AS m
+                OPTIONAL MATCH (o)-[old:HAS_ASSERTION]->(m)
+                FOREACH (_ IN CASE WHEN old IS NULL THEN [] ELSE [1] END | DELETE old)
+                RETURN count(m) AS unlinked
+            }}
+            FOREACH (m IN moved | MERGE (n)-[:HAS_ASSERTION]->(m))
+            WITH n, refused_keys, moved, source_keys
+            // claims on another subject demoted to repeat/same_event of a moved claim are re-armed
+            CALL {{
+                WITH moved
+                UNWIND moved AS m
+                MATCH (t:TypedAssertion {{count_target_id: m.assertion_id}})
+                WHERE t.count_status IN ['repeat', 'same_event'] AND t.subject_uuid <> m.subject_uuid
+                  AND coalesce(t.namespace, '') = coalesce(m.namespace, '')
+                SET t.count_attempts = 0, t.count_decided_at = null, t.projection_pending = true
+            }}
+            WITH n, refused_keys, moved, source_keys
+            OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: 'ENTITY_SPLIT'}})
+            WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key
+            FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
+                SET rc.status = 'pending', rc.reopened_at = {now_expr})
+            WITH refused_keys, moved, source_keys
+            UNWIND (CASE WHEN size(source_keys)=0 THEN [null] ELSE source_keys END) AS sk
+            OPTIONAL MATCH (h:TypedAssertionHead {{source_key: sk}})
+            FOREACH (_ IN CASE WHEN h IS NULL THEN [] ELSE [1] END | SET h.subject_uuid = $new)
+            RETURN size(moved) AS rebound, source_keys, refused_keys
+            """,
+            params={"original": original_uuid.strip(), "new": new_uuid.strip(),
+                    "op": split_op_id.strip(), "source_keys": keys, "namespace": namespace,
+                    "rebind_nonce": uuidlib.uuid4().hex,
+                    "receipt_key": self._receipt_key(split_op_id, "ENTITY_SPLIT", namespace)},
         )
         if not rows:
             return {"rebound": 0, "source_keys": []}
@@ -202,7 +320,7 @@ class TypedAssertionReconciliationMixin:
     #: reconciliation is receipted per-DIRECTION so a forward merge (marked REVERSED after an
     #: unmerge) and its inverse each carry their OWN completion proof. The receipt is keyed by the
     #: operation's OWN id (the merge op_id for a merge; the unmerge op_id for an unmerge).
-    RECONCILE_KINDS = ("ENTITY_MERGE", "ENTITY_UNMERGE")
+    RECONCILE_KINDS = ("ENTITY_MERGE", "ENTITY_UNMERGE", "ENTITY_SPLIT", "ENTITY_SPLIT_UNDO")
 
     def record_reconcile_receipt(
         self, *, operation_id: str, operation_kind: str, merge_op_id: str | None = None,

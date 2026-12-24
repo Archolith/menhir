@@ -16,12 +16,21 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.bootstrap_scope import normalize_bootstrap_scope_for_flag
+from menhir.domain.namespace import (
+    optional_recall_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
-from menhir.infrastructure.graph_telemetry import graph_operations
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import encode_instant
-from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced, execute_copy_fenced
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import (
+    NEW_TEXT,
+    CopyFenced,
+    execute_copy_fenced,
+)
 
 
 @graph_operations("temporal")
@@ -76,12 +85,13 @@ class TemporalRepository:
             Dict with uuid, content, target_date, status, created_at.
         """
         import logging
-        from menhir.domain.secret_scrub import ensure_scrubbed
+
         from menhir.domain.namespace import (
             namespace_to_group_id,
             normalize_namespace,
             stamped_namespace,
         )
+        from menhir.domain.secret_scrub import ensure_scrubbed
 
         content = ensure_scrubbed(content)
         name = ensure_scrubbed(name)
@@ -255,10 +265,10 @@ class TemporalRepository:
     ) -> list[dict[str, Any]]:
         """Return open TEMPORAL nodes whose target_date is within ±window_days of today.
 
-        ``namespace`` is opt-in, matching the sibling ``TodoRepository.list_todos``: omitting it
-        lists every silo. Reminders written before they were stamped carry no namespace property,
-        so a missing one reads as ``default`` rather than being stranded -- the same coalesce
-        idiom the memory queries use.
+        ``namespace`` is opt-in: omitting it lists every silo, as in ``TodoRepository.list_todos``.
+        The shared namespace predicate decides membership: a reminder with no
+        namespace property belongs to its ``group_id``, and one with neither reads as ``default``
+        rather than being stranded. A blank scope means the default silo here, not every silo.
         """
         safe_window = max(1, min(window_days, 365))
         # CF-44: unbounded before. Every returned row becomes a line in the hook block, so the
@@ -268,16 +278,17 @@ class TemporalRepository:
         # everything that lists reminders.
         safe_limit = None if limit is None else max(1, min(int(limit), 500))
         bound = "" if safe_limit is None else "\n            LIMIT $limit"
+        read_scope = optional_recall_namespace(namespace)
         scope = (
-            ""
-            if namespace is None
-            else "              AND coalesce(n.namespace, 'default') = $namespace\n"
+            "" if read_scope is None else f"              AND {tenant_scope_cypher('n')}\n"
         )
         date_predicate = (
             "date(n.target_date) >= date() - duration({days: $window}) "
             "AND date(n.target_date) <= date() + duration({days: $window})"
         )
-        params = {"window": safe_window, "namespace": namespace, "limit": safe_limit}
+        params: dict[str, Any] = {
+            "window": safe_window, "limit": safe_limit, **tenant_scope_params(read_scope),
+        }
         if dialect_for(self.neo4j).native:
             today = datetime.now(timezone.utc).date()
             params.update(

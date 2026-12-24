@@ -14,25 +14,25 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from menhir.domain.merge_eligibility import MergeEligibility
+    from menhir.domain.merge_eligibility import MergeEligibility, NodeSignals
 
 
 class CorrelationEligibilityMixin:
     """Merge eligibility evaluation and node-state capture."""
 
-    def evaluate_merge_eligibility(self, survivor_uuid: str, absorbed_uuid: str) -> "MergeEligibility":
-        """Gather both nodes' material state in ONE read and decide eligibility (plan Phase 3).
+    def fetch_node_signals(self, uuids: list[str]) -> dict[str, NodeSignals]:
+        """Read each uuid's material merge-eligibility signals in ONE query (plan Phase 3).
 
-        The decision itself is the pure ``domain.merge_eligibility.evaluate``; this method only owns
-        the Cypher that reads the signals. Used as the final mutation-time precondition in
-        ``merge_entity`` AND callable by the service classifier, so one policy governs both.
+        A uuid with no matching :Entity is returned as an ``exists=False`` entry, so the
+        policy still sees the missing participant without a second read. The query fields are
+        exactly those ``evaluate_merge_eligibility`` has always read.
         """
         from menhir.domain import merge_eligibility as me
 
         native = dialect_for(self._neo4j).native
         rows = self._neo4j.execute(
             f"""
-            MATCH (n:Entity) WHERE n.uuid IN [$s, $a]
+            MATCH (n:Entity) WHERE n.uuid IN $uuids
             RETURN n.uuid AS uuid,
                    ({self._ineligible_role_predicate}) AS ineligible_role,
                    coalesce(n.namespace, n.group_id, 'default') AS namespace,
@@ -46,8 +46,7 @@ class CorrelationEligibilityMixin:
                    coalesce(n.merged_from, []) AS merged_from
             """,
             params={
-                "s": survivor_uuid,
-                "a": absorbed_uuid,
+                "uuids": list(uuids),
                 "ineligible_path_regex": self._INELIGIBLE_PATH_REGEX,
             },
         )
@@ -81,7 +80,21 @@ class CorrelationEligibilityMixin:
                 merged_from=tuple(str(u) for u in (r.get("merged_from") or [])),
             )
 
-        return me.evaluate(_signals(survivor_uuid), _signals(absorbed_uuid))
+        return {uuid: _signals(uuid) for uuid in uuids}
+
+    def evaluate_merge_eligibility(
+        self, survivor_uuid: str, absorbed_uuid: str
+    ) -> MergeEligibility:
+        """Gather both nodes' material state in ONE read and decide eligibility (plan Phase 3).
+
+        The decision itself is the pure ``domain.merge_eligibility.evaluate``; this method only owns
+        the Cypher that reads the signals. Used as the final mutation-time precondition in
+        ``merge_entity`` AND callable by the service classifier, so one policy governs both.
+        """
+        from menhir.domain import merge_eligibility as me
+
+        signals = self.fetch_node_signals([survivor_uuid, absorbed_uuid])
+        return me.evaluate(signals[survivor_uuid], signals[absorbed_uuid])
 
     def capture_node_state(self, uuid: str) -> dict[str, Any] | None:
         """Read ONE node's complete state for a lossless snapshot (plan Phase 4, section 2).

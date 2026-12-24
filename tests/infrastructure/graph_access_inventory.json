@@ -451,6 +451,9 @@
   "src/menhir/infrastructure/correlation_queries_snapshots.py": {
     "query": 1
   },
+  "src/menhir/infrastructure/correlation_queries_split.py": {
+    "query": 6
+  },
   "src/menhir/infrastructure/correlation_queries_vetoes.py": {
     "query": 6
   },
@@ -745,9 +748,9 @@
     "query": 3
   },
   "src/menhir/infrastructure/memory_queries_provenance.py": {
-    "construction": 15,
-    "driver": 33,
-    "query": 18
+    "construction": 17,
+    "driver": 37,
+    "query": 20
   },
   "src/menhir/infrastructure/memory_queries_rederive.py": {
     "construction": 2,
@@ -762,6 +765,9 @@
     "construction": 4,
     "driver": 8,
     "query": 4
+  },
+  "src/menhir/infrastructure/merge_pair_decisions.py": {
+    "query": 2
   },
   "src/menhir/infrastructure/metric_receipts.py": {
     "query": 3
@@ -944,11 +950,11 @@
     "query": 5
   },
   "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
-    "query": 7,
+    "query": 8,
     "schema": 1
   },
   "src/menhir/infrastructure/typed_assertion_repair_repository.py": {
-    "query": 13
+    "query": 21
   },
   "src/menhir/infrastructure/typed_assertion_write_repository.py": {
     "query": 14

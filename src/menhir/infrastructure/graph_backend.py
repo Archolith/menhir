@@ -665,6 +665,35 @@ class GraphBackend(ABC):
         """
         raise GraphOperationNotImplemented(self.name, "queries.fetch_mention_bands")
 
+    def fetch_identity_proposals(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded identity proposals from the ``p`` keys on the newest MENTIONS surfaces.
+
+        Returns ``{"proposals": [{"entity_uuid", "proposed_uuid", "namespace", "episode_uuid",
+        "name", "b", "c"}], "sampled": bool}``. Both the mentioning episode and the mentioned
+        ``person`` entity are filtered; with ``namespace=None`` the two nodes' normalised
+        namespaces are compared so no cross-namespace pair is listed (I5). The LIMIT applies to
+        the (newest-first) edges; ``sampled`` is True when the edge cap was hit. ``entity_uuids``
+        (optional) restricts the read to the mentioning entities named (``n.uuid IN $entity_uuids``).
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_proposals")
+
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded self-relation evidence, read-only.
+
+        Returns ``{"mentions": [{"entity_uuid", "namespace", "episode_uuid", "role"}],
+        "facts": [<profile fact row>], "sampled": bool}``: the newest ``limit`` live ``r``
+        mentions of visible ``person`` entities and the newest ``limit`` profile facts between a
+        self entity and a non-self ``person``. ``sampled`` is True when either cap was hit.
+        ``entity_uuids`` (optional) restricts both reads; an empty list returns nothing.
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_self_relation_evidence")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 

@@ -26,8 +26,20 @@ class _AssertionSource(Protocol):
     # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
-        namespace: str | None = None,
+        namespace: str | None = None, operation_kind: str = "ENTITY_MERGE",
     ) -> dict[str, Any]: ...
+
+    def rebind_split_assertions(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def split_claim_state(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
 
     def restore_rebound_assertions(
         self, *, merge_op_id: str, namespace: str | None = None
@@ -64,6 +76,14 @@ class _AssertionSource(Protocol):
 
     def namespaces_for_unmerge(
         self, *, unmerge_op_id: str, merge_op_id: str
+    ) -> list[str]: ...
+
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]: ...
+
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
     ) -> list[str]: ...
 
     def pending_projection_repairs(

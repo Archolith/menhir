@@ -101,9 +101,7 @@ BASELINE: dict[str, int] = {
     # The one predicate of memory_queries_core.py moved with the namespace-erase predicate text
     # (ADR 0028 step 2): redistributed, total unchanged.
     "infrastructure/namespace_erase_scope.py": 1,
-    "infrastructure/memory_queries_flagged.py": 3,
-    "infrastructure/memory_queries_overview.py": 3,
-    "infrastructure/temporal_repository.py": 1,
+    "infrastructure/memory_queries_flagged.py": 1,
     "infrastructure/todo_repository_read.py": 2,
     "infrastructure/todo_repository_search.py": 1,
     "infrastructure/typed_assertion_reconciliation.py": 3,
@@ -159,8 +157,9 @@ def test_the_detector_is_not_vacuous() -> None:
     # batch 08 converted 4 more predicates to fence_key_cypher; the floor is the merged census.
     # Floor lowered 46 -> 40 when scalar_view_repository's 8 raw group_id reads moved to the shared
     # tenant_scope_cypher (default-silo spelling fix).
-    assert sum(census.values()) >= 40, (
-        f"detector found only {sum(census.values())}; expected ~42 after the namespace-erase "
+    # Floor lowered 40 -> 36 when #899 moved the scope, type, reminder and turn-count reads to it.
+    assert sum(census.values()) >= 36, (
+        f"detector found only {sum(census.values())}; expected ~38 after the namespace-erase "
         "normalized-key conversion and S1 batch 08 (~69 after #1158, ~92 after CF-158)"
     )
 

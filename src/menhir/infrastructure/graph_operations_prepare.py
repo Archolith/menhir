@@ -317,7 +317,7 @@ class _GraphOperationsPrepareMixin:
         operation row and its Metric receipt commit atomically (plan E2). When ``conn`` is
         given, this method does NOT commit -- the caller commits (or rolls back) both.
 
-        The merge and undo kinds (``ERASURE_CHECKED_KINDS``) require
+        The merge, merge undo and split kinds (``ERASURE_CHECKED_KINDS``) require
         ``erasure_watermark`` and raise ``ErasedSubjectPrepareError`` when an erase covers
         anything the request or snapshot mentions.
 

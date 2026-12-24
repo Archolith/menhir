@@ -73,6 +73,7 @@ class ExportsReadsMixin:
         self, *, limit: int, cursor: str | None, namespace: str
     ) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.retention import canonical_tenant_cypher
         from menhir.infrastructure.cypher import Cypher
 
         query = (
@@ -83,7 +84,7 @@ class ExportsReadsMixin:
             .where(tenant_scope_cypher("n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
-                "coalesce(n.namespace, 'default') AS namespace"
+                f"{canonical_tenant_cypher('n')} AS namespace"
             )
             .order_by("n.uuid")
             .limit()
