@@ -730,8 +730,8 @@ def test_the_listing_sends_the_parameters_the_namespace_delete_sends_for_a_blank
 # Re-pinned for #901: the erase now selects Views anchored on erased assertions and blanks every dependent View.
 # Re-pinned for #895: the namespace delete also removes check notes, evidence, rebinds and read markers.
 _PINNED_DELETE_DIGESTS = {
-    "neo4j/namespace-delete": "f2ea84dc87b4faf95b95d908b91dbb4cb060a548fcfcb82327f990c268eaccf0",
-    "falkor/namespace-delete": "c2cf3b921e222a0d65dc2a5966369befef41e2a2a38b927e51908bd176cacb72",
+    "neo4j/namespace-delete": "64884dba06110f0571b6f9c1f18bcd266d19575700716ba55fa7da7807cd80e5",
+    "falkor/namespace-delete": "3e7c375d714d467556b18ad56ee09941e1d55ef51b1fb439ac66f4b24c555e80",
     "neo4j/turn-purge": "4f3fca9c4586922103c12df00756d774271854ef63ad86206719a3e82e04aefe",
     "falkor/turn-purge": "d932634736fee428b7fe3cd9a71a6a6647533ca2b15cabbae37852f55b6af10b",
 }

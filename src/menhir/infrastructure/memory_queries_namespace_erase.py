@@ -472,7 +472,9 @@ class NamespaceEraseMixin(MemoryQueryBase):
                  [k IN [x IN doomed |
                         CASE WHEN x:TurnEvidence THEN x.turn_id
                              WHEN x:Episodic THEN x.uuid ELSE null END]
-                  WHERE k IS NOT NULL] AS marker_ids
+                  WHERE k IS NOT NULL] AS marker_ids,
+                 [u IN [x IN doomed | CASE WHEN x:Entity THEN x.uuid ELSE null END]
+                  WHERE u IS NOT NULL] AS memory_uuids
             CALL {{
                 WITH f, dependent_namespaces
                 WITH [f.namespace_key] + dependent_namespaces AS namespaces
@@ -498,6 +500,14 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 FOREACH (m IN read_markers | DETACH DELETE m)
                 RETURN size([m IN read_markers WHERE m IS NOT NULL]) AS read_markers_reset
             }}
+            // Check notes from before notes carried a namespace: only their memory says whose they are.
+            CALL {{
+                WITH memory_uuids
+                OPTIONAL MATCH (v:StaleAnchorVerification)
+                WHERE v.memory_uuid IN memory_uuids
+                RETURN collect(DISTINCT v) AS memory_notes
+            }}
+            FOREACH (v IN [v IN memory_notes WHERE NOT v IN doomed] | DETACH DELETE v)
             FOREACH (n IN doomed | DETACH DELETE n)
             RETURN size(doomed) AS deleted, repairs,
                    size(current_views) AS dependent_views_retired,

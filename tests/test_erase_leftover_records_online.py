@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
 from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -62,24 +61,6 @@ class _Rig:
             params={"u": turn_id, "ns": ns, "key": f"turn-{turn_id}" if key == "" else key},
         )
         return turn_id
-
-    def stored_keys(self) -> set[str]:
-        found = set()
-        for label, prop, key_type in (
-            ("Episodic", "ingest_key", INGEST_KEY), ("TurnEvidence", "turn_key", TURN_KEY),
-        ):
-            rows = self.repo.execute(
-                f"MATCH (n:{label}) WHERE n.{prop} IS NOT NULL RETURN n.{prop} AS k"
-            )
-            found |= {erased_record_key(key_type, row["k"]) for row in rows}
-        return found
-
-    def records(self) -> list[dict[str, Any]]:
-        rows = self.repo.execute("MATCH (k:ErasedRetryKey) RETURN properties(k) AS p")
-        return [dict(row["p"]) for row in rows]
-
-    def record_keys(self) -> list[str]:
-        return sorted(r["record_key"] for r in self.records())
 
     def row(self) -> dict[str, Any]:
         [(op_id,)] = self.journal_ops()
@@ -254,10 +235,32 @@ def _assert_removed(rig: _Rig, seeded: dict[str, Any]) -> None:
 def test_a_namespace_erase_removes_check_notes_rebinds_and_read_markers(rig) -> None:
     seeded = _seed_namespace_records(rig, "a", ns=rig.ns)
     _assert_seeded(rig, seeded)
+    preview = rig.adapter.count_namespace_by_label(rig.ns, namespace=rig.ns)
+    assert preview == {
+        "Entity": 1, "Episodic": 1, "TurnEvidence": 1,
+        "StaleAnchorVerification": 1, "AssertionRebind": 1, "Evidence": 1,
+    }
+    assert rig.adapter.count_namespace(rig.ns, namespace=rig.ns) == sum(preview.values())
 
     rig.coord.erase_namespace(rig.ns)
 
     _assert_removed(rig, seeded)
+    assert rig.adapter.count_namespace(rig.ns, namespace=rig.ns) == 0
+
+
+@pytest.mark.online
+def test_a_namespace_erase_removes_a_check_note_that_carries_no_namespace(rig) -> None:
+    """Notes written before they were stamped are found through their memory."""
+    notes = {}
+    for ns in (rig.ns, rig.other):
+        memory = _entity(rig, "a-unstamped", ns=ns)
+        notes[ns] = _check_note(rig, memory, ns=ns, notes="old note", path="src/old.py")
+    rig.repo.execute("MATCH (v:StaleAnchorVerification) REMOVE v.namespace")
+
+    rig.coord.erase_namespace(rig.ns)
+
+    assert _count(rig, "StaleAnchorVerification", "uuid", notes[rig.ns]) == 0
+    assert _count(rig, "StaleAnchorVerification", "uuid", notes[rig.other]) == 1
 
 
 @pytest.mark.online
@@ -381,9 +384,10 @@ def test_h_a_check_note_after_memory_erase_is_refused(rig) -> None:
     rig.coord.erase_memory(memory)
     assert _count(rig, "Entity", "uuid", memory) == 0
 
-    with pytest.raises((ErasedWriteRefusedError, ValueError)):
+    with pytest.raises(ErasedWriteRefusedError) as refused:
         _check_note(rig, memory, ns=rig.ns, notes="after erase", path="src/h.py")
 
+    assert refused.value.code == "erased"
     assert _count(rig, "StaleAnchorVerification", "memory_uuid", memory) == 0
 
 
