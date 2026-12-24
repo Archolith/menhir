@@ -266,8 +266,7 @@ class RecallMemoriesTool(BaseJsonTool):
             "count": len(result.get("results", [])),
             "items": [
                 _compact_scored_item(
-                    SimpleNamespace(**scored), compact=compact, brief_replaced=not include_invalidated,
-                    spelled=spelled)
+                    SimpleNamespace(**scored), compact=compact, spelled=spelled)
                 for scored in result.get("results", [])
             ],
         }

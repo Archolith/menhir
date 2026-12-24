@@ -295,6 +295,7 @@ def _build_temporal_facts(
                 # Drop a trailing zone id like [UTC] (Neo4j toString).
                 said_at=(str(row.get("said_at")).split("[", 1)[0].strip()
                          if said_time and row.get("said_at") else None),
+                unrequested=role is TemporalRole.HISTORICAL and not include_invalidated,
             )
             (replaced if replaced_last and role is TemporalRole.HISTORICAL else facts).append(fact)
         if not include_invalidated:  # Said again since: the current fact is enough.

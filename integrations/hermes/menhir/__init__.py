@@ -535,7 +535,9 @@ class MenhirMemoryProvider(MemoryProvider):
                                                                      "temporal_role", "is_current_belief",
                                                                      "later_value")
                              if fact.get(key) is not None}
-                            for fact in facts[:3] if isinstance(fact, dict)
+                            # A fact with a later value sorts last; it keeps the place it had.
+                            for fact in (*facts[:3], *(f for f in facts[3:] if isinstance(f, dict) and f.get("later_value")))
+                            if isinstance(fact, dict)
                         ]
                     memories[-1].update(_changed_values(item))
                 # Authority verdicts carry current scalar values; retain them ahead of rank scores.
@@ -569,7 +571,8 @@ class MenhirMemoryProvider(MemoryProvider):
                     for item in memories:
                         if isinstance(item.get("temporal_facts"), list):
                             item["temporal_facts"] = [
-                                fact for fact in item["temporal_facts"] if fact.get("temporal_role") != "superseded_belief"]
+                                fact for fact in item["temporal_facts"]
+                                if fact.get("temporal_role") != "superseded_belief"][:3]
                 if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
                     for item in (*memories, *source_summary):
                         item.pop("changed_values", None)

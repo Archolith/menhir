@@ -116,7 +116,7 @@ def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
         # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
         memory.verifier_evidence, provenance_label(memory.provenance),
         # A label must not split two copies that combine without it; `_with_labels_of` keeps it.
-        tuple(replace(fact, later_value=None) for fact in memory.temporal_facts),
+        frozenset(replace(fact, later_value=None) for fact in memory.temporal_facts),
         memory.breakdown.conflict_bonus == 1.0,
     )
 
@@ -125,8 +125,12 @@ def _with_labels_of(kept: ScoredMemory, dropped: ScoredMemory) -> ScoredMemory:
     """The copy that stays, with the change labels of the other when it has none of its own."""
     if kept.changed_values or not dropped.changed_values:
         return kept
+    lines, others = (
+        sum(bool(line.strip()) for line in (memory.content or "").splitlines()) for memory in (kept, dropped))
     return replace(
-        kept, changed_values=tuple(replace(change, lines=()) for change in dropped.changed_values),
+        # The copies differ in a word or a line, so when the lines do not match up the end takes the mark.
+        kept, changed_values=dropped.changed_values if lines == others else tuple(
+            replace(change, lines=change.lines and (max(lines - 1, 0),)) for change in dropped.changed_values),
         temporal_facts=dropped.temporal_facts)
 
 
@@ -194,11 +198,12 @@ class _LabelView:
 
     def belief(self, fact: TemporalFact, memory: ScoredMemory) -> str | None:
         """What came after a fact that the graph still holds, because it never linked the two."""
-        if not fact.later_value or not self.changes:
+        if not fact.later_value:
             return None
-        return next(
-            (change.mark(named=False) for change in memory.changed_values if change.short_label == fact.later_value),
-            fact.later_value)
+        shown = {change.short_label: change for change in self._shown(memory.changed_values)}
+        if fact.later_value in shown:
+            return shown[fact.later_value].mark(named=False)
+        return "; ".join(said for said in fact.later_value.split("; ") if said in shown) or None
 
 
     def covers(self, fact: TemporalFact, memory: ScoredMemory) -> bool:

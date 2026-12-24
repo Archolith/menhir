@@ -129,6 +129,9 @@ class TemporalFact:
     # later 37". The memory's ``changed_values`` has the dates. The graph may still hold the fact as a
     # current belief.
     later_value: str | None = None
+    # True for a replaced fact that nobody asked for: the default shows up to two (#1672), and a list
+    # surface may shorten them.
+    unrequested: bool = False
 
 
 @dataclass(frozen=True)

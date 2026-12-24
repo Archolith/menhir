@@ -245,7 +245,7 @@ def _with_corroborated(tf: object, fact: dict[str, object]) -> dict[str, object]
 
 
 def _compact_scored_item(
-    scored: object, compact: bool = False, *, brief_replaced: bool = False, spelled: set[str] | None = None,
+    scored: object, compact: bool = False, *, spelled: set[str] | None = None,
 ) -> dict[str, object]:
     breakdown = getattr(scored, "breakdown", None)
     sim_raw = _bd(breakdown, "semantic_similarity")
@@ -311,14 +311,13 @@ def _compact_scored_item(
                 item["stale_verification"] = verification
     # Source/world time changes answer selection, so it is decision-relevant and survives compact
     # mode. Belief-time fields stay explicit and never stand in for an absent valid_at.
-    temporal_facts_raw = getattr(scored, "temporal_facts", None) or ()
-    if brief_replaced:  # What changed_values says already is not said again.
-        temporal_facts_raw = [
-            tf for tf in temporal_facts_raw
-            if _tf(tf, "temporal_role") != "superseded_belief" or not _tf(tf, "later_value")]
+    temporal_facts_raw = [
+        tf for tf in getattr(scored, "temporal_facts", None) or ()
+        if not (_tf(tf, "unrequested") and _tf(tf, "later_value"))  # changed_values says it already.
+    ]
     if temporal_facts_raw:
         item["temporal_facts"] = [
-            _brief_replaced_fact(tf) if brief_replaced and _tf(tf, "temporal_role") == "superseded_belief" else
+            _brief_replaced_fact(tf) if _tf(tf, "unrequested") else
             _with_corroborated(tf, _with_event_time({
                 "fact": _tf(tf, "fact"),
                 "valid_at": _tf(tf, "valid_at"),

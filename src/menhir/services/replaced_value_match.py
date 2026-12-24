@@ -263,35 +263,52 @@ def mark_replaced_value_rows(
 
 #: The user as the one the sentence is about, also with someone: "user owns", "the user and Dana own".
 _SELF_SUBJECT_RE = re.compile(
-    r"^\W*(?:(?:the\s+)?user|i|we)\b(?!['\u2019]s\b)(?:\s+and\s+[A-Z][\w'\u2019-]*(?=\s+[a-z]))?", re.IGNORECASE)
+    r"^\W*(?:(?:the\s+)?user|i|we)\b(?!['\u2019]s\b)"
+    r"(?:\s+and\s+(?:(?:my|their)\s+)?[\w'\u2019-]+(?=\s+[a-z]))?", re.IGNORECASE)
 _SELF_MENTION_RE = re.compile(r"\b(?:user|i|me|my|mine|we|our|us)\b", re.IGNORECASE)
 #: A memory says "above the user's bed" where the user said "above my bed".
 _SELF_POSSESSIVE_RE = re.compile(r"\b(?:(?:the\s+)?user['\u2019]s|our)\b", re.IGNORECASE)
 _MY_THING_RE = re.compile(r"\bmy((?:\s+[\w'\u2019-]+){1,4})", re.IGNORECASE)
 _THIRD_PERSON_RE = re.compile(r"\b(?:he|she|his|her|hers|him|they|their|who|whose|whom)\b", re.IGNORECASE)
+#: "The user mentioned that they own", "user reported owning": the user's own statement about themselves.
+_SELF_REPORT_RE = re.compile(
+    r"\b(?:the\s+)?user\s+(?:has\s+|also\s+)*(?:says|said|states|stated|mentions|mentioned|reports|reported|notes|"
+    r"noted|shares|shared|told\s+(?:me|us|claude|the\s+assistant)|confirms|confirmed)\s+(?:that\s+)?(?:(?:they|i)\s+)?", re.IGNORECASE)
+_THEIR_RE = re.compile(r"\btheir\b", re.IGNORECASE)
 #: What follows is someone else's statement or thought: "user says Priya owns 20 rare coins".
 _REPORTS_RE = re.compile(
     r"\b(?:says?|said|tells?|told|mentions?|mentioned|thinks?|thought|believes?|believed|hears?|heard|"
     r"knows?|knew|asks?|asked|reports?|reported|that)\b", re.IGNORECASE)
-#: Not a statement that the value holds: something done with it, wished, denied, or an age.
+#: Before the value, not a statement that it holds: something done with it, wished or denied.
 _NOT_HELD_RE = re.compile(
     r"\b(?:sells?|sold|selling|buys?|bought|buying|gave|gives?|giving|donated|lost|found|wants?|wanted|plans?|"
-    r"planned|planning|hopes?|hoped|wishes|wished|will|going\s+to|would|could|might|goal|target|not|never|no|if|years?\s+old)\b"
-    r"|n['\u2019]t\b", re.IGNORECASE)
-#: The number is a price or a share, not an amount of the thing.
-_OTHER_NUMBER_RE = re.compile(r"[$€£]\s*\d|\d\s*(?:%|percent\b)")
+    r"planned|planning|hopes?|hoped|hoping|wishes|wished|aims?|aiming|dreams?|dreaming|tries|trying|should|will|"
+    r"going\s+to|would|could|(?-i:may)|might|needs?|consider\w*|goal|target|not|never|no|if|applied|interviewed|hired|saw|"
+    r"seen|watched|borrowed|rented|fostered|repaired|spoke|dating|helped|visited|outside)\b|n['\u2019]t\b",
+    re.IGNORECASE)
+_AGE_RE = re.compile(r"^\W*\w+(?:\W+\w+)?\W+years?\W+old\b", re.IGNORECASE)
+#: Where what comes before no longer governs the value: "bought a coin and now owns 20".
+_CLAUSE_START_RE = re.compile(r"[,;:]\s|\b(?:and|but|so|because|while|since|although|though)\b", re.IGNORECASE)
+#: Beside a count: the number is a price or a share, not an amount of the thing.
+_PRICE_RE = re.compile(r"[$€£]\s*$")
+_SHARE_RE = re.compile(r"^[\d.,]+\s*(?:%|percent\b)")
 _NAME_RE = re.compile(r"\b[A-Z][\w'\u2019-]*")
-_VALUE_START_RE = re.compile(rf"\d|\b(?:{_SOURCE_NUMBER_WORDS}|once|twice|thrice)\b", re.IGNORECASE)
-_SENTENCE_END_RE = re.compile(r"(?<=[.!?;])\s+|\s*\n\s*")
+_NUMBER_RE = re.compile(rf"\d[\d,]*(?:\.\d+)?\s*[a-z]*|\b(?:{_SOURCE_NUMBER_WORDS}|once|twice|thrice)\b", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"[.!?;]\s+|\s*\n\s*")
+#: A full stop after one of these, or after a single letter, does not end the sentence: "St. Louis".
+_ABBREVIATED_RE = re.compile(
+    r"(?:^|[\s(])(?:st|dr|mr|mrs|ms|mt|ft|jr|sr|prof|inc|ltd|co|corp|ave|blvd|approx|vs|etc|e\.g|i\.e|[a-z])\.$",
+    re.IGNORECASE)
 #: Capitalised without being a person's name.
 _PLAIN_CAPITALS = frozenset(
     "the a an this that these those there it its at in on for by with as my our user i we now currently since today "
+    "after before when while once although recently lately both also then last "
     "january february march april may june july august september october november december jan feb mar apr jun "
     "jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday".split())
 #: More people a sentence can be about, beside `_PEOPLE_STEMS`.
 _ROLE_STEMS = _PEOPLE_STEMS | frozenset(_token_stem(word) for word in (
-    "assistant buddy client coach customer director doctor employee employer's guest intern investor "
-    "landlord lawyer mate mentor nanny nurse owner patient professor student supervisor teacher tenant "
+    "assistant buddy client coach customer director doctor employee guest intern investor "
+    "landlord lawyer mate mentor nanny nurse patient professor student supervisor teacher tenant "
     "therapist trainer").split())
 
 
@@ -317,7 +334,8 @@ def topic_stems(row: Mapping[str, Any], *, quoted: bool = True) -> set[str]:
 def _slot_stems(text: str, kind: str, stale_value: str) -> frozenset[str]:
     placed = _WORDING | _VALUE_WORDING.get(kind, frozenset())
     stems = {_token_stem(word) for word in _WORD_TOKEN_RE.findall(text) if word.lower() not in placed}
-    return frozenset(stems - _stems(_as_text(_value(stale_value))) - _PEOPLE_STEMS)
+    stems -= _stems(_as_text(_value(stale_value)))
+    return frozenset(stems - _PEOPLE_STEMS or stems)  # A slot can be a person: "manager".
 
 
 def _current_value(row: Mapping[str, Any]) -> object:
@@ -337,12 +355,20 @@ def _any_same(word: str, stems: Iterable[str], *, prefix: bool = False) -> bool:
 
 
 def _up_to_value(sentence: str, row: Mapping[str, Any], old: object) -> str:
-    """The part of ``sentence`` that says whose value it is: everything before the value, if that is clear."""
-    if row.get("value_kind") == "status":
+    """The part of ``sentence`` before the value, or all of it when the value cannot be placed."""
+    kind = str(row.get("value_kind") or "")
+    if kind == "status":
         at = sentence.lower().find(str(old).strip().lower())
         return sentence[:at] if at >= 0 else sentence
-    start = _VALUE_START_RE.search(sentence)
-    return sentence[: start.start()] if start else sentence
+    if kind == "clock_time":
+        wanted = _clock_time_from_source(str(old))
+        starts = (m.start() for m in _CLOCK_SOURCE_RE.finditer(sentence) if _clock_time_from_source(m.group()) == wanted)
+    else:
+        numbers = _value_numbers(kind, old)
+        starts = (
+            m.start() for m in _NUMBER_RE.finditer(sentence)
+            if numbers & _stated_numbers(_TIMES_WORDS.get(m.group().lower(), m.group())))
+    return sentence[: next(starts, len(sentence))]
 
 
 def _about_someone_else(sentence: str, row: Mapping[str, Any], old: object, memory_name: str | None) -> bool:
@@ -351,12 +377,18 @@ def _about_someone_else(sentence: str, row: Mapping[str, Any], old: object, memo
     if subject and subject.lower() not in SELF_TOKENS:
         return not (_names(subject, sentence) or memory_name is not None and _names(subject, memory_name))
     # The slot's own words and its old value. Not the quote: "Dana and I work at Acme" names Dana.
-    known = topic_stems(row, quoted=False) | _stems(_as_text(old))
+    slot = f"{row.get('attribute') or ''} {row.get('scope') or ''}".replace("_", " ")
+    known = _stems(slot) | _stems(_as_text(old))
+    by_user = _SELF_SUBJECT_RE.search(sentence) is not None
     before = _up_to_value(sentence, row, old)
-    rest = _SELF_SUBJECT_RE.sub("", before)
+    if by_user:
+        before = _THEIR_RE.sub("my", before)
+    named = by_user or _SELF_MENTION_RE.search(before) is not None
+    # A sentence that has not named the user before the value may name its subject after it: "Acme employs Priya".
+    rest = _SELF_SUBJECT_RE.sub("", before) if named else sentence
     singular = re.sub(r"s\b", "", rest)  # "brothers" and "brother" have different stems.
     quote = str(row.get("stale_span") or "")
-    one_clause, by_user = not _MORE_CLAUSES_RE.search(quote), _SELF_SUBJECT_RE.search(sentence) is not None
+    one_clause = _one_clause(quote)
     # "I lead a team of 4 engineers" makes the team the user's own, when the sentence says it of the user too.
     own = known | (_stems(quote) if one_clause and by_user and _SELF_SUBJECT_RE.search(quote) else set())
     if (
@@ -368,17 +400,22 @@ def _about_someone_else(sentence: str, row: Mapping[str, Any], old: object, memo
     said = known | (topic_stems(row) - _ROLE_STEMS if one_clause else set())
     placed = _WORDING | _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
     # "my mentor works at Acme": what is "mine" has to be the thing the slot is about.
-    for thing in _MY_THING_RE.findall(before):
+    for thing in _MY_THING_RE.findall(rest if by_user else before):
         words = [word for word in _WORD_TOKEN_RE.findall(thing) if word.lower() not in placed][:2]
         if words and not any(_any_same(_token_stem(word), said, prefix=True) for word in words):
             return True
-    if by_user or _SELF_MENTION_RE.search(before):
+    if named:
         return False
     # "owns 20 rare coins" names nobody: every word has to be the slot's, and the memory's name nobody else's.
     return any(
         word.lower() not in placed and not _any_same(_token_stem(word), said, prefix=True)
         for word in _WORD_TOKEN_RE.findall(before)
     ) or (memory_name is not None and any(_unknown_name(name, known) for name in _NAME_RE.findall(memory_name)[:1]))
+
+
+def _one_clause(quote: str) -> bool:
+    words = [word.rstrip(".") if _ABBREVIATED_RE.search(f" {word}") else word for word in quote.split()]
+    return not _MORE_CLAUSES_RE.search(" ".join(words))
 
 
 def _unknown_name(name: str, known: Iterable[str]) -> bool:
@@ -389,15 +426,27 @@ def _unknown_name(name: str, known: Iterable[str]) -> bool:
 @lru_cache(maxsize=2_048)
 def _sentences(text: str) -> tuple[str, ...]:
     """The sentences of a statement, with the user written as "my" where something is theirs."""
-    parts = (_SELF_POSSESSIVE_RE.sub("my", " ".join(part.split())) for part in _SENTENCE_END_RE.split(text))
-    return tuple(part for part in parts if part)
+    parts, start = [], 0
+    for end in _SENTENCE_END_RE.finditer(text):
+        if "\n" not in end.group() and _ABBREVIATED_RE.search(text[start:end.start() + 1]):
+            continue
+        parts.append(text[start:end.end()])
+        start = end.end()
+    said = (_SELF_REPORT_RE.sub("user ", " ".join(part.split())) for part in (*parts, text[start:]))
+    return tuple(_SELF_POSSESSIVE_RE.sub("my", part) for part in said if part)
+
+
+def forget_texts() -> None:
+    """Empty the caches of one recall: they hold private text, which must not outlive it."""
+    for cached in (_topic_words, _slot_stems, _sentences, _numbers_in):
+        cached.cache_clear()
 
 
 def _on_topic(sentence: str, row: Mapping[str, Any]) -> bool:
     """Whether the sentence has a word for what the slot is about."""
     quote = str(row.get("stale_span") or "")
     # "I have 2 cats and 2 dogs" is no proof that a sentence on dogs is about the cats.
-    topic = topic_stems(row, quoted=not _MORE_CLAUSES_RE.search(quote))
+    topic = topic_stems(row, quoted=_one_clause(quote))
     words = _topic_words(sentence) - _VALUE_WORDING.get(str(row.get("value_kind") or ""), frozenset())
     if any(_any_same(word, topic, prefix=True) for word in words):
         return True
@@ -420,12 +469,16 @@ def _sentence_states(sentence: str, row: Mapping[str, Any], old: object, memory_
     if not _on_topic(sentence, row) or not _states_value(row, old, sentence):
         return False
     if row.get("value_kind") == "boolean":
-        return not _says_something_else(sentence, row, old)  # "runs a vegetarian blog" states no diet.
-    if row.get("value_kind") == "count" and _OTHER_NUMBER_RE.search(sentence):
+        # "runs a vegetarian blog" states no diet, and "is vegetarian and runs a blog" does.
+        return not _says_something_else(_CLAUSE_START_RE.split(sentence)[0], row, old)
+    before = _up_to_value(sentence, row, old)
+    if row.get("value_kind") == "count" and (
+        _PRICE_RE.search(before) or _SHARE_RE.search(sentence[len(before):])
+    ):
         return False
-    if any(
+    if _AGE_RE.search(sentence[len(before):]) or any(
         not _any_same(_token_stem(match.group().split()[0]), topic_stems(row, quoted=False))
-        for match in _NOT_HELD_RE.finditer(sentence)
+        for match in _NOT_HELD_RE.finditer(_CLAUSE_START_RE.split(before)[-1])
     ):
         return False
     return not _about_someone_else(sentence, row, old, memory_name)

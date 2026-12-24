@@ -21,8 +21,9 @@ def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str,
             if not entry.get("changed_values"):
                 entry.pop("changed_values", None)
             for fact in entry.get("temporal_facts") or ():
-                if fact.get("later_value") is None:
-                    fact.pop("later_value", None)
+                for key in ("later_value", "unrequested"):
+                    if not fact.get(key):
+                        fact.pop(key, None)
     return payload
 
 

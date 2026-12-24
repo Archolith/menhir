@@ -1897,7 +1897,7 @@ async def _run_recall(
             facts_by_uuid = _build_temporal_facts(
                 fact_rows,
                 temporal=temporal,
-                replaced_last=tuning.enable_change_labels,
+                replaced_last=tuning.enable_change_labels and temporal.cutoff is None,
                 include_invalidated=include_invalidated or temporal.cutoff is not None,
                 ended=tuning.enable_anchored_time_expiry,
                 said_time=tuning.enable_fact_said_time,

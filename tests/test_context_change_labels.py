@@ -119,9 +119,17 @@ async def test_a_fact_line_goes_only_when_the_text_says_the_same():
 
 
 async def test_copies_combine_as_they_do_without_labels():
-    kept, copy = _labelled("b", "user owns 20 rare coins today.", COINS), _mem("a", "coins", "user owns 20 rare coins today", .95)
+    coins, safe = _fact("user owns 20 rare coins"), _fact("they are in a safe")
+    copy = replace(_mem("a", "coins", "user owns 20 rare coins today", .95), temporal_facts=(coins, safe))
+    kept = _labelled("b", "user owns 20 rare coins today.", COINS, facts=[  # The labelled fact sorts last.
+        safe, replace(coins, later_value="rare coins owned: later 37")])
     context = await _context(_recall_result([copy, kept]))
     assert context.memory_ids == ["a"] and LABEL in context.context
+    # Behind an entry that spelled the change out, the copy that stays still gets the mark.
+    first = _labelled("f", "20 rare coins is what the user has", COINS)
+    longer = replace(copy, content="user owns 20 rare coins today, and they are\nall silver")
+    text = (await _context(_recall_result([first, longer, replace(kept, content=longer.content.replace("\n", " "))]))).context
+    assert "all silver [later 37]" in text
 
 
 async def test_several_messages_with_one_change_spell_it_once():
@@ -137,6 +145,14 @@ async def test_a_text_with_two_changes_names_each():
     text = (await _context(_recall_result([first, both]))).context
     assert "20 rare coins, 1500 rent [rare coins owned: later 37] [monthly rent: later 1700 usd]\n" in text
     assert "| both | belief: rare coins owned: later 37; monthly rent: later 1700 usd" in text
+
+
+async def test_a_later_value_never_stands_before_its_label():
+    facts = [_fact("user pays 1500 usd rent to Dana", later="monthly rent: later 1700 usd")]
+    memory = _labelled("a", "user owns 20 rare coins", COINS, replace(RENT, lines=()), facts=facts)
+    for budget in range(20, 260, 2):
+        text = (await _context(_recall_result([memory]), budget)).context
+        assert "belief: later 1700 usd" not in text or "monthly rent: 1500 usd on" in text, budget
 
 
 async def test_without_changes_the_context_is_what_it_was():

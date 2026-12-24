@@ -15,6 +15,7 @@ from menhir.domain.temporal import RecallTemporalContext
 from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, as_value_change
 from menhir.mcp.formatters import _compact_memory_item, _compact_scored_item
 from menhir.mcp.tools.recall.recall_memories import _with_change_labels
+from menhir.services import replaced_value_match as match
 from menhir.services.recall_policies import _build_temporal_facts, label_and_collapse_self_tiers
 from menhir.services.replaced_value_match import states_changed_value, value_changed
 from menhir.services.value_change_labels import (
@@ -94,6 +95,8 @@ ENGINEERS = _stored(_row("count", 4, 5, attribute="engineers_led", unit="",
                          span="I lead a team of 4 engineers"), "5")
 SAUCE = _stored(_row("status", "Sweet Baby Ray's", "Stubb's", attribute="bbq_sauce", unit="",
                      span="my go-to BBQ sauce is Sweet Baby Ray's"), "Stubb's")
+LOUIS = _stored(_row("status", "St. Louis", "Dr. Phillips", attribute="home_city", unit="", span="I live in St. Louis"),
+                "Dr. Phillips")
 SHELF = _stored(_row("status", "above my bed", "in the hall", attribute="shelf_location", unit="",
                      span="I put the shelf above my bed"), "in the hall")
 
@@ -113,6 +116,27 @@ SHELF = _stored(_row("status", "above my bed", "in the hall", attribute="shelf_l
     ("user weighs 82 kg", _stored(_row(), "78")),
     ("Dana is a nurse. The user owns 20 rare coins.", _coins()),
     ("In May the user weighed 82 kg", _stored(_row(), "78")),
+    ("As of January 2026, the user owns 20 rare coins", _coins()),
+    # What stands after the value, or in another clause, does not change it.
+    ("The user has 3 cats, but no dogs", _stored(CATS, "4")),
+    ("The user works at Acme and is going to a conference", _stored(WORK, "Globex")),
+    ("The user bought a new coin and now owns 20 rare coins", _coins()),
+    ("The user owns 20 rare coins and wants to sell them to Dana", _coins()),
+    # The user's own report on themselves.
+    ("The user mentioned that they own 20 rare coins", _coins()),
+    ("The user said they have 20 rare coins.", _coins()),
+    ("The user reported weighing 82 kg", _stored(_row(), "78")),
+    ("On January 5, 2026, the user reported working at Acme", _stored(WORK, "Globex")),
+    ("The user and their wife own 20 rare coins", _coins()),
+    ("The user owns an iPhone 13", _stored(_row(
+        "status", "iPhone 13", "Pixel 9", attribute="phone", unit="", span="I have an iPhone 13"), "Pixel 9")),
+    ("The user's manager is Priya", _stored(_row(
+        "status", "Priya", "Omar", attribute="manager", unit="", span="my manager is Priya"), "Omar")),
+    ("The user is vegetarian and runs a blog", _stored(VEGETARIAN, "false")),
+    ("The user owns 20 rare coins, about $5,000 worth", _coins()),
+    # A full stop that ends no sentence.
+    ("The user lives in St. Louis", LOUIS),
+    ("The user's home city is St. Louis. It is hot there.", LOUIS),
 ])
 def test_a_text_that_states_the_old_value_is_labelled(text, row):
     assert value_changed(row) and states_changed_value(text, row)
@@ -138,6 +162,13 @@ def test_a_text_that_states_the_old_value_is_labelled(text, row):
     ("user's landlord owns 20 rare coins", None, _coins()),
     ("In Berlin, Priya owns 20 rare coins", None, _coins()),
     ("The collector Priya owns 20 rare coins", "collector", _coins()),
+    ("The user said Priya owns 20 rare coins", None, _coins()),
+    ("The user mentioned their sister owns 20 rare coins", None, _coins()),
+    # The value first, or another number.
+    ("Acme employs Priya", None, _stored(WORK, "Globex")),
+    ("In 2025, Priya owned 20 rare coins", None, _coins()),
+    ("The user's 2 brothers own 20 rare coins", None, _coins()),
+    ("One of the user's friends owns 20 rare coins", None, _coins()),
     ("Dana works at Acme", "Dana", _stored({**WORK, "stale_span": "works at Acme"}, "Globex")),
     # One message, two things: the slot is only one of them.
     ("user has 2 dogs", None, _stored({**CATS, "stale_value": "2", "stale_span": "I have 2 cats and 2 dogs"}, "3")),
@@ -150,6 +181,11 @@ def test_a_text_that_states_the_old_value_is_labelled(text, row):
     ("user sold 20 rare coins", None, _coins()),
     ("user wants to own 20 rare coins", None, _coins()),
     ("user does not own 20 rare coins", None, _coins()),
+    ("user dreams of owning 20 rare coins", None, _coins()),
+    ("user saw 20 rare coins at a museum", None, _coins()),
+    ("user needs 20 rare coins", None, _coins()),
+    ("20% of the user's rare coins are silver", None, _coins()),
+    ("user moved from St. Louis to Dr. Phillips", None, LOUIS),
     ("user is 20 years old and collects rare coins", None, _coins()),
     ("user paid $20 for rare coins", None, _coins()),
     # The current value, alone or beside the old one.
@@ -234,11 +270,31 @@ async def test_a_value_said_twice_is_one_change_dated_from_the_last_time():
     assert (change.old_date, change.new_date) == ("2026-01-20", "2026-02-01")
 
 
-async def test_a_question_about_a_past_date_gets_no_later_value():
+async def test_a_question_about_a_past_date_is_left_as_it_is():
+    """What is replaced now can be the answer for then, so it is neither labelled nor moved."""
     past = RecallTemporalContext.capture("2026-01-15")
     reader = _Reader({"m": [_coins()]})
-    results, _, note = await _label("coins?", [_memory("m", "user owns 20 rare coins")], reader=reader, temporal=past)
-    assert (results[0].changed_values, note, reader.calls) == ((), None, [])
+    memories = [_memory("m", "user owns 20 rare coins\nuser owns 37 rare coins")]
+    edges = [_edge("m", "user owns 20 rare coins", expired="2026-02-01T00:00:00Z")]
+    results, _, note = await _label("coins?", memories, facts=edges, reader=reader, temporal=past)
+    assert (results, note, reader.calls) == (memories, None, [])
+
+
+async def test_an_old_line_that_nothing_else_shows_stays_within_the_excerpt():
+    """List surfaces cut a memory to its first characters, so only a labelled line may fall behind them."""
+    old, rest = "user owns 20 rare coins", [f"user keeps box {i} of the collection in a small safe" for i in range(5)]
+    memory = _memory("m", "\n".join([old, *rest]))
+    edges = [_edge("m", old, 1, expired="2026-02-01T00:00:00Z"), *(_edge("m", line, 2) for line in rest)]
+    unlabelled, _, _ = await _label("coins?", [memory], facts=edges)
+    assert unlabelled[0].content == memory.content
+    labelled, _, _ = await _label("coins?", [memory], facts=edges, rows={"m": [_coins()]})
+    assert labelled[0].content.splitlines() == [*rest, old] and labelled[0].changed_values
+
+
+async def test_no_text_of_a_recall_is_kept_in_the_process():
+    await _label("coins?", [_memory("m", "user owns 20 rare coins")], rows={"m": [_coins()]})
+    assert not any(cached.cache_info().currsize for cached in (
+        match._topic_words, match._slot_stems, match._sentences, match._numbers_in))
 
 
 @pytest.mark.parametrize("reader", [None, _Reader({})])
@@ -303,6 +359,9 @@ def test_replaced_facts_fill_only_the_slots_that_current_facts_leave():
     assert _shown([twins[0], _edge("m", "user owns 20 coins", 5)], **default) == [("user owns 20 coins", "current_belief")]
     # Labels off: the output from before.
     assert _shown(replaced + current[:1], include_invalidated=False) == [("now 0", "current_belief")]
+    shown = _build_temporal_facts(replaced + current[:1], **default)["m"]
+    assert [f.unrequested for f in shown] == [False, True, True]
+    assert not any(f.unrequested for f in _build_temporal_facts(replaced, replaced_last=True)["m"])
     # Asked for replaced facts: the same five as before, those that still hold first.
     asked = _shown(replaced + current, replaced_last=True)
     assert sorted(asked) == sorted(_shown(replaced + current))
@@ -348,15 +407,16 @@ def test_the_tool_shows_sentences_and_only_when_something_changed():
 
 def test_a_replaced_fact_nobody_asked_for_is_short_and_not_said_twice():
     stamps = {"valid_at": "2026-01-01T09:00:00Z", "invalid_at": "2026-02-01T10:00:00Z", "expired_at": "2026-02-02"}
-    replaced = replace(_fact("user lived in Oslo", "superseded_belief"), **stamps)
-    covered = replace(_fact("user owns 20 rare coins", "superseded_belief"), later_value="37")
+    replaced = replace(_fact("user lived in Oslo", "superseded_belief"), unrequested=True, **stamps)
+    covered = replace(_fact("user owns 20 rare coins", "superseded_belief"), unrequested=True, later_value="37")
     memory = replace(_memory("m", "x"), temporal_facts=(_fact("user is a nurse"), replaced, covered))
-    current, short = _compact_scored_item(memory, brief_replaced=True)["temporal_facts"]
-    assert current == _compact_scored_item(memory)["temporal_facts"][0]
+    asked = replace(memory, temporal_facts=tuple(replace(f, unrequested=False) for f in memory.temporal_facts))
+    current, short = _compact_scored_item(memory)["temporal_facts"]
+    assert current == _compact_scored_item(asked)["temporal_facts"][0]
     assert short == {"fact": "user lived in Oslo", "temporal_role": "superseded_belief",
                      "valid_at": "2026-01-01", "invalid_at": "2026-02-01"}
     # include_invalidated=true: everything, in full.
-    assert [("expired_at" in f, f["fact"]) for f in _compact_scored_item(memory)["temporal_facts"]] == [
+    assert [("expired_at" in f, f["fact"]) for f in _compact_scored_item(asked)["temporal_facts"]] == [
         (True, "user is a nurse"), (True, "user lived in Oslo"), (True, "user owns 20 rare coins")]
 
 

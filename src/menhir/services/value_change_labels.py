@@ -20,11 +20,12 @@ from typing import Any, Protocol
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
 from menhir.domain.temporal import RecallTemporalContext, parse_iso8601
-from menhir.domain.utils import excerpt
+from menhir.domain.utils import EXCERPT_CHARS, excerpt
 from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange
 from menhir.infrastructure.view_models_scalar import _scalar_display
 from menhir.services.recall_policies import replaced_fact_texts
 from menhir.services.replaced_value_match import (
+    forget_texts,
     states_changed_value,
     topic_stems,
     value_changed,
@@ -123,7 +124,7 @@ def change_sources(
         lines = [_collapse(line) for line in _lines(memory.content)]
         for text in [*lines, *(_collapse(f.fact) for f in memory.temporal_facts)]:
             episodes.update(dict.fromkeys(sorted(known.get(text, ()))))
-        if any(line not in known for line in lines or [""]):
+        if any(not known.get(line) for line in lines or [""]):
             memories.append(memory.uuid)
     return ChangeSources(tuple(episodes), tuple(memories), tuple(assertions))
 
@@ -294,9 +295,12 @@ def attach_value_changes(
             found = labeller.labels(keys.get(_collapse(fact.fact), ()))
             facts.append(replace(fact, later_value="; ".join(c.short_label for c in found)) if found else fact)
         # Only a line that is a stored fact stands on its own, so only those can move.
-        behind = {text for text, found in keys.items() if found and text in known}
-        behind |= set(replaced_facts.get(memory.uuid, ()))
+        behind = {text for text, found in keys.items() if text in known and labeller.labels(found)}
         content = current_lines_first(memory.content, behind) if _is_ordinary(memory) else memory.content
+        # Without a label the old text is said only here, and callers cut a memory to its first characters.
+        every = current_lines_first(memory.content, behind | set(replaced_facts.get(memory.uuid, ())))
+        if _is_ordinary(memory) and len(_collapse(every)) <= EXCERPT_CHARS:
+            content = every
         stated = [labeller.labels(keys.get(_collapse(line), ())) for line in _lines(content)]
         labelled.append(replace(
             memory,
@@ -335,14 +339,16 @@ async def label_recall(
 ) -> tuple[list[ScoredMemory], tuple[SourceMemory, ...] | None, str | None]:
     """Label the text about to be returned. Gives back both sections and a note when the check failed.
 
-    A failure returns the recall unlabelled. A question about a past date gets no later values: they
-    are not part of its answer. Without a ``reader`` the graph's own marks still order the text.
+    A failure returns the recall unlabelled. A question about a past date is left as it is: a later
+    value is no part of its answer, and what is replaced now may be the answer. Without a ``reader`` the graph's own marks still order the text.
     """
+    if temporal.cutoff is not None:
+        return results, source_memories, None
     started = perf_counter()
     try:
         rows: Mapping[str, Sequence[Mapping[str, Any]]] = {}
         sources = change_sources(results, source_memories, fact_rows)
-        if sources and reader is not None and temporal.cutoff is None:
+        if sources and reader is not None:
             rows = await asyncio.to_thread(
                 reader.changed_values, namespace=namespace, episode_uuids=sources.episode_uuids,
                 memory_uuids=sources.memory_uuids, assertion_ids=sources.assertion_ids,
@@ -360,4 +366,5 @@ async def label_recall(
         )
         return results, source_memories, FAILED_NOTE
     finally:
+        forget_texts()
         phases["change_labels"] = int((perf_counter() - started) * 1000)
