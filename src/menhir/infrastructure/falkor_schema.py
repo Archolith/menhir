@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,11 @@ from menhir.infrastructure.schema import (
     _node_defaults_queries,
 )
 
+logger = logging.getLogger(__name__)
+
+#: How long startup waits for an index or constraint build that reports no progress.
+_SCHEMA_STALL_S = 10
+
 # Native indexes are per label, with property-specific kinds rather than Neo4j names.
 # Keep coverage checked against the existing phase-one contract so additions fail closed.
 INDEXES = {
@@ -26,6 +32,7 @@ INDEXES = {
     "episodic_type_idx": ("Episodic", ("type",), "RANGE"),
     "episodic_scope_idx": ("Episodic", ("scope",), "RANGE"),
     "episodic_processing_state_idx": ("Episodic", ("processing_state",), "RANGE"),
+    "episodic_resolved_episode_uuid_idx": ("Episodic", ("resolved_episode_uuid",), "RANGE"),
     "entity_bootstrap_scope_idx": ("Entity", ("bootstrap_scope",), "RANGE"),
     "episodic_bootstrap_scope_idx": ("Episodic", ("bootstrap_scope",), "RANGE"),
     "episode_uuid": ("Episodic", ("uuid",), "RANGE"),
@@ -133,6 +140,31 @@ def _schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool) -> bool
     )
 
 
+def _wait_for_schema(repo: FalkorLiteRepository, *, require_graphiti: bool) -> None:
+    """Wait as long as the native builds advance; fail on a refused constraint or a stalled build.
+
+    One new property makes FalkorDB rebuild every index of its label, full text included, so the wait
+    grows with the store and has no fixed limit. Writers must not start earlier: a publish that
+    overlaps an index build can crash the embedded server.
+    """
+    progress: list[tuple[Any, Any]] | None = None
+    deadline = time.monotonic() + _SCHEMA_STALL_S
+    while not _schema_ready(repo, require_graphiti=require_graphiti):
+        constraints = repo.execute("CALL db.constraints()", timeout_s=3)
+        if any(row.get("status") == "FAILED" for row in constraints):
+            raise RuntimeError("Falkor constraint validation failed; existing data requires repair")
+        # An index under construction reports its count ("[Indexing] 64778/80000: UNDER CONSTRUCTION").
+        rows = repo.execute("CALL db.indexes()", timeout_s=3) + constraints
+        current = [(row.get("label"), row.get("status")) for row in rows]
+        if current != progress:
+            if progress is None:
+                logger.info("Waiting for FalkorDB to build its indexes; a large store can take minutes")
+            progress, deadline = current, time.monotonic() + _SCHEMA_STALL_S
+        elif time.monotonic() >= deadline:
+            raise RuntimeError("Falkor schema did not become operational before the startup deadline")
+        time.sleep(0.02)
+
+
 def bootstrap_phase_one(
     repo: FalkorLiteRepository, *, require_graphiti: bool = False, schema_only: bool = False,
 ) -> PhaseOneSchemaResult:
@@ -199,13 +231,7 @@ def bootstrap_phase_one(
                     "Graphiti-owned Falkor indexes are absent; run build_indices_and_constraints() "
                     "before bootstrap_phase_one(require_graphiti=True)"
                 )
-        deadline = time.monotonic() + 10
-        while not _schema_ready(repo, require_graphiti=require_graphiti):
-            if any(row.get("status") == "FAILED" for row in repo.execute("CALL db.constraints()", timeout_s=3)):
-                raise RuntimeError("Falkor constraint validation failed; existing data requires repair")
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Falkor schema did not become operational before the startup deadline")
-            time.sleep(0.02)
+        _wait_for_schema(repo, require_graphiti=require_graphiti)
         if schema_only:
             return PhaseOneSchemaResult(True, executed, [])
         params = {"schema_now": encode_instant(datetime.now(UTC))}

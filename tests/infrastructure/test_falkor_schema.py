@@ -144,3 +144,161 @@ def test_bootstrap_phase_one_fails_fast_when_graphiti_indexes_absent(tmp_path, m
     result = schema.bootstrap_phase_one(repo, require_graphiti=True)
     assert not result.success
     assert any("Graphiti-owned Falkor indexes are absent" in msg for msg in result.failures)
+
+
+def test_existing_falkor_store_missing_resolved_episode_uuid_index_bootstraps_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    assert schema.INDEXES["episodic_resolved_episode_uuid_idx"] == (
+        "Episodic",
+        ("resolved_episode_uuid",),
+        "RANGE",
+    )
+
+    repo = FalkorLiteRepository(tmp_path / "existing.rdb")
+    rows_by_label = {row["label"]: row for row in _indexes()}
+    for label, props in schema.UNIQUE_NODES:
+        row = rows_by_label.setdefault(
+            label, {"label": label, "entitytype": "NODE", "status": "OPERATIONAL", "types": {}}
+        )
+        for prop in props:
+            if "RANGE" not in row["types"].setdefault(prop, []):
+                row["types"][prop].append("RANGE")
+    current_indexes = list(rows_by_label.values())
+    rows_by_label["Episodic"]["types"].pop("resolved_episode_uuid")
+
+    created: list[tuple[str, tuple[str, ...]]] = []
+
+    def create_node_range_index(label, *props):
+        created.append((label, props))
+        row = rows_by_label.setdefault(
+            label, {"label": label, "entitytype": "NODE", "status": "OPERATIONAL", "types": {}}
+        )
+        if row not in current_indexes:
+            current_indexes.append(row)
+        for prop in props:
+            row["types"].setdefault(prop, []).append("RANGE")
+
+    repo._db = SimpleNamespace(
+        select_graph=lambda _name: SimpleNamespace(create_node_range_index=create_node_range_index),
+        client=SimpleNamespace(execute_command=lambda *a, **k: None),
+    )
+
+    def execute(query, *args, **kwargs):
+        if query == "CALL db.indexes()":
+            return current_indexes
+        if query == "CALL db.constraints()":
+            return _constraints()
+        return []
+
+    monkeypatch.setattr(repo, "execute", execute)
+
+    # Existing store reports not-ready before bootstrap.
+    assert not schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+
+    # Startup bootstrap creates only the missing Episodic.resolved_episode_uuid index.
+    result = schema.bootstrap_phase_one(repo, require_graphiti=False, schema_only=True)
+    assert result.success
+    assert created == [("Episodic", ("resolved_episode_uuid",))]
+    assert schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+
+
+@pytest.mark.online
+def test_falkor_bootstrap_reports_resolved_episode_uuid_index_operational(tmp_path):
+    pytest.importorskip("redislite.falkordb_client")
+
+    repo = FalkorLiteRepository(tmp_path / "resolved_idx.rdb")
+    try:
+        result = schema.bootstrap_phase_one(repo, require_graphiti=False, schema_only=True)
+        assert result.success, result.failures
+        assert schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+        indexes = repo.execute("CALL db.indexes()", timeout_s=3)
+        assert any(
+            row.get("entitytype") == "NODE"
+            and row.get("label") == "Episodic"
+            and row.get("status") == "OPERATIONAL"
+            and "RANGE" in row.get("types", {}).get("resolved_episode_uuid", [])
+            for row in indexes
+        )
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+def test_a_store_with_data_builds_the_twin_index_and_lookups_use_it(tmp_path):
+    """An upgrade: the store was written, and closed, by a version without the index (#1349)."""
+    pytest.importorskip("redislite.falkordb_client")
+    path = tmp_path / "existing.rdb"
+    repo = FalkorLiteRepository(path)
+    try:
+        repo.execute("CREATE INDEX FOR (n:Episodic) ON (n.uuid)")  # Graphiti's own
+        assert schema.bootstrap_phase_one(repo).success
+        repo.execute("DROP INDEX FOR (n:Episodic) ON (n.resolved_episode_uuid)")
+        repo.execute(
+            "UNWIND range(1, 500) AS i "
+            "CREATE (:Episodic {uuid: 'q' + i, resolved_episode_uuid: 'e' + i, content: 'text ' + i}), "
+            "(:Episodic {uuid: 'e' + i, content: 'text ' + i})"
+        )
+    finally:
+        repo.close()
+
+    repo = FalkorLiteRepository(path)
+    try:
+        assert not schema.phase_one_schema_ready(repo, require_graphiti=False)
+        result = schema.bootstrap_phase_one(repo)
+        assert result.success, result.failures
+        assert schema.phase_one_schema_ready(repo, require_graphiti=False)
+        graph = repo._get_db().select_graph(repo.database)
+        for lookup in (
+            "MATCH (q:Episodic) WHERE q.resolved_episode_uuid = 'e7' RETURN q.uuid AS uuid",
+            # The shape of the change-label lookup, which runs on every recall.
+            "MATCH (q:Episodic) WHERE q.uuid IN ['e7'] OR q.resolved_episode_uuid IN ['e7'] RETURN q.uuid AS uuid",
+        ):
+            plan = str(graph.explain(lookup))
+            assert "Index Scan" in plan and "Label Scan" not in plan, plan
+            assert "q7" in {row["uuid"] for row in repo.execute(lookup)}
+    finally:
+        repo.close()
+
+
+def _building_store(tmp_path, monkeypatch, status_at):
+    """A store whose Episodic index reports ``status_at(seconds waited)``, on a clock that only sleep moves."""
+    from types import SimpleNamespace
+
+    repo = FalkorLiteRepository(tmp_path / "building.rdb")
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(schema, "time", SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda _s: setattr(clock, "now", clock.now + 1)))
+    monkeypatch.setattr(repo, "_get_db", lambda: SimpleNamespace(select_graph=lambda _name: None))
+
+    def execute(query, *args, **kwargs):
+        if query == "CALL db.constraints()":
+            return _constraints()
+        rows = _indexes()
+        for label, props in schema.UNIQUE_NODES:
+            rows.append({"label": label, "entitytype": "NODE", "status": "OPERATIONAL",
+                         "types": {prop: ["RANGE"] for prop in props}})
+        next(row for row in rows if row["label"] == "Episodic")["status"] = status_at(clock.now)
+        return rows
+
+    monkeypatch.setattr(repo, "execute", execute)
+    return repo, clock
+
+
+def test_startup_waits_while_a_large_index_build_advances(tmp_path, monkeypatch):
+    repo, clock = _building_store(
+        tmp_path, monkeypatch,
+        lambda now: "OPERATIONAL" if now >= 60 else f"[Indexing] {int(now // 5)}/12: UNDER CONSTRUCTION")
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert result.success, result.failures
+    assert clock.now == 60
+
+
+def test_startup_refuses_an_index_build_that_stalls(tmp_path, monkeypatch):
+    repo, clock = _building_store(
+        tmp_path, monkeypatch,
+        lambda now: f"[Indexing] {min(int(now), 20)}/80: UNDER CONSTRUCTION")
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert not result.success
+    assert "startup deadline" in result.failures[0]
+    assert clock.now == 20 + schema._SCHEMA_STALL_S
