@@ -146,8 +146,9 @@ docs/research/        forward research notes (this corpus): positioning, retriev
    prior-art/memtrace-comparison.md, prior-art/repowise-comparison.md,
    prior-art/fluxmem-connectivity-prior-art.md, prior-art/athena-public-comparison.md,
    prior-art/m3-memory-comparison.md, prior-art/atlaso-comparison.md,
-   prior-art/tencentdb-agent-memory-comparison.md, prior-art/utopia-comparison.md
-   Athena, M3, TencentDB, and Utopia pin analyzed revisions; FluxMem pins the paper version.
+   prior-art/tencentdb-agent-memory-comparison.md, prior-art/utopia-comparison.md,
+   prior-art/spannercg-comparison.md
+   Athena, M3, SpannerCG, TencentDB, and Utopia pin analyzed revisions; FluxMem pins the paper version.
    Scion is a dated proprietary design account (no released source code on 2026-10-13);
    Memtrace and Repowise remain unpinned, while Atlaso is a dated closed-system snapshot.
    Re-verify unpinned or closed-system claims before citing them in a decision.
