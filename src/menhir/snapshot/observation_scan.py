@@ -18,7 +18,7 @@ from menhir.infrastructure.project_scanner import (
     ScanReadError,
     ScanSelectionRefused,
 )
-from menhir.snapshot import observation
+from menhir.snapshot.observation import ObservationTooLarge, encode_observation
 from menhir.snapshot.protocol import PROVISIONAL_LIMITS
 
 
@@ -81,10 +81,9 @@ def encode_project(path: Path) -> bytes:
     for attempt in range(_FIT_ATTEMPTS):
         scan = scan_observation(path, max_files=max_files)
         try:
-            return observation.encode_observation(scan)
-        except observation.ObservationTooLarge as exc:
-            share = observation.MAX_OBSERVATION_BYTES / exc.size
-            max_files = int(scan.files_indexed * share * _FIT_MARGIN)
+            return encode_observation(scan)
+        except ObservationTooLarge as exc:
+            max_files = int(scan.files_indexed * exc.fit * _FIT_MARGIN)
             if max_files < 1 or attempt == _FIT_ATTEMPTS - 1:
                 raise
     raise AssertionError("unreachable")

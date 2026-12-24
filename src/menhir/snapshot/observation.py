@@ -140,11 +140,11 @@ class ObservationError(ValueError):
 
 
 class ObservationTooLarge(ObservationError):
-    """A valid observation over ``MAX_OBSERVATION_BYTES``. Fewer files would fit."""
+    """A valid observation over ``MAX_OBSERVATION_BYTES``; ``fit`` is the share that would fit."""
 
     def __init__(self, size: int) -> None:
         super().__init__(f"observation.too_large: {size} bytes, limit {MAX_OBSERVATION_BYTES}")
-        self.size = size
+        self.fit = MAX_OBSERVATION_BYTES / size
 
 
 def _require(condition: bool) -> None:
