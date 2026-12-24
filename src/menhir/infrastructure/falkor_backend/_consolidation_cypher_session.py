@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
     _reTAINING_view_optional, _harmful_allowed_scalar, _lifecycle_mutation_protection_scalar,
@@ -15,7 +16,11 @@ from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
 
 
 def fetch_session_entities_falkor(
-    repo: Any, *, session_id: str | None = None, max_age_hours: float = 0
+    repo: Any,
+    *,
+    session_id: str | None = None,
+    max_age_hours: float = 0,
+    leave_out_erasing: bool = False,
 ) -> list[dict[str, Any]]:
     params: dict[str, Any] = {}
     clauses = ["n.scope = 'SESSION'", non_derived_view_cypher("n")]
@@ -25,11 +30,12 @@ def fetch_session_entities_falkor(
     if max_age_hours > 0:
         clauses.append("n.created_at IS NOT NULL AND n.created_at < $cutoff")
         params["cutoff"] = falkor_cutoff(hours=max_age_hours)
+    gate = row_erasure_gate_cypher("n", "n") if leave_out_erasing else ""
     return repo.execute(
         f"""
         MATCH (n:Entity)
         WHERE {" AND ".join(clauses)}
-        {_reTAINING_view_optional("n")}
+        {gate}{_reTAINING_view_optional("n")}
         WITH n, count(_rv) AS _rv_cnt, ({_lifecycle_mutation_protection_scalar("n")}) AS _lifecycle_ok
         WHERE _rv_cnt = 0 AND _lifecycle_ok
         RETURN n.uuid AS uuid,

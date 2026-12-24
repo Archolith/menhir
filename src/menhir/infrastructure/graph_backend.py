@@ -146,6 +146,9 @@ class GraphBackend(ABC):
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "subject_export_relationships")
 
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "erasure_fence_states")
+
     def list_merge_survivors(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "list_merge_survivors")
 

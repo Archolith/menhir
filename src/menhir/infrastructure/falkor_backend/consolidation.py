@@ -247,10 +247,17 @@ class FalkorConsolidationRepository:
         return update_sharpness_falkor(self._repo, node_uuid, sharpness)
 
     def fetch_session_entities(
-        self, session_id: str | None = None, max_age_hours: float = 0
+        self,
+        session_id: str | None = None,
+        max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         return fetch_session_entities_falkor(
-            self._repo, session_id=session_id, max_age_hours=max_age_hours
+            self._repo,
+            session_id=session_id,
+            max_age_hours=max_age_hours,
+            leave_out_erasing=leave_out_erasing,
         )
 
     def promote_to_persistent(self, node_uuids: list[str]) -> list[str]:

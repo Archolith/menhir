@@ -868,7 +868,11 @@ class ConsolidationRepositoryContract(Protocol):
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, object]: ...
     def fetch_session_entities(
-        self, session_id: str | None = None, max_age_hours: float = 0
+        self,
+        session_id: str | None = None,
+        max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
     def fetch_ttl_expired_session_uuids(
         self, session_id: str | None = None

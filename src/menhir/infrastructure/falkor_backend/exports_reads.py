@@ -33,6 +33,11 @@ class ExportsReadsMixin:
         )
         return [dict(row) for row in node_rows]
 
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        from menhir.infrastructure.withheld_memory import fetch_erasure_fence_states
+
+        return fetch_erasure_fence_states(self._store)
+
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 

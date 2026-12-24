@@ -121,6 +121,11 @@ the memory, or an unfinished erase in the namespace):
 - **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
   the row but leaves out its name and error text.
 - **Todo links.** A todo's inbound links leave covered memories out.
+- **Explorer.** The web dashboard's lists and graphs leave covered memories out. A covered
+  memory's detail page says it is withheld and shows none of its text.
+- **Views.** `GET /views` leaves covered nodes out of its counters and their history.
+
+The operator's namespace listing (`list_namespace_memories`) stays visible.
 
 ### Writing the same thing again after an erase
 

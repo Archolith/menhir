@@ -14,12 +14,14 @@ from typing import Any
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.cypher import MEMORY_RETURN_FIELDS, Cypher
 from menhir.infrastructure.erasure_fence_cypher import (
+    FENCE_LABEL,
     episode_erasure_lookup_cypher,
+    fence_idle_cypher,
     row_erasure_gate_cypher,
 )
 from menhir.infrastructure.graph_tx_types import GraphExecutor
 
-__all__ = ["fetch_memory_row", "fetch_receipts_row"]
+__all__ = ["fetch_erasure_fence_states", "fetch_memory_row", "fetch_receipts_row"]
 
 #: Row keys kept when a row is withheld; every other key stays present but becomes None.
 _WITHHELD_KEEP_FIELDS: frozenset[str] = frozenset({
@@ -125,3 +127,15 @@ def fetch_receipts_row(
         params={"uuid": node_uuid, **scope_params},
     )
     return {**row, "episodes": [dict(episode) for episode in episodes]}
+
+
+def fetch_erasure_fence_states(store: GraphExecutor) -> list[dict[str, Any]]:
+    """One row per namespace fence node: its key, erasure epoch, and whether an erase is running."""
+    query = f"""
+        MATCH (f:{FENCE_LABEL})
+        RETURN f.namespace_key AS namespace_key,
+               coalesce(f.erasure_epoch, 0) AS erasure_epoch,
+               NOT ({fence_idle_cypher("f")}) AS erasing
+    """
+    rows = store.execute(query)
+    return [dict(row) for row in (rows or ())]

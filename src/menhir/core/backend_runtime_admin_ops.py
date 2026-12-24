@@ -294,6 +294,7 @@ class RuntimeProviderAdminOpsMixin:
                 self.built.graph_adapter.fetch_session_entities,
                 session_id=session_id or self._effective_session_id(),
                 max_age_hours=max_age_hours,
+                leave_out_erasing=True,
             )
         )
 
