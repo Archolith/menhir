@@ -89,6 +89,20 @@ def test_recall_preserves_verifier_review_warning(client, fake_backend) -> None:
     assert "current truth" in row["review_advisory"]
 
 
+def test_recall_returns_changed_values_only_where_there_are_some(client, fake_backend) -> None:
+    change = {"subject": "user", "name": "rare coins owned", "old_value": "20", "old_date": "2026-01-01",
+              "new_value": "37", "new_date": "2026-02-01", "rank": 1}
+    result = fake_backend.recall.return_value
+    plain = client.post("/api/recall", json={"query": "coins"}).json()
+    assert "changed_values" not in plain["results"][0]
+    result["results"][0].update(changed_values=[{**change, "lines": [0]}])
+    message = {"uuid": "t", "content": "I own 20 rare coins", "reference_time": None, "cosine": .9, "source": None}
+    result["source_memories"] = [{**message, "changed_values": [{**change, "lines": []}]}, message]
+    labelled = client.post("/api/recall", json={"query": "coins"}).json()
+    assert labelled["results"][0]["changed_values"] == [change]
+    assert [m.get("changed_values") for m in labelled["source_memories"]] == [[change], None]
+
+
 def test_recall_preserves_verifier_observation_and_failed_probe(client, fake_backend) -> None:
     evidence = dict(verifier_uuid="v1", register_subject="config", register_counter="enabled", value=0.0,
                     display="false", last_verified_at="2026-10-05T00:00:00Z",

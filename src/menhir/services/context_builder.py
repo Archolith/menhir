@@ -202,7 +202,8 @@ class _LabelView:
             return None
         shown = {change.short_label: change for change in self._shown(memory.changed_values)}
         if fact.later_value in shown:
-            return shown[fact.later_value].mark(named=False)
+            # A longer sentence says more than the value: "negotiated a contract with Acme" did not turn into Globex.
+            return shown[fact.later_value].mark(named=len(fact.fact.split()) > _SHORT_FACT_WORDS)
         return "; ".join(said for said in fact.later_value.split("; ") if said in shown) or None
 
 
@@ -306,6 +307,9 @@ class ContextResult:
 # Service
 # ---------------------------------------------------------------------------
 
+
+#: Up to this many words, a fact that states a value says little else.
+_SHORT_FACT_WORDS = 6
 
 SOURCE_MEMORY_HEADER = "Source memories (raw episodes, oldest first):"
 

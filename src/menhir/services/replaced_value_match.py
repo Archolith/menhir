@@ -286,6 +286,8 @@ _NOT_HELD_RE = re.compile(
     r"planned|planning|hopes?|hoped|hoping|wishes|wished|aims?|aiming|dreams?|dreaming|tries|trying|should|will|"
     r"going\s+to|would|could|(?-i:may)|might|needs?|consider\w*|goal|target|not|never|no|if|applied|interviewed|hired|saw|"
     r"seen|watched|borrowed|rented|fostered|repaired|spoke|dating|helped|visited|outside|stopped|quit|left|turned\s+down|"
+    r"(?:married|engaged|related|godmother|godfather)\s+to|(?:living|lives|in\s+love)\s+with|looking\s+for|one\s+of|"
+    r"babysits|pet-sits|collects\s+\$|"
     r"recruiting|traded|paid\s+off)\b|n['\u2019]t\b",
     re.IGNORECASE)
 _AGE_RE = re.compile(r"^\W*\w+(?:\W+\w+)?\W+years?\W+old\b", re.IGNORECASE)

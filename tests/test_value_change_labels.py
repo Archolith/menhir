@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 
 from menhir.api.routes_support_recall import RecallMemory, SourceMemoryResponse
+from menhir.config import MemorySettings
 from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
@@ -15,7 +18,7 @@ from menhir.domain.temporal import RecallTemporalContext
 from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, as_value_change
 from menhir.mcp.formatters import _compact_memory_item, _compact_scored_item
 from menhir.mcp.tools.recall.recall_memories import _with_change_labels
-from menhir.services import replaced_value_match as match
+from menhir.services import recall_pipeline_run, replaced_value_match as match
 from menhir.services.recall_policies import _build_temporal_facts, label_and_collapse_self_tiers
 from menhir.services.replaced_value_match import states_changed_value, value_changed
 from menhir.services.value_change_labels import (
@@ -26,6 +29,7 @@ from menhir.services.value_change_labels import (
 )
 from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
+from tests.test_explicit_recall_limit_661 import _context_tool
 from tests.test_replaced_value_match import CATS, RUN, START, VEGETARIAN, WORK, _row
 from tests.test_scalar_history_recall import _setup_search_and_metadata
 
@@ -188,6 +192,9 @@ def test_a_text_that_states_the_old_value_is_labelled(text, row):
     ("user dreams of owning 20 rare coins", None, _coins()),
     ("user saw 20 rare coins at a museum", None, _coins()),
     ("user needs 20 rare coins", None, _coins()),
+    ("The user is married to a nurse", None, _stored(_row(
+        "status", "nurse", "teacher", attribute="occupation", unit="", span="I'm a nurse"), "teacher")),
+    ("The user babysits 3 cats", None, _stored(CATS, "4")),
     ("user stopped working at Acme", None, _stored(WORK, "Globex")),
     ("20% of the user's rare coins are silver", None, _coins()),
     ("user moved from St. Louis to Dr. Phillips", None, LOUIS),
@@ -451,3 +458,30 @@ async def test_recall_labels_its_results(stub_graphiti_client, stub_memory_graph
         (fact, "rare coins owned: later 37" if enabled else None, "current_belief"),
         *([("user sold a bike", None, "superseded_belief")] if enabled else [])]
     assert bool(reader.calls) is enabled
+
+
+async def test_messages_are_labelled_when_no_memory_is_found(stub_graphiti_client, stub_memory_graph_adapter, monkeypatch):
+    message = _source("turn", "I own 20 rare coins")
+    monkeypatch.setattr(recall_pipeline_run, "_build_source_memories", AsyncMock(return_value=((message,), None, 0)))
+    stub_graphiti_client.search_scored_results = []
+    stub_memory_graph_adapter.backend = _Reader({"turn": [_coins()]})
+    service = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+                            scoring_service=ScoringService(), scalar_view_authority_enabled=True)
+    result = await service.recall("coins?", tuning=RetrievalTuningConfig())
+    assert not result.results and [c.label for c in result.source_memories[0].changed_values] == [COINS_LABEL]
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_the_setting_reaches_recall(monkeypatch, value):
+    monkeypatch.setenv("MENHIR_RECALL_CHANGE_LABELS_ENABLED", value)
+    assert MemorySettings.from_env().retrieval_tuning().enable_change_labels is (value == "true")
+
+
+async def test_the_startup_tool_shows_the_label(monkeypatch):
+    tool, backend = _context_tool(monkeypatch)
+    change = asdict(ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01"))
+    backend.recall.return_value = {"results": [
+        {"uuid": "m", "name": "coins", "content": "user owns 20 rare coins", "changed_values": [change]}]}
+    backend.fetch_memory_by_uuid = AsyncMock(return_value={"uuid": "m"})
+    payload = json.loads(await tool.execute(reader_id="bot", query="coins"))
+    assert payload["relevant"][0]["changed_values"] == [COINS_LABEL]
