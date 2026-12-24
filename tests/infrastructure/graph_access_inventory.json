@@ -677,7 +677,7 @@
   },
   "src/menhir/infrastructure/falkor_schema.py": {
     "construction": 3,
-    "query": 21
+    "query": 22
   },
   "src/menhir/infrastructure/graph_backend.py": {
     "construction": 9,

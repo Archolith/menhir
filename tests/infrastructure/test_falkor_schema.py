@@ -222,3 +222,83 @@ def test_falkor_bootstrap_reports_resolved_episode_uuid_index_operational(tmp_pa
         )
     finally:
         repo.close()
+
+
+@pytest.mark.online
+def test_a_store_with_data_builds_the_twin_index_and_lookups_use_it(tmp_path):
+    """An upgrade: the store was written, and closed, by a version without the index (#1349)."""
+    pytest.importorskip("redislite.falkordb_client")
+    path = tmp_path / "existing.rdb"
+    repo = FalkorLiteRepository(path)
+    try:
+        repo.execute("CREATE INDEX FOR (n:Episodic) ON (n.uuid)")  # Graphiti's own
+        assert schema.bootstrap_phase_one(repo).success
+        repo.execute("DROP INDEX FOR (n:Episodic) ON (n.resolved_episode_uuid)")
+        repo.execute(
+            "UNWIND range(1, 500) AS i "
+            "CREATE (:Episodic {uuid: 'q' + i, resolved_episode_uuid: 'e' + i, content: 'text ' + i}), "
+            "(:Episodic {uuid: 'e' + i, content: 'text ' + i})"
+        )
+    finally:
+        repo.close()
+
+    repo = FalkorLiteRepository(path)
+    try:
+        assert not schema.phase_one_schema_ready(repo, require_graphiti=False)
+        result = schema.bootstrap_phase_one(repo)
+        assert result.success, result.failures
+        assert schema.phase_one_schema_ready(repo, require_graphiti=False)
+        graph = repo._get_db().select_graph(repo.database)
+        for lookup in (
+            "MATCH (q:Episodic) WHERE q.resolved_episode_uuid = 'e7' RETURN q.uuid AS uuid",
+            # The shape of the change-label lookup, which runs on every recall.
+            "MATCH (q:Episodic) WHERE q.uuid IN ['e7'] OR q.resolved_episode_uuid IN ['e7'] RETURN q.uuid AS uuid",
+        ):
+            plan = str(graph.explain(lookup))
+            assert "Index Scan" in plan and "Label Scan" not in plan, plan
+            assert "q7" in {row["uuid"] for row in repo.execute(lookup)}
+    finally:
+        repo.close()
+
+
+def _building_store(tmp_path, monkeypatch, status_at):
+    """A store whose Episodic index reports ``status_at(seconds waited)``, on a clock that only sleep moves."""
+    from types import SimpleNamespace
+
+    repo = FalkorLiteRepository(tmp_path / "building.rdb")
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(schema, "time", SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda _s: setattr(clock, "now", clock.now + 1)))
+    monkeypatch.setattr(repo, "_get_db", lambda: SimpleNamespace(select_graph=lambda _name: None))
+
+    def execute(query, *args, **kwargs):
+        if query == "CALL db.constraints()":
+            return _constraints()
+        rows = _indexes()
+        for label, props in schema.UNIQUE_NODES:
+            rows.append({"label": label, "entitytype": "NODE", "status": "OPERATIONAL",
+                         "types": {prop: ["RANGE"] for prop in props}})
+        next(row for row in rows if row["label"] == "Episodic")["status"] = status_at(clock.now)
+        return rows
+
+    monkeypatch.setattr(repo, "execute", execute)
+    return repo, clock
+
+
+def test_startup_waits_while_a_large_index_build_advances(tmp_path, monkeypatch):
+    repo, clock = _building_store(
+        tmp_path, monkeypatch,
+        lambda now: "OPERATIONAL" if now >= 60 else f"[Indexing] {int(now // 5)}/12: UNDER CONSTRUCTION")
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert result.success, result.failures
+    assert clock.now == 60
+
+
+def test_startup_refuses_an_index_build_that_stalls(tmp_path, monkeypatch):
+    repo, clock = _building_store(
+        tmp_path, monkeypatch,
+        lambda now: f"[Indexing] {min(int(now), 20)}/80: UNDER CONSTRUCTION")
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert not result.success
+    assert "startup deadline" in result.failures[0]
+    assert clock.now == 20 + schema._SCHEMA_STALL_S
