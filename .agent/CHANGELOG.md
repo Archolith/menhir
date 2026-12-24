@@ -4,6 +4,12 @@ Older entries: [`CHANGELOG-archive.md`](CHANGELOG-archive.md).
 
 The legacy `user` extraction prompt work in the archive is marked "Superseded by `automatic-memory-v1` on 2026-09-06". `tests/test_canonical_self_contract_docs.py` checks for that phrase in this file.
 
+## 2026-12-23 - Person merge suggestions need evidence
+
+- `MENHIR_IDENTITY_MATCH` (off by default): a new person records a proposed merge (`p`) only when the pair has a similar name, the same stated relation, or a name the identity gate accepts. Before, every rejected search candidate could become a proposal, so unrelated people filled the review inbox.
+- `relation_said.role_named` reads a bare role ("mom") as the relation. Only `identity_match.has_match_evidence` uses it, so it can earn a suggestion but never changes a score, a band or a link.
+- A new person whose candidates all lack evidence records no band, reasons or proposal.
+
 ## 2026-12-15 - S1 decay, rehydrate and consolidation fixes (W1, W2, W35, W36, W8)
 
 - Decay: the SQLite `memory_revisions` archive row is written after the fenced `compress_node`, and only through `record_memory_revision_unless_erased` (one `BEGIN IMMEDIATE` that refuses an `erasure_subjects` or denylist row), so an erase racing a compression leaves no copy of the text.
@@ -78,8 +84,3 @@ The legacy `user` extraction prompt work in the archive is marked "Superseded by
 
 - `infrastructure/cypher_dialect.py`: `CypherDialect` gains `to_string_or_null(expr)`, `remove_keys(var, keys)` (a static key list) and `keep_only_keys(var, keep, prefix=, prefixed=)`, each with a Neo4j and a FalkorDB form, offline tests and live cases.
 - `infrastructure/memory_queries.py`: the derived-erasure statements (`_derived_edge_body`, `_holder_scrub_fragment`, `_derived_entity_write`, the edge/entity CALL blocks and the target-absent statements) are builders cached per dialect. `_native_derived_cypher` (regex rewriting), the `//` comment stripping and the `NOT x IN` parenthesization in `_execute_erasure` are gone; the clock is `dialect.now("erasure_now")`, and every `isinstance(self.neo4j, FalkorLiteRepository)` test is `dialect_for(self.neo4j).native`. Neo4j text is unchanged apart from whitespace in the two key-removal `FOREACH` lines.
-
-## 2026-12-09 - CI installs with uv; online tests run in parallel
-
-- `.github/workflows/tests.yml` and `.forgejo/workflows/tests.yml`: every job installs with `uv pip install --system` (Beacon venvs with `uv pip install --python`), and an `actions/cache` step on `uv cache dir` replaces `setup-python`'s pip cache.
-- `online-tests` runs three Neo4j services (`neo4j`, `neo4j2`, `neo4j3`, 384m heap, 128m page cache) and `pytest -n 3 --dist loadfile`; `timing` online tests run serially afterwards. `tests/conftest.py` `pytest_configure` points each xdist worker at its own Neo4j from `MENHIR_TEST_NEO4J_URIS` (`tests/_neo4j_worker_uri.py`, tested in `tests/test_neo4j_worker_uri.py`).
