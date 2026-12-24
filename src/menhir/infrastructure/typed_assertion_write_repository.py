@@ -9,16 +9,18 @@ from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
     TenancyScheme,
     normalize_namespace,
+    same_memory_scope_cypher,
     same_memory_scope_params,
     silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.domain.typed_assertion import (
     TypedAssertion,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -66,6 +68,34 @@ def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], 
         if len(ordered_ids) > _SYNTHETIC_CONTRIBUTOR_SCAN_CAP:
             return list(ordered_ids)[:_SYNTHETIC_CONTRIBUTOR_SCAN_CAP], False
     return list(ordered_ids), True
+
+
+def _suppression_source_ids(dialect: CypherDialect) -> str:
+    """Turn each visible ``(epi, n)`` into ``(n, source_id)``: the ids an assertion can name it by.
+
+    The assertion's own gate checks the turn's ErasureMarker, which is keyed on the same id.
+    Nullable ids are projected to scalars first; Falkor may read a property of an absent node.
+    """
+    receipt_scope = same_memory_scope_cypher("epi", "q", dialect=dialect)
+    turn_scope = same_memory_scope_cypher(
+        "epi", "t", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
+    )
+    return f"""
+            OPTIONAL MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = epi.uuid AND q.evidence_projection_of IS NOT NULL
+              AND {receipt_scope} AND {scalar_episode_visible("q")}
+            WITH epi, n, q.uuid AS receipt_uuid, q.evidence_projection_of AS receipt_turn_id
+            OPTIONAL MATCH (_receipt_marker:ErasureMarker)
+            WHERE _receipt_marker.subject_uuid = receipt_uuid
+            WITH epi, n, coalesce(epi.evidence_projection_of,
+                 CASE WHEN _receipt_marker IS NULL THEN receipt_turn_id END) AS turn_id
+            OPTIONAL MATCH (t:TurnEvidence)
+            WHERE t.turn_id = turn_id AND {turn_scope} AND {scalar_row_visible("t")}
+              AND NOT {stored_memory_retired_cypher("t")}
+            WITH n, epi.uuid AS episode_id, t.turn_id AS live_turn_id
+            UNWIND [episode_id, live_turn_id] AS source_id
+            WITH DISTINCT n, source_id WHERE source_id IS NOT NULL
+            """
 
 
 def _canonical_namespace_allowlist(namespaces: list[str] | None) -> list[str] | None:
@@ -560,8 +590,14 @@ class TypedAssertionWriteMixin:
         surfaced -- NOT episode uuids. Those two uuid spaces are DISJOINT, so the candidate is joined
         to the typed-assertion log through the SHARED SOURCE EPISODE, menhir's universal provenance
         edge `(:Episodic)-[:MENTIONS]->(:Entity)`: the value memory `n` and the stale typed assertion
-        `c` both derive from the same ingest, so `c.episode_uuid` equals the uuid of an episode that
-        MENTIONS `n`.
+        `c` both derive from the same ingest. `c.episode_uuid` names that source in one of two ways:
+
+        * a `:TurnEvidence.turn_id` (production). The episode that MENTIONS `n` is the turn's
+          projection, or the Graphiti episode the projection resolved to; only the projection
+          carries `evidence_projection_of`. An erased or withheld receipt or turn closes this route.
+        * the uuid of the MENTIONS episode itself (legacy and direct ingest).
+
+        `ADMITTED_ON` is not followed: it also links an agent's own memory to the turn it cites.
 
         Provenance link is SLOT IDENTITY among grounded typed assertions, joined to the candidate via
         that shared episode -- NOT a `SUPERSEDES` edge, and NOT text/slot matching on the entity.
@@ -569,7 +605,7 @@ class TypedAssertionWriteMixin:
         a SUPERSEDES edge (that edge only forms on same-source-claim re-perception); the older value
         survives as a distinct `superseded=false` absolute assertion for the same slot that the fold
         did not select. So a candidate `n` is suppressible iff its source episode is the SOURCE
-        (`episode_uuid`) of a grounded absolute assertion `c` whose exact slot 5-tuple
+        (`episode_uuid`, as above) of a grounded absolute assertion `c` whose exact slot 5-tuple
         (subject+attribute+scope+value_kind+unit) carries a current `scalar_state` View, where the
         authority value/valid_at/evidence come from the LATEST assertion `latest` of that slot (the
         newest structurally eligible setter). Source/erasure proof is a veto on the selected anchor:
@@ -591,10 +627,11 @@ class TypedAssertionWriteMixin:
               AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
             {scalar_erasure_gate("epi", "epi, n")}
             {scalar_erasure_gate("n", "epi, n")}
+            {_suppression_source_ids(dialect)}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {scalar_assertion_visible("c")}
-              AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = epi.uuid
+              AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = source_id
             {scalar_assertion_erasure_gate("c", "n, c")}
             {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
             CALL {{
