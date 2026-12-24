@@ -648,6 +648,8 @@ class TypedAssertionWriteMixin:
                        coalesce(a.evidence_tier, '') AS lt
             }}
             RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
+                   coalesce(c.subject_display, '') AS subject_display,
+                   coalesce(c.stated_span, '') AS stale_span,
                    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
                    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,

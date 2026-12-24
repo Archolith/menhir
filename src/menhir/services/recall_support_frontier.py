@@ -438,13 +438,17 @@ class RecallFrontierMixin:
         memory nodes; `suppressible_provenance` bridges each to the typed-assertion log via its shared
         source episode `(:Episodic)-[:MENTIONS]->(:Entity)` and returns suppression in that SAME entity
         space (Step 7c fix: the join was formerly against `TypedAssertion.episode_uuid`, a disjoint
-        uuid space, so it matched nothing and the gate never fired). Read-only; never mutates the graph."""
+        uuid space, so it matched nothing and the gate never fired). A shared episode does not show that
+        a candidate is about the slot, so its own text is checked too, and the question's subject is
+        resolved from the question (#568, #1253). Read-only; never mutates the graph."""
         from menhir.domain.scalar_view_authority import QueryIntent
         from menhir.domain.scalar_view_suppression import (
             authority_query_intent,
             plan_view_suppression,
         )
         from menhir.infrastructure.audit_trail import RECALL as _audit
+        from menhir.services.recall_pipeline_core import _inferred_self_on
+        from menhir.services.replaced_value_match import mark_replaced_value_rows, resolve_query_subjects
 
         # Audit every decision point so a replay can tell WHY suppression did or did not fire:
         # non-current intent vs no suppressible provenance surfaced (a "nothing to suppress" quirk)
@@ -474,7 +478,17 @@ class RecallFrontierMixin:
             _audit.audit("result", "nothing_suppressible", namespace=namespace,
                          details={"candidates": len(uuids)})
             return frozenset()
-        plan = plan_view_suppression(query, rows, uuids)
+        texts = {
+            str(c["uuid"]): " ".join(str(c[key]) for key in ("name", "content") if c.get(key))
+            for c in candidate_inputs
+        }
+        displays = {str(r.get("subject_uuid")): str(r.get("subject_display") or "") for r in rows}
+        rows = await asyncio.to_thread(mark_replaced_value_rows, query, rows, texts)
+        plan = plan_view_suppression(
+            query, rows, uuids,
+            query_subjects=resolve_query_subjects(
+                query, namespace, displays, inferred_self=_inferred_self_on(self)),
+        )
         # Per-row gate verdict: an advisory here on a surfaced row is where a real gap would show.
         for d in plan.decisions:
             _audit.audit("gate", d.outcome, namespace=namespace,
