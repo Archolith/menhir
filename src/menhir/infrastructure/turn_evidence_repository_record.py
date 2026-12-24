@@ -52,7 +52,9 @@ class TurnEvidenceRecordMixin:
 
         `recorded_at` is always the server receive time and remains the monotonic processing cursor.
         `occurred_at` is optional world time supplied by replay/import producers; live host hooks omit
-        it and therefore retain receive-time semantics."""
+        it and therefore retain receive-time semantics.
+
+        Raises ``ErasedWriteRefusedError`` when an erase forbids the write (``write_turn_evidence``)."""
         text = (text or "").strip()
         if not text:
             raise ValueError("record_turn_evidence requires non-empty text")
@@ -71,7 +73,7 @@ class TurnEvidenceRecordMixin:
             )
         )
         rows = write_turn_evidence(
-            self._neo4j.execute,
+            self._neo4j,
             now_expression="datetime()",
             turn_id_expression="randomUuid()",
             occurred_at_expression="CASE WHEN $occurred_at IS NULL THEN null ELSE datetime($occurred_at) END",
@@ -101,7 +103,7 @@ class TurnEvidenceRecordMixin:
                 "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
-        row = rows[0] if rows else {}
+        row = rows[0]
         return {
             "turn_id": str(row.get("turn_id") or ""),
             "created": bool(row.get("created")),

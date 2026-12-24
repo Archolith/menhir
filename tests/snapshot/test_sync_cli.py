@@ -71,22 +71,143 @@ def test_check_writes_no_archive(repo: Path, tmp_path: Path) -> None:
     assert {p for p in tmp_path.rglob("*")} == before
 
 
-def test_secret_risk_blocks_and_explains_the_override(repo: Path) -> None:
+def test_a_tracked_dotenv_stays_on_the_machine_by_default(repo: Path) -> None:
+    """#814: outside the sync scope, so it is left out and declared, not refused."""
     (repo / ".env").write_bytes(b"TOKEN=live\n")
     _git(repo, "add", "-f", ".env")
     result = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert result.exit_code == 0, result.output
+    assert "REFUSED" not in result.output
+    assert "kept on this machine" in result.output
+
+
+def _list_dotenv(repo: Path) -> None:
+    (repo / ".env").write_bytes(b"TOKEN=live\n")
+    (repo / ".menhir-sync").write_text(".env\n")
+    _git(repo, "add", "-f", ".env", ".menhir-sync")
+
+
+def test_secret_risk_blocks_and_explains_the_override(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _list_dotenv(repo)
+    monkeypatch.chdir(repo)
+    result = runner.invoke(app, ["sync", str(repo), "--check"])
     assert result.exit_code == 1
     assert "REFUSED" in result.output
-    assert "--allow-path .env" in result.output
-    assert "not remembered" in result.output
+    assert "menhir sync --approve .env" in result.output
+    assert "any edit voids it" in result.output
+    assert "--allow-path" in result.output
 
 
 def test_explicit_override_clears_the_block(repo: Path) -> None:
-    (repo / ".env").write_bytes(b"TOKEN=live\n")
-    _git(repo, "add", "-f", ".env")
+    _list_dotenv(repo)
     result = runner.invoke(app, ["sync", str(repo), "--check", "--allow-path", ".env"])
     assert result.exit_code == 0, result.output
     assert "REFUSED" not in result.output
+    assert "sent anyway" in result.output
+
+
+def _paste_approvals(repo: Path, output: str) -> None:
+    """Do what `--approve` asks: add the printed lines to `.menhir-sync`."""
+    lines = [line.strip() for line in output.splitlines() if line.strip().startswith("approve ")]
+    assert lines, output
+    with (repo / ".menhir-sync").open("a", encoding="utf-8") as handle:
+        handle.write("".join(f"{line}\n" for line in lines))
+
+
+def test_approve_prints_the_line_and_writes_nothing(repo: Path) -> None:
+    _list_dotenv(repo)
+    before = (repo / ".menhir-sync").read_text()
+    approved = runner.invoke(app, ["sync", "--approve", str(repo / ".env")])
+    assert approved.exit_code == 0, approved.output
+    assert "  approve sha256:" in approved.output
+    assert "Add these line(s) to .menhir-sync" in approved.output
+    assert (repo / ".menhir-sync").read_text() == before
+
+    _paste_approvals(repo, approved.output)
+    check = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert check.exit_code == 0, check.output
+    assert "sent anyway" in check.output
+
+
+def test_the_suggested_approve_command_works_from_a_subdirectory(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _list_dotenv(repo)
+    monkeypatch.chdir(repo / "src")
+    check = runner.invoke(app, ["sync", "--check"])
+    (hint,) = [line.strip() for line in check.output.splitlines() if "--approve" in line]
+    assert hint == "menhir sync --approve ../.env"
+
+    approved = runner.invoke(app, ["sync", "--approve", "../.env"])
+    assert approved.exit_code == 0, approved.output
+    _paste_approvals(repo, approved.output)
+    assert runner.invoke(app, ["sync", "--check"]).exit_code == 0
+
+
+def test_approve_falls_back_to_the_repository_root(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _list_dotenv(repo)
+    monkeypatch.chdir(repo / "src")
+    result = runner.invoke(app, ["sync", "--approve", ".env"])
+    assert result.exit_code == 0, result.output
+    assert "approve sha256:" in result.output
+    assert result.output.rstrip().count(" .env") >= 1
+
+
+def test_approve_says_when_a_file_is_kept_local(repo: Path) -> None:
+    (repo / "config.yaml").write_text("port: 1\n")
+    _git(repo, "add", "config.yaml")
+    result = runner.invoke(app, ["sync", "--approve", str(repo / "config.yaml")])
+    assert result.exit_code == 0, result.output
+    assert "keeps it on this machine" in result.output
+
+
+def test_editing_an_approved_file_voids_the_approval(repo: Path) -> None:
+    _list_dotenv(repo)
+    approved = runner.invoke(app, ["sync", "--approve", str(repo / ".env")])
+    _paste_approvals(repo, approved.output)
+    (repo / ".env").write_text("SECRET=changed\n")
+    check = runner.invoke(app, ["sync", str(repo), "--check"])
+    assert check.exit_code == 1
+    assert "changed since it was approved" in check.output
+
+
+def test_approve_counts_a_repeated_path_once(repo: Path) -> None:
+    _list_dotenv(repo)
+    result = runner.invoke(
+        app, ["sync", "--approve", str(repo / ".env"), "--approve", str(repo / ".env")]
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.count("approve sha256:") == 1
+
+
+def test_approve_skips_a_file_no_rule_matches(repo: Path) -> None:
+    result = runner.invoke(app, ["sync", "--approve", str(repo / "src" / "main.py")])
+    assert result.exit_code == 0, result.output
+    assert "needs no approval" in result.output
+    assert not (repo / ".menhir-sync").exists()
+
+
+def test_approve_refuses_a_path_outside_the_repository(repo: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere.env"
+    outside.write_text("X=1\n")
+    _list_dotenv(repo)
+    result = runner.invoke(
+        app, ["sync", "--approve", str(repo / ".env"), "--approve", str(outside)]
+    )
+    assert result.exit_code == 1
+    assert "nothing approved" in result.output
+    assert "approve sha256:" not in (repo / ".menhir-sync").read_text()
+
+
+def test_approve_is_used_alone(repo: Path) -> None:
+    result = runner.invoke(app, ["sync", str(repo), "--check", "--approve", ".env"])
+    assert result.exit_code == 2
+    result = runner.invoke(app, ["sync", "--approve", ".env", "--host-label", "ci"])
+    assert result.exit_code == 2
 
 
 def test_name_override_is_used(repo: Path) -> None:
@@ -196,9 +317,8 @@ def test_a_secret_refusal_blocks_the_upload_before_any_network_call(
     """
     # `-f` because the file must be TRACKED to enter the plan at all -- an untracked .env is
     # never enumerated, so it can neither be refused nor sent, and a test that skipped this would
-    # pass while proving nothing.
-    (repo / ".env").write_bytes(b"TOKEN=live\n")
-    _git(repo, "add", "-f", ".env")
+    # pass while proving nothing. Listed in `.menhir-sync`, or it would stay local (#814).
+    _list_dotenv(repo)
     monkeypatch.setenv("MENHIR_BACKEND_URL", "https://example.invalid")
     monkeypatch.setenv("MENHIR_OPERATOR_KEY", "an-operator-key")
 

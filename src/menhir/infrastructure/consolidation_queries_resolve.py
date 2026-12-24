@@ -17,6 +17,7 @@ from menhir.domain.namespace import (
 )
 from menhir.infrastructure.cypher import Cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.fence_reasons import resolve_refusal_detail
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
 from menhir.infrastructure.publish_fence import (
     CopyFenced,
@@ -181,7 +182,9 @@ class ConflictResolveMixin:
                 .build()),
             params=group_params,
         )
-        validated_removals(members)
+        # The text the resolve reads and writes is the keep's and the removed members'; the other
+        # members only change their conflict state.
+        text_uuids = [keep_uuid, *validated_removals(members)]
         fence_keys = {
             str(r["uuid"]): str(r.get("fence_key") or "default") for r in members if r.get("uuid")
         }
@@ -391,7 +394,8 @@ class ConflictResolveMixin:
 
         try:
             return execute_copy_fenced(
-                self.neo4j, copy_key, copy_epoch, sorted(fence_keys), work
+                self.neo4j, copy_key, copy_epoch, text_uuids, work,
+                anchor_uuids=sorted(set(fence_keys) - set(text_uuids)),
             )
         except CopyFenced as fenced:
             # An erase touched the namespace since the reads. Refuse the whole resolve rather
@@ -401,5 +405,5 @@ class ConflictResolveMixin:
                 conflict_group_id, keep_uuid, fenced.reason,
             )
             raise ConflictResolveRefused(
-                "erasure_fence", f"{fenced.reason}; retry after the erasure finishes"
+                "erasure_fence", resolve_refusal_detail(fenced.reason)
             ) from fenced

@@ -239,7 +239,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
         reembed: bool = False,
         namespace: str | None = None,
         fence_key: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> bool:
         """CAS write of a re-derive result; True only when it applied.
 
@@ -349,6 +349,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 list(episodes),
                 work,
                 key_from_uuid=item_uuid if item_kind != "fact" else None,
+                repairs_flagged=True,
             )
         )
 

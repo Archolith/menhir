@@ -216,14 +216,18 @@ class CorrelationSplitMixin:
         them under a lock and abstains (no row, nothing written) unless they still hold, so a fact
         or mention added, removed or retired since planning never lands on the wrong side.
 
-        G-copy: ``execute_copy_fenced`` with O and E as sources and NO read epoch -- the name came
+        G-copy: ``execute_copy_fenced`` with O and E as sources and ``NEW_TEXT`` -- the name came
         from the operator, not from text read earlier, and a completed namespace erase leaves no O
         to match. A marker on O or a picked episode, or an erase in flight, refuses (``CopyFenced``
         propagates); a missing O (``key_node_missing``) returns None.
 
         Returns ``mentions_moved``, ``facts_moved`` and ``retention_copied``.
         """
-        from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
+        from menhir.infrastructure.publish_fence import (
+            NEW_TEXT,
+            CopyFenced,
+            execute_copy_fenced,
+        )
 
         dialect = dialect_for(self._neo4j)
         native = dialect.native
@@ -383,8 +387,8 @@ class CorrelationSplitMixin:
         }
         try:
             rows = execute_copy_fenced(
-                self._neo4j, None, None, [original_uuid, *picks],
-                lambda tx: tx.execute(query, params),
+                self._neo4j, None, NEW_TEXT, [original_uuid, *picks],
+                lambda tx: tx.execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S),
                 key_from_uuid=original_uuid, timeout_s=SAGA_MUTATION_TIMEOUT_S,
             )
         except CopyFenced as fenced:
@@ -420,7 +424,7 @@ class CorrelationSplitMixin:
         mentions both nodes -- refuses without writing.
 
         The sources are O and N alone, so a picked episode erased since the split does not block
-        the undo. G-copy runs with no read epoch (the name came from the operator, and a completed
+        the undo. G-copy runs with ``NEW_TEXT`` (the name came from the operator, and a completed
         namespace erase leaves no O to match); a marker on O or N or an erase in flight refuses
         (``CopyFenced`` propagates), a missing O (``key_node_missing``) returns None.
 
@@ -430,7 +434,11 @@ class CorrelationSplitMixin:
         Returns ``mentions_moved``, ``facts_moved``, ``retention_removed``,
         ``assertion_links_removed``.
         """
-        from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
+        from menhir.infrastructure.publish_fence import (
+            NEW_TEXT,
+            CopyFenced,
+            execute_copy_fenced,
+        )
 
         dialect = dialect_for(self._neo4j)
         low_uuid, high_uuid = sorted((str(original_uuid), str(new_uuid)))
@@ -538,8 +546,8 @@ class CorrelationSplitMixin:
         }
         try:
             rows = execute_copy_fenced(
-                self._neo4j, None, None, [original_uuid, new_uuid],
-                lambda tx: tx.execute(query, params),
+                self._neo4j, None, NEW_TEXT, [original_uuid, new_uuid],
+                lambda tx: tx.execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S),
                 key_from_uuid=original_uuid, timeout_s=SAGA_MUTATION_TIMEOUT_S,
             )
         except CopyFenced as fenced:

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.services.typed_scalar_perception import (
     TypedScalarDecision,
     TypedScalarPerceptionService,
@@ -261,7 +262,10 @@ class _Adapter:
     def fetch_linked_entities_for_episode(self, episode_uuid):
         return []
 
-    def record_typed_assertion(self, assertion):
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
+    def record_typed_assertion(self, assertion, *, read_epoch):
         return {"assertion_id": "a1", "binding_pending": False, "created": True}
 
     def mark_projection_complete(self, assertion_ids):
@@ -285,7 +289,7 @@ def _run_service(monkeypatch, mode: str) -> _Adapter:
     service = TypedScalarPerceptionService(adapter, _FakeService())
     monkeypatch.setenv("MENHIR_SUBJECT_RELATION_BINDING", mode)
     service.perceive_and_persist(
-        [_Ep(uuid="ep-1", content="my brother is 30")], _llm([_row()]), k=1, namespace="ns"
+        [_Ep(uuid="ep-1", content="my brother is 30")], _llm([_row()]), k=1, namespace="ns", read_epoch=0
     )
     return adapter
 

@@ -38,7 +38,7 @@ class _FakeCoordinator:
         self.preview = preview or {"status": "preview", "counts": {}}
         self.calls: list[dict[str, object]] = []
 
-    def split(self, original_uuid, *, episode_uuids, new_name, name_embedding=None,
+    def split_node(self, original_uuid, *, episode_uuids, new_name, name_embedding=None,
               namespace=None, execute=False):
         self.calls.append({
             "kind": "split", "original_uuid": original_uuid, "episode_uuids": list(episode_uuids),

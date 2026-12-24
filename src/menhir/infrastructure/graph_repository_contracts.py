@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         PublicationIntent,
         PublicationTransition,
     )
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
     from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 __all__ = [
@@ -669,6 +670,7 @@ class TurnEvidenceRepositoryContract(Protocol):
     def list_counting_dirty_evidence_namespaces(
         self, *, perceiver_version: str, scalar_perceiver_version: str, limit: int = 200
     ) -> list[str]: ...
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]: ...
     def list_dirty_evidence_namespaces(self, *, limit: int = 200) -> list[str]: ...
     def list_scalar_dirty_evidence_namespaces(
         self, *, perceiver_version: str, limit: int = 200
@@ -810,7 +812,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
         namespace: str | None = None,
     ) -> bool: ...
     def compress_node(
@@ -821,7 +823,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool: ...
     def count_persistent_edges(self, node_uuid: str) -> int: ...
@@ -938,7 +940,13 @@ class ConsolidationRepositoryContract(Protocol):
     ) -> bool: ...
     def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> list[str]: ...
     def sync_edge_counts(self) -> int: ...
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int: ...
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int: ...
     def update_sharpness(self, node_uuid: str, sharpness: float) -> bool: ...
 
 
@@ -1026,7 +1034,8 @@ class TypedAssertionRepositoryContract(Protocol):
     ) -> list[dict[str, Any]]: ...
     def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]: ...
     def pending_advisory_assertions(
-        self, *, namespaces: list[str] | None = None, limit: int = 200
+        self, *, namespaces: list[str] | None = None, limit: int = 200,
+        assertion_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]: ...
     def pending_projection_repairs(
         self,
@@ -1034,6 +1043,9 @@ class TypedAssertionRepositoryContract(Protocol):
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
     def purge_scalar_state_nodes(self) -> dict[str, Any]: ...
     # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
@@ -1073,7 +1085,9 @@ class TypedAssertionRepositoryContract(Protocol):
         namespace: str | None = None,
         any_namespace: bool = False,
     ) -> bool: ...
-    def record_assertion(self, assertion: TypedAssertion) -> dict[str, Any]: ...
+    def record_assertion(
+        self, assertion: TypedAssertion, *, read_epoch: int
+    ) -> dict[str, Any]: ...
     def record_reconcile_intent(
         self,
         *,

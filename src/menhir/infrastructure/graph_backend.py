@@ -34,6 +34,9 @@ from menhir.infrastructure.graph_repository_contracts import (
     ViewProjectionRepairRepositoryContract,
     WorkArtifactRepositoryContract,
 )
+from menhir.infrastructure.saga_revocation import (
+    SagaOwnershipRevoked as SagaOwnershipRevoked,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.namespace_erase_members import NamespaceMembers
@@ -53,15 +56,6 @@ if TYPE_CHECKING:
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
     from menhir.domain.candidate_write import CandidateWrite
-
-class SagaOwnershipRevoked(RuntimeError):
-    """A statement was not dispatched because the caller lost ownership of its operation.
-
-    Deliberately NOT a Neo4j error: nothing went wrong with the database, and a caller catching
-    driver exceptions to retry must not swallow this one -- retrying is the exact thing it exists
-    to stop.
-    """
-
 
 class GraphOperationNotImplemented(NotImplementedError):
     """The selected backend has no implementation for a named graph operation."""

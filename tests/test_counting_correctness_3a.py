@@ -11,9 +11,11 @@ import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.scalar_state_fold import BASIS_COUNTED, fold_assertions
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
@@ -263,6 +265,9 @@ class _FenceGraph:
 
     def mark_counting_flag_state(self, namespace, **kw):
         self._log("mark", namespace, **kw)
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load", namespace, **kw)
@@ -607,6 +612,35 @@ def test_counting_off_with_a_sweep_target_reports_sweep_keys(monkeypatch):
     assert out["counting_sweep_failed"] == 0
     assert graph.marks and graph.marks[0][1]["enabled"] is False
     assert "counting" not in order                   # the sweep never runs the LLM lane
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("counting", [False, True])
+def test_a_failed_sweep_rebuild_reaches_the_pass_result(monkeypatch, caplog, counting):
+    # Fails if the sweep's failure is only logged: the API would then answer ok. With counting on,
+    # the lane gets the same set, so a later rebuild there can clear the subject.
+    from menhir.services.lane_outcomes import failed_lanes
+
+    handed: list[set] = []
+
+    def _counting(graph, *, rebuilds_failed, **kw):
+        handed.append(set(rebuilds_failed))
+        rebuilds_failed.clear()
+        return {"counting_rebuilds_failed": len(rebuilds_failed)}
+
+    _patch_phases(monkeypatch, [])
+    monkeypatch.setattr(_sched_consolidate, "run_counting_consolidation", _counting)
+    graph = _SchedGraph(sweep_targets=("a",))
+    monkeypatch.setattr(graph, "scalar_state_service", lambda **kw: SimpleNamespace(
+        rebuild_scalar_state=lambda *a, **k: {"complete": False}))
+    out = _consolidate(graph, enable_counting=counting)
+    assert "flag sweep failed" not in caplog.text    # the subject failed, not the whole namespace
+    if counting:
+        assert handed == [{("a", "s1")}] and out["counting_rebuilds_failed"] == 0
+    else:
+        assert out["counting_rebuilds_failed"] == 1
+        assert failed_lanes(out, ["a"]) == [
+            {"lane": "counting", "namespaces": ["a"], "failed": 0, "rebuilds_failed": 1}]
 
 
 @pytest.mark.unit

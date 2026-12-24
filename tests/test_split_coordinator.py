@@ -20,6 +20,7 @@ from menhir.domain.entity_split import (
     has_split_audit_entry,
 )
 from menhir.domain.erasure import ERASED_MARKER
+from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.merge_pair_decisions import (
@@ -331,7 +332,7 @@ def _split(coord, *, execute=True, **overrides):
         "execute": execute,
     }
     kwargs.update(overrides)
-    return coord.split(O, **kwargs)
+    return coord.split_node(O, **kwargs)
 
 
 def _split_and_commit(coord):
@@ -544,6 +545,61 @@ def test_prepare_failure_keeps_the_ban(coord, graph, journal, decisions, monkeyp
     row = decisions.get(O, captured["new_uuid"])
     assert row is not None and row["decision"] == KEEP_SEPARATE
     monkeypatch.setattr(journal, "prepare", real_prepare)
+
+
+def _erase_during_planning(coord, monkeypatch, erase):
+    """Run ``erase`` after the split has read O and before it prepares its row."""
+    collect = coord._collect_split_inputs
+
+    def collect_then_erase(*args, **kwargs):
+        out = collect(*args, **kwargs)
+        erase()
+        return out
+
+    monkeypatch.setattr(coord, "_collect_split_inputs", collect_then_erase)
+
+
+@pytest.mark.parametrize("erased", [O, EP1])
+def test_an_erase_that_ran_while_the_split_was_planned_refuses_prepare(
+    coord, graph, journal, monkeypatch, erased
+):
+    subjects = ErasureSubjectStore(db_path=journal.db_path)
+
+    def erase():
+        subjects.record_subjects("erase", [("NODE_UUID", erased)])
+        subjects.mark_purged("erase")
+
+    _erase_during_planning(coord, monkeypatch, erase)
+
+    result = _split(coord)
+
+    assert (result["status"], result["reason"]) == ("refused", PREPARE_FAILED)
+    assert _rows(journal) == []
+    assert graph.split_calls == 0
+
+
+def test_a_purge_that_finished_while_the_split_was_planned_refuses_prepare(
+    coord, graph, journal, monkeypatch
+):
+    subjects = ErasureSubjectStore(db_path=journal.db_path)
+    subjects.record_subjects("erase", [("NODE_UUID", O)])
+    _erase_during_planning(coord, monkeypatch, lambda: subjects.mark_purged("erase"))
+
+    result = _split(coord)
+
+    assert (result["status"], result["reason"]) == ("refused", PREPARE_FAILED)
+    assert _rows(journal) == []
+    assert graph.split_calls == 0
+
+
+def test_an_erase_of_something_else_does_not_stop_a_split(coord, journal, monkeypatch):
+    subjects = ErasureSubjectStore(db_path=journal.db_path)
+    _erase_during_planning(
+        coord, monkeypatch,
+        lambda: subjects.record_subjects("erase", [("NODE_UUID", "someone-else")]),
+    )
+
+    assert _split(coord)["status"] == "split"
 
 
 def test_request_json_never_contains_name_or_embedding(coord, graph, journal):
@@ -823,6 +879,7 @@ def test_undo_refused_at_load_when_split_committed_with_committed_undo(
     request = json.loads(journal.get(split["op_id"])["request_json"])
     token = "test-token"
     undo_id = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind=UNDO_KIND,
         request_json=json.dumps({
             "op_id": "undo-existing",
@@ -862,6 +919,7 @@ def test_undo_refused_inside_apply_when_first_commits_in_between(
     request = json.loads(journal.get(split["op_id"])["request_json"])
     token = "test-token"
     journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind=UNDO_KIND,
         request_json=json.dumps({
             "op_id": "undo-existing",
@@ -931,6 +989,7 @@ def test_new_entity_uuid_uses_the_canonical_dashed_form(coord):
 def test_undo_not_committed_split_is_refused_without_writes(coord, journal, decisions):
     token = "t"
     journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind=SPLIT_KIND,
         request_json=json.dumps({"original_uuid": O, "new_uuid": "n", "namespace": "default"}),
         target_uuid=O,
@@ -1135,6 +1194,7 @@ def _insert_unmerge(journal, op_id, *, fact_uuids=None, state="PREPARED"):
         request["fact_uuids"] = list(fact_uuids)
     token = f"token-{op_id}"
     journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_UNMERGE",
         request_json=json.dumps(request),
         target_uuid=f"unmerge-absorbed-{op_id}",
@@ -1299,6 +1359,12 @@ class _MergeReplayGraph:
         self.state = dict(_MERGED_STATE)
         self.restore_calls = 0
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
+    def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
+        return None if read_epoch == 0 else "epoch_moved"
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         return dict(self.state)
 
@@ -1356,6 +1422,7 @@ def _prepare_recovery_unmerge(journal, op_id="unmerge-crash"):
         "fact_uuids": ["fact-1"],
     }
     journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_UNMERGE",
         request_json=json.dumps(request),
         target_uuid=_MERGE_A,

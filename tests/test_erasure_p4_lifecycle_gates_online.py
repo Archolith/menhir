@@ -14,6 +14,7 @@ import pytest
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 
 pytestmark = pytest.mark.online
@@ -505,13 +506,13 @@ def test_record_typed_assertion_writes_nothing_when_episode_marked(rig: _Rig) ->
     subject = rig.uid("subject")
     unmarked = rig.uid("anchor")
     repo = TypedAssertionRepository(rig.repo)
-    first = repo.record_assertion(_assertion(rig, unmarked, subject))
+    first = repo.record_assertion(_assertion(rig, unmarked, subject), read_epoch=0)
     assert first["assertion_id"]
     marked = rig.uid("anchor")
     rig.mark(marked)
-    res = repo.record_assertion(_assertion(rig, marked, subject))
-    assert res["assertion_id"] == ""
-    assert res["created"] is False
+    with pytest.raises(CopyFenced) as refused:
+        repo.record_assertion(_assertion(rig, marked, subject), read_epoch=0)
+    assert refused.value.reason == "source_marked"
     count = rig.repo.execute(
         "MATCH (a:TypedAssertion {episode_uuid: $e}) RETURN count(a) AS c",
         params={"e": marked},

@@ -12,10 +12,16 @@ from typing import Any, Callable
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
 from menhir.infrastructure.structure_write_fence import StructureNameConflict
-from menhir.core.tenancy import require_namespace_target, resolve_namespace_filter
+from menhir.core.tenancy import (
+    NAMESPACE_TARGET_OPERATIONS,
+    namespace_target_refusal,
+    require_namespace_target,
+    resolve_namespace_filter,
+)
 from menhir.core.request_context import get_request_tool_allowlist
 from menhir.mcp.service_access import get_client_tool_allowlist, get_pinned_namespace
 from menhir.services.counting_consolidation import effective_counting_perceiver_version
@@ -170,6 +176,9 @@ async def phase3_run_impl(
         scalar_states_written=int(result.get("scalar_states_written", 0) or 0),
         scalar_advisory=int(result.get("scalar_advisory", 0) or 0),
         scalar_repair_pending=int(result.get("scalar_repair_pending", 0) or 0),
+        scalar_namespaces_erase_refused=int(
+            result.get("scalar_namespaces_erase_refused", 0) or 0),
+        scalar_rebuilds_failed=int(result.get("scalar_rebuilds_failed", 0) or 0),
         counting_enabled=bool(getattr(settings, "personal_memory_counting_enabled", False)),
         counting_namespaces_processed=int(
             result.get("counting_namespaces_processed", 0) or 0),
@@ -184,6 +193,9 @@ async def phase3_run_impl(
             result.get("counting_namespaces_busy", 0) or 0),
         counting_namespaces_fenced=int(
             result.get("counting_namespaces_fenced", 0) or 0),
+        counting_namespaces_erase_refused=int(
+            result.get("counting_namespaces_erase_refused", 0) or 0),
+        counting_rebuilds_failed=int(result.get("counting_rebuilds_failed", 0) or 0),
         counting_dirty_after=counting_dirty_after,
         counting_decided_counted=result.get("counting_decided_counted"),
         counting_decided_uncertain=result.get("counting_decided_uncertain"),
@@ -295,7 +307,8 @@ def _refuse_restricted_client(operation: str, method: Any) -> None:
 
     A tool allowlist names tools, and this route names backend operations, so an allowlisted
     client is refused the route. A pinned client keeps every operation that takes `namespace`
-    (`_pin_backend_invoke_namespace` forces its silo); the rest address objects by uuid or read
+    (`_pin_backend_invoke_namespace` forces its silo onto a filter and refuses another silo as a
+    mutation target); the rest address objects by uuid or read
     every silo, and the tools that wrap them check ownership in the tool, which a direct caller
     skips. Those are refused unless listed in PINNED_GLOBAL_OPERATIONS.
     """
@@ -343,17 +356,35 @@ def _pin_backend_invoke_namespace(
     `list_conflict_groups` and the rest -- with the pin skipped. Per-site enforcement fixed what
     existed and exempted what came next, which is the recurring shape of this whole cluster.
 
-    Behaviour matches `BaseTool._apply_pinned_namespace` and `_resolve_namespace` exactly: the
-    pin wins, a mismatch is logged rather than rejected, and an unpinned client is untouched.
-    The three surfaces must not disagree about what a pinned client's request means.
+    For a FILTER, behaviour matches `BaseTool._apply_pinned_namespace` and `_resolve_namespace`:
+    the pin wins, a mismatch is logged rather than rejected, and an unpinned client is
+    untouched. For a TARGET (below), this and `_apply_pinned_namespace` both refuse. The surfaces
+    must not disagree about what a pinned client's request means.
 
     Injection is possible only where the target method declares `namespace`. Operations that do
     not are unchanged here -- they are object-addressed or global, and their tenancy is CF-33
     step 4's ownership-at-load work, not something this boundary can decide.
+
+    **Targets refuse (#1642).** For the operations in `NAMESPACE_TARGET_OPERATIONS` the
+    namespace is what gets deleted, reset or promoted, not a filter. Forcing the pin there turned
+    `reset_namespace(namespace="theirs")` into a reset of the caller's own silo, and the
+    backend's own guard could not tell, because it only ever saw the rewritten value. Those
+    operations are refused with 403 before the backend runs; an omitted target still gets the
+    pin, as `require_namespace_target` does.
     """
     pinned = get_pinned_namespace()
     if not pinned:
         return call_kwargs
+    action = NAMESPACE_TARGET_OPERATIONS.get(operation)
+    if action is not None:
+        refusal = namespace_target_refusal(
+            str(call_kwargs.get("namespace") or ""), pin=pinned, action=action
+        )
+        if refusal:
+            logger.warning(
+                "namespace pin: refused backend_invoke `%s` aimed at another namespace", operation
+            )
+            raise HTTPException(status_code=403, detail=refusal)
     try:
         accepts_namespace = "namespace" in inspect.signature(method).parameters
     except (TypeError, ValueError):  # builtins / C-level callables
@@ -370,6 +401,23 @@ def _pin_backend_invoke_namespace(
         )
     call_kwargs["namespace"] = pinned
     return call_kwargs
+
+
+def _log_invoke_failure(logger: logging.Logger, operation: str, body: object) -> None:
+    """Log a crashed dispatch from inside its ``except`` block, so the traceback is kept."""
+    # NEVER log the body. It carries caller content -- raw episode text via
+    # queue_episode, and whatever else a client submits -- and this path runs at
+    # ERROR under the default INFO threshold, so it persists to server.log with no
+    # debug mode and no redaction (privacy.py does not sit on this boundary).
+    # Argument NAMES are not caller content; values always are.
+    keys = sorted(body) if isinstance(body, dict) else []
+    logger.exception(
+        "backend_invoke failed: operation=%s body_type=%s body_keys=%d %r",
+        operation,
+        type(body).__name__,
+        len(keys),
+        keys,
+    )
 
 
 async def backend_invoke_impl(
@@ -422,6 +470,9 @@ async def backend_invoke_impl(
     method = getattr(backend, operation)
     try:
         _refuse_restricted_client(operation, method)
+        # Before the destructive-op record: a target refusal (#1642) changes nothing, and the
+        # audit must not show a delete or reset that never ran.
+        call_kwargs = _pin_backend_invoke_namespace(operation, method, dict(body or {}), logger)
     except HTTPException:
         if deprecation_notice is not None:
             record_deprecated_operation_call(operation, admitted=False)
@@ -436,7 +487,6 @@ async def backend_invoke_impl(
     if required_tier == "operator":
         try_record_destructive_op_rest(operation)
     caller_session = resolve_caller_session(request)
-    call_kwargs = _pin_backend_invoke_namespace(operation, method, dict(body or {}), logger)
     try:
         result = await method(**call_kwargs)
     except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
@@ -454,20 +504,11 @@ async def backend_invoke_impl(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErasedWriteRefusedError:
+        # A refusal, not a crash: the app's handler answers 410 or 503, with no traceback.
+        raise
     except Exception:
-        # NEVER log the body. It carries caller content -- raw episode text via
-        # queue_episode, and whatever else a client submits -- and this path runs at
-        # ERROR under the default INFO threshold, so it persists to server.log with no
-        # debug mode and no redaction (privacy.py does not sit on this boundary).
-        # Argument NAMES are not caller content; values always are.
-        keys = sorted(body) if isinstance(body, dict) else []
-        logger.exception(
-            "backend_invoke failed: operation=%s body_type=%s body_keys=%d %r",
-            operation,
-            type(body).__name__,
-            len(keys),
-            keys,
-        )
+        _log_invoke_failure(logger, operation, body)
         raise
     warnings = drain_background_errors(caller_session.session_id)
     if not warnings:

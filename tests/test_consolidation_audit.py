@@ -262,7 +262,7 @@ def test_extract_audit_preserves_bounded_per_sample_proposal_identity(monkeypatc
         [SimpleNamespace(uuid="episode-1", content="I have completed 30 lessons")],
         lambda *_args: "[]",
         k=2,
-        namespace="ns-audit",
+        namespace="ns-audit", read_epoch=0,
     )
 
     extract = next(event for event in seen if event["event"] == "extract")

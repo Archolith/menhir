@@ -151,6 +151,17 @@ def _format_project_ingest_outcome(outcome: ProjectIngestOutcome) -> str:
             f"Skipped {outcome.project_name}{identity}: fingerprint unchanged. "
             f"Use force=True to re-scan."
         )
+    if outcome.episode.status is ProjectEpisodeStatus.REFUSED:
+        # A refusal is never a success: the structural scan itself was still written.
+        written = (
+            "the structure write is running in background"
+            if outcome.background
+            else "the project structure was written"
+        )
+        raise McpToolRefusal(
+            f"Scanned {outcome.project_name}{identity}: {written}, but {outcome.episode.error}.",
+            code=outcome.episode.code,
+        )
 
     episode_status = {
         ProjectEpisodeStatus.QUEUED: f"episode_id={outcome.episode.episode_id}",

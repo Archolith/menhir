@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from menhir.core.tenancy import SHARED_READ_ONLY_MARK, read_only_for_scope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -42,7 +43,12 @@ class GetTodoTool(BaseTextTool):
         tag = (row.get("priority") or "normal").upper()
         lines = [f"[{tag}] uuid={row.get('uuid', uuid)}  status={row.get('status', '?')}"]
         if row.get("namespace"):
-            lines.append(f"namespace: {row['namespace']}")
+            # #941: shown under a scoped read, but not this caller's to change.
+            read_only = (
+                f" {SHARED_READ_ONLY_MARK}" if read_only_for_scope(row["namespace"], namespace)
+                else ""
+            )
+            lines.append(f"namespace: {row['namespace']}{read_only}")
 
         created = (row.get("created_at") or "")[:10]
         closed = (row.get("closed_at") or "")[:10] or "-"

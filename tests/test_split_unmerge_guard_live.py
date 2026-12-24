@@ -110,7 +110,7 @@ def _create_fact(repo, *, source, target, uuid, fact, episodes):
 
 
 def _split(coord, original_uuid, episode_uuids, *, new_name="Split Child"):
-    return coord.split(
+    return coord.split_node(
         original_uuid,
         episode_uuids=episode_uuids,
         new_name=new_name,

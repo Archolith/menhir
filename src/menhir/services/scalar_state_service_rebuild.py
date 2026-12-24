@@ -9,27 +9,44 @@ import json
 from datetime import datetime
 from typing import Any
 from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.scalar_history import build_history
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.publish_fence import CopyFenced, GateFence
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import (
-    logger, _slot_of_view, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
+    logger, _slot_of_view, _blank_spellings, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
 )
 
 class ScalarRebuildMixin:
     """Scalar-state/history fold and rebuild."""
 
+    def _rebuild_gate(self, namespace: str, gate: GateFence | None) -> GateFence:
+        """The erase fence a rebuild copies under (ADR 0028), read before any row. Raises
+        `CopyFenced` while an erase is listed, so nothing is written or retired."""
+        if gate is None:
+            gate = self._views.read_gate_fence(namespace)
+        if gate.erasing_ops:
+            raise CopyFenced("erasing_ops")
+        return gate
+
     def rebuild_scalar_state(
         self, subject_uuid: str, *, namespace: str | None = None, source: str = "scalar-state",
-        as_of: datetime | None = None,
+        as_of: datetime | None = None, gate: GateFence | None = None,
     ) -> dict[str, Any]:
         """Rebuild every ScalarStateView for an entity from its durable assertions AND reconcile:
         retire any current View whose slot is absent from the freshly-folded desired set (a slot
         that vanished, moved via a semantic correction, or now abstains). `namespace` scopes BOTH the
         fold read and the View write/retire to one silo (C.4.4), so a scoped rebuild never folds or
-        retires another tenant's state; None = all. `as_of` (Phase B) is the evaluation time, threaded
+        retires another tenant's state; None and blank mean the default silo. `as_of` (Phase B) is the evaluation time, threaded
         through the single fold so live and rebuild are identical for the same (rows, as_of). `None` =
         now(UTC), exactly as the live fold (future-dated assertions are not folded). Returns
-        {written, retired, abstained, expired, results}. Idempotent."""
+        {written, retired, abstained, expired, results}. Idempotent.
+
+        `gate` is the coordinator's fence read; a direct call reads its own. Raises `CopyFenced`
+        when an erase forbids the rebuild."""
+        namespace = normalize_namespace(namespace)
+        gate = self._rebuild_gate(namespace, gate)
         result = self.fold_entity(subject_uuid, namespace=namespace, as_of=_evaluation_time(as_of))
 
         desired_slots: set[tuple[str, str, str, str]] = set()
@@ -56,7 +73,7 @@ class ScalarRebuildMixin:
                 attribute=state.attribute, scope=state.scope, value_kind=state.value_kind,
                 unit=state.unit, value=state.value, display=None, namespace=namespace,
                 valid_at=state.valid_at, source=source, audit=audit,
-                episode_uuids=list(state.episode_uuids),
+                episode_uuids=list(state.episode_uuids), read_epoch=gate.epoch,
             )
             if res.get("stale_skipped"):
                 # Authoritative rebuild must never be LWW-rejected; if it somehow is, the slot is NOT
@@ -117,25 +134,31 @@ class ScalarRebuildMixin:
                             list(state.superseded_anchor_ids)
                             + list(getattr(state, "absorbed_occurrence_ids", ()) or ())),
                     )
-                except Exception:  # noqa: BLE001 - provenance edges are advisory; never fail a rebuild
-                    logger.exception(
-                        "scalar_state provenance-edge draw failed for view %s (non-fatal)", view_uuid)
+                except SagaOwnershipRevoked:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - provenance edges are advisory; never fail a rebuild
+                    logger.warning(
+                        "scalar_state provenance-edge draw failed for view %s (non-fatal): %s",
+                        view_uuid, type(exc).__name__)
 
         # Reconcile: retire current scalar Views whose slot is no longer desired. This covers a
         # vanished slot, an abstaining slot (its fold produced no state), a semantic correction that
         # moved a claim to a different slot (owned -> sold), and an EXPIRED slot ("I used to X": the
         # fold yields an Expiry, not a state, so the slot is absent from desired_slots and its View is
         # retired with NO replacement — expired-with-current-unknown). Idempotent.
+        # An older copy of a View just written, under the blank-namespace key, is retired too.
         retired: list[str] = []
+        respelled = _blank_spellings(written)
         for view in self._views.list_scalar_state_views(subject_uuid=subject_uuid, namespace=namespace):
             vslot = _slot_of_view(view)
-            if vslot not in desired_slots:
+            if vslot not in desired_slots or str(view.get("view_key")) in respelled:
                 if self._views.retire_scalar_state(view_key=str(view.get("view_key"))):
                     retired.append(str(view.get("view_key")))
                     # The load-bearing "why did the current View vanish" signal: the slot folded to no
                     # desired state (abstention / expiry / vanished / moved), so its View is retired with
                     # NO replacement. Record the reason class so a replay explains it without log spelunk.
-                    _reason = _retirement_reason(vslot, result)
+                    _reason = ("respelled" if vslot in desired_slots
+                               else _retirement_reason(vslot, result))
                     _audit.audit(
                         "reconcile_retire", _reason, namespace=namespace,
                         subject_uuid=subject_uuid, slot=vslot,
@@ -172,7 +195,7 @@ class ScalarRebuildMixin:
     def rebuild_scalar_history(
         self, subject_uuid: str, *, namespace: str | None = None,
         source: str = "scalar-history", as_of: datetime | None = None,
-        max_entries: int = 16,
+        max_entries: int = 16, gate: GateFence | None = None,
     ) -> dict[str, Any]:
         """Rebuild every scalar_history View for an entity from its durable assertions AND reconcile:
         retire any current history View whose slot is absent from the freshly-projected desired set.
@@ -182,6 +205,8 @@ class ScalarRebuildMixin:
         Completion is fail-closed: a write, normalization, edge-draw, or exact-count failure
         returns ``complete=False`` and leaves the durable projection work retryable.  Existing
         current Views are not reconciled away when a slot abstains for malformed source time.
+
+        `gate` as for `rebuild_scalar_state`; `CopyFenced` is raised, never reported as a result.
         """
         if not hasattr(self._views, "record_scalar_history"):
             return {
@@ -189,7 +214,9 @@ class ScalarRebuildMixin:
                 "complete": False, "reason": "sink_unsupported",
             }
 
+        namespace = normalize_namespace(namespace)
         try:
+            gate = self._rebuild_gate(namespace, gate)
             rows = self._assertions.materializable_assertions_for_entity(
                 subject_uuid, namespace=namespace)
             if not self._counting_enabled:
@@ -198,8 +225,11 @@ class ScalarRebuildMixin:
                         and not is_counting_occurrence(r.get("operation"))]
             result = build_history(rows, as_of=_evaluation_time(as_of), max_entries=max_entries,
                                    **({"count_match": True} if self._count_match else {}))
+        except (SagaOwnershipRevoked, CopyFenced):
+            raise
         except Exception as exc:  # noqa: BLE001 - durable marker must remain retryable
-            logger.exception("scalar_history source/build failed for %s", subject_uuid)
+            logger.warning(
+                "scalar_history source/build failed for %s: %s", subject_uuid, type(exc).__name__)
             return {
                 "subject_uuid": subject_uuid, "complete": False, "error": True,
                 "reason": f"{type(exc).__name__}: {exc}", "written": 0, "retired": 0,
@@ -235,7 +265,7 @@ class ScalarRebuildMixin:
                     first_valid_at=proj.first_valid_at, last_valid_at=proj.last_valid_at,
                     namespace=namespace, source=source, audit=audit,
                     recallable=self._scalar_history_enabled,
-                    episode_uuids=list(proj.episode_uuids),
+                    episode_uuids=list(proj.episode_uuids), read_epoch=gate.epoch,
                 )
 
                 # Draw HISTORY_ENTRY provenance edges from the FULL entry set (not the bounded
@@ -252,8 +282,13 @@ class ScalarRebuildMixin:
                         f"scalar_history contributor count mismatch: expected "
                         f"{proj.total_entry_count}, drew {drawn}"
                     )
+            except (SagaOwnershipRevoked, CopyFenced):
+                raise
             except Exception as exc:  # noqa: BLE001 - preserve retryability and receipt markers
-                logger.exception("scalar_history projection incomplete for slot %s", slot)
+                # No slot in the log: its scope can be user text.
+                logger.warning(
+                    "scalar_history projection incomplete for %s: %s",
+                    subject_uuid, type(exc).__name__)
                 failed_slots.append({
                     "slot_key": list(proj.slot_key),
                     "error": f"{type(exc).__name__}: {exc}",
@@ -288,16 +323,18 @@ class ScalarRebuildMixin:
         # Reconcile only after every desired contributor set was durably written.  A partial
         # failure must not retire unrelated current history while the repair marker is pending.
         retired: list[str] = []
+        respelled = _blank_spellings(written)
         if not failed_slots and not blocked_slots and hasattr(self._views, "list_scalar_history_views"):
             for view in self._views.list_scalar_history_views(
                     subject_uuid=subject_uuid, namespace=namespace):
                 vslot = _slot_of_view(view)
-                if vslot not in desired_slots:
+                if vslot not in desired_slots or str(view.get("view_key")) in respelled:
                     if hasattr(self._views, "retire_scalar_history") and \
                        self._views.retire_scalar_history(view_key=str(view.get("view_key"))):
                         retired.append(str(view.get("view_key")))
                         _audit.audit(
-                            "history_reconcile_retire", "vanished",
+                            "history_reconcile_retire",
+                            "respelled" if vslot in desired_slots else "vanished",
                             namespace=namespace, subject_uuid=subject_uuid, slot=vslot,
                             details={"view_key": view.get("view_key")},
                         )
@@ -314,7 +351,10 @@ class ScalarRebuildMixin:
             "history_rebuild", "done" if complete else "incomplete",
             namespace=namespace, subject_uuid=subject_uuid,
             details={"written": len(written), "retired": len(retired),
-                     "abstained": len(result.abstentions), "failed_slots": failed_slots},
+                     "abstained": len(result.abstentions),
+                     # Type only: the audit is stored, and the text can quote erased content.
+                     "failed_slots": [
+                         {**slot, "error": slot["error"].split(":", 1)[0]} for slot in failed_slots]},
         )
 
         return {
@@ -345,20 +385,25 @@ class ScalarRebuildMixin:
         `history_enabled` gates whether scalar_history is built. Callers should thread the
         feature flag value from settings.
         """
-        # One evaluation time for both projections.
+        # One evaluation time and one fence read for both projections.
         as_of = _evaluation_time(as_of)
+        namespace = normalize_namespace(namespace)
+        gate = self._rebuild_gate(namespace, None)
         state_result = self.rebuild_scalar_state(
-            subject_uuid, namespace=namespace, source=source, as_of=as_of)
+            subject_uuid, namespace=namespace, source=source, as_of=as_of, gate=gate)
 
         history_result: dict[str, Any] | None = None
         if history_enabled:
             try:
                 history_result = self.rebuild_scalar_history(
-                    subject_uuid, namespace=namespace, source="scalar-history", as_of=as_of)
-            except Exception:  # noqa: BLE001 - history is advisory; never fail a state rebuild
-                logger.exception(
-                    "scalar_history rebuild failed for %s (non-fatal; state projection succeeded)",
-                    subject_uuid)
+                    subject_uuid, namespace=namespace, source="scalar-history", as_of=as_of,
+                    gate=gate)
+            except (SagaOwnershipRevoked, CopyFenced):
+                raise
+            except Exception as exc:  # noqa: BLE001 - history is advisory; never fail a state rebuild
+                logger.warning(
+                    "scalar_history rebuild failed for %s (non-fatal; state projection succeeded): %s",
+                    subject_uuid, type(exc).__name__)
                 history_result = {
                     "subject_uuid": subject_uuid, "error": True, "complete": False,
                     "reason": "unexpected history rebuild exception",

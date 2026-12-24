@@ -156,6 +156,7 @@ class ProjectionReport:
     failed: int = 0
     terminal: int = 0
     lost_claim: int = 0
+    refused: int = 0
     excluded_namespaces: list[str] = field(default_factory=list)
     receipt_status: dict[str, int] = field(default_factory=dict)
     remaining: int | None = None
@@ -296,11 +297,15 @@ def apply(
                 report.failed += int(summary["failed"])
                 report.terminal += int(summary["terminal_not_rebuildable"])
                 report.lost_claim += int(summary["lost_claim"])
+                # Claims the erase fence refused (released, so they stay claimable). The key is
+                # present only when there were any; a pass with nothing complete counts as idle.
+                refused = int(summary.get("refused", 0))
+                report.refused += refused
                 store.record_batch(
                     approval_sha256, owner_token, calls=claimed,
                     written=int(summary["complete"]), failed=int(summary["failed"]),
                     empty=int(summary["terminal_not_rebuildable"]),
-                    refused=int(summary["lost_claim"]),
+                    refused=int(summary["lost_claim"]) + refused,
                 )
                 if progress is not None:
                     progress(report)

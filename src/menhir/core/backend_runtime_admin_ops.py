@@ -690,9 +690,35 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
+    async def _require_own_artifact(self, artifact_uuid: str, *, exact: bool = True) -> None:
+        """Refuse a pinned caller that named an artifact it may not change (#941).
+
+        The MCP tools check first, and `/api/internal/backend` refuses a pinned caller these
+        namespace-less operations outright. This is the check that does not depend on either:
+        it holds if that route rule is ever relaxed, and its lookup is a direct call that no
+        route can re-pin to the caller's widened read, which a remote-mode tool lookup can be.
+        The same layering as `_require_own_todo`, and the same cost: in-process, a pinned call
+        looks each artifact up in the tool and again here. That is accepted as defense in depth;
+        an unpinned call does neither lookup.
+
+        ``exact`` is the write rule: the artifact must be in the pinned namespace itself, not the
+        shared default silo that `get_artifact` widens a scoped read to. ``exact=False`` is the
+        read rule, for an artifact the write only reaches (a link's target).
+        """
+        await require_own_object(
+            uuid=artifact_uuid,
+            lookup=lambda uuid, **kw: self.get_artifact(uuid, **kw),
+            label="artifact",
+            exact=exact,
+        )
+
     async def link_artifacts(
         self, source_uuid: str, target_uuid: str, relation: str
     ) -> dict[str, Any]:
+        # The declaration is written on the source, so it is the caller's exactly; the target is
+        # only reached, and may be shared (`namespaces_are_compatible`, CF-48).
+        await self._require_own_artifact(source_uuid)
+        await self._require_own_artifact(target_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.link_artifacts, source_uuid, target_uuid, relation
@@ -700,6 +726,9 @@ class RuntimeProviderAdminOpsMixin:
         )
 
     async def supersede_artifact(self, new_uuid: str, old_uuid: str) -> dict[str, Any]:
+        # Both are written: the old one's status moves, the new one's revision bumps.
+        await self._require_own_artifact(new_uuid)
+        await self._require_own_artifact(old_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_artifact, new_uuid, old_uuid
@@ -758,6 +787,7 @@ class RuntimeProviderAdminOpsMixin:
         expected_old_integrity: str = "",
         observed_integrity: str = "",
     ) -> dict[str, Any]:
+        await self._require_own_artifact(artifact_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.relocate_artifact_source,
@@ -775,7 +805,7 @@ class RuntimeProviderAdminOpsMixin:
         await self._require_own_todo(uuid)
         return bool(await self._off_loop(self.built.graph_adapter.close_todo, uuid))
 
-    async def _require_own_todo(self, todo_uuid: str) -> None:
+    async def _require_own_todo(self, todo_uuid: str, *, exact: bool = True) -> None:
         """Refuse a pinned caller that named another silo's todo.
 
         Here rather than only in the MCP tools for the reason `_require_own_memory`
@@ -788,16 +818,23 @@ class RuntimeProviderAdminOpsMixin:
         The in-query namespace rule is not a substitute: it is RELATIVE (it stops
         linking ACROSS silos) and is equally satisfied by two todos that both belong
         to someone else.
+
+        ``exact`` is the write rule (#941), for a todo the call changes: a shared default-silo
+        todo is refused too, because `get_todo` widens a scoped read to the shared silo and
+        closing a shared todo closes it for every client. ``exact=False`` is the read rule,
+        for a todo the call only points at (a supersession's replacement, a memory link's todo).
         """
         await require_own_object(
             uuid=todo_uuid,
             lookup=lambda uuid, **kw: self.get_todo(uuid, **kw),
             label="todo",
+            exact=exact,
         )
 
     async def supersede_todo(self, old_uuid: str, new_uuid: str) -> dict[str, Any]:
         await self._require_own_todo(old_uuid)
-        await self._require_own_todo(new_uuid)
+        # Only pointed at; the domain lets the replacement be shared.
+        await self._require_own_todo(new_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_todo, old_uuid, new_uuid
@@ -825,7 +862,8 @@ class RuntimeProviderAdminOpsMixin:
     async def link_memory_to_todo(
         self, memory_uuid: str, todo_uuid: str, relation: str
     ) -> dict[str, Any]:
-        await self._require_own_todo(todo_uuid)
+        # The edge runs from the memory and sets nothing on the todo, which may be shared.
+        await self._require_own_todo(todo_uuid, exact=False)
         await self._require_own_memory(memory_uuid)
         return _to_jsonable(
             await self._off_loop(

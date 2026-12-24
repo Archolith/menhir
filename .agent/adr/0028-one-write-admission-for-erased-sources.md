@@ -28,6 +28,11 @@ Three gaps remain. They were found by reading the code at `06218335`; the races 
   entries: 8 in the product and 2 operator scripts. A typed-assertion write checks only for an
   `ErasureMarker` on its source. A namespace erase writes no per-member markers, so an assertion
   perceived before the erase can commit after it (#927).
+  (Closed for typed assertions in step 3, 2026-12-23: `record_assertion` runs under
+  `execute_copy_fenced` with the epoch read before its source. The subject is not checked for a
+  marker: the self entity is recreated under its old uuid, whose marker is permanent.)
+  (Also step 3, 2026-12-23: an erase now rebuilds scalar Views after it opens its fence. View
+  writers now check the fence epoch and the list of open erases in the statement that writes.)
 - **An erase forgets the retry keys it deleted.** `write_turn_evidence` merges on `turn_key`. After
   an erase, no node or marker carries that key, so a late client retry stores the text again
   (#1345). `add_memory` has the same shape: the erase removes `ingest_key` from the tombstone, so
@@ -68,9 +73,18 @@ The invariant does not cover:
    - For a derived writer the epoch is a required argument, so it can no longer be skipped with
      `read_epoch=None`. Only a first write of new text may state that it has none.
    - A shared item that an erase flagged `rederive_pending` has no marker. The admission also
-     refuses a flagged item as a source or target, except for the re-derive job.
-   - `create_pending_episode` (`EXEMPT` today) and `write_turn_evidence` move onto the admission. The
-     key check and the create happen in one admitted write. The lookup before it is only a shortcut.
+     refuses a flagged item as a source or target, except for the re-derive job. The refusal is
+     `source_rederive_pending`, and it can last long: the flag stays until the re-derive job has
+     rebuilt the text. The flag check covers `:Entity` nodes. The relationship-fact
+     writer runs under the claim fence and skips a flagged fact in its own statement.
+   - A writer names the items whose text it reads or writes apart from the anchors it only links to.
+     A text item is refused by a marker or by the flag; an anchor only by a marker. An approval's
+     subject is an anchor although its name is copied into the assertion: the name is read after the
+     claim's epoch, a flagged or erased subject is hidden from that read, and an erase keeps entity
+     names. Any other text of an anchor must not be copied.
+   - `write_turn_evidence` and `create_pending_episode` are on the admission, including the first
+     write of new episode text. The key check and the create happen in one admitted write. The
+     lookup before it is only a shortcut.
    - On Neo4j the admission locks, checks and writes in one transaction. On FalkorDB it holds the
      process's fence lock, which is sufficient because one process owns the file (ADR 0027). A
      FalkorDB write has no rollback, so each writer there must be one statement or one native
@@ -97,7 +111,8 @@ The invariant does not cover:
    - **Known gap until the write admission of decision 1:** the first attempt of a namespace erase
      is not held to a member list, so a turn or episode written between the recording and the delete
      is deleted without a record. The admission closes it by refusing those writers while an erase
-     runs.
+     runs. It is closed for turns and episodes. `TEMPORAL` memories written with `valid_at` use
+     another writer, which is not on the admission yet.
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
@@ -106,10 +121,21 @@ The invariant does not cover:
      that is not listed. Otherwise a newer memory could survive while its own retry key is refused
      permanently.
 3. **Erased-key records do not expire.** They hold digests, never text.
-4. **A refused retry is a permanent error.** Today `POST /api/turn-evidence` answers 503 with
-   `Retry-After` both for a running erase and for an erased turn. It will answer 410 with an `erased`
-   reason for the erased turn or key and keep 503 for a running erase. `add_memory` reports the same
-   two outcomes over REST and MCP. Clients must not retry a 410.
+4. **A refused retry is a permanent error.** `POST /api/turn-evidence` answers 410 with the code
+   `erased` for an erased turn or key, and 503 with `Retry-After` and the code `erase_in_progress`
+   while an erase runs. `add_memory` reports the same two outcomes over REST (`POST /api/memory`)
+   and MCP (`add_memory` and `add_memory_and_track`, as refusals with the same codes). Clients must
+   not retry a 410. A `TEMPORAL` memory with `valid_at` is not covered.
+   - **Re-ingest:** `ingest_document` and `ingest_project` key their episode on a hash of the
+     content. Running the ingest again is a new decision and not a retry, so after an erase they
+     store the text under a derived key (`<key>:r1` to `<key>:r20`). The derivation is fixed, so a
+     repeated run replays the episode already stored. During an erase they are refused with
+     `erase_in_progress`. The admission itself has no bypass: an erased key stays refused.
+   - **Limitation:** a turn stored before 2026-08-20 can carry a key without the namespace in it. A
+     retry computes today's scoped key, which does not match that record, so the retry is accepted.
+   - **Limitation:** a turn key hashes the namespace as the caller wrote it. The identical call is
+     refused, but a retry that spells the same namespace differently (`default` instead of none, or
+     with spaces around it) computes another key and is accepted.
 5. **Reset is not erase.** The reset paths (`reset_namespace` and the phase 3 reset route) run
    through the backend's `delete_namespace` today. They will use an internal mode that records no
    retry keys, so the same data can be loaded again. The mode is not an argument of
@@ -136,8 +162,8 @@ The invariant does not cover:
      delay. After a fixed number of failures it moves the row to `NEEDS_REVIEW`, which keeps the
      fence closed, and logs a warning that names the operation. The operator commands list it.
    - **A retry must not delete newer memories.** A closed fence does not prove that there are none:
-     `EXEMPT` writers such as `add_memory`, candidates and todos do not check it, and an older
-     version may have opened it. So a namespace erase records its members, and lists them again
+     `EXEMPT` writers, such as `TEMPORAL` memories, candidates and todos, do not check it, and an
+     older version may have opened it. So a namespace erase records its members, and lists them again
      after the seal and before the first delete. An automatic retry without a graph-step record,
      including replay at startup, deletes only if every node it would delete is in that list. Each
      delete checks this in its own transaction. If a node is not listed or cannot be identified,
@@ -238,10 +264,39 @@ would break the version chain and its links to evidence that remains.
 ## Consequences
 
 - One database-visible rule covers running writers, retries and repairs.
-- Writers in one namespace take the fence lock more often. The cost must be measured on the turn
-  capture, `add_memory` and typed-assertion paths before this is accepted as shipped.
-- `add_memory` is refused, and can be retried, while an erase holds its namespace. Today it is
-  accepted.
+- Writers in one namespace take the fence lock more often. Measured on 2026-12-22 for `add_memory` and
+  turn capture, before (`738a2d76`) and after (`d8034f9e`) step 2, 88,000 writes, none failed. Values
+  are p50 / p99 in ms:
+
+  | Engine, writers | `add_memory` before | after | turn before | after |
+  |---|---|---|---|---|
+  | FalkorDB, 1 | 1.7 / 2.7 | 2.2 / 3.1 | 1.2 / 1.9 | 1.8 / 2.7 |
+  | FalkorDB, 8 in one namespace | 10.9 / 21.3 | 15.4 / 24.7 | 4.9 / 24.3 | 15.3 / 19.9 |
+  | FalkorDB, 8 in 8 namespaces | 10.7 / 21.1 | 12.6 / 36.2 | 5.1 / 24.7 | 8.6 / 20.7 |
+  | Neo4j, 1 | 9.2 / 13.5 | 11.9 / 17.2 | 5.7 / 9.0 | 8.8 / 16.4 |
+  | Neo4j, 8 in one namespace | 23.0 / 45.7 | 59.0 / 379.7 | 21.1 / 148.2 | 41.3 / 281.6 |
+  | Neo4j, 8 in 8 namespaces | 21.8 / 62.1 | 40.0 / 79.4 | 12.9 / 22.2 | 30.4 / 51.1 |
+
+  The worst case is Neo4j with eight writers in one namespace, where the p99 varied from 310 to
+  1,528 ms between repeats. A write also waits for as long as an erase holds the fence lock. The runs
+  used embedded FalkorDBLite, no vector indexes, synthetic erased-key records and a host that was not
+  guaranteed quiet.
+- Recording a typed assertion takes the same lock. Measured on 2026-12-23 before (`07d30878`) and after
+  (`04ddff36`) the typed-assertion part of step 3, 44,000 writes, none failed, p50 / p99 in ms:
+
+  | Engine, writers | assertion before | after |
+  |---|---|---|
+  | FalkorDB, 1 | 6.5 / 10.6 | 7.5 / 12.1 |
+  | FalkorDB, 8 in one namespace | 56.4 / 132.0 | 73.3 / 86.4 |
+  | FalkorDB, 8 in 8 namespaces | 72.0 / 91.4 | 72.5 / 92.7 |
+  | Neo4j, 1 | 9.0 / 14.2 | 12.4 / 19.1 |
+  | Neo4j, 8 in one namespace | 21.1 / 169.3 | 58.9 / 508.1 |
+  | Neo4j, 8 in 8 namespaces | 15.2 / 172.0 | 29.9 / 257.5 |
+
+  The conditions were the same as above. The FalkorDB medians overlap between repeats; the Neo4j ones
+  do not. The single epoch read before each batch of rows is not included.
+- `add_memory` is refused, and can be retried, while an erase holds its namespace. Before the
+  admission covered it, it was accepted.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
   a retry or an operator finishes it. That happens after a failed graph step, after a crash between
   seal and release, or when the release itself failed. A lasting graph fault therefore blocks writes

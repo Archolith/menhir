@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.clock import utc_now_iso as _utc_now_iso
 from menhir.domain.typed_assertion import AssertionRebindFenced
 from menhir.services.scalar_state_service_core import logger
@@ -89,6 +90,14 @@ class ScalarReconcileMixin:
                     "reconciliation fenced on merge op_id=%s (ns=%s); a namespace is closed or not "
                     "locked, leaving for retry", op_id, namespace)
                 continue
+            except CopyFenced as fenced:
+                # An erase is running or ran during the rebuild: no receipt, so a later pass
+                # replays the op. Its downstream waits with it.
+                errored.append(op_id)
+                logger.warning(
+                    "reconciliation refused on merge op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, namespace, fenced.reason)
+                continue
             except Exception:  # noqa: BLE001 - isolate one op; do not traverse its (unmoved) downstream
                 errored.append(op_id)
                 logger.exception(
@@ -128,6 +137,12 @@ class ScalarReconcileMixin:
                 logger.warning(
                     "reconciliation fenced on split op_id=%s (ns=%s); a namespace is closed or "
                     "not locked, leaving for retry", op_id, ns)
+                continue
+            except CopyFenced as fenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation refused on split op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, ns, fenced.reason)
                 continue
             except Exception:  # noqa: BLE001 - isolate one op; do not mask it as repaired
                 outcome = "incomplete"
@@ -170,6 +185,12 @@ class ScalarReconcileMixin:
                 logger.warning(
                     "reconciliation fenced on split undo op_id=%s (ns=%s); a namespace is closed "
                     "or not locked, leaving for retry", op_id, ns)
+                continue
+            except CopyFenced as fenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation refused on split undo op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, ns, fenced.reason)
                 continue
             except Exception:  # noqa: BLE001 - isolate one op; do not mask it as repaired
                 outcome = "incomplete"
@@ -227,6 +248,29 @@ class ScalarReconcileMixin:
             "incomplete_split_op_ids": split_incomplete,
             "incomplete_split_undo_op_ids": undo_incomplete,
         }
+
+    def _replay_unmerge(
+        self, op: dict[str, Any], *, namespace: str | None,
+        repaired: list[str], errored: list[str],
+    ) -> None:
+        """Re-run one unmerge's reconciliation; a failure or refusal writes no receipt."""
+        op_id = str(op.get("op_id") or "")
+        try:
+            self.handle_unmerge(
+                survivor_uuid=str(op.get("survivor_uuid")),
+                absorbed_uuid=str(op.get("absorbed_uuid")),
+                merge_op_id=str(op.get("merge_op_id")), unmerge_op_id=op_id, namespace=namespace)
+            repaired.append(op_id)
+        except CopyFenced as fenced:
+            errored.append(op_id)
+            logger.warning(
+                "reconciliation refused on unmerge op_id=%s (ns=%s): %s; leaving for retry",
+                op_id, namespace, fenced.reason)
+        except Exception:  # noqa: BLE001 - isolate one unmerge; others + orphan pass proceed
+            errored.append(op_id)
+            logger.exception(
+                "reconciliation errored on unmerge op_id=%s (ns=%s); leaving for retry",
+                op_id, namespace)
 
     def repair_incomplete_reconciliations(
         self, *, committed_merges: list[dict[str, Any]] | None = None,
@@ -292,17 +336,8 @@ class ScalarReconcileMixin:
                 if self._assertions.reconcile_complete(
                         op_id, operation_kind="ENTITY_UNMERGE", namespace=ns):
                     continue
-                try:
-                    self.handle_unmerge(
-                        survivor_uuid=str(op.get("survivor_uuid")),
-                        absorbed_uuid=str(op.get("absorbed_uuid")),
-                        merge_op_id=str(op.get("merge_op_id")), unmerge_op_id=op_id, namespace=ns)
-                    repaired_unmerges.append(op_id)
-                except Exception:  # noqa: BLE001 - isolate one unmerge; others + orphan pass proceed
-                    errored_unmerges.append(op_id)
-                    logger.exception(
-                        "reconciliation errored on unmerge op_id=%s (ns=%s); leaving for retry",
-                        op_id, ns)
+                self._replay_unmerge(
+                    op, namespace=ns, repaired=repaired_unmerges, errored=errored_unmerges)
         # downstream ops replayed only because an upstream op was repaired (excl. those that are roots).
         downstream_only = sorted(set(downstream_replayed) - set(repaired_merges))
         return {"repaired": (len(repaired_merges) + len(repaired_unmerges)

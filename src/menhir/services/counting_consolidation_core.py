@@ -8,8 +8,11 @@ from __future__ import annotations
 import logging
 import secrets
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from menhir.domain.count_match import MATCH_VERSION_SUFFIX
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.publish_fence import GateFence
 
 logger = logging.getLogger("menhir.services.counting_consolidation")
 
@@ -109,9 +112,13 @@ def _new_fence_nonce() -> str:
 class CountingConsolidationGraph(Protocol):
     """Graph capabilities used directly by counting consolidation."""
 
+    def read_gate_fence(self, namespace: str) -> GateFence: ...
+
     def list_counting_dirty_namespaces(
         self, *, perceiver_version: str, scalar_perceiver_version: str, limit: int,
     ) -> list[str]: ...
+
+    def list_counting_owed_namespaces(self, *, limit: int) -> list[str]: ...
 
     def load_next_counting_batch(
         self, namespace: str, *, perceiver_version: str, scalar_perceiver_version: str,

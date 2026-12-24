@@ -15,6 +15,7 @@ import pytest
 from menhir.domain.count_match import status_of
 from menhir.domain.scalar_state_fold import BASIS_COUNTED, fold_assertions
 from menhir.services.scalar_state_service import ScalarStateService, _count_match_audit
+from tests._erasure_fence_fakes import OpenGate
 
 
 def _row(i, day, **over):
@@ -209,7 +210,7 @@ class _Assertions:
         return [r for r in self._rows if r["subject_uuid"] == subject_uuid]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.records: list[dict] = []
 

@@ -60,7 +60,12 @@ namespace delete and unmerge do not depend on either switch.
   with their projections, typed assertions and consolidation watermarks, and clears addressable
   sidecar content columns. It reports `nothing_to_erase`, `graph_already_absent`,
   `residual_content_after_purge` (quarantined), and a note when some sidecar rows could not be
-  addressed. A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
+  addressed. The REST reply carries `deleted`, true only for a complete erasure, and the `reason`
+  the erasure saga reported, so a caller can tell `graph_already_absent` from `nothing_to_erase`.
+  When the saga recorded why an erasure was incomplete, the reply also lists those codes in
+  `incomplete_reasons` (for example `foreign_target` when a client pinned to one namespace names
+  captured evidence in another).
+  A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
@@ -84,6 +89,25 @@ namespace delete and unmerge do not depend on either switch.
   that erasure could not address.
 
 There is no `erase_memory` MCP tool and no data export command.
+
+### Writing the same thing again after an erase
+
+An erase keeps a hash of each retry key it removes, so a late retry cannot bring the text back:
+
+- **The same memory call, same `idempotency_key`** (`add_memory`, `add_memory_and_track`,
+  `POST /api/memory`): refused as `erased` (REST 410). Do not retry it. A new key stores it as a new
+  memory, and so does a call with no key.
+- **The same captured turn** (`POST /api/turn-evidence`): refused as `erased`. Only a new
+  `prompt_id` or `turn_key` stores it again. A turn sent with neither gets a key made from its text,
+  so the same text in the same session, source and directory stays refused.
+- **While an erase is running** in a namespace, new memories and turns there are refused as
+  `erase_in_progress` (REST 503 with `Retry-After`). Try again later.
+- **`ingest_document` and `ingest_project`** may store the same content again: running the ingest
+  is a new decision. `ingest_project` skips an unchanged project, so pass `force=True`.
+- **A namespace reset is not a privacy erase.** It records nothing, so the same data can be loaded
+  again, including by a late retry. A reset does not lift the refusals of an earlier erase.
+- **Not covered:** a `TEMPORAL` memory with `valid_at` is written without this check, and items
+  erased by an older version have no record.
 
 ## What deletion does not remove yet
 

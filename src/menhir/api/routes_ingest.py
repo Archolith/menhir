@@ -9,14 +9,40 @@ import asyncio
 from typing import Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.ingest import IdempotencyKeyConflict
+from menhir.domain.namespace import namespace_group_id_error
 from menhir.domain.session import new_session
 from menhir.domain.turn_role import TURN_ROLES, normalize_turn_role
 from menhir.mcp.service_access import get_request_session
 from menhir.services.evidence_projection import project_admitted_turn
+from menhir.services.ingest_models import parse_occurred_at
 from .routes_support import (
     MemoryRequest, MemoryResponse, EpisodeAdmissionRequest, EpisodeAdmissionResponse, TurnEvidenceRequest, TurnEvidenceResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_caller_session, _resolve_namespace,
 )
 from menhir.api.routes_core import router
+
+def _check_write_input(resolved_namespace: str | None, occurred_at: str | None) -> None:
+    """Refuse a write with a bad namespace or occurred_at before anything is queued.
+
+    Takes the namespace the route already resolved, so the pin has been applied. Refused: a
+    namespace that cannot carry a group id, and an occurred_at that is neither blank nor an
+    ISO-8601 timestamp.
+    """
+
+    namespace_error = namespace_group_id_error(resolved_namespace)
+    if namespace_error is not None:
+        raise HTTPException(status_code=400, detail=namespace_error)
+    if (occurred_at or "").strip():
+        try:
+            parse_occurred_at(occurred_at)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "occurred_at must be an ISO-8601 timestamp "
+                    "(for example 2026-03-04T09:30:00Z)."
+                ),
+            ) from exc
+
 
 @router.post("/memory", response_model=MemoryResponse)
 async def ingest_memory(
@@ -52,6 +78,8 @@ async def ingest_memory(
         ingest_kwargs["idempotency_key"] = body.idempotency_key
     if body.store_only:
         ingest_kwargs["store_only"] = True
+    resolved_namespace = _resolve_namespace(request, body.namespace)
+    _check_write_input(resolved_namespace, body.occurred_at)
     try:
         result = await backend.queue_episode(
             body.episode,
@@ -59,7 +87,7 @@ async def ingest_memory(
             session_id=session.session_id,
             source=body.source,
             diff=body.diff,
-            namespace=_resolve_namespace(request, body.namespace),
+            namespace=resolved_namespace,
             occurred_at=body.occurred_at,
             turn_evidence_uuid=body.turn_evidence_uuid,
             **ingest_kwargs,
@@ -189,13 +217,6 @@ async def record_turn_evidence(request: Request, body: TurnEvidenceRequest) -> T
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not str(result.get("turn_id") or "").strip():
-        # The write was refused (erase in flight, or the turn was erased): not a success.
-        raise HTTPException(
-            status_code=503,
-            headers={"Retry-After": "5"},
-            detail="turn was not recorded: an erase is in progress or the turn was erased",
-        )
     return TurnEvidenceResponse(
         turn_id=result["turn_id"],
         created=result["created"],

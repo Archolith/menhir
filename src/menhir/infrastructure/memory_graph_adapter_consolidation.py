@@ -38,7 +38,7 @@ class ConsolidationMixin:
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool:
         return self._consolidation.compress_node(
@@ -66,7 +66,7 @@ class ConsolidationMixin:
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
         namespace: str | None = None,
     ) -> bool:
         return self._consolidation.complete_rehydration(

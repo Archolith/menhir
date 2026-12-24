@@ -674,6 +674,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operation_subjects", "op_id"),
         ("graph_operation_subjects", "subject_uuid"),
         ("graph_operation_subjects_backfill", "done_at"),
+        ("graph_operation_subjects_backfill_wide", "done_at"),
         # erasure_subjects -- identifiers (uuids, namespace keys) and timestamps only
         ("erasure_subjects", "op_id"),
         ("erasure_subjects", "subject_type"),

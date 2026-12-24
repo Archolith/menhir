@@ -46,7 +46,13 @@ backlog after one.
 - `dirty_after`: scalar user turns left to read, from the scalar lane's cursor at the configured
   perceiver version. False when the scalar lane is off (nothing would consume that work).
 - `counting_dirty_after`: counting turns left (null when counting is off).
-- `scalar_repair_pending`: scalar subjects still waiting for a View rebuild.
+- `scalar_repair_pending`: stored readings the pass could not yet match to one known subject, so
+  no View shows them. Later passes try again.
+- `scalar_rebuilds_failed` and `counting_rebuilds_failed`: subjects whose Views did not rebuild
+  after their turns were read, in the retry of pending rebuilds or after a counting setting
+  changed, so recall may still show the old value. A namespace whose subjects could not all be
+  tried after a setting change adds one. Either one above zero makes `ok` false. The scalar
+  lane's later repairs after a deletion or a merge do not change the count.
 
 Gaps:
 - `GET /api/phase3/status` `dirty` has the same meaning as `dirty_after` (scalar turns left to

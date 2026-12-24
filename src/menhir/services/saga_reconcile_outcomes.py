@@ -32,6 +32,10 @@ WOULD_MARK_ALREADY_APPLIED = "WOULD_MARK_ALREADY_APPLIED"
 #: request, a missing frozen precondition, or an unreplayable snapshot.
 WOULD_NEEDS_REVIEW = "WOULD_NEEDS_REVIEW"
 
+#: Live mode would close the row FAILED without writing: an erase forbids the merge or unmerge
+#: (one may have run since PREPARE, or the write admission refuses it now).
+WOULD_FAIL = "WOULD_FAIL"
+
 #: The row belongs to a different saga type than the coordinator being asked. Today each
 #: reconciler filters by ``operation_kind``; this makes that filtering visible instead of silent.
 SKIP = "SKIP"
@@ -84,8 +88,14 @@ STALE = "STALE"
 #: nothing failed, so it does not affect readiness. Not a replay result: no handler returns it.
 WAITING = "WAITING"
 
+#: The row was closed FAILED without writing, because an erase forbids it; nothing is left to do.
+#: It does not affect readiness.
+CLOSED_UNAPPLIED = "CLOSED_UNAPPLIED"
+
 #: Every live outcome. A replay result outside this set is a defect, not a new case.
-LIVE_OUTCOMES: frozenset[str] = frozenset({REPLAYED, DRIFTED, FAILED, SKIPPED, STALE})
+LIVE_OUTCOMES: frozenset[str] = frozenset(
+    {REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, CLOSED_UNAPPLIED}
+)
 
 
 #: Every defined outcome. Useful for asserting a summary covers the whole vocabulary.
@@ -95,6 +105,7 @@ ALL_OUTCOMES: frozenset[str] = frozenset(
         WOULD_RESTORE,
         WOULD_MARK_ALREADY_APPLIED,
         WOULD_NEEDS_REVIEW,
+        WOULD_FAIL,
         SKIP,
         UNKNOWN_KIND,
         LIVE_OWNER,
@@ -109,6 +120,7 @@ CF20A_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
         WOULD_RESTORE,
         WOULD_MARK_ALREADY_APPLIED,
         WOULD_NEEDS_REVIEW,
+        WOULD_FAIL,
         SKIP,
         UNKNOWN_KIND,
     }
@@ -121,7 +133,10 @@ CF20A_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
 #: for outcomes that mode cannot produce, which reads as "checked and found none" rather than
 #: "not applicable here".
 LIVE_REACHABLE_OUTCOMES: frozenset[str] = frozenset(
-    {REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND, WAITING}
+    {
+        REPLAYED, DRIFTED, FAILED, SKIPPED, STALE, CLOSED_UNAPPLIED,
+        LIVE_OWNER, OWNER_UNKNOWN, UNKNOWN_KIND, WAITING,
+    }
 )
 
 
@@ -165,6 +180,7 @@ __all__ = [
     "WOULD_RESTORE",
     "WOULD_MARK_ALREADY_APPLIED",
     "WOULD_NEEDS_REVIEW",
+    "WOULD_FAIL",
     "SKIP",
     "UNKNOWN_KIND",
     "LIVE_OWNER",
@@ -176,6 +192,7 @@ __all__ = [
     "FAILED",
     "SKIPPED",
     "STALE",
+    "CLOSED_UNAPPLIED",
     "WAITING",
     "LIVE_OUTCOMES",
     "LIVE_REACHABLE_OUTCOMES",

@@ -1420,10 +1420,8 @@ def test_execute_copy_fenced_native_forwards_timeout_to_work_calls() -> None:
     repo = _FakeFalkorCopy()
 
     def work(tx: _CopyTx) -> str:
-        tx.execute("RETURN 1 AS ok")
+        tx.execute("RETURN 1 AS ok", timeout_s=4.0)
         return "copied"
 
-    assert execute_copy_fenced(repo, "tenant-a", 0, [], work, timeout_s=4.0) == "copied"
-    assert repo.calls[-1] == {"timeout_s": 4.0}
     assert execute_copy_fenced(repo, "tenant-a", 0, [], work) == "copied"
-    assert repo.calls[-1] == {}
+    assert repo.calls[-1] == {"timeout_s": 4.0}

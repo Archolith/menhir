@@ -7,7 +7,10 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from menhir.domain.namespace import normalize_namespace
+from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.typed_scalar_persistence import (
     bind_and_persist_typed_scalars,
     repair_pending_bindings,
@@ -150,7 +153,7 @@ class TypedScalarPerceptionService:
         return seam if callable(seam) else None
 
     def perceive_and_persist(
-        self, episodes: list[Any], llm_complete: LlmComplete, *, k: int = 3,
+        self, episodes: list[Any], llm_complete: LlmComplete, *, read_epoch: int, k: int = 3,
         threshold: float = 2 / 3, namespace: str | None = None,
         episode_reference_time: Callable[[str], str | None] | None = None,
         reconcile_attribute: bool = True,
@@ -169,6 +172,10 @@ class TypedScalarPerceptionService:
         report_clean_turns: bool = False,
     ) -> dict[str, Any]:
         """Perceive typed scalars from `episodes` and durably persist the committed, bound ones.
+
+        `read_epoch` is the namespace's erase epoch, read before the caller loaded `episodes`; every
+        write is admitted against it (ADR 0028). A write refused because its source is marked erased
+        is counted in `refused`; any other refusal raises ``CopyFenced``.
 
         `report_clean_turns` adds `clean_turns`: the episode uuids every sample read in full, the
         only turns where an empty result is evidence of no output (ADR 0011 evaluation receipt).
@@ -284,7 +291,11 @@ class TypedScalarPerceptionService:
         else:
             _rebuild = lambda u: self._service.rebuild_scalar_state(
                 u, namespace=namespace, as_of=as_of)
-        record_assertion = self._adapter.record_typed_assertion
+        def record_assertion(
+            assertion: TypedAssertion, _record=self._adapter.record_typed_assertion,
+        ) -> dict[str, Any]:
+            return _record(assertion, read_epoch=read_epoch)
+
         if write_guard is not None:
             # Counting lane: re-check the namespace fence before every assertion write, so a run
             # whose lease or watermark was lost during the LLM step stores nothing.
@@ -344,7 +355,29 @@ class TypedScalarPerceptionService:
         if namespaces is not None:
             allow = set(namespaces)
             ns_arg = list(allow)                 # deduped allowlist for the single fair query
-        rows = self._adapter.pending_advisory_assertions(namespaces=ns_arg, limit=limit)
+        candidates = self._adapter.pending_advisory_assertions(namespaces=ns_arg, limit=limit)
+        # ADR 0028: the record statement MERGEs, so a row read before an erase could recreate the
+        # erased assertion. Read each namespace's gate first, then read the rows again.
+        gates = {
+            ns: self._adapter.read_gate_fence(ns)
+            for ns in {normalize_namespace(row.get("namespace")) for row in candidates}
+        }
+        ids = [str(row["assertion_id"]) for row in candidates]
+        reread = {
+            str(row["assertion_id"]): row
+            for row in (self._adapter.pending_advisory_assertions(
+                namespaces=ns_arg, limit=len(ids), assertion_ids=ids) if ids else [])
+        }
+        rows = [reread[aid] for aid in ids if aid in reread]
+
+        def _record(assertion: TypedAssertion) -> dict[str, Any]:
+            gate = gates.get(normalize_namespace(assertion.namespace))
+            if gate is None:
+                raise CopyFenced("no_read_epoch")
+            if gate.erasing_ops > 0:
+                raise CopyFenced("erasing_ops")
+            return self._adapter.record_typed_assertion(assertion, read_epoch=gate.epoch)
+
         now = _utc_now_iso()
         as_of = datetime.now(timezone.utc)   # one captured evaluation time for every rebuild this pass
         if self._scalar_history_enabled:
@@ -356,7 +389,7 @@ class TypedScalarPerceptionService:
         return repair_pending_bindings(
             rows,
             linked_entities_for_episode=self._adapter.fetch_linked_entities_for_episode,
-            record_assertion=self._adapter.record_typed_assertion,
+            record_assertion=_record,
             rebuild_scalar_state=_rebuild,
             mark_attempted=lambda ids: self._adapter.mark_binding_repair_attempted(ids, at=now),
             mark_projection_complete=lambda ids: self._adapter.mark_projection_complete(ids),

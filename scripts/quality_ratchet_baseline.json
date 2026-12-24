@@ -588,7 +588,7 @@
       "src/menhir/infrastructure/project_scanner_imports.py": 2,
       "src/menhir/infrastructure/project_scanner_symbols.py": 2,
       "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": 1,
-      "src/menhir/infrastructure/publish_fence.py": 2,
+      "src/menhir/infrastructure/publish_fence.py": 1,
       "src/menhir/infrastructure/self_binding.py": 2,
       "src/menhir/infrastructure/structural_anchoring.py": 1,
       "src/menhir/infrastructure/structure_queries_project.py": 1,
@@ -681,7 +681,6 @@
       "src/menhir/services/verifier_sync.py": 1,
       "src/menhir/snapshot/archive_plan.py": 1,
       "src/menhir/snapshot/bundler.py": 1,
-      "src/menhir/snapshot/extraction_writer.py": 1,
       "src/menhir/snapshot/protocol.py": 2
     },
     "PLC2701": {

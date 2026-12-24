@@ -138,7 +138,7 @@
     "expression": "namespace_key",
     "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
     "expected": "reviewed fence binding (coordinated cutover deferred)",
-    "context": "call syntax sha256:d907984e755a1c246f55625db14994a85abbc6cc13d48a8383f0c38166b67c20; map uses sha256:4f88bda9d4248cf97ffae0102cd5a4b6c4d429edf876362e0257ff60bdcccd5f",
+    "context": "call syntax sha256:d907984e755a1c246f55625db14994a85abbc6cc13d48a8383f0c38166b67c20; map uses sha256:a3aee768e2f6e03ba77177ee578f409b04e30b750a1e38c2f867cc185aa2acf5",
     "occurrences": 1,
     "removal_gate": "Existing diagnostic passes the live fence's current spelling; preserve it until the coordinated fence cutover."
   },
@@ -149,7 +149,7 @@
     "expression": "guard_params",
     "origin": "multiple definitions: {}; {'guard_fence_keys': sorted(set(turn_keys) | {namespace_key}), 'guard_turn_keys': turn_keys, 'guarded_turn': guarded_turn_evidence_uuid}",
     "expected": "literal parameter map or proven domain scope map",
-    "context": "call syntax sha256:1c225c752a5817fac2f2456f15e579c20a6197fad35fff5996a5e092742c255c; map uses sha256:7a5d3aabddba728d5cd164cbac088295878f3b2b495d8e87db86ab2dec972439",
+    "context": "call syntax sha256:1c225c752a5817fac2f2456f15e579c20a6197fad35fff5996a5e092742c255c; map uses sha256:593a367aefc9b9b0615d3951eb908ff2a6c1065b8e163e2cc6c299b74807e2c2",
     "occurrences": 2,
     "removal_gate": "Existing guarded View write composes an optional contributor fence map; keep until all branches and their paired lock-key transition are verified."
   },
@@ -160,7 +160,7 @@
     "expression": "plan_params",
     "origin": "unverified binding plan_params",
     "expected": "literal parameter map or proven domain scope map",
-    "context": "call syntax sha256:52b3a4cb1774a26fde7e391460eab6dcf32cd54c9ae1aded437dba13176fde5a; map uses sha256:d2da89cb331790503637ef90c85d79434adb0f6632aa93a62d96bf861781946c",
+    "context": "call syntax sha256:52b3a4cb1774a26fde7e391460eab6dcf32cd54c9ae1aded437dba13176fde5a; map uses sha256:a91425fb318720c7798c2eab9a7b8f34feea090246ec4b903098fbe3525910c2",
     "occurrences": 1,
     "removal_gate": "Existing native plan constructs its literal map inside the Falkor branch; retire when that branch-local producer can be proved without changing the writer."
   }

@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from menhir.api.routes import router
+from menhir.api.server_support import register_exception_handlers
+from menhir.domain.erased_write import erased_write_refusal
 from menhir.domain.recall import InvalidQueryPresetError
 
 
@@ -54,6 +56,7 @@ def fake_backend():
         }
     )
     backend.delete_memory = AsyncMock(return_value=True)
+    backend.erase_memory = AsyncMock(return_value={"reason": "erased"})
     backend.flag_memory = AsyncMock(return_value=True)
     backend.unflag_memory = AsyncMock(return_value=True)
     backend.fetch_operation_stats = AsyncMock(return_value=[])
@@ -487,6 +490,26 @@ class TestContext:
 
 
 class TestIngest:
+    @pytest.mark.parametrize(
+        ("reason", "status", "code"),
+        [
+            ("retry_key_erased", 410, "erased"),
+            ("source_marked", 410, "erased"),
+            ("erasing_ops", 503, "erase_in_progress"),
+        ],
+    )
+    def test_ingest_of_erased_content_answers_410_or_503(
+        self, client, fake_backend, reason, status, code
+    ):
+        register_exception_handlers(client.app)
+        fake_backend.queue_episode.side_effect = erased_write_refusal(reason)
+
+        response = client.post("/api/memory", json={"episode": "remember this"})
+
+        assert response.status_code == status
+        assert (response.json()["code"], response.json()["reason"]) == (code, reason)
+        assert response.headers.get("Retry-After") == ("5" if status == 503 else None)
+
     def test_ingest_returns_saved_id_when_scheduling_is_deferred(self, client, fake_backend):
         fake_backend.queue_episode.return_value = {
             "episode_id": "ep-123",
@@ -607,13 +630,165 @@ class TestIngest:
         assert resp.status_code == 400
         fake_backend.queue_episode.assert_not_awaited()
 
+    def test_ingest_rejects_bad_namespace_in_body(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "namespace": "my.project"},
+        )
+        assert resp.status_code == 400
+        assert "my.project" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    def test_ingest_rejects_bad_namespace_in_header(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello"},
+            headers={"x-menhir-namespace": "my.project"},
+        )
+        assert resp.status_code == 400
+        assert "my.project" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    def test_ingest_rejects_padded_namespace_with_suggestion(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "namespace": " team-notes "},
+        )
+        assert resp.status_code == 400
+        assert "Did you mean" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("body_namespace", "expected_namespace"),
+        [("team-notes", "team-notes"), ("default", "default"), (None, None)],
+    )
+    def test_ingest_forwards_good_namespace_unchanged(
+        self, client, fake_backend, body_namespace, expected_namespace
+    ):
+        payload: dict[str, object] = {"episode": "user said hello"}
+        if body_namespace is not None:
+            payload["namespace"] = body_namespace
+        resp = client.post("/api/memory", json=payload)
+        assert resp.status_code == 200
+        assert fake_backend.queue_episode.await_args.kwargs["namespace"] == expected_namespace
+
+    def test_ingest_rejects_unparseable_occurred_at(self, client, fake_backend):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "occurred_at": "last tuesday"},
+        )
+        assert resp.status_code == 400
+        assert "ISO-8601" in resp.json()["detail"]
+        fake_backend.queue_episode.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "occurred_at",
+        ["2026-03-04T09:30:00Z", "2026-03-04", ""],
+    )
+    def test_ingest_accepts_iso_occurred_at_and_forwards_it(
+        self, client, fake_backend, occurred_at
+    ):
+        resp = client.post(
+            "/api/memory",
+            json={"episode": "user said hello", "occurred_at": occurred_at},
+        )
+        assert resp.status_code == 200
+        assert fake_backend.queue_episode.await_args.kwargs["occurred_at"] == occurred_at
+
 
 class TestDeleteAndFlag:
     def test_delete_memory(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": "erased"})
         resp = client.delete("/api/memory/some-uuid")
         assert resp.status_code == 200
-        assert resp.json()["deleted"] is True
-        fake_backend.delete_memory.assert_awaited_once_with("some-uuid")
+        assert resp.json() == {"uuid": "some-uuid", "deleted": True, "reason": "erased"}
+        fake_backend.erase_memory.assert_awaited_once_with("some-uuid")
+
+    def test_delete_memory_graph_already_absent_is_deleted(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": "graph_already_absent"})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "uuid": "some-uuid",
+            "deleted": True,
+            "reason": "graph_already_absent",
+        }
+
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            "nothing_to_erase",
+            "residual_content_after_purge",
+            "erased_incomplete",
+            "prepare_failed",
+            "invalid_target",
+            "some_reason_added_later",
+        ],
+    )
+    def test_delete_memory_reports_unsuccessful_reason(self, client, fake_backend, reason):
+        fake_backend.erase_memory = AsyncMock(return_value={"reason": reason})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": reason}
+
+    def test_delete_memory_reports_why_an_erase_was_incomplete(self, client, fake_backend):
+        # A pinned client naming another namespace's evidence gets the generic `erased_incomplete`;
+        # only this list names why.
+        fake_backend.erase_memory = AsyncMock(return_value={
+            "reason": "erased_incomplete", "incomplete_reasons": ["foreign_target"]})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "uuid": "some-uuid",
+            "deleted": False,
+            "reason": "erased_incomplete",
+            "incomplete_reasons": ["foreign_target"],
+        }
+
+    def test_delete_memory_without_reason_is_not_deleted(self, client, fake_backend):
+        fake_backend.erase_memory = AsyncMock(return_value={})
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": None}
+
+    def test_delete_memory_namespace_erase_unfinished_is_refused(
+        self, fake_backend, fake_runtime_ctx
+    ):
+        from menhir.api.server_support import register_exception_handlers
+        from menhir.services.erasure_resend import unfinished_reply
+
+        outcome = unfinished_reply("namespace_erase_unfinished", "op-1")
+        fake_backend.erase_memory = AsyncMock(return_value=outcome)
+        app = FastAPI()
+        register_exception_handlers(app)
+        app.include_router(router)
+        app.state.runtime_ctx = fake_runtime_ctx
+        from menhir.api import (
+            routes_bootstrap,
+            routes_ingest,
+            routes_mutations,
+            routes_recall,
+        )
+
+        _patches = [
+            patch.object(m, "_get_backend", return_value=fake_backend)
+            for m in (routes_bootstrap, routes_ingest, routes_mutations, routes_recall)
+        ]
+        for _patch in _patches:
+            _patch.start()
+        try:
+            resp = TestClient(app).delete("/api/memory/some-uuid")
+        finally:
+            for _patch in _patches:
+                _patch.stop()
+        assert resp.status_code == 409
+        body = resp.json()
+        assert body["error"] == "EraseRefused"
+        assert body["code"] == "erase_refused"
+        assert body["detail"] == outcome["diagnostics"]["message"]
+        assert body["reason"] == "namespace_erase_unfinished"
+        assert body["op_id"] == "op-1"
+        assert "deleted" not in body
 
     def test_flag_memory(self, client, fake_backend):
         resp = client.post("/api/memory/some-uuid/flag")
@@ -663,6 +838,17 @@ class TestTurnEvidence:
         assert kwargs["hook_version"] == "menhir-turn-evidence-hook-v1"
         assert kwargs["metadata"]["git_branch"] == "main"
         assert kwargs["metadata"]["project_root"] == "/repo"
+
+    def test_dotted_capture_namespace_is_still_accepted(self, client, fake_runtime_ctx):
+        """Capture hooks send raw folder names; a 400 here would lose the capture."""
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.",
+            "role": "user", "session_id": "s1", "namespace": "cth.mcp.delegate",
+        })
+        assert resp.status_code == 200
+        assert self._record_mock(fake_runtime_ctx).call_args.kwargs["namespace"] == (
+            "cth.mcp.delegate"
+        )
 
     def test_accepts_replay_world_time(self, client, fake_runtime_ctx):
         self._record_mock(fake_runtime_ctx).return_value = {
@@ -714,17 +900,29 @@ class TestTurnEvidence:
         assert self._record_mock(fake_runtime_ctx).call_args.kwargs["declarant"] == "user"
 
     def test_refused_write_is_503_with_retry_after(self, client, fake_runtime_ctx):
-        """Catches a refused write (empty turn_id) being reported as 200 success."""
-        self._record_mock(fake_runtime_ctx).return_value = {
-            "turn_id": "", "created": False, "recorded_at": "", "occurred_at": None,
-        }
+        """Catches a write refused by a running erase not answering 503 with Retry-After."""
+        register_exception_handlers(client.app)
+        self._record_mock(fake_runtime_ctx).side_effect = erased_write_refusal("erasing_ops")
         resp = client.post("/api/turn-evidence", json={
             "text": "I have 25 movies on my watch list.", "role": "user", "namespace": "proj",
         })
         assert resp.status_code == 503
         assert resp.headers["Retry-After"] == "5"
-        assert "not recorded" in resp.json()["detail"]
+        assert "not stored" in resp.json()["detail"]
         assert "movies" not in resp.json()["detail"]
+        assert resp.json()["code"] == "erase_in_progress"
+        assert resp.json()["reason"] == "erasing_ops"
+
+    def test_erased_write_is_410_without_retry_after(self, client, fake_runtime_ctx):
+        register_exception_handlers(client.app)
+        self._record_mock(fake_runtime_ctx).side_effect = erased_write_refusal("retry_key_erased")
+        resp = client.post("/api/turn-evidence", json={
+            "text": "I have 25 movies on my watch list.", "role": "user", "namespace": "proj",
+        })
+        assert resp.status_code == 410
+        assert "Retry-After" not in resp.headers
+        assert (resp.json()["code"], resp.json()["reason"]) == ("erased", "retry_key_erased")
+        assert "movies" not in resp.text and "proj" not in resp.text
 
 
 class TestStats:

@@ -370,7 +370,8 @@ def test_fence_is_called_with_the_namespace_epoch_and_sources(
     )
     assert captured["namespace_key"] == "tenant-a"
     assert captured["read_epoch"] == 3
-    assert captured["source_uuids"] == [CANDIDATE_UUID, SUBJECT_UUID, write.turn_id]
+    assert captured["source_uuids"] == [CANDIDATE_UUID, write.turn_id]
+    assert captured["anchor_uuids"] == [SUBJECT_UUID]
 
 
 def test_row_without_ids_is_written_with_no_ids(monkeypatch: pytest.MonkeyPatch) -> None:

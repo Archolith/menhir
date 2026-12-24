@@ -43,6 +43,7 @@ from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure import merge_pair_decisions as mpd
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_erasure_watermark import ErasureWatermark
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.merge_pair_decisions import MergePairDecisionStore
 from menhir.infrastructure.publish_fence import CopyFenced
@@ -359,7 +360,7 @@ class SplitCoordinator:
         return store
 
     # ------------------------------------------------------------------ forward split
-    def split(
+    def split_node(
         self,
         original_uuid: str,
         *,
@@ -370,6 +371,9 @@ class SplitCoordinator:
         execute: bool = False,
     ) -> dict[str, object]:
         """Split O into O and a new entity. Refusals are structured results, never exceptions."""
+        # Read BEFORE any fact about O (ADR 0028): it admits the journal row that stores the
+        # new entity's name.
+        watermark = self.journal.read_erasure_watermark()
         collected = self._collect_split_inputs(
             original_uuid,
             episode_uuids=episode_uuids,
@@ -394,6 +398,7 @@ class SplitCoordinator:
                 normalized_name=normalized_name,
                 resolved_namespace=resolved_namespace,
                 name_embedding=name_embedding,
+                watermark=watermark,
             ),
             undo=False,
         )
@@ -468,6 +473,7 @@ class SplitCoordinator:
         normalized_name: str,
         resolved_namespace: str,
         name_embedding: object,
+        watermark: ErasureWatermark,
     ) -> dict[str, object]:
         snapshot_json = self._build_forward_snapshot(
             captured=captured,
@@ -540,6 +546,7 @@ class SplitCoordinator:
                 expected_after_sha256=after_fp,
                 op_id=split_op_id,
                 owner_token=token,
+                erasure_watermark=watermark,
             )
         except Exception as exc:  # noqa: BLE001 -- includes pair/participant fencing
             return _refused(PREPARE_FAILED, {"error": str(exc)})

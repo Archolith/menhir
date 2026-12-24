@@ -38,7 +38,7 @@ from menhir.infrastructure.falkor_backend._consolidation_cypher import (
     set_demote_ttl_falkor,
     update_sharpness_falkor,
 )
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import ClaimFence, CopyFenced, GateFence
 
 MAX_BRIDGE_NEIGHBOURS = 20
 
@@ -93,8 +93,14 @@ class FalkorConsolidationRepository:
             return 0
         return increment_edge_weights_falkor(self._repo, edge_uuids, namespace=namespace)
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
-        return write_edge_facts(self._repo.execute, updates)
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int:
+        return write_edge_facts(self._repo, updates, claim=claim, gate=gate)
 
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]:
         if not node_uuids:
@@ -177,7 +183,7 @@ class FalkorConsolidationRepository:
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool:
         try:
@@ -209,7 +215,7 @@ class FalkorConsolidationRepository:
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
         namespace: str | None = None,
     ) -> bool:
         try:

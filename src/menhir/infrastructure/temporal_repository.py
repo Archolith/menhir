@@ -19,6 +19,7 @@ from menhir.domain.bootstrap_scope import normalize_bootstrap_scope_for_flag
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.publish_fence import CopyFenced
 
 
 @graph_operations("temporal")
@@ -187,6 +188,11 @@ class TemporalRepository:
                     granted=verdict.granted,
                     turn_evidence_uuid=verdict.turn_evidence_uuid,
                     reason=verdict.reason,
+                )
+            except CopyFenced as fenced:
+                logger_temp.info(
+                    "Admission audit refused for TEMPORAL (namespace=%s): %s",
+                    namespace, fenced.reason,
                 )
             except Exception:
                 # WARNING, not DEBUG: a dropped verdict is a gap in the audit trail (#604).

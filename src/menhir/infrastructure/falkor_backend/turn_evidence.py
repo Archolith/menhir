@@ -232,7 +232,7 @@ class FalkorTurnEvidenceRepository:
                 "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
-        row = rows[0] if rows else {}
+        row = rows[0]
         return {
             "turn_id": str(row.get("turn_id") or ""),
             "created": bool(row.get("created")),
@@ -496,6 +496,19 @@ class FalkorTurnEvidenceRepository:
                 "limit": int(limit),
                 **_silo_params(),
             },
+        )
+        return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
+
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]:
+        rows = self._repo.execute(
+            """
+            MATCH (w:CountingConsolidationWatermark)
+            WHERE size([s IN coalesce(w.rebuild_subjects, []) WHERE s <> '']) > 0
+            RETURN w.group_id AS namespace
+            ORDER BY w.last_claim_attempt_at, w.group_id
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
         )
         return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
 

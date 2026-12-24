@@ -45,7 +45,11 @@ Use this file for MCP tool/resource contracts and the Explorer HTTP surface that
 
 Do not treat it as the source of truth for every HTTP surface. The runtime now has three distinct access layers:
 
-- Explorer HTTP (benchmark task inspection):
+- Explorer HTTP (benchmark task inspection). Every `/explorer` data route returns 403 to a client with
+  a tool allowlist or a namespace pin. Direct loopback requests are the exception: the server does
+  not read client identity on them, even when a token is sent. An SSH tunnel to the port counts as
+  direct loopback, and so does a local proxy that sends a loopback Host and no `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` header:
   - `/explorer/recall-lab/bench-runs` — HTML list of discovered LME benchmark runs
   - `/explorer/recall-lab/bench-runs/{run_id}` — HTML run detail with task list and arm scores
   - `/explorer/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — HTML task detail with evidence,
@@ -71,12 +75,12 @@ Public REST:
     already-selected memories and does not add invalidated candidates. When event-history authority
     is enabled (default off) and a namespace is present, may also attach `event_authority_layer` (removed 2026-10-28) (a
     structured first-person latest/predecessor verdict; see the Event-history surface section below).
-  - `/api/turn-evidence` (agent tier) — selective `:TurnEvidence` capture (ADR 0001); see `data_models.md` and `architecture.md`
+  - `/api/turn-evidence` (agent tier) — selective `:TurnEvidence` capture (ADR 0001); see `data_models.md` and `architecture.md`. A write an erase forbids answers 410 (`code: erased`, never retry) or, while the erase runs, 503 with `Retry-After: 5` (`code: erase_in_progress`); both carry a `reason` (ADR 0028)
   - `POST /api/phase3/run` (agent tier) — run one personal-memory View consolidation pass over an explicit namespace (real LLM, all bias guards on); black-box surface for the `archolith-bench menhir-phase3` benchmark. When event history is enabled (default off), also runs event consolidation over an independent `:EventConsolidationWatermark` cursor and reports bounded Phase-3 event metrics (`event_namespaces_processed`, `event_namespaces_failed`, `event_assertions_recorded`, `event_assertions_created`, `event_views_rebuilt`, `event_llm_calls`). The response also reports effective `counter_enabled`, lane-specific `scalar_llm_calls`, and `event_dirty_after` (null when events are off; otherwise a one-row read beyond the event watermark). A processed namespace count alone does not prove that all event pages completed.
   - `GET /api/phase3/status` (readonly) — scalar-dirty flag (scalar turns left past the cursor at the configured perceiver version; false when the scalar lane is off) + `:TurnEvidence` count
   - `GET /api/views` (readonly) — current counter Views (each with value `history`/`superseded`) and `subject='perception'` abstention receipts, split
   - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace
-  - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
+  - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). A namespace that cannot be a graphiti group id (a dot, surrounding spaces) or a non-blank `occurred_at` that is not ISO-8601 is a 400, whatever the role or `store_only`. The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
 - Internal backend transport:
   - `/api/internal/backend/*`
   - used by `BackendClient`

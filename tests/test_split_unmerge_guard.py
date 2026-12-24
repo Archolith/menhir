@@ -18,6 +18,7 @@ from menhir.services.legacy_unmerge_coordinator import (
 )
 from menhir.services.legacy_unmerge_coordinator import LegacyUnmergeCoordinator
 from menhir.services.merge_coordinator import merge_state_fingerprint, pair_key
+from menhir.services.saga_erasure_epoch import EPOCH_KEY
 from menhir.services.saga_reconcile_outcomes import WOULD_RESTORE
 from menhir.services.split_unmerge_guard import (
     SPLIT_SINCE_MERGE,
@@ -233,6 +234,12 @@ class _Graph:
             **md.replay_survivor_merge(_node_props(S), _node_props(A)),
         }
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
+    def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
+        return None if read_epoch == 0 else "epoch_moved"
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         return dict(self.state)
 
@@ -271,8 +278,10 @@ def _prepare_unmerge(
         "requested_at": BASE_TIME,
         "expected_before_sha256": expected_before,
         "fact_uuids": [],
+        EPOCH_KEY: 0,
     }
     journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_UNMERGE",
         request_json=json.dumps(request),
         target_uuid=A,

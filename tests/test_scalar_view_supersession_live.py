@@ -23,6 +23,7 @@ import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.fixture
@@ -67,12 +68,12 @@ def test_same_slot_value_replacement_supersedes(live_views, test_neo4j_repo,
 
     r1 = live_views.record_scalar_state(
         subject="me", subject_uuid=subj, value=stale,
-        valid_at="2026-07-01T00:00:00+00:00", **slot)
+        valid_at="2026-07-01T00:00:00+00:00", **slot, read_epoch=NEW_TEXT)
     assert r1.get("created") is True, r1
 
     r2 = live_views.record_scalar_state(
         subject="me", subject_uuid=subj, value=current,
-        valid_at="2026-07-02T00:00:00+00:00", **slot)
+        valid_at="2026-07-02T00:00:00+00:00", **slot, read_epoch=NEW_TEXT)
     # THE regression assertion: the replacement superseded; it did NOT dedup onto the stale node.
     assert r2.get("superseded") is True, r2
     assert not r2.get("deduped"), r2
@@ -92,7 +93,7 @@ def test_three_way_replacement_keeps_single_current(live_views, test_neo4j_repo)
     for i, v in enumerate((20, 37, 50)):
         res = live_views.record_scalar_state(
             subject="me", subject_uuid=subj, value=v,
-            valid_at=f"2026-07-0{i + 1}T00:00:00+00:00", **slot)
+            valid_at=f"2026-07-0{i + 1}T00:00:00+00:00", **slot, read_epoch=NEW_TEXT)
         assert res.get("created") or res.get("superseded"), (v, res)
         assert not res.get("deduped"), (v, res)
 

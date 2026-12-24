@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from menhir.domain.typed_assertion import AssertionRebindFenced
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services.scalar_state_service import ScalarStateService
 
@@ -214,6 +215,9 @@ class _SplitAssertions:
 class _StatefulViews:
     def __init__(self) -> None:
         self.current: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def record_scalar_state(self, **kw):
         slot = (kw["subject_uuid"], kw["attribute"], kw["scope"], kw["value_kind"], kw["unit"])

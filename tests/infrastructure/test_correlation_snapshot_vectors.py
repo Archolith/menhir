@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests._erasure_fence_fakes import EPOCH, admit_copies
 from menhir.domain import merge_snapshot as ms
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 
@@ -12,6 +13,7 @@ from menhir.infrastructure.correlation_queries import CorrelationRepository
 def _restore(engine: str, properties: dict[str, Any]) -> Mock:
     execute = Mock(return_value=[{}])
     store = type("Store", (), {"cypher_engine": engine, "execute": execute})()
+    admit_copies(store)
     repository = CorrelationRepository(store)
     assert repository.restore_merge_snapshot(
         survivor_uuid="survivor",
@@ -23,6 +25,8 @@ def _restore(engine: str, properties: dict[str, Any]) -> Mock:
         survivor_properties={},
         rebound_episodes=[],
         operation_id="restore-op",
+        read_epoch=EPOCH,
+        anchor_uuids=[],
     ) == {"restored": 1}
     execute.assert_called_once()
     return execute

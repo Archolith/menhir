@@ -351,7 +351,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
                 pf.execute_copy_fenced,
                 repo,
                 "tenant-a",
-                None,
+                pf.read_copy_epoch(repo, "tenant-a"),
                 ["q-1"],
                 lambda _tx: pytest.fail("marked source must be vetoed"),
             )

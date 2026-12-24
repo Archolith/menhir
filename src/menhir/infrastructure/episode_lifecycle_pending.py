@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.erased_keys import INGEST_KEY
 from menhir.domain.ingest import CopySource
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import (
@@ -56,10 +57,11 @@ class PendingEpisodeMixin:
         extraction_mode: str | None = None,
         copy_source: CopySource | None = None,
     ) -> str:
-        """Create the PENDING episode.
+        """Create the PENDING episode under the erasure write admission (ADR 0028 decision 1).
 
-        ``copy_source`` is set when the text was copied from another row: the write then runs under
-        the erasure copy fence and raises ``CopyFenced`` if that row or its namespace was erased.
+        Raises ``CopyFenced``, having written nothing, while an erase holds the namespace or when an
+        erase recorded ``ingest_key``. ``copy_source`` is set when the text was copied from another
+        row: the write is then also refused if that row or its namespace was erased since.
         """
         name = str(ensure_scrubbed(name))
         content = ensure_scrubbed(content)
@@ -139,26 +141,35 @@ class PendingEpisodeMixin:
             """
             + ingest_key_set
         )
-        if copy_source is None:
-            self._execute(query, params=params)
-            return episode_uuid
-
-        from menhir.infrastructure.publish_fence import _TxExecutor, execute_copy_fenced
+        from menhir.infrastructure.publish_fence import (
+            NEW_TEXT,
+            _TxExecutor,
+            execute_copy_fenced,
+        )
 
         execute_copy_fenced(
             self.neo4j,
             normalize_namespace(namespace),
-            copy_source.erasure_epoch,
-            copy_source.source_uuids,
+            NEW_TEXT if copy_source is None else copy_source.erasure_epoch,
+            () if copy_source is None else copy_source.source_uuids,
+            # _execute reads the FalkorDB clock when it is called, so it is read under the lock.
             lambda tx: self._execute(query, params=params, executor=_TxExecutor(tx)),
+            retry_keys=[(INGEST_KEY, ingest_key)] if ingest_key is not None else (),
         )
         return episode_uuid
 
-    def find_episode_by_ingest_key(self, ingest_key: str) -> dict | None:
-        """The anchor `:Episodic` stamped with this ingest key, or None (unique by constraint)."""
+    def find_episode_by_ingest_key(
+        self, ingest_key: str, *, admitted_namespace: str | None = None
+    ) -> dict | None:
+        """The anchor `:Episodic` stamped with this ingest key, or None (unique by constraint).
+
+        With ``admitted_namespace`` the read runs under that namespace's write admission and raises
+        ``CopyFenced`` while an erase holds it, so a node that erase may still delete is never
+        reported as stored.
+        """
         # The replay REPORTS the anchor's status, so it carries what effective_processing_row
         # needs to project a verbatim-skipped client onto its evidence projection.
-        rows = self._execute(
+        query = (
             f"""
             MATCH (n:Episodic {{ingest_key: $ingest_key}})
             OPTIONAL MATCH (p:Episodic {{uuid: n.extraction_skipped_for}})
@@ -170,9 +181,25 @@ class PendingEpisodeMixin:
                    n.namespace AS namespace,
                    n.ingest_request_sha256 AS ingest_request_sha256
             LIMIT 1
-            """,
-            params={"ingest_key": ingest_key},
+            """
         )
+        params = {"ingest_key": ingest_key}
+        if admitted_namespace is None:
+            rows = self._execute(query, params=params)
+        else:
+            from menhir.infrastructure.publish_fence import (
+                NEW_TEXT,
+                _TxExecutor,
+                execute_copy_fenced,
+            )
+
+            rows = execute_copy_fenced(
+                self.neo4j,
+                admitted_namespace,
+                NEW_TEXT,
+                (),
+                lambda tx: self._execute(query, params=params, executor=_TxExecutor(tx)),
+            )
         if not rows:
             return None
         row = rows[0]

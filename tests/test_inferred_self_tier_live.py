@@ -123,7 +123,7 @@ def test_inferred_node_never_merges_in_either_direction(
     assert _mutation_precondition_matches(live_repo, survivor, absorbed) == 0
 
     # and the real mutation abstains without touching either node
-    result = repo.merge_entity(survivor, absorbed, similarity=0.99)
+    result = repo.merge_entity(survivor, absorbed, similarity=0.99, read_epoch=repo.read_merge_copy_epoch(survivor) or 0)
     assert result["merged"] == 0
     assert _exists(live_repo, survivor) and _exists(live_repo, absorbed)
 

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.scalar_state_fold import fold_assertions
 from menhir.domain.typed_assertion import normalize_scalar
 from menhir.infrastructure.projection_coverage_repository import ProjectionCoverageRepository
@@ -22,6 +23,7 @@ from menhir.services.counting_consolidation import (
 from menhir.services.projection_coverage_service import ProjectionCoverageService
 from menhir.services.scalar_state_service import ScalarStateService
 from menhir.services.typed_scalar_persistence import repair_pending_bindings
+from tests._erasure_fence_fakes import OpenGate
 
 pytestmark = pytest.mark.unit
 
@@ -80,6 +82,29 @@ def test_sweep_raising_subject_does_not_abort_the_others_and_leaves_namespace_un
     assert graph.rebuilt == ["s1", "s2", "s3"]
     assert graph.marks == []
     assert out["counting_sweep_failed"] == 1 and out["counting_sweep_subjects_rebuilt"] == 2
+
+
+@pytest.mark.parametrize("stage, unrebuilt", [
+    ("rebuild", {("a", "s2")}),
+    ("service", {("a", "")}),
+    ("listing", {("a", "")}),   # how many subjects were left is unknown
+    ("mark", set()),             # every View was rebuilt; only the marker is missing
+])
+def test_sweep_reports_what_it_left_unrebuilt(monkeypatch, stage, unrebuilt):
+    def boom(*a, **kw):
+        raise RuntimeError("database error")
+
+    graph = _SweepGraph(["s1", "s2"], {
+        "s1": {"complete": True}, "s2": {"complete": stage != "rebuild"}})
+    method = {"service": "scalar_state_service", "listing": "counting_sweep_subjects",
+              "mark": "mark_counting_flag_state"}.get(stage)
+    if method:
+        monkeypatch.setattr(graph, method, boom)
+    failed: set[tuple[str, str]] = set()
+    out = sweep_counting_flag_state(
+        graph, enabled=True, namespaces=None, scalar_history_enabled=False,
+        rebuilds_failed=failed)
+    assert out["counting_sweep_failed"] == 1 and failed == unrebuilt
 
 
 def test_sweep_with_all_complete_marks_namespace():
@@ -151,6 +176,9 @@ class _Graph:
 
     def list_counting_dirty_namespaces(self, **kw):
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         return list(self.pages[0]) if self.pages else []
@@ -283,6 +311,14 @@ def test_failed_rebuild_after_decision_leaves_flag_and_a_later_pass_heals(percep
     assert rebuilt == ["s1"] and graph.pending == set()
 
 
+@pytest.mark.parametrize("failure, count", [
+    (RuntimeError("boom"), 1), ({"complete": False}, 1), ({"complete": True}, 0)])
+def test_a_failed_rebuild_after_decision_is_counted(perception, failure, count):
+    graph = _Graph([[_page_row(1)]])
+    graph.svc.plan = [failure]
+    assert _run(graph)["counting_rebuilds_failed"] == count
+
+
 def test_successful_rebuild_after_decision_clears_the_flag(perception):
     graph = _Graph([[_page_row(1)]])
     _run(graph)
@@ -367,7 +403,7 @@ class _Assertions:
         return [dict(r) for r in self.rows]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.written: list[dict] = []
 

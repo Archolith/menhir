@@ -69,6 +69,7 @@ def _seed_op(
         request_json=json.dumps(request),
         before_snapshot_json=snapshot,
         target_uuid=target_uuid,
+        erasure_watermark=coord.journal.read_erasure_watermark(),
     )
     with sqlite3.connect(coord.journal.db_path) as conn:
         conn.execute("UPDATE graph_operations SET state = ? WHERE op_id = ?", (state, op_id))

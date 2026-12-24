@@ -37,6 +37,7 @@ from menhir.infrastructure.falkor_atomic import (
     FalkorCommandTooLarge,
     is_postcondition_abort,
 )
+from menhir.infrastructure.own_thread import on_own_thread
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +53,11 @@ PUBLISH_LIMITS = CommandLimits(max_steps=MAX_ATOMIC_WRITE_STEPS, max_bytes=MAX_P
 #: How long the settle barrier may wait for an in-flight publish before the outcome is unknown.
 SETTLE_TIMEOUT_S = 60.0
 
-#: Settles an interrupted dispatch. It is a write, so it runs only after any publish command the
-#: server already received; it then reads whether the claim links this twin. When the claim is not
-#: linked it leaves this dispatch's token on the queue node, and the dispatch guard refuses that
-#: command if it reaches the server later. Either way the answer cannot change afterwards.
+#: Settles an interrupted dispatch. It is a write, so it never overlaps the publish command; it
+#: reads whether the claim links this twin. It can run before a command the server has already
+#: received. When the claim is not linked it leaves this dispatch's token on the queue node, and
+#: the dispatch guard refuses that command when it runs. Either way the answer cannot change
+#: afterwards.
 SETTLE_CYPHER = (
     "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) "
     "WITH q, coalesce(q.resolved_episode_uuid = $episode_uuid, false) AS linked "
@@ -240,8 +242,11 @@ async def settle_outcome(dispatch: PublishDispatch) -> str:
         "dispatch_id": dispatch.dispatch_id,
     }
     try:
+        # Its own thread: the publish still holds the namespace fence lock, and the writers
+        # waiting for that lock can fill the default pool.
+        settling = on_own_thread("menhir-publish-settle", dispatch.settle, SETTLE_CYPHER, params)
         rows = await asyncio.wait_for(
-            asyncio.shield(asyncio.to_thread(dispatch.settle, SETTLE_CYPHER, params)),
+            asyncio.shield(asyncio.wrap_future(settling)),
             timeout=SETTLE_TIMEOUT_S,
         )
     except (Exception, asyncio.CancelledError):

@@ -239,6 +239,40 @@ def test_falkor_phase3_publication_intents_counting_and_retire(tmp_path):
 
 
 @pytest.mark.online
+def test_falkor_owed_rebuild_listing(tmp_path):
+    """Listed while the rebuild list holds a subject, least recently claimed first."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_backend.turn_evidence import FalkorTurnEvidenceRepository
+
+    repo = FalkorLiteRepository(tmp_path / "owed.rdb")
+    try:
+        evidence = FalkorTurnEvidenceRepository(repo)
+        repo.execute(
+            """
+            CREATE (:CountingConsolidationWatermark {
+                group_id: 'a-late', rebuild_subjects: ['s1'],
+                last_claim_attempt_at: '2026-12-02T00:00:00.000000Z'}),
+            (:CountingConsolidationWatermark {
+                group_id: 'b-early', rebuild_subjects: ['s1', 's2'],
+                last_claim_attempt_at: '2026-12-01T00:00:00.000000Z'}),
+            (:CountingConsolidationWatermark {group_id: 'c-empty', rebuild_subjects: []}),
+            (:CountingConsolidationWatermark {group_id: 'd-blank', rebuild_subjects: ['']}),
+            (:CountingConsolidationWatermark {group_id: 'e-none'})
+            """
+        )
+        assert evidence.list_counting_owed_namespaces(limit=10) == ["b-early", "a-late"]
+        assert evidence.list_counting_owed_namespaces(limit=1) == ["b-early"]
+        claim = evidence.claim_counting_namespace(
+            "b-early", run_id="r", lease_seconds=60, now="2026-12-03T00:00:00+00:00")
+        evidence.release_counting_claim(
+            "b-early", run_id="r", incarnation=claim["incarnation"],
+            rebuilt_subjects=claim["rebuild_subjects"])
+        assert evidence.list_counting_owed_namespaces(limit=10) == ["a-late"]
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
 def test_falkor_phase3_turn_evidence_receipts_and_build_report(tmp_path):
     from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
     from menhir.infrastructure.graph_backend import build_graph_backend
@@ -367,12 +401,12 @@ def test_falkor_phase3_consolidation_and_projection_lifecycle(tmp_path):
         assert any(c["uuid"] == "e-1" for c in cands)
         assert cons.mark_decay_candidates_selected(["e-1"]) == 1
         assert cons.compress_node(
-            "e-1", "Compressed Alpha", read_content="Alpha details", min_days_since_accessed=30
+            "e-1", "Compressed Alpha", read_content="Alpha details", min_days_since_accessed=30, read_epoch=0
         ) is True
         state = cons.fetch_rehydration_state("e-1")
         assert state["original_content"] == "Alpha details"
         assert cons.complete_rehydration(
-            "e-1", "Restored Alpha", read_summary="Compressed Alpha", read_base="Alpha details"
+            "e-1", "Restored Alpha", read_summary="Compressed Alpha", read_base="Alpha details", read_epoch=0
         ) is True
 
         sess_rows = cons.fetch_session_entities(session_id="sess-1", max_age_hours=1)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.count_decide import DECIDE_K
 from menhir.domain.count_match import RELATED_POOL_LIMIT, UNDECIDED_SWEEP_LIMIT
 from menhir.services.counting_consolidation import (
@@ -95,6 +96,9 @@ class _Graph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list_counting_dirty_namespaces", **kw)
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load_next_counting_batch", namespace, **kw)

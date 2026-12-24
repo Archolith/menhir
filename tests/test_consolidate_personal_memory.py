@@ -10,6 +10,7 @@ import asyncio
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.services import scheduler_tasks
 
 
@@ -123,6 +124,9 @@ class _ScalarGraph(_FakeGraph):
     def list_scalar_dirty_namespaces(self, *, perceiver_version, limit=200):
         return self._scalar_dirty[:limit]
 
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
     def load_next_scalar_batch(self, namespace, *, perceiver_version, limit=500):
         eps = self._scalar_episodes.get(namespace, [])
         cur = self.cursor.get(namespace)
@@ -161,7 +165,7 @@ class _ScalarGraph(_FakeGraph):
     def fetch_linked_entities_for_episode(self, episode_uuid):
         return list(self._entities.get(episode_uuid, []))
 
-    def record_typed_assertion(self, assertion):
+    def record_typed_assertion(self, assertion, *, read_epoch):
         self.recorded.append(assertion)
         real = (assertion.subject_uuid in self.self_uuids
                 or any(assertion.subject_uuid == e["uuid"]
@@ -177,7 +181,7 @@ class _ScalarGraph(_FakeGraph):
                     break
         return {"assertion_id": f"a{len(self.recorded)}", "binding_pending": not real, "created": True}
 
-    def pending_advisory_assertions(self, *, namespaces=None, limit=200):
+    def pending_advisory_assertions(self, *, namespaces=None, limit=200, assertion_ids=None):
         # model the repository fairness order + namespace allowlist + single global limit, over rows
         # that still need work (binding_pending OR projection_pending).
         rows = [r for r in self._pending
@@ -186,6 +190,8 @@ class _ScalarGraph(_FakeGraph):
             rows = [r for r in rows if r.get("namespace") in namespaces]
         rows = sorted(rows, key=lambda r: (r.get("_attempted") is not None,
                                            r.get("_attempted") or "", r["assertion_id"]))
+        if assertion_ids is not None:
+            rows = [r for r in rows if r["assertion_id"] in assertion_ids]
         return rows[:limit]
 
     def mark_binding_repair_attempted(self, assertion_ids, *, at):

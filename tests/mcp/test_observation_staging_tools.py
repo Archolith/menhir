@@ -254,3 +254,25 @@ async def test_validation_is_cached_after_sealing(
 
 def test_status_tool_is_not_read_only() -> None:
     assert GetProjectObservationStatusTool.read_only_hint is False
+
+
+async def test_an_observation_holding_a_credential_is_refused_by_name(
+    owner: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#814 round 9: the sealed check says what is wrong, not "upgrade the scanner"."""
+    from menhir.snapshot.observation import ObservationError
+
+    payload = encode_observation(ProjectScanResult("demo", "", "unknown", ""))
+    uid = await _begin(payload)
+
+    def holds_secret(_payload: bytes) -> object:
+        raise ObservationError("observation.secret")
+
+    monkeypatch.setattr(observation_staging, "decode_observation", holds_secret)
+    with pytest.raises(McpToolRefusal) as error:
+        await _put(uid, payload)
+    assert error.value.code == "observation.secret"
+    assert "credential" in str(error.value)
+    assert "upgrade" not in str(error.value)

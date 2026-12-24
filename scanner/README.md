@@ -16,7 +16,7 @@ The observation carries everything the scanner extracts, so a server can rebuild
 same scan: paths, directory purposes, file descriptions, the project description from
 your README, symbol names, signatures, the first line of each docstring, decorators,
 overloads as separate rows, dependency names, routes, imports, test and call edges.
-No file contents or source bodies are sent. A signature ends where the declaration's
+No file contents or source bodies are sent. Text that looks like a credential (a private key, an AWS key id, a GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI or Google token) is replaced with `[redacted secret]` in that free text before it is sent, and a server refuses an observation that still holds one. A signature ends where the declaration's
 body begins (Python uses the unparsed header; tree-sitter languages cut at the body
 node, collapsed to one line and capped at 160 characters). A declaration with no body,
 such as an interface method, keeps its first source line. Review the output before

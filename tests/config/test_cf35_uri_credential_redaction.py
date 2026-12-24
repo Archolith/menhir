@@ -64,6 +64,48 @@ def test_unparseable_authority_fails_closed_rather_than_passing_through() -> Non
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("raw", "password"),
+    [
+        # A `/`, `?` or `#` in the password ends the authority before the `@`, so `netloc` is
+        # `admin:pa` and the credential is not in the authority at all.
+        ("neo4j://admin:pa/ss@db.internal:7687", "pa/ss"),
+        ("neo4j://admin:pa?ss@db.internal:7687", "pa?ss"),
+        ("neo4j://admin:pa#ss@db.internal:7687", "pa#ss"),
+        # The password starts with the delimiter: the authority is `admin:`, an empty port.
+        ("neo4j://admin:/hunter@db.internal:7687", "/hunter"),
+        ("neo4j://admin:?hunter@db.internal:7687", "?hunter"),
+        ("neo4j://admin:#hunter@db.internal:7687", "#hunter"),
+    ],
+)
+def test_delimiter_in_password_fails_closed_rather_than_passing_through(
+    raw: str, password: str
+) -> None:
+    """The authority is truncated before the `@`, so the credential cannot be stripped."""
+    out = redact_uri_credentials(raw)
+    assert out == UNPARSEABLE_URI
+    assert password not in out
+    assert "admin" not in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # An `@` in the path, query or fragment is not userinfo, and the authority still parses.
+        "http://host/path?contact=a@b.com",
+        "http://host:8080/v1?contact=a@b.com",
+        "https://host/@scope/pkg",
+        "bolt://[::1]:7687/x@y",
+        # A bad port with no `@` anywhere is not a credential and stays byte-for-byte.
+        "http://host:99999/v1",
+    ],
+)
+def test_at_outside_authority_with_readable_port_passes_through_byte_for_byte(raw: str) -> None:
+    assert redact_uri_credentials(raw) == raw
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("raw", ["", None])
 def test_blank_input_is_blank_output(raw: str | None) -> None:
     assert redact_uri_credentials(raw) == ""

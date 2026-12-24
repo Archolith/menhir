@@ -7,13 +7,20 @@ writer has no entry here, when an entry matches no writer any more, when an UNFE
 R2/P5/owner-accepted/UNTRIAGED tag, or when a claimed gate shows no evidence in the function.
 
 An entry is a CLAIM about one (module, function). The lint checks the claim has evidence for the
-gates it can see (G_Q, G_CREATE, G_COPY, G_FENCED); EXEMPT and G_PUBLISH are reviewed by hand.
+gates it can see (G_Q, G_CREATE, G_COPY, G_STMT, G_FENCED); EXEMPT and G_PUBLISH are reviewed by hand.
 
 Gate meanings (plan v2 section 2.2):
 
 * ``G_Q``: queue-node writer with the ``EPISODE_NOT_MARKED`` predicate.
 * ``G_CREATE``: creator of a deterministic-uuid node under the fence lock, ``created_epoch`` stamped.
-* ``G_COPY``: ``execute_copy_fenced`` (epoch unchanged, no erasing op, no marked source).
+* ``G_COPY``: ``execute_copy_fenced``, the write admission of ADR 0028 (epoch unchanged unless
+  ``NEW_TEXT``, no erasing op, no marked source or anchor, no recorded retry key, no
+  ``rederive_pending`` source).
+* ``G_STMT``: the check of ``G_COPY``'s epoch and erase list written into the function's own
+  statements, for statements that take the fence lock themselves (FalkorDB's fence lock is not
+  reentrant, so they cannot run under ``execute_copy_fenced``). Every statement that locks the
+  fence carries ``fence_idle_cypher`` and compares ``erasure_epoch`` with ``$read_epoch``. No
+  source or anchor marker check.
 * ``G_FENCED``: ``run_fenced`` / ``check_fence`` post-claim write.
 * ``G_PUBLISH``: runs inside the fork's publish transaction (``MenhirPublishFence`` extras).
 * ``EXEMPT``: needs no gate; the note names why (erase path, one-off migration, tooling, fresh text
@@ -34,6 +41,7 @@ class Gate(str, Enum):
     G_Q = "G-q"
     G_CREATE = "G-create"
     G_COPY = "G-copy"
+    G_STMT = "G-statement"
     G_FENCED = "G-fenced"
     G_PUBLISH = "G-publish"
     EXEMPT = "exempt"
@@ -47,6 +55,9 @@ class CopierEntry:
     sources: str  # what text it copies from
     gate: Gate
     note: str
+    #: (module, qualname) of the function that runs the statement, when ``function`` only builds its
+    #: text. The lint then looks for the gate's evidence there.
+    gate_at: tuple[str, str] | None = None
 
 
 _I = "menhir.infrastructure."
@@ -154,7 +165,8 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "episode_maintenance", "EpisodeMaintenanceRepository.create_raw_capture_entity",
         "episode content read before the seal", Gate.G_COPY,
         "R2 CF-327: one MERGE+MENTIONS statement under execute_copy_fenced (source = episode "
-        "uuid; epoch from the exhausted fetch, else read at call); episode must exist untombstoned",
+        "uuid; the epoch the caller read with the content is required); episode must exist "
+        "untombstoned",
     ),
     CopierEntry(
         _I + "consolidation_queries_decay", "DecayMixin.compress_node",
@@ -166,14 +178,15 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "consolidation_queries_decay", "DecayMixin.complete_rehydration",
         "merged LLM text over an archived original", Gate.G_COPY,
         "R2 CF-338: a content write runs under execute_copy_fenced with the node and the "
-        "context's source as sources and NOT rederive_pending; no epoch is read with the archive, "
-        "so only the epoch comparison is skipped (markers and erasing_ops still refuse)",
+        "context's source as sources, the epoch read with the rehydration state, and NOT "
+        "rederive_pending",
     ),
     CopierEntry(
         _I + "consolidation_queries_resolve", "ConflictResolveMixin.resolve_conflict_group",
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
-        "execute_copy_fenced with both uuids as sources; records absorbed_from for the erase",
+        "execute_copy_fenced with the kept and removed uuids as sources and the other group "
+        "members as anchors; records absorbed_from for the erase",
     ),
     CopierEntry(
         _I + "correlation_queries_split", "CorrelationSplitMixin.split_entity",
@@ -196,68 +209,76 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_edge_facts",
-        "in-memory fact of every extracted edge, pre-checked by _fence_check only", Gate.UNFENCED,
-        "P5 lane G G-3 (not an R2 row): no rederive_pending guard, no lock; check-then-act",
+        "in-memory fact of every extracted or resumed edge", Gate.G_FENCED,
+        "P5 lane G G-3: written under run_fenced with the gate epoch read before the facts, and "
+        "NOT rederive_pending; claim is None has 0 production constructors",
     ),
     CopierEntry(
         _I + "correlation_queries_merge", "CorrelationMergeMixin.merge_entity",
-        "absorbed entity summary/content/merge_audit read in phase 1", Gate.UNFENCED,
-        "P5 lane G G-4 / plan 3.6 correlation merge needs G-copy; phase 2 re-checks neither "
-        "rederive_pending nor a marker",
+        "absorbed entity summary/content/merge_audit read in phase 1", Gate.G_COPY,
+        "ADR 0028 step 3: phase 2 runs under execute_copy_fenced with survivor and absorbed as "
+        "sources and the epoch the coordinator read before the snapshot",
     ),
     CopierEntry(
         _I + "correlation_queries_snapshots", "CorrelationSnapshotMixin.restore_merge_snapshot",
-        "merge snapshot (properties of absorbed node and moved edges)", Gate.UNFENCED,
-        "P5 lane G G-10 / plan 3.6 unmerge needs G-copy; refuses only an already-erased snapshot",
+        "merge snapshot (properties of absorbed node and moved edges)", Gate.G_COPY,
+        "ADR 0028 step 3: the restore runs under execute_copy_fenced with the survivor as source, "
+        "every uuid the snapshot mentions as anchors and the epoch read before the snapshot",
     ),
     CopierEntry(
         _I + "base.graph_writes", "write_turn_evidence",
-        "new turn text for a turn_key", Gate.UNFENCED,
-        "P5 lane G G-9: enforced now: fence lock, refusal while erasing_ops is non-empty (erase in "
-        "flight), refusal when the existing turn carries an ErasureMarker, evidence_generation "
-        "stamped only ON CREATE. Missing: turn_key tombstone and created_epoch, so a retry after the "
-        "erase finished recreates the erased text (the saga must record turn_key; it deletes "
-        "TurnEvidence at turn_evidence_repository_purge.py:219 and "
-        "falkor_backend/_turn_evidence_cypher_purge.py:283, called from "
-        "erasure_coordinator.py:747)",
+        "new turn text for a turn_key", Gate.G_COPY,
+        "Write admission with NEW_TEXT and the stored turn_key: refused while an erase is listed, "
+        "when an erase recorded the key, or when the turn under it carries an ErasureMarker",
     ),
     CopierEntry(
         _I + "typed_assertion_models", "_record_cypher",
-        "stated span and value of a turn read before the seal", Gate.UNFENCED,
-        "P5 lane G O-2: marker predicate only (G-q half of G-copy); no lock, no epoch check, "
-        "so a commit-race leaves an assertion. Plan 3.6 wants G-copy with source turn and episode uuids",
+        "stated span and value of a turn read before the seal", Gate.G_COPY,
+        "ADR 0028 step 3: record_assertion runs the statement under execute_copy_fenced with the "
+        "grounding episode or turn as source and the epoch read before "
+        "the source; the statement keeps its own marker predicate",
+        gate_at=(_I + "typed_assertion_write_repository",
+                 "TypedAssertionWriteMixin.record_assertion"),
     ),
     CopierEntry(
         _I + "memory_queries_rederive", "DerivedRederiveMixin.apply_derived_rederive",
         "re-derived summary and fact text", Gate.G_COPY,
         "P5 lane G C-05 / S1 audit 07: every branch runs under execute_copy_fenced with the "
-        "loaded fence_key and epoch (cited episodes as sources) plus the item CAS; the load "
-        "returns fenced=True (no sources) for a sealed source or an erase in flight",
+        "loaded fence_key and epoch (cited episodes as sources; the only caller that passes "
+        "repairs_flagged) plus the item CAS; the load returns fenced=True (no sources) for a "
+        "sealed source or an erase in flight",
     ),
     CopierEntry(
         _I + "candidate_write_repository", "write_approved_candidate",
         "approved candidate row quotes copied into new TurnEvidence and TypedAssertion text",
         Gate.G_COPY,
-        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate, the "
-        "subject and the evidence turn as sources (fence lock + epoch vs read_epoch + erasing_ops "
-        "+ marker checks), then flips the candidate; a sealed source or an erase in flight refuses",
+        "E3b approval saga: ONE statement runs under execute_copy_fenced with the candidate and "
+        "the evidence turn as sources and the subject as an anchor (fence lock + epoch vs "
+        "read_epoch + erasing_ops + marker checks), then flips the candidate; a sealed source or "
+        "an erase in flight refuses, and a claim with no stored epoch writes nothing",
     ),
     CopierEntry(
         _I + "view_write_repository_write", "ViewWriteVersionMixin._write_version",
-        "view text derived from live evidence episodes", Gate.UNFENCED,
-        "P5 lane G O-3: gated by the namespace fence lock (generation) plus a live-evidence "
-        "recheck, not erasing_ops/epoch/marker; empty $eps passes vacuously. Decide whether that "
-        "satisfies G-copy",
+        "view text derived from live evidence episodes", Gate.G_STMT,
+        "after the fence lock each statement requires no listed erase and, for text read from "
+        "memory, an unmoved epoch (NEW_TEXT skips the epoch only). No erase-marker check: an erase "
+        "deletes a source's assertions in its own statement, so a later read cannot return them, "
+        "and the self entity's old marker is permanent, so requiring none would block every "
+        "rebuild. Contributor turns are locked through guard_fence_keys and checked by "
+        "generation. The METRIC unchanged-value touch takes no lock and writes lifecycle stamps "
+        "only",
     ),
     CopierEntry(
         _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._refresh_fact_provenance",
-        "view provenance refresh (n += $refresh)", Gate.UNFENCED,
-        "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
+        "view provenance refresh (n += $refresh)", Gate.G_STMT,
+        "same epoch and listed-erase check in the statement as _write_version; no marker check, "
+        "for the same reason",
     ),
     CopierEntry(
         _I + "view_write_repository_fact_provenance", "ViewWriteFactProvenanceMixin._replace_fact_provenance",
-        "view provenance replace (n += $refresh)", Gate.UNFENCED,
-        "P5 lane G O-3: same fence-lock (generation) + live-evidence gating as _write_version",
+        "view provenance replace (n += $refresh)", Gate.G_STMT,
+        "same epoch and listed-erase check in the statement as _write_version; no marker check, "
+        "for the same reason",
     ),
     CopierEntry(
         _I + "verifier_repository", "VerifierRepository.flag_referencing_beliefs",
@@ -334,9 +355,9 @@ COPIERS: tuple[CopierEntry, ...] = (
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
         "new memory text from the ingest caller, or an approved candidate's quotes", Gate.G_COPY,
-        "with copy_source (candidate approval) the write runs under execute_copy_fenced: epoch from "
-        "the ingest claim, source = the candidate; without it the text is fresh from the caller "
-        "under a new uuid4 and has no erased source",
+        "every write runs under execute_copy_fenced and the client's ingest_key is checked as a "
+        "retry key; with copy_source (candidate approval) epoch from the ingest claim, source = the "
+        "candidate; without it NEW_TEXT, the text being fresh from the caller under a new uuid4",
     ),
     CopierEntry(
         _I + "artifact_repository", "ArtifactRepository.create_artifact",

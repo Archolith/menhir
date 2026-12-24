@@ -385,7 +385,7 @@ def test_an_unwritable_counter_skips_the_turn(tmp_path: Path, monkeypatch) -> No
     def _boom(*_a, **_kw):
         raise OSError("read-only file system")
 
-    monkeypatch.setattr(Path, "write_text", _boom)
+    monkeypatch.setattr("os.replace", _boom)
 
     assert should_run_this_turn("sess1", 5, counter) is False
 

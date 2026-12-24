@@ -10,6 +10,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
+from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 from menhir.services.scheduler_tasks_core import logger
 
 _REAL_PROJECT_INDEX_PATH = Path.home() / ".claude" / "hooks" / "project-index.json"
@@ -107,12 +108,36 @@ async def erasure_twin_compensation(graph_adapter: object, *, limit: int = 50) -
 
 
 async def erasure_fence_orphans(graph_adapter: object) -> dict[str, object]:
-    """Release ``erasing_ops`` an erase left behind when its own fence release failed (CF-324)."""
+    """Release ``erasing_ops`` an erase left behind when its own fence release failed (CF-324).
+
+    Then rebuild the scalar Views whose erase receipts are still pending. The only other scheduled
+    rebuild is the scalar job, which runs only when scalar processing is on. A rebuild that raises
+    keeps ``released`` and marks the run failed. A release that raises still fails the run, after
+    the rebuild.
+    """
     from menhir.services.erasure_coordinator import ErasureCoordinator
 
     def _run() -> dict[str, object]:
-        released = ErasureCoordinator(graph_adapter=graph_adapter).release_orphaned_erasing_ops()
-        return {"released": list(released)}
+        result: dict[str, object] = {"released": [], "views_repaired": 0, "views_failed": 0}
+        try:
+            released = ErasureCoordinator(
+                graph_adapter=graph_adapter).release_orphaned_erasing_ops()
+            result["released"] = list(released)
+        finally:
+            _rebuild(result)
+        return result
+
+    def _rebuild(result: dict[str, object]) -> None:
+        repair = getattr(graph_adapter, "repair_erased_projections", None)
+        if callable(repair):
+            try:
+                counts = repair()
+                result["views_repaired"] = counts["repaired"]
+                result["views_failed"] = counts["failed"]
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("erased view rebuild failed: %s", type(exc).__name__)
+                result[JOB_FAILED_KEY] = True
+                result["error_type"] = type(exc).__name__
 
     return await asyncio.to_thread(_run)
 

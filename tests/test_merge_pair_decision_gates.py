@@ -86,6 +86,12 @@ class _Graph:
         return ms.build_snapshot(
             survivor=node(survivor_uuid), absorbed=node(absorbed_uuid), similarity=similarity
         )
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
+    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch):
+        return None if read_epoch == 0 else "epoch_moved"
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         if self.fetch_states is not None:
             idx = min(self._fetch_calls, len(self.fetch_states) - 1)
@@ -94,7 +100,7 @@ class _Graph:
             return {**state, "last_merge_op_id": stamp}
         return {**self.state, "last_merge_op_id": self.stamp}
 
-    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, operation_id=None,
+    def merge_entity(self, survivor_uuid, absorbed_uuid, *, similarity, read_epoch, operation_id=None,
                      expected_fact_uuids=None, expected_mention_surfaces=None):
         self.merge_calls += 1
         self.state = dict(_GONE)

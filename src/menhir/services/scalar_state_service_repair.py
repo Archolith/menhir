@@ -5,10 +5,23 @@ Part of ScalarStateService; composed by menhir.services.scalar_state_service.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
+from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 from menhir.infrastructure import consolidation_audit as _audit
+from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import logger, _projection_complete
+
+def _canonical_namespaces(raw: list[Any]) -> list[str]:
+    """Distinct silo names, in order; no evidence at all means the default silo."""
+    return list(dict.fromkeys(normalize_namespace(ns) for ns in raw)) or [DEFAULT_NAMESPACE]
+
+
+#: Rebuilds of one receipt before it is left pending because its assertions keep changing.
+_REBUILD_ATTEMPTS = 3
+
 
 class ScalarRepairMixin:
     """Pending-deletion repair, due activation, and merge/unmerge handling."""
@@ -20,18 +33,28 @@ class ScalarRepairMixin:
         namespaces: list[str] | None = None,
         limit: int = 200,
         as_of: datetime | None = None,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> dict[str, Any]:
         """Finish delete-triggered scalar reprojection from durable pending receipts (G20).
 
         A receipt is completed only after the affected subject+namespace has been re-folded.  A
-        failed rebuild leaves it pending for the next immediate retry or scheduler pass.  All rows in
-        one pass share one concrete evaluation timestamp so future assertions cannot activate early.
+        failed rebuild leaves it pending for the next immediate retry or scheduler pass.  With an
+        explicit ``as_of`` all rows share it, so future assertions cannot activate early; without one
+        each rebuild uses the current time, so a value stored during the pass is not ignored.
+        ``skip_erasing`` leaves the receipts of a namespace that lists an erase for a later pass.
+        A receipt whose rebuild the erase fence refuses (ADR 0028) stays pending and is reported
+        in ``refused``, not in ``failed``.
         """
+        optional = {"erase_op_id": erase_op_id, "operation_kinds": operation_kinds,
+                    "skip_erasing": skip_erasing or None}
+        selection: dict[str, Any] = {k: v for k, v in optional.items() if v is not None}
         work = self._assertions.pending_projection_repairs(
-            operation_id=operation_id, namespaces=namespaces, limit=limit)
-        evaluation_time = as_of or datetime.now(timezone.utc)
+            operation_id=operation_id, namespaces=namespaces, limit=limit, **selection)
         repaired: list[str] = []
         failed: list[dict[str, str]] = []
+        refused: list[str] = []
         for row in work:
             repair_key = str(row.get("repair_key") or "")
             subject_uuid = str(row.get("subject_uuid") or "")
@@ -42,13 +65,13 @@ class ScalarRepairMixin:
             try:
                 # Deletions ALWAYS rebuild history (cleanup must be complete regardless of
                 # the feature flag — a stale history View on deleted data is a data leak).
-                result = self.rebuild_scalar_projections(
-                    subject_uuid, namespace=namespace, as_of=evaluation_time,
-                    source="scalar-delete-repair",
-                    # Deletion cleanup is unconditional when the sink exposes history.  A
-                    # legacy state-only sink has no stored history surface to clean, so it is
-                    # still a valid state-only repair rather than a permanently failing marker.
-                    history_enabled=hasattr(self._views, "record_scalar_history"))
+                result = self._rebuild_unchanged(subject_uuid, namespace=namespace, as_of=as_of)
+                if result is None:
+                    failed.append({
+                        "repair_key": repair_key,
+                        "error": "assertions kept changing; receipt left pending for retry",
+                    })
+                    continue
                 # Do NOT mark complete unless every enabled projection explicitly completed —
                 # leave the deletion receipt pending for scheduler retry.
                 if not _projection_complete(result):
@@ -59,10 +82,47 @@ class ScalarRepairMixin:
                     continue
                 if self._assertions.mark_projection_repair_complete(repair_key):
                     repaired.append(repair_key)
+            except SagaOwnershipRevoked:
+                raise  # a revoked owner stops here; the receipt stays pending
+            except CopyFenced as fenced:
+                refused.append(repair_key)
+                logger.info(
+                    "scalar deletion repair refused for %s (namespace=%s): %s; receipt stays pending",
+                    repair_key, normalize_namespace(namespace), fenced.reason)
             except Exception as exc:  # noqa: BLE001 - receipt deliberately remains pending
-                logger.exception("scalar deletion repair failed for %s", repair_key)
+                # Type only: the text can quote content an erase is removing.
+                logger.warning(
+                    "scalar deletion repair failed for %s: %s", repair_key, type(exc).__name__)
                 failed.append({"repair_key": repair_key, "error": f"{type(exc).__name__}: {exc}"})
-        return {"repaired": repaired, "failed": failed, "examined": len(work)}
+        return {"repaired": repaired, "failed": failed, "refused": refused, "examined": len(work)}
+
+    def _rebuild_unchanged(
+        self, subject_uuid: str, *, namespace: str | None, as_of: datetime | None,
+    ) -> dict[str, Any] | None:
+        """Rebuild a subject, again if its assertions changed meanwhile; None if they kept changing.
+
+        Writers are admitted while a repair runs. One can store a value and rebuild between this
+        rebuild's fold and its View write, which then puts the older value back. The writer stores
+        before it rebuilds, so the read after our write sees that value.
+        """
+        for _ in range(_REBUILD_ATTEMPTS):
+            before = self._assertion_snapshot(subject_uuid, namespace)
+            result = self.rebuild_scalar_projections(
+                subject_uuid, namespace=namespace, as_of=as_of or datetime.now(timezone.utc),
+                source="scalar-delete-repair",
+                # Deletion cleanup is unconditional when the sink exposes history.  A
+                # legacy state-only sink has no stored history surface to clean, so it is
+                # still a valid state-only repair rather than a permanently failing marker.
+                history_enabled=hasattr(self._views, "record_scalar_history"))
+            if self._assertion_snapshot(subject_uuid, namespace) == before:
+                return result
+        return None
+
+    def _assertion_snapshot(self, subject_uuid: str, namespace: str | None) -> list[str]:
+        """The rows a rebuild folds, in a form that does not depend on their order."""
+        rows = self._assertions.materializable_assertions_for_entity(
+            subject_uuid, namespace=namespace)
+        return sorted(json.dumps(dict(row), sort_keys=True, default=str) for row in rows)
 
     def activate_due_assertions(
         self,
@@ -75,8 +135,10 @@ class ScalarRepairMixin:
         evaluation_time = as_of or datetime.now(timezone.utc)
         claimed = self._assertions.claim_due_scalar_activations(
             as_of=evaluation_time.isoformat(), namespaces=namespaces, limit=limit)
+        # A receipt with no namespace is checked against the default fence here; that can only
+        # postpone it, and the View write checks the fence that counts.
         repaired = self.repair_pending_deletions(
-            namespaces=namespaces, limit=limit, as_of=evaluation_time)
+            namespaces=namespaces, limit=limit, as_of=evaluation_time, skip_erasing=True)
         return {"claimed": len(claimed), **repaired}
 
     def handle_merge(
@@ -202,9 +264,12 @@ class ScalarRepairMixin:
                     subject_uuid=absorbed_uuid, namespace=namespace):
                 if self._views.retire_scalar_history(view_key=str(view.get("view_key"))):
                     retired_history.append(str(view.get("view_key")))
-        rebuild = self.rebuild_scalar_projections(
-            survivor_uuid, namespace=namespace,
-            history_enabled=self._scalar_history_enabled)
+        # A rebuild covers one namespace. With none given the rebind moved assertions of every
+        # namespace, so rebuild each one it touched; the receipt waits for all of them.
+        affected = [namespace] if namespace is not None else _canonical_namespaces(
+            self._assertions.namespaces_for_operation(
+                merge_op_id=merge_op_id, absorbed_uuid=absorbed_uuid))
+        rebuild = self._rebuild_each(survivor_uuid, affected)
         # Receipt is the LAST step: its presence means every stage completed. Keyed by the merge's
         # OWN op_id + ENTITY_MERGE, so the repair pass can find a committed merge without one.
         # NAMESPACE-KEYED receipt (C.4.4): this reconciliation covered exactly ONE silo, so its proof
@@ -258,27 +323,42 @@ class ScalarRepairMixin:
         records, which are otherwise the only durable carrier of this unmerge's namespace. Writing the
         pending marker FIRST means a restore-succeeded/rebuild-failed crash still leaves discoverable
         namespace evidence, so the retry finds the receiptless unmerge instead of skipping it forever.
-        Namespace evidence must never be consumed before the namespace-keyed receipt is complete."""
-        self._assertions.record_reconcile_intent(
-            operation_id=unmerge_op_id, operation_kind="ENTITY_UNMERGE", merge_op_id=merge_op_id,
-            namespace=namespace)
+        Namespace evidence must never be consumed before the namespace-keyed receipt is complete.
+
+        With no namespace, every namespace the unmerge touches gets its own pending marker before
+        the restore, so a retry after a refused rebuild still finds all of them; all their receipts
+        are written together. Raises `CopyFenced`, before the restore, when one lists an erase."""
+        affected: list[str | None] = [namespace]
+        extra: list[str] = []
+        if namespace is None:
+            # Read before the restore, which deletes the records that name the namespaces.
+            found = _canonical_namespaces(self._assertions.namespaces_for_unmerge(
+                unmerge_op_id=unmerge_op_id, merge_op_id=merge_op_id))
+            for ns in found:
+                if self._views.read_gate_fence(ns).erasing_ops:
+                    raise CopyFenced("erasing_ops")
+            affected = list(found)
+            extra = [ns for ns in found if ns != DEFAULT_NAMESPACE]
+        for marker in (namespace, *extra):
+            self._assertions.record_reconcile_intent(
+                operation_id=unmerge_op_id, operation_kind="ENTITY_UNMERGE",
+                merge_op_id=merge_op_id, namespace=marker)
         restored = self._assertions.restore_rebound_assertions(
             merge_op_id=merge_op_id, namespace=namespace)
         rebuilt: dict[str, Any] = {}
         history_errored = False
         for uuid in {survivor_uuid, absorbed_uuid, *restored.get("from_uuids", [])}:
-            r = self.rebuild_scalar_projections(
-                uuid, namespace=namespace,
-                history_enabled=self._scalar_history_enabled)
+            r = self._rebuild_each(uuid, affected)
             rebuilt[uuid] = r
             if not _projection_complete(r):
                 history_errored = True
         # Do NOT record the receipt if any entity's history rebuild errored — leave receiptless
         # for scheduler retry (state rebuilds are idempotent).
         if not history_errored:
-            self._assertions.record_reconcile_receipt(
-                operation_id=unmerge_op_id, operation_kind="ENTITY_UNMERGE", merge_op_id=merge_op_id,
-                namespace=namespace)
+            for marker in (*extra, namespace):
+                self._assertions.record_reconcile_receipt(
+                    operation_id=unmerge_op_id, operation_kind="ENTITY_UNMERGE",
+                    merge_op_id=merge_op_id, namespace=marker)
         else:
             logger.warning(
                 "unmerge reconciliation for %s: history rebuild failed on one or more entities; "
@@ -296,4 +376,19 @@ class ScalarRepairMixin:
             "merge_op_id": merge_op_id, "unmerge_op_id": unmerge_op_id,
             "restored": restored["restored"], "rebuilt": {u: r for u, r in rebuilt.items()},
             "history_errored": history_errored,
+        }
+
+    def _rebuild_each(self, subject_uuid: str, namespaces: list[str | None]) -> dict[str, Any]:
+        """Rebuild one subject's projections in each namespace. One namespace gives its result
+        unchanged; several give ``{"complete", "by_namespace"}``."""
+        results = {
+            ns: self.rebuild_scalar_projections(
+                subject_uuid, namespace=ns, history_enabled=self._scalar_history_enabled)
+            for ns in namespaces
+        }
+        if len(results) == 1:
+            return next(iter(results.values()))
+        return {
+            "complete": all(_projection_complete(r) for r in results.values()),
+            "by_namespace": results,
         }

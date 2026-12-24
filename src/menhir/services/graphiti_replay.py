@@ -7,6 +7,7 @@ the retained observation and nothing can reach a provider.
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
@@ -581,7 +582,8 @@ async def replay_episode(
         return ReplayResult(outcome, reason)
     ctx = prepared.context
     try:
-        seed(target_graph, source)
+        # The seed takes the sync namespace fence lock, which must not be waited for on the loop.
+        await asyncio.to_thread(seed, target_graph, source)
     except ReplayInterrupted as exc:
         return ReplayResult(UNAVAILABLE, exc.reason)
     try:
@@ -702,7 +704,8 @@ async def migrate_episode(
     ctx = prepared.context
     ctx.twin_uuid = twin_uuid
     try:
-        seed(target_graph, source)
+        # The seed takes the sync namespace fence lock, which must not be waited for on the loop.
+        await asyncio.to_thread(seed, target_graph, source)
     except ReplayInterrupted as exc:
         return ReplayResult(UNAVAILABLE, exc.reason)
     result: ReplayResult | None = None

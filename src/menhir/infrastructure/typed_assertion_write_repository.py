@@ -38,6 +38,7 @@ from menhir.infrastructure.scalar_read_guards import (
     scalar_source_lookup,
     scalar_view_visible,
 )
+from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.typed_assertion_models import (
     _RECORD_CYPHER,
     _record_cypher,
@@ -46,8 +47,14 @@ from menhir.infrastructure.typed_assertion_models import (
 
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
 
-
 _SYNTHETIC_CONTRIBUTOR_SCAN_CAP = 50
+
+
+def _written_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The record statement's row. Only its ErasureMarker check on the source can match nothing."""
+    if not rows:
+        raise CopyFenced("source_marked")
+    return dict(rows[0])
 
 
 def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], bool]:
@@ -106,9 +113,15 @@ class TypedAssertionWriteMixin:
 
     # ---- write -------------------------------------------------------------------------------
 
-    def record_assertion(self, assertion: TypedAssertion) -> dict[str, Any]:
+    def record_assertion(self, assertion: TypedAssertion, *, read_epoch: int) -> dict[str, Any]:
         """Persist one assertion in ONE atomic statement (head lock + supersede + provenance).
         Returns {assertion_id, created, superseded_prior, binding_pending}.
+
+        The statement runs under the write admission (:func:`execute_copy_fenced`, ADR 0028):
+        ``read_epoch`` is the namespace epoch read before the source text. Raises ``CopyFenced``
+        and writes nothing when an erase forbids the write. The source (an Episodic uuid or a
+        turn_id) must carry no ErasureMarker. The subject is not checked for one: the self entity
+        is recreated under its old uuid, whose marker is permanent.
 
         The head is the ATOMIC lock, MERGEd on the BINDING-STABLE ``source_key`` (episode + span +
         ordinal), which has a DB uniqueness constraint. So two concurrent first writes for the same
@@ -124,8 +137,14 @@ class TypedAssertionWriteMixin:
             for name in ("valid_at", "learned_at"):
                 if params.get(name) is not None:
                     params[name] = encode_instant(params[name])
-        rows = self._execute(query, params=params)
-        row = rows[0] if rows else {}
+
+        row = execute_copy_fenced(
+            self._neo4j,
+            normalize_namespace(assertion.namespace),
+            read_epoch,
+            (assertion.episode_uuid,),
+            lambda executor: _written_row(executor.execute(query, params)),
+        )
         return {
             "assertion_id": str(row.get("assertion_id") or ""),
             "created": bool(row.get("created")),
@@ -309,30 +328,63 @@ class TypedAssertionWriteMixin:
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         """Return durable delete->View repair work in stable FIFO order.
 
         These receipts are created in the same Neo4j transaction that removes the assertions.  They
         therefore survive the assertions they describe and make a delete/rebuild crash recoverable.
-        Scoped calls canonicalize both the allowlist and returned namespaces; a TIME_ACTIVATION
-        receipt with no namespace is resolved from its assertion, and is skipped when that assertion
-        is missing or ambiguous.
+        Scoped calls canonicalize both the allowlist and returned namespaces; unscoped calls return
+        them as stored. In both, a TIME_ACTIVATION receipt with no namespace is resolved from its
+        assertion, and is skipped when that assertion is missing or ambiguous: it is never taken to
+        mean the default silo, as a null or blank delete receipt is.
+
+        ``erase_op_id`` selects the receipts of one erase: its deletes write ``<op_id>:<suffix>``
+        operation ids, one suffix per delete.
+
+        ``skip_erasing`` leaves out receipts whose own namespace lists an erase, before the LIMIT,
+        so they cannot crowd out the others.  It is a check at read time, not a lock.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
         if operation_id is not None:
             preds.append("rr.operation_id = $operation_id")
             params["operation_id"] = operation_id
-        namespace_projection = "rr.namespace"
-        scope_query = ""
-        if namespaces is not None:
-            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
-            namespace_projection = "namespace_key"
-            scope_query = f"""
-            OPTIONAL MATCH (source:TypedAssertion {{assertion_id: rr.operation_id}})
+        if erase_op_id is not None:
+            if not erase_op_id:
+                raise ValueError("erase_op_id must be non-blank")
+            preds.append("rr.operation_id STARTS WITH $erase_op_prefix")
+            params["erase_op_prefix"] = f"{erase_op_id}:"
+        if operation_kinds is not None:
+            preds.append("rr.operation_kind IN $operation_kinds")
+            params["operation_kinds"] = list(operation_kinds)
+        idle_query = ""
+        if skip_erasing:
+            idle_query = f"""
+            {fence_idle_match_cypher("rr", fence_var="pre")}
+            WITH rr, pre WHERE {fence_idle_cypher("pre")}
+            """
+        namespace_projection = "namespace_key"
+        resolve_claim = """
+            OPTIONAL MATCH (source:TypedAssertion {assertion_id: rr.operation_id})
             WHERE rr.operation_kind = 'TIME_ACTIVATION' AND rr.namespace IS NULL
             WITH rr, collect(source) AS claims
-            WITH rr, CASE WHEN size(claims) = 1 THEN head(claims) END AS claim
+            WITH rr, CASE WHEN size(claims) = 1 THEN head(claims) END AS claim"""
+        if namespaces is None:
+            scope_query = f"""{resolve_claim}
+            WITH rr,
+                 CASE
+                     WHEN rr.namespace IS NOT NULL THEN rr.namespace
+                     WHEN claim IS NOT NULL THEN {silo_key_cypher("claim")}
+                 END AS namespace_key
+            WHERE coalesce(rr.operation_kind, '') <> 'TIME_ACTIVATION'
+               OR namespace_key IS NOT NULL
+            """
+        else:
+            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
+            scope_query = f"""{resolve_claim}
             WITH rr,
                  CASE
                      WHEN rr.namespace IS NOT NULL THEN {silo_key_cypher("rr")}
@@ -344,7 +396,7 @@ class TypedAssertionWriteMixin:
             f"""
             MATCH (rr:ScalarProjectionRepair)
             WHERE {' AND '.join(preds)}
-            {scope_query}
+            {idle_query}{scope_query}
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
                    {namespace_projection} AS namespace, toString(rr.started_at) AS started_at

@@ -140,7 +140,9 @@ def test_persisted_failure_text_for_uuid_not_reserved() -> None:
     assert classify_enrichment_failure(text) == "manual_review"
 
 
-KNOWN_UNKNOWN_FENCE_REASONS = frozenset({"twin_missing", "twin_erasure_marker"})
+KNOWN_UNKNOWN_FENCE_REASONS = frozenset(
+    {"twin_missing", "twin_erasure_marker", "source_rederive_pending"}
+)
 
 
 def test_every_fence_reason_literal_in_src_is_classified_or_known_unknown() -> None:

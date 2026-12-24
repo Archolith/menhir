@@ -53,7 +53,7 @@ async def request_split(
     """Preview or execute a split; only an exact ``execute=True`` may write."""
     scrubbed = _scrub_name(new_name)
     preview = await off_loop(
-        coordinator.split,
+        coordinator.split_node,
         entity_uuid,
         episode_uuids=episode_uuids,
         new_name=scrubbed,
@@ -71,7 +71,7 @@ async def request_split(
     if embedding is None:
         return _refused(EMBEDDING_UNAVAILABLE)
     return await off_loop(
-        coordinator.split,
+        coordinator.split_node,
         entity_uuid,
         episode_uuids=episode_uuids,
         new_name=scrubbed,

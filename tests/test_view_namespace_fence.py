@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 class _Neo4j:
@@ -35,7 +36,7 @@ def test_new_fact_acquires_namespace_fence_before_current_and_evidence_reads() -
         namespace="project",
         counter="widgets",
         value=2,
-        episode_uuids=["turn-1"],
+        episode_uuids=["turn-1"], read_epoch=NEW_TEXT,
     )
 
     query, params = neo4j.calls[2]
@@ -79,7 +80,7 @@ def test_default_namespace_spellings_share_one_fence_without_rekeying_storage(
         namespace=namespace,
         counter="widgets",
         value=2,
-        episode_uuids=[],
+        episode_uuids=[], read_epoch=NEW_TEXT,
     )
 
     _, params = neo4j.calls[1]
@@ -106,7 +107,7 @@ def test_fact_create_is_one_statement_without_post_commit_mentions_write() -> No
         namespace="project",
         counter="widgets",
         value=2,
-        episode_uuids=["turn-1"],
+        episode_uuids=["turn-1"], read_epoch=NEW_TEXT,
     )
 
     assert len(neo4j.calls) == 3  # anchor resolution + lookup + one atomic fenced mutation
@@ -131,7 +132,7 @@ def test_unchanged_fact_refresh_validates_old_edge_set_under_fence() -> None:
         namespace="project",
         counter="widgets",
         value=2,
-        episode_uuids=["turn-2"],
+        episode_uuids=["turn-2"], read_epoch=NEW_TEXT,
     )
 
     query, _ = neo4j.calls[2]

@@ -154,7 +154,7 @@ def _split(coord, pair, **overrides):
         "execute": True,
     }
     kwargs.update(overrides)
-    return coord.split(pair["o"], **kwargs)
+    return coord.split_node(pair["o"], **kwargs)
 
 
 def _row_for_kind(rows, kind):
@@ -606,6 +606,18 @@ def test_erasure_of_original_and_new_refused_while_split_prepared_then_undo_afte
     snapshot = journal.get(row["op_id"])["before_snapshot_json"]
     assert snapshot in (None, ""), "erasure of a picked episode must clear the split snapshot"
 
+    # The erase flags the entity whose text drew on e2; no copy may touch it until it is rewritten.
+    waiting = split_coordinator.undo_split(row["op_id"], execute=True)
+    assert waiting["status"] == "refused", waiting
+    assert waiting["details"]["fence_reason"] == "source_rederive_pending", waiting
+    assert journal.get(row["op_id"])["state"] == "COMMITTED"
+    assert _exists(test_neo4j_repo, new_uuid)
+
+    # What the re-derive job leaves behind once it has rewritten the text.
+    test_neo4j_repo.execute(
+        "MATCH (x:Entity) WHERE x.uuid IN $uuids REMOVE x.rederive_pending",
+        params={"uuids": [pair["o"], new_uuid]},
+    )
     undone = split_coordinator.undo_split(row["op_id"], execute=True)
     assert undone["status"] == "undone", undone
     assert journal.get(row["op_id"])["state"] == "REVERSED"

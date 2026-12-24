@@ -26,7 +26,8 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from enum import Enum
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ from menhir.infrastructure.falkor_publish import (
     publish_capture_of,
 )
 
+from menhir.domain.erased_keys import erased_record_key
 from menhir.domain.graphiti_replay_receipt import (
     GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
     PENDING_FINALIZE,
@@ -60,6 +62,8 @@ from menhir.infrastructure.erasure_fence import (
     warn_if_on_event_loop,
     marker_absent_for_param_cypher,
 )
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
+from menhir.infrastructure.saga_revocation import raise_if_revoked
 
 logger = logging.getLogger(__name__)
 
@@ -110,9 +114,10 @@ class ClaimFence:
 
 @dataclass(frozen=True)
 class GateFence:
-    """The namespace ``erasure_epoch`` read right after gate entry."""
+    """The namespace ``erasure_epoch`` read right after gate entry, and how many erases are open."""
 
     epoch: int
+    erasing_ops: int = 0
 
 
 class PublishFenced(Exception):
@@ -327,7 +332,8 @@ _READ_CONTEXT_TURNS_CYPHER_NATIVE = READ_CONTEXT_TURNS_CYPHER.replace(
 
 GATE_CYPHER = (
     "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
-    "RETURN coalesce(f.erasure_epoch, 0) AS epoch"
+    "RETURN coalesce(f.erasure_epoch, 0) AS epoch, "
+    "size(coalesce(f.erasing_ops, [])) AS erasing_ops"
 )
 
 REQUEUE_CYPHER = (
@@ -515,10 +521,16 @@ def publish_guard_params(
 
 
 def read_gate_fence(neo4j: Any, namespace_key: str) -> GateFence:
-    """The namespace's current ``erasure_epoch`` (0 when it has no fence yet)."""
-    rows = neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key})
-    epoch = rows[0].get("epoch") if rows else 0
-    return GateFence(epoch=int(epoch or 0))
+    """The namespace's ``erasure_epoch`` and open-erase count (both 0 when it has no fence yet)."""
+    return gate_from_rows(neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key}))
+
+
+def gate_from_rows(rows: Sequence[Mapping[str, Any]]) -> GateFence:
+    """The answer of ``GATE_CYPHER``."""
+    row = dict(rows[0]) if rows else {}
+    return GateFence(
+        epoch=int(row.get("epoch") or 0), erasing_ops=int(row.get("erasing_ops") or 0)
+    )
 
 
 # --------------------------------------------------------------------------- publish fence
@@ -849,14 +861,23 @@ def run_fenced(
 class _TxExecutor:
     """``neo4j.execute``-shaped view of a transaction, for writers that issue their own statements."""
 
-    def __init__(self, tx: Any, *, timeout_s: float | None = None) -> None:
+    def __init__(self, tx: Any, *, forward_timeout: bool = False) -> None:
+        # ``forward_timeout`` is for a ``tx`` that is the repository itself (the FalkorDB paths).
+        # A Neo4j transaction's budget is set by ``execute_write``, never per statement here.
         self._tx = tx
-        self._timeout_s = timeout_s
+        self._forward_timeout = forward_timeout
 
-    def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[Any]:
-        if self._timeout_s is None:
-            return list(self._tx.execute(query, dict(params or {})))
-        return list(self._tx.execute(query, dict(params or {}), timeout_s=self._timeout_s))
+    def execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        **_kw: Any,
+    ) -> list[Any]:
+        if self._forward_timeout and timeout_s is not None:
+            return list(self._tx.execute(query, dict(params or {}), timeout_s=timeout_s))
+        return list(self._tx.execute(query, dict(params or {})))
 
 
 def run_fenced_call(
@@ -876,7 +897,7 @@ def run_fenced_call(
             reason = _failed_check(rows[0] if rows else None, claim, gate)
             if reason is not None:
                 raise FenceLost(reason)
-            return call(_TxExecutor(neo4j))
+            return call(_TxExecutor(neo4j, forward_timeout=True))
 
     def work(tx: Any) -> Any:
         tx.execute(LOCK_CYPHER, _lock_params(claim))
@@ -973,6 +994,16 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
 
 
 # --------------------------------------------------------------------------- G-copy
+class NewText(Enum):
+    """The one-member type of ``NEW_TEXT``."""
+
+    NEW_TEXT = "new_text"
+
+
+#: ``read_epoch`` for a first write of new text: there is no earlier epoch to compare.
+NEW_TEXT = NewText.NEW_TEXT
+
+
 class CopyFenced(Exception):
     """A text copy was refused by G-copy; ``reason`` names the failed check. Nothing was written."""
 
@@ -1001,6 +1032,17 @@ COPY_NODE_KEY_CYPHER = (
 )
 
 
+#: Admission reads for recorded retry keys and flagged items; the same text on both engines.
+COPY_ERASED_KEY_CYPHER = (
+    f"MATCH (k:{ERASED_RETRY_KEY_LABEL}) WHERE k.record_key IN $record_keys "
+    "RETURN count(k) AS erased"
+)
+COPY_FLAGGED_CYPHER = (
+    "MATCH (n:Entity) WHERE n.uuid IN $flag_uuids AND coalesce(n['rederive_pending'], false) "
+    "RETURN count(n) AS flagged"
+)
+
+
 _COPY_RECHECK_CYPHER_NATIVE = (
     "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
     "OPTIONAL MATCH (em:ErasureMarker) WHERE em.subject_uuid IN $sources "
@@ -1010,44 +1052,56 @@ _COPY_RECHECK_CYPHER_NATIVE = (
 )
 
 
-def execute_copy_fenced(
-    neo4j: Any,
-    namespace_key: str | None,
-    read_epoch: int | None,
-    source_uuids: Iterable[str],
-    work: Callable[[Any], Any],
-    *,
-    key_from_uuid: str | None = None,
-    timeout_s: float | None = None,
-) -> Any:
-    """G-copy (plan v2 section 2.2): copy text derived from ``source_uuids`` only if no erase
-    touched the namespace since ``read_epoch`` was read.
+_REVOKED_WAITING_FOR_FENCE = (
+    "ownership was lost while waiting for the fence lock; refusing to write"
+)
 
-    The fence key is the explicit ``namespace_key`` when given; otherwise it is resolved from the
-    Entity ``key_from_uuid`` inside the transaction. A blank or missing explicit key with no
-    ``key_from_uuid`` raises ``CopyFenced("key_node_missing")``; an explicit key that differs from
-    the Entity's key raises ``CopyFenced("key_mismatch")``; a missing Entity raises
-    ``CopyFenced("key_node_missing")``. There is no ``"default"`` fallback.
 
-    One write transaction: lock the namespace fence, re-read it, and require the epoch unchanged,
-    no ``erasing_ops`` in flight, and no ErasureMarker on any source; then ``work(tx)`` runs in the
-    same transaction, so a seal (which takes the same fence lock first) either precedes the check
-    and refuses the copy, or follows the commit and its closure sees the written text. Raises
-    ``CopyFenced``; returns ``work``'s result. ``execute_write`` may re-run this on a transient
-    error, so ``work`` must be idempotent.
+@dataclass(frozen=True)
+class _CopyAdmission:
+    """What one G-copy checks. The write and its read-only forecast both use it."""
 
-    ``read_epoch=None`` skips only the epoch comparison, for a copier that did not
-    read the epoch with its sources: the marker and ``erasing_ops`` checks still refuse a copy of
-    an erased or being-erased source, but an erase that completed before the call and left no
-    marker on any source (a namespace erase) is not detected.
-    """
-    warn_if_on_event_loop("execute_copy_fenced")
-    sources = sorted({str(u) for u in source_uuids if u})
+    namespace_key: str | None
+    read_epoch: int | NewText
+    key_from_uuid: str | None
+    marker_uuids: list[str]
+    flag_uuids: list[str]
+    record_keys: list[str]
 
-    def _copy_key(execute: Callable[[str, dict[str, Any]], Any]) -> str:
-        explicit_key = str(namespace_key or "").strip()
-        if key_from_uuid:
-            found = execute(COPY_NODE_KEY_CYPHER, {"uuid": key_from_uuid})
+    @classmethod
+    def build(
+        cls,
+        namespace_key: str | None,
+        read_epoch: int | NewText,
+        source_uuids: Iterable[str],
+        *,
+        key_from_uuid: str | None,
+        anchor_uuids: Iterable[str],
+        retry_keys: Iterable[tuple[str, str]] = (),
+        check_flags: bool = True,
+    ) -> _CopyAdmission:
+        if read_epoch is not NEW_TEXT and (
+            not isinstance(read_epoch, int) or isinstance(read_epoch, bool)
+        ):
+            raise TypeError("read_epoch must be the int read with the sources, or NEW_TEXT")
+        # Materialized here: a transaction body can run twice and must see the same lists.
+        sources = {str(u) for u in source_uuids if u}
+        flag_uuids: list[str] = []
+        if check_flags:
+            flag_uuids = sorted(sources | ({str(key_from_uuid)} if key_from_uuid else set()))
+        return cls(
+            namespace_key=namespace_key,
+            read_epoch=read_epoch,
+            key_from_uuid=key_from_uuid,
+            marker_uuids=sorted(sources | {str(u) for u in anchor_uuids if u}),
+            flag_uuids=flag_uuids,
+            record_keys=sorted({erased_record_key(kind, stored) for kind, stored in retry_keys}),
+        )
+
+    def key(self, execute: Callable[[str, dict[str, Any]], Any]) -> str:
+        explicit_key = str(self.namespace_key or "").strip()
+        if self.key_from_uuid:
+            found = execute(COPY_NODE_KEY_CYPHER, {"uuid": self.key_from_uuid})
             row = dict(found[0]) if found else {}
             entity_key = row.get("fence_key")
             if entity_key is None:
@@ -1060,39 +1114,143 @@ def execute_copy_fenced(
             return explicit_key
         raise CopyFenced("key_node_missing")
 
+    def refusal(
+        self, execute: Callable[[str, dict[str, Any]], Any], recheck_cypher: str, key: str
+    ) -> CopyFenced | None:
+        """The first failed check, unraised, or None."""
+        rows = execute(recheck_cypher, {"namespace_key": key, "sources": self.marker_uuids})
+        row = dict(rows[0]) if rows else {}
+        if self.read_epoch is not NEW_TEXT and int(row.get("epoch") or 0) != self.read_epoch:
+            return CopyFenced("epoch_moved")
+        if int(row.get("erasing_ops") or 0) > 0:
+            return CopyFenced("erasing_ops")
+        if row.get("marked"):
+            return CopyFenced("source_marked")
+        if self.record_keys:
+            found = execute(COPY_ERASED_KEY_CYPHER, {"record_keys": self.record_keys})
+            if found and int(dict(found[0]).get("erased") or 0) > 0:
+                return CopyFenced("retry_key_erased")
+        if self.flag_uuids:
+            found = execute(COPY_FLAGGED_CYPHER, {"flag_uuids": self.flag_uuids})
+            if found and int(dict(found[0]).get("flagged") or 0) > 0:
+                return CopyFenced("source_rederive_pending")
+        return None
+
+
+class _Reader(Protocol):
+    """A repository that can run a read."""
+
+    def execute(self, query: str, params: dict[str, object] | None = ...) -> list: ...
+
+
+def copy_refusal(
+    neo4j: _Reader,
+    namespace_key: str | None,
+    read_epoch: int | NewText,
+    source_uuids: Iterable[str],
+    *,
+    key_from_uuid: str | None = None,
+    anchor_uuids: Iterable[str] = (),
+) -> str | None:
+    """Why ``execute_copy_fenced`` would refuse this write now, or None. Reads only.
+
+    A forecast without the fence lock: the locked check at the write stays the only authorization.
+    """
+    admission = _CopyAdmission.build(
+        namespace_key,
+        read_epoch,
+        source_uuids,
+        key_from_uuid=key_from_uuid,
+        anchor_uuids=anchor_uuids,
+    )
+    try:
+        key = admission.key(neo4j.execute)
+    except CopyFenced as refused:
+        return refused.reason
+    # No lock statement has created the fence node here, so both engines use the OPTIONAL MATCH
+    # form: a marker must be seen in a namespace that has no fence yet.
+    refused = admission.refusal(neo4j.execute, _COPY_RECHECK_CYPHER_NATIVE, key)
+    return None if refused is None else refused.reason
+
+
+def execute_copy_fenced(
+    neo4j: Any,
+    namespace_key: str | None,
+    read_epoch: int | NewText,
+    source_uuids: Iterable[str],
+    work: Callable[[Any], Any],
+    *,
+    key_from_uuid: str | None = None,
+    anchor_uuids: Iterable[str] = (),
+    retry_keys: Iterable[tuple[str, str]] = (),
+    repairs_flagged: bool = False,
+    timeout_s: float | None = None,
+) -> Any:
+    """The write admission (ADR 0028 decision 1): run ``work`` only if no erase forbids it.
+
+    ``read_epoch`` is the namespace epoch the writer read with its sources, or ``NEW_TEXT`` for a
+    first write of new text. Anything else raises ``TypeError`` before any lock or statement.
+    ``source_uuids`` name the items whose text is read or written: each needs no ErasureMarker and
+    no ``rederive_pending`` flag. ``key_from_uuid`` must not carry the flag either.
+    ``anchor_uuids`` are items whose erasable text the write does not copy, so only the marker
+    refuses them. ``retry_keys`` are ``(key_type, stored_key)`` pairs that
+    no erase may have recorded. ``repairs_flagged=True`` skips the flag check and is for the
+    re-derive job only. The flag check covers ``:Entity`` nodes; relationship facts come in ADR
+    step 3.
+
+    The fence key is ``namespace_key``, or else the key of the Entity ``key_from_uuid``; a missing
+    key or Entity raises ``CopyFenced("key_node_missing")`` and two keys that differ raise
+    ``CopyFenced("key_mismatch")``. There is no ``"default"`` fallback.
+
+    The fence is locked, checked and written in one transaction (Neo4j) or one ``hold``
+    (FalkorDB). A seal takes the same lock, so it either precedes the checks and refuses the write,
+    or follows the commit and its closure sees the written text. Raises ``CopyFenced`` with the
+    first failed check: ``epoch_moved``, ``erasing_ops``, ``source_marked``, ``retry_key_erased``,
+    ``source_rederive_pending``. Returns ``work``'s result. ``execute_write`` may re-run ``work``
+    on a transient error, so it must be idempotent.
+
+    After the checks and before ``work``, a saga writer whose claim was lost while it waited for the
+    lock raises ``SagaOwnershipRevoked``. ``timeout_s`` bounds the whole Neo4j transaction, so
+    ``work`` may pass an equal or narrower budget to its statements; on FalkorDB the budget is the
+    one each statement passes to the executor.
+    """
+    admission = _CopyAdmission.build(
+        namespace_key,
+        read_epoch,
+        source_uuids,
+        key_from_uuid=key_from_uuid,
+        anchor_uuids=anchor_uuids,
+        retry_keys=retry_keys,
+        check_flags=not repairs_flagged,
+    )
+    warn_if_on_event_loop("execute_copy_fenced")
+
+    def _admit(
+        execute: Callable[[str, dict[str, Any]], Any], recheck_cypher: str, key: str
+    ) -> None:
+        """Every check, after the fence lock; both engines run exactly this."""
+        refused = admission.refusal(execute, recheck_cypher, key)
+        if refused is not None:
+            raise refused
+        raise_if_revoked(_REVOKED_WAITING_FOR_FENCE)
+
     if dialect_for(neo4j).native:
-        key = _copy_key(neo4j.execute)
+        key = admission.key(neo4j.execute)
         with neo4j.fence_locks.hold([key]):
-            rows = neo4j.execute(
-                _COPY_RECHECK_CYPHER_NATIVE, {"namespace_key": key, "sources": sources}
-            )
-            row = dict(rows[0]) if rows else {}
-            if read_epoch is not None and int(row.get("epoch") or 0) != int(read_epoch):
-                raise CopyFenced("epoch_moved")
-            if int(row.get("erasing_ops") or 0) > 0:
-                raise CopyFenced("erasing_ops")
-            if row.get("marked"):
-                raise CopyFenced("source_marked")
-            return work(_TxExecutor(neo4j, timeout_s=timeout_s))
+            _admit(neo4j.execute, _COPY_RECHECK_CYPHER_NATIVE, key)
+            return work(_TxExecutor(neo4j, forward_timeout=True))
 
     def tx_work(tx: Any) -> Any:
-        key = _copy_key(tx.execute)
+        key = admission.key(tx.execute)
         tx.execute(fence_lock_cypher("$namespace_key"), {
             "namespace_key": key, "fence_nonce": uuid4().hex,
         })
-        rows = tx.execute(COPY_RECHECK_CYPHER, {"namespace_key": key, "sources": sources})
-        row = dict(rows[0]) if rows else {}
-        if read_epoch is not None and int(row.get("epoch") or 0) != int(read_epoch):
-            raise CopyFenced("epoch_moved")
-        if int(row.get("erasing_ops") or 0) > 0:
-            raise CopyFenced("erasing_ops")
-        if row.get("marked"):
-            raise CopyFenced("source_marked")
+        _admit(tx.execute, COPY_RECHECK_CYPHER, key)
         return work(tx)
 
-    if timeout_s is not None:
-        return neo4j.execute_write(tx_work, timeout_s=timeout_s)
-    return neo4j.execute_write(tx_work)
+    return neo4j.execute_write(
+        tx_work, **({} if timeout_s is None else {"timeout_s": timeout_s})
+    )
 
 
 def _log_publish_fenced(claim: ClaimFence, reason: str, state: str) -> None:

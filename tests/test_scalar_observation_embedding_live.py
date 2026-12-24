@@ -40,7 +40,7 @@ def _seed(repo, raw, *, ns, entity, n):
             stated_span=span, span_start=0, span_end=len(span), episode_uuid=ep,
             valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
             evidence_tier="agent", perceiver_version="v1", namespace=ns,
-        ))
+        ), read_epoch=0)
 
 
 def _emb_rows(repo, ns):
@@ -75,7 +75,7 @@ def test_write_time_embedding_is_searchable_and_survives_reperception(live_repo,
             learned_at="2026-07-01T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
             namespace=ns, name_embedding=embedding, embed_version=embed_version)
 
-    rec = live_repo.record_assertion(_mk([1.0, 0.0, 0.0], "m1"))
+    rec = live_repo.record_assertion(_mk([1.0, 0.0, 0.0], "m1"), read_epoch=0)
     aid = rec["assertion_id"]
     # immediately searchable via the observation lane (no backfill ran).
     hits = queries.search_assertion_embeddings([1.0, 0.0, 0.0], namespaces=[ns])
@@ -83,7 +83,7 @@ def test_write_time_embedding_is_searchable_and_survives_reperception(live_repo,
     assert _emb_rows(test_neo4j_repo, ns)[0] == {"v": "m1", "dim": 3}
 
     # a re-perception with NO embedder (same source_key -> ON MATCH) must not wipe the embedding.
-    live_repo.record_assertion(_mk(None, None))
+    live_repo.record_assertion(_mk(None, None), read_epoch=0)
     assert _emb_rows(test_neo4j_repo, ns)[0] == {"v": "m1", "dim": 3}
     assert [h["assertion_id"] for h in
             queries.search_assertion_embeddings([1.0, 0.0, 0.0], namespaces=[ns])] == [aid]

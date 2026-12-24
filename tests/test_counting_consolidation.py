@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services import scheduler_tasks
@@ -33,6 +34,7 @@ from menhir.services.typed_scalar_perception import (
     TypedScalarProposal,
     extract_typed_scalars_once,
 )
+from tests._erasure_fence_fakes import OpenGate
 
 _COUNTING_METHODS = (
     "list_counting_dirty_namespaces", "load_next_counting_batch",
@@ -188,6 +190,9 @@ class _RunnerGraph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list_counting_dirty_namespaces", **kw)
         return list(self.dirty)
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load_next_counting_batch", namespace, **kw)
@@ -474,7 +479,7 @@ class _Assertions:
         return [r for r in self._rows if r["subject_uuid"] == subject_uuid]
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self):
         self.edges: list[dict] = []
 

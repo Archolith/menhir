@@ -53,6 +53,7 @@ def _prepare_split(
 ) -> str:
     extra = {"episode_uuids": list(episodes)} if episodes else {}
     return journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind=kind, request_json=_split_request(original, new, **extra), **kwargs
     )
 
@@ -68,6 +69,7 @@ def _request_touching(kind: str, entity_uuid: str) -> str:
 
 def _competing_prepare(journal: GraphOperationsJournal, kind: str, entity_uuid: str) -> str:
     return journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind=kind, request_json=_request_touching(kind, entity_uuid)
     )
 
@@ -169,6 +171,7 @@ def test_subject_index_holds_original_new_and_every_picked_episode(tmp_path, kin
 def test_subject_index_skips_non_string_and_missing_split_values(tmp_path):
     journal = _journal(tmp_path)
     op_id = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_SPLIT",
         request_json=json.dumps(
             {
@@ -233,6 +236,7 @@ def test_prune_operation_snapshots_keeps_a_split_snapshot(tmp_path):
     )
     journal.mark_committed(split, owner_token=token)
     old_delete = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_DELETE",
         request_json=json.dumps({"targets": ["d-prune"]}),
         before_snapshot_json=json.dumps({"nodes": {"d-prune": {"uuid": "d-prune"}}}),
@@ -269,6 +273,7 @@ def _commit_split(
     keys: tuple[str, ...] = ("k1",),
 ) -> str:
     op_id = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_SPLIT",
         request_json=_split_request(original, new, moved_source_keys=list(keys)),
     )
@@ -286,6 +291,7 @@ def _commit_split_undo(
         request["split_op_id"] = split_in_request
     kwargs = {"reverses_op_id": split_op_id} if split_op_id else {}
     op_id = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_SPLIT_UNDO", request_json=json.dumps(request), **kwargs
     )
     journal.mark_committed(op_id, owner_token=oo.process_owner_token())
@@ -316,9 +322,13 @@ def test_5b_a_split_list_skips_malformed_rows_and_empty_source_keys(tmp_path):
         json.dumps({"original_uuid": "O-non", "new_uuid": None,
                     "moved_source_keys": ["k1"]}),                       # missing new uuid
     ):
-        bad = journal.prepare(operation_kind="ENTITY_SPLIT", request_json=request_json)
+        bad = journal.prepare(
+            erasure_watermark=journal.read_erasure_watermark(),
+            operation_kind="ENTITY_SPLIT", request_json=request_json,
+        )
         journal.mark_committed(bad, owner_token=token)
     prepared = journal.prepare(
+        erasure_watermark=journal.read_erasure_watermark(),
         operation_kind="ENTITY_SPLIT",
         request_json=_split_request("O-prep", "N-prep", moved_source_keys=["k1"]),
     )
@@ -344,7 +354,10 @@ def test_5b_a_split_undo_list_skips_malformed_and_takes_split_id_from_reverses_o
         json.dumps({"split_op_id": "S-x", "original_uuid": "O-x"}),   # missing new uuid
         json.dumps({"original_uuid": "O-x", "new_uuid": "N-x"}),      # no split op id anywhere
     ):
-        bad = journal.prepare(operation_kind="ENTITY_SPLIT_UNDO", request_json=request_json)
+        bad = journal.prepare(
+            erasure_watermark=journal.read_erasure_watermark(),
+            operation_kind="ENTITY_SPLIT_UNDO", request_json=request_json,
+        )
         journal.mark_committed(bad, owner_token=token)
     assert journal.list_committed_split_undos() == [
         {"op_id": by_reverses, "split_op_id": reversed_split,

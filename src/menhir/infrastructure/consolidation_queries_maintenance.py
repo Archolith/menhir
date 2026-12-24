@@ -13,6 +13,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.base.graph_writes import write_edge_facts
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 
 class MaintenanceMixin:
@@ -114,7 +115,13 @@ class MaintenanceMixin:
         )
         return int(rows[0].get("edges_updated", 0)) if rows else 0
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int:
         """Bulk-update edge facts and provenance. Returns count updated.
 
         DIRECTED, for the same reason `increment_edge_weight` above is (CF-75). An anonymous
@@ -129,4 +136,4 @@ class MaintenanceMixin:
         do NOT have this problem -- one endpoint is bound, so each incident relationship is
         yielded once -- which is why every other undirected match in the codebase is fine.
         """
-        return write_edge_facts(self.neo4j.execute, updates)
+        return write_edge_facts(self.neo4j, updates, claim=claim, gate=gate)

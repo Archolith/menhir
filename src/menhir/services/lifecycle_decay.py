@@ -204,8 +204,7 @@ class LifecycleDecayMixin:
         context_text = str(new_context or "").strip()
         read_summary = state.get("content")
         read_base = state.get("original_content")
-        # A node never erased has no fence row: its epoch is 0, not "unknown". A None epoch would
-        # skip the epoch comparison inside execute_copy_fenced.
+        # A node never erased has no fence row: its epoch is 0, not "unknown".
         read_epoch = int(state.get("fence_epoch") or 0)
         if state.get("found") is False or state.get("rederive_pending"):
             # An erase scrubbed this node and it waits for rederive: nothing it holds is trusted,
