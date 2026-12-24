@@ -45,6 +45,10 @@ pytestmark = pytest.mark.unit
 #: The class name redis-py uses, without needing redis installed.
 ResponseError = type("ResponseError", (Exception,), {})
 
+#: redis-py's connection and timeout classes, likewise without needing redis installed.
+RedisConnectionError = type("ConnectionError", (Exception,), {})
+RedisTimeoutError = type("TimeoutError", (Exception,), {})
+
 _REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
 
 
@@ -112,6 +116,42 @@ def test_ambiguous_errors_prove_nothing(exc):
     assert server_rolled_back(exc) is False
 
 
+@pytest.mark.parametrize("exc", [
+    ResponseError("errMsg: Invalid input 'N': expected RETURN line: 1, column: 10"),
+    ResponseError("Unknown function 'nosuch'"),
+    ResponseError("'missingVar' not defined"),
+    ResponseError("Missing parameters"),
+    ResponseError("unique constraint violation on node of type Person"),
+    ResponseError(
+        "mandatory constraint violation: node with label Person missing property name"
+    ),
+    ResponseError("ArgumentError: step argument to range() can't be 0"),
+    ResponseError("Type mismatch: expected String or Null but was Integer"),
+    ResponseError("Division by zero"),
+    ResponseError(
+        "Property values can only be of primitive types or arrays of primitive types"
+    ),
+    ResponseError("Cannot merge node using null property value"),
+])
+def test_allowlisted_falkor_statement_rejections_prove_rollback(exc):
+    assert server_rolled_back(exc) is True
+
+
+@pytest.mark.parametrize("exc", [
+    RedisConnectionError("Connection closed by server."),
+    RedisTimeoutError("Timeout reading from socket"),
+    TimeoutError("Query timed out"),
+    ResponseError("some other server error"),
+    ResponseError("worker crashed after: Division by zero"),
+    ResponseError("Division by zero while replicating"),
+    type("OtherResponseError", (ResponseError,), {})("Division by zero"),
+    RuntimeError("Division by zero"),
+    ResponseError("Type mismatch: expected Map but was Integer"),
+])
+def test_unlisted_falkor_errors_still_prove_nothing(exc):
+    assert server_rolled_back(exc) is False
+
+
 # ------------------------------------------------------------------ #427 close_after_failed_mutation
 def test_server_rollback_with_before_state_proof_closes_failed_and_frees_the_pair(journal):
     token = oo.new_claim_token()
@@ -127,6 +167,38 @@ def test_server_rollback_with_before_state_proof_closes_failed_and_frees_the_pai
     assert _locks(journal, op_id) == set()
     # The pair is mergeable again: a fresh op on the same participants and target key prepares.
     assert _merge(journal, oo.new_claim_token())
+
+
+def test_falkor_rejection_with_before_state_proof_closes_failed_and_frees_the_pair(journal):
+    token = oo.new_claim_token()
+    op_id = _merge(journal, token)
+    closed = close_after_failed_mutation(
+        journal, op_id, owner_token=token, exc=ResponseError("Division by zero"),
+        prove_before=lambda: True,
+    )
+    assert closed is True
+    row = journal.get(op_id)
+    assert row["state"] == "FAILED"
+    assert "rolled back by the server" in row["last_error"]
+    assert row["attempt_count"] == 1
+    assert _locks(journal, op_id) == set()
+    # The pair is mergeable again: a fresh op on the same participants and target key prepares.
+    assert _merge(journal, oo.new_claim_token())
+
+
+def test_falkor_unlisted_server_error_leaves_the_row_prepared(journal):
+    token = oo.new_claim_token()
+    op_id = _merge(journal, token)
+    proofs = []
+    closed = close_after_failed_mutation(
+        journal, op_id, owner_token=token, exc=ResponseError("some other server error"),
+        prove_before=lambda: proofs.append(1) or True,
+    )
+    assert closed is False
+    assert proofs == [], "an ambiguous error must not even be argued from a re-read"
+    row = journal.get(op_id)
+    assert row["state"] == "PREPARED" and row["attempt_count"] == 1
+    assert _locks(journal, op_id) == {"sur", "abs"}
 
 
 @pytest.mark.parametrize("exc", [ServiceUnavailable("lost"), SessionExpired("gone")])

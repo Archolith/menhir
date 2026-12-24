@@ -33,8 +33,11 @@ def server_rolled_back(exc: BaseException) -> bool:
 
     True only for errors the SERVER reported for the statement: ``ClientError`` (which includes
     ``ConstraintError``, e.g. a plain DELETE of a node that gained a relationship) and
-    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back), and
-    FalkorDB's own "Query timed out" reply. False for every ``DriverError``
+    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back),
+    FalkorDB's own "Query timed out" reply, and FalkorDB's listed statement errors: a redis
+    ``ResponseError`` (exact type) whose whole text is on the allowlist in
+    :func:`menhir.infrastructure.falkor_atomic.is_statement_rejected`; an unlisted server error
+    proves nothing. False for every ``DriverError``
     (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed), ``DatabaseError`` (an
     internal server failure, not asserted to be a clean rollback), and every other exception
     (which may have been raised after the statement committed).
