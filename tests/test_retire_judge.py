@@ -540,6 +540,9 @@ def test_gather_evidence_passes_namespace_and_withholds_secret_straddling_clip()
     ("user has visited 3 countries", False),
     ("user has won 3 trophies", False),
     ("user woke up at 7:30 AM", False),
+    ("user always ate 3 eggs", False),
+    ("3 trophies won by user\ntrophies", False),
+    ("I'm a nurse", True),
     ("user wasn't married", False),
     ("user no longer owns 20 rare coins", False),
 ])

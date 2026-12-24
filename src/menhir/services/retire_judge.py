@@ -84,7 +84,7 @@ _PAST_RE = re.compile(
     r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|(?:has|have) been)\b", re.IGNORECASE)
 #: "has" counts only before a number or an article: "has won 3 trophies" is about the past.
 _PRESENT_RE = re.compile(
-    r"\b(?:(?:is|are|does|do)(?:n[\'\u2019]t)?|I am|(?:has|have) (?:an?|the|no|\d+))\b", re.IGNORECASE)
+    r"\b(?:(?:is|are|does|do)(?:n[\'\u2019]t)?|I(?: am|['\u2019]m)|(?:has|have) (?:an?|the|no|\d+))\b", re.IGNORECASE)
 
 
 def _says_it_is_so_now(text: str, subject: str) -> bool:
@@ -98,7 +98,9 @@ def _says_it_is_so_now(text: str, subject: str) -> bool:
     if _PAST_RE.search(text):
         return False
     who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
-    verb = rf"\b(?:{who})\s+(?:(?:currently|now|still|also|usually|always|only)\s+)*[a-z]+s\b"
+    # Within one line: the fields are joined by newlines, and "... by user" + "trophies" is no verb.
+    adverbs = "currently|now|still|also|usually|always|only"
+    verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always)\b)[a-z]+s\b"
     return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
 
 
@@ -180,7 +182,7 @@ def nominate(
         }
         # The name can say who the memory is about, and the summary can say more than the content. The
         # name goes last: a yes/no value is read from the words before the topic's first mention.
-        texts[uuid] = " ".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
+        texts[uuid] = "\n".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
