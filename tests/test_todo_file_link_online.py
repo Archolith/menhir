@@ -132,10 +132,20 @@ def test_multiple_locations_resolve_independently_and_recheck_at_final_write(
     _file(graph, "beta", "src/b.py")
 
     class AddCandidateBeforeMutation:
+        """Commits a second match from outside, just before the statement that links files."""
+
+        def __init__(self, target: Any = graph) -> None:
+            self._target = target
+
         def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
             if "collect(DISTINCT f) AS candidates" in query:
                 _file(graph, "beta", "src/a.py")
-            return graph.execute(query, params)
+            return self._target.execute(query, params)
+
+        def execute_write(self, work: Any, **kwargs: Any) -> Any:
+            return graph.execute_write(
+                lambda tx: work(AddCandidateBeforeMutation(tx)), **kwargs
+            )
 
     result = TodoRepository(AddCandidateBeforeMutation()).create_todo(
         content="two", code_ref="src/a.py:1, src/b.py:2"
