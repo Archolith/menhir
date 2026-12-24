@@ -5,9 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
+from menhir.cli import app
 from menhir.cli.cli_setup_apply import preview_env_setup
 from menhir.cli.setup import SetupError, apply_setup
+
 
 _EXAMPLE = (
     "NEO4J_URI=bolt://localhost:7687\n"
@@ -129,3 +132,87 @@ def test_preview_and_apply_reject_an_invalid_provider_alike(tmp_path: Path) -> N
     assert str(preview_error.value) == str(apply_error.value)
     assert "--provider must be one of" in str(apply_error.value)
     assert not env_path.exists()
+
+
+_ENV_DIR_UP_OPTIONS = [
+    pytest.param(True, False, id="check"),
+    pytest.param(True, True, id="check-compose-neo4j"),
+    pytest.param(False, False, id="run"),
+    pytest.param(False, True, id="run-compose-neo4j"),
+]
+
+
+def _env_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point ENV_FILE at an existing directory: a path that exists but is not a file."""
+
+    env_dir = tmp_path / "env-dir"
+    env_dir.mkdir()
+    monkeypatch.setenv("ENV_FILE", str(env_dir))
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    return env_dir
+
+
+def _record_call(calls: list[str], kind: str, result: object) -> object:
+    calls.append(kind)
+    return result
+
+
+@pytest.mark.unit
+def test_preview_and_apply_reject_an_env_path_that_is_a_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = _prepare_home(tmp_path, "missing-env")
+    env_dir = _env_directory(tmp_path, monkeypatch)
+
+    with pytest.raises(SetupError) as preview_error:
+        preview_env_setup(home, provider="openai")
+    with pytest.raises(SetupError) as apply_error:
+        apply_setup(home, provider="openai", configure_git_hooks=False)
+
+    assert str(preview_error.value) == str(apply_error.value)
+    assert str(env_dir) in str(apply_error.value)
+    assert "exists and is not a regular file" in str(apply_error.value)
+    assert list(env_dir.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("check,compose_neo4j", _ENV_DIR_UP_OPTIONS)
+def test_up_refuses_an_env_path_that_is_a_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: bool, compose_neo4j: bool,
+) -> None:
+    """A directory at ENV_FILE must fail naming the path, never reach preflight or start anything."""
+
+    home = _prepare_home(tmp_path, "missing-env")
+    env_dir = _env_directory(tmp_path, monkeypatch)
+    started: list[str] = []
+    monkeypatch.setattr(
+        "menhir.core.runtime_preflight.probe_neo4j",
+        lambda *a: _record_call(started, "probe", "ok"),
+    )
+    monkeypatch.setattr(
+        "menhir.core.collect_runtime_capabilities",
+        lambda settings: _record_call(started, "preflight", None),
+    )
+
+    import menhir.cli as cli_module
+    from menhir.cli import up as up_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: started.append("serve"))
+    monkeypatch.setattr(
+        up_module, "compose_neo4j_up", lambda checkout: _record_call(started, "compose", "started")
+    )
+
+    with pytest.raises(SetupError) as expected:
+        preview_env_setup(home)
+
+    args = ["up", "--repo", str(home)]
+    if check:
+        args.append("--check")
+    if compose_neo4j:
+        args.append("--compose-neo4j")
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code == 1, result.output
+    assert f"menhir up failed: {expected.value}" in result.output
+    assert started == []
+    assert list(env_dir.iterdir()) == []

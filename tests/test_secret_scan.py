@@ -232,6 +232,35 @@ def test_entity_secret_in_type_is_counted_under_entity() -> None:
     assert AWS not in json.dumps(data)
 
 
+def test_stored_type_outside_plain_label_pattern_falls_back_to_label() -> None:
+    stored_types = ["password=hunter2pass", "user:hunter2pass@host", "x" * 65, 987654]
+    nodes = [
+        {"uuid": f"t{i}", "scan_element_id": str(i), "labels": ["Episodic"], "type": stored,
+         "content": f"key {AWS}"}
+        for i, stored in enumerate(stored_types, start=1)
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert data["nodes_scanned"] == 4 and data["nodes_with_hits"] == 4
+    assert {"memory_type": "Episodic", "kind": "AWS Access Key", "nodes": 4} in data["matches"]
+    dumped = json.dumps(data)
+    assert all(str(stored) not in dumped for stored in stored_types)
+
+
+def test_ordinary_stored_type_is_still_echoed() -> None:
+    stored_types = ["preference", "session_summary"]
+    nodes = [
+        {"uuid": f"t{i}", "scan_element_id": str(i), "labels": ["Entity"], "type": stored,
+         "content": f"key {AWS}"}
+        for i, stored in enumerate(stored_types, start=1)
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert {"memory_type": "preference", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert {"memory_type": "session_summary", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert AWS not in json.dumps(data)
+
+
 def test_cli_prints_no_secret_stored_in_kind_or_type(monkeypatch) -> None:
     from menhir.cli import app
 

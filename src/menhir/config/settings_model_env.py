@@ -313,8 +313,8 @@ class MemorySettingsEnvMixin:
                 for part in (_getenv("MENHIR_KNOWN_CLIENTS", default="") or "").split(",")
                 if part.strip()
             ),
-            startup_scope=_getenv("MENHIR_STARTUP_SCOPE", default=cls.startup_scope).strip().lower(),
-            runtime_mode=_getenv("MENHIR_RUNTIME_MODE", default=cls.runtime_mode).strip().lower(),
+            startup_scope=_getenv("MENHIR_STARTUP_SCOPE", default=cls.startup_scope, keep_empty=True).strip().lower(),
+            runtime_mode=_getenv("MENHIR_RUNTIME_MODE", default=cls.runtime_mode, keep_empty=True).strip().lower(),
             client_policy_path=_getenv(
                 "MENHIR_CLIENT_POLICY_PATH", default=cls.client_policy_path
             ).strip(),

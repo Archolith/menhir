@@ -322,6 +322,9 @@
   "src/menhir/cli/turn_capture.py": {
     "construction": 1
   },
+  "src/menhir/cli/up.py": {
+    "construction": 1
+  },
   "src/menhir/core/bootstrap.py": {
     "construction": 2,
     "graphiti": 1

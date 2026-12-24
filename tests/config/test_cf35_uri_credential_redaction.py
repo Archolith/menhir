@@ -55,6 +55,8 @@ def test_credential_free_uris_pass_through_byte_for_byte(raw: str) -> None:
     assert redact_uri_credentials(raw) == raw
 
 
+
+
 @pytest.mark.unit
 def test_unparseable_authority_fails_closed_rather_than_passing_through() -> None:
     """A port urlparse refuses raises on ATTRIBUTE ACCESS, not at parse time."""
@@ -90,6 +92,33 @@ def test_delimiter_in_password_fails_closed_rather_than_passing_through(
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
+    ("raw", "password"),
+    [
+        # Over https:// `_authority_may_be_truncated` cannot answer by scheme, so these reach its
+        # port branches. A non-numeric port (`pa`) makes `parsed.port` raise on attribute access.
+        ("https://admin:pa/ss@db.internal:7687", "pa/ss"),
+        ("https://admin:pa?ss@db.internal:7687", "pa?ss"),
+        ("https://admin:pa#ss@db.internal:7687", "pa#ss"),
+        # A password starting with the delimiter leaves the authority as `admin:`, an empty port
+        # (`parsed.port` is None), so only `netloc.endswith(":")` catches it.
+        ("https://admin:/hunter@db.internal:7687", "/hunter"),
+        ("https://admin:?hunter@db.internal:7687", "?hunter"),
+        ("https://admin:#hunter@db.internal:7687", "#hunter"),
+    ],
+)
+def test_delimiter_in_password_over_https_fails_closed(
+    raw: str, password: str
+) -> None:
+    """The https:// form of the truncation cases, reaching the `parsed.port` ValueError and the
+    `netloc.endswith(":")` branches that the neo4j:// scheme short-circuits."""
+    out = redact_uri_credentials(raw)
+    assert out == UNPARSEABLE_URI
+    assert password not in out
+    assert "admin" not in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
     "raw",
     [
         # An `@` in the path, query or fragment is not userinfo, and the authority still parses.
@@ -102,6 +131,8 @@ def test_delimiter_in_password_fails_closed_rather_than_passing_through(
 )
 def test_at_outside_authority_with_readable_port_passes_through_byte_for_byte(raw: str) -> None:
     assert redact_uri_credentials(raw) == raw
+
+
 
 
 @pytest.mark.unit
@@ -149,6 +180,22 @@ def test_the_one_documented_limit_is_returned_unchanged() -> None:
     `https://host/path@x`, so neither can be distinguished and both pass through."""
     assert redact_uri_credentials("https://host/path@x") == "https://host/path@x"
     assert redact_uri_credentials("https://tok/en@host") == "https://tok/en@host"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://user:123/rest@host",
+        "https://user:123?rest@host",
+        "https://user:123#rest@host",
+    ],
+)
+def test_known_limit_numeric_password_prefix_before_delimiter_is_not_redacted(raw: str) -> None:
+    """KNOWN LIMIT, documented not changed: `https://user:123/rest@host` has the same shape as the
+    legitimate `https://host:443/a@b` (the digits read as a valid port, the `@` sits in the path),
+    so a password starting with digits before `/`, `?` or `#` passes through unredacted."""
+    assert redact_uri_credentials(raw) == raw
 
 
 @pytest.mark.unit

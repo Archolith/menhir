@@ -90,6 +90,7 @@ def apply_setup(
     changes: list[str] = []
 
     env_path = resolve_env_file(repo)
+    _require_env_file_or_absent(env_path)
     provider, backend = _validated_env_options(
         env_path,
         provider=provider,
@@ -197,6 +198,7 @@ def preview_env_setup(
     """Return the `.env` text and changes setup would apply, writing nothing to disk."""
 
     env_path = resolve_env_file(repo)
+    _require_env_file_or_absent(env_path)
     provider, _ = _validated_env_options(
         env_path,
         provider=provider,
@@ -216,6 +218,20 @@ def preview_env_setup(
         text, step_changes = plan_env_text(text, updates, preserve_nonempty=preserve_nonempty)
         changes.extend(step_changes)
     return text, changes
+
+
+def _require_env_file_or_absent(env_path: Path) -> None:
+    """Refuse a resolved `.env` path that exists but is not a regular file.
+
+    Reading such a path fails with a platform-specific OSError (a directory gives
+    "[Errno 13] Permission denied" on Windows, IsADirectoryError on POSIX), and the real
+    `menhir up` path would silently skip it. Both setup paths refuse with one message.
+    """
+
+    if env_path.exists() and not env_path.is_file():
+        raise SetupError(
+            f"Cannot use {env_path} as the environment file: it exists and is not a regular file."
+        )
 
 
 def _planned_env_text(repo: Path, env_path: Path) -> tuple[str, list[str]]:

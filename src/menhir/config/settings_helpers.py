@@ -52,7 +52,9 @@ def _getenv(primary: str, *aliases: str, default: str, keep_empty: bool = False)
     algorithms / trusted proxy peers removes a privilege (CF-102, see ``_as_tuple``
     in config/oauth.py), so a default must not restore it. It also keeps an empty
     MENHIR_AUTO_MERGE_MODE / MENHIR_AUTO_DELETE_MODE: the blank is rejected by the
-    parser, so both auto switches fail closed.
+    parser, so both auto switches fail closed. MENHIR_STARTUP_SCOPE and
+    MENHIR_RUNTIME_MODE are also kept empty so a blank is rejected by validation
+    instead of starting as full/production.
     """
     for key in (primary, *aliases):
         val = os.getenv(key)
@@ -252,6 +254,11 @@ def redact_uri_credentials(uri: str | None) -> str:
 
     One limit remains: ``https://tok/en@host`` has the same shape as the legitimate
     ``https://host/path@x``, so it is returned unchanged.
+
+    A second limit, left as is for the same reason: ``https://user:123/rest@host`` has the same
+    shape as the legitimate ``https://host:443/a@b`` (the port reads as ``123`` and the ``@`` sits
+    in the path), so a password that starts with digits followed by ``/``, ``?`` or ``#`` is
+    returned unchanged and is NOT redacted.
     """
     from urllib.parse import urlparse, urlunparse
 

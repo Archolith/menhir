@@ -104,7 +104,8 @@ upgrade configuration. No promotion is authorized by this audit.
 
 An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
 algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
-merge/delete mode is still rejected.
+merge/delete mode, `MENHIR_STARTUP_SCOPE` or `MENHIR_RUNTIME_MODE` is rejected. An API key of only
+spaces counts as unset.
 
 To opt out, set explicit `false` in the selected configuration and remove any conflicting
 process/service override, then restart the backend and workers that captured the settings.
@@ -149,7 +150,7 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
 compose Neo4j when asked, waits for Bolt, prints a tier report (each missing capability with the
 `.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` prints the same
-report, including the `.env` changes it would make, and writes and starts nothing. The steps below
+report, including the `.env` changes it would make; it writes nothing and leaves nothing running. The steps below
 are the same path taken manually.
 
 ## 2. Configure and verify the runtime

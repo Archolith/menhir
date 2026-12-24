@@ -489,6 +489,7 @@ def test_setup_check_outside_a_checkout_reports_status(
     assert "[MISSING] environment" in before.output
     assert "[SKIPPED] git-hooks: no source checkout" in before.output
 
+    state.mkdir(parents=True, exist_ok=True)
     state.joinpath(".env").write_text("NEO4J_URI=bolt://localhost:7687\n", encoding="utf-8")
     after = CliRunner().invoke(app, ["setup", "--check"])
     assert after.exit_code == 0, after.output
@@ -502,3 +503,32 @@ def test_explicit_repo_path_still_requires_a_checkout(tmp_path: Path) -> None:
 
     with pytest.raises(SetupError, match="source checkout"):
         find_home(tmp_path, explicit=True)
+
+
+@pytest.mark.unit
+def test_setup_check_does_not_create_a_missing_state_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: `setup --check` reported on a state directory it had just created itself.
+
+    `find_home` made the directory unconditionally, so an installed package's dry run left
+    `MENHIR_STATE_DIR` behind -- a directory the operator never asked for, created by the one
+    command whose contract is "create nothing".
+    """
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+
+    result = CliRunner().invoke(app, ["setup", "--check"])
+
+    assert "Traceback" not in result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+    assert result.exit_code == 1, result.output
+    assert f"Menhir setup check: {state}" in result.output
+    assert "[MISSING] environment" in result.output
+    assert "[SKIPPED] git-hooks: no source checkout" in result.output
+    assert not state.exists(), "setup --check created the state directory it was only inspecting"
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
