@@ -5,6 +5,7 @@ Part of StructureGraphWriter; composed by menhir.infrastructure.structure_querie
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -38,6 +39,17 @@ def _scrub_row_content(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 class StructureWritesMixin:
     """Private symbol/entity/edge write helpers used by write_project."""
+
+    #: Rows sent in one statement. A project at the file cap has tens of thousands of symbols and
+    #: edges; one parameter list of that size alone can exhaust a small Neo4j heap. The chunks share
+    #: the publication's transaction, so a reader still sees all of them or none. FalkorDB publishes
+    #: as one composed command and turns this off.
+    _rows_per_statement: int | None = 2000
+
+    def _row_chunks(self, rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+        size = self._rows_per_statement or len(rows)
+        for start in range(0, len(rows), size):
+            yield rows[start:start + size]
 
     # ------------------------------------------------------------------
     # Private — symbol writes
@@ -233,8 +245,7 @@ class StructureWritesMixin:
         if not rows:
             return 0
         rows = _scrub_row_content(rows)
-        self.neo4j.execute(
-            """
+        query = """
             UNWIND $rows AS row
             MERGE (n:Entity {structure_project: row.structure_project, structure_path: row.structure_path})
             ON CREATE SET
@@ -270,17 +281,16 @@ class StructureWritesMixin:
                 n.file_mtime = coalesce(row.file_mtime, n.file_mtime),
                 n.structure_stack_root = row.structure_stack_root,
                 n.structure_test_runner = row.structure_test_runner
-            """,
-            {"rows": rows, "sc": STRUCTURE_SOURCE_CONFIDENCE},
-        )
+            """
+        for chunk in self._row_chunks(rows):
+            self.neo4j.execute(query, {"rows": chunk, "sc": STRUCTURE_SOURCE_CONFIDENCE})
         return len(rows)
 
     def _merge_symbols_batch(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
         rows = _scrub_row_content(rows)
-        self.neo4j.execute(
-            """
+        query = """
             UNWIND $rows AS row
             MERGE (n:Entity {structure_project: row.structure_project, structure_path: row.structure_path})
             ON CREATE SET
@@ -318,9 +328,9 @@ class StructureWritesMixin:
                 n.symbol_signature = row.symbol_signature,
                 n.symbol_parent = row.symbol_parent,
                 n.symbol_decorator = row.symbol_decorator
-            """,
-            {"rows": rows, "sc": STRUCTURE_SOURCE_CONFIDENCE},
-        )
+            """
+        for chunk in self._row_chunks(rows):
+            self.neo4j.execute(query, {"rows": chunk, "sc": STRUCTURE_SOURCE_CONFIDENCE})
         return len(rows)
 
     # ------------------------------------------------------------------
@@ -370,10 +380,13 @@ class StructureWritesMixin:
             ON CREATE SET r.source = 'project-scan', r.created_at = {self._edge_clock_expression}
             RETURN count(r) AS cnt
         """
-        params: dict[str, Any] = {"edges": edges, "project": project_name}
+        params: dict[str, Any] = {"project": project_name}
         params.update(dialect_for(self.neo4j).now_params("now"))
-        rows = self.neo4j.execute(query, params)
-        return int(rows[0].get("cnt", 0)) if rows else 0
+        written = 0
+        for chunk in self._row_chunks(edges):
+            rows = self.neo4j.execute(query, {**params, "edges": chunk})
+            written += int(rows[0].get("cnt", 0)) if rows else 0
+        return written
 
     def _write_calls_edge(
         self,

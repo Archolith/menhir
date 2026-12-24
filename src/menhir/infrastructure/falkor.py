@@ -852,6 +852,8 @@ def _project_publication_statement(
     capture = WriteCapture()
 
     class Planner(StructureGraphWriter):
+        _rows_per_statement = None  # every step is one more subquery in the single command
+
         @property
         def _edge_clock_expression(self) -> str:
             return "$project_now"
