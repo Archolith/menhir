@@ -935,7 +935,8 @@ Operational sidecar storage:
   historical token evidence is not rewritten when provider price schedules change.
 - debug/lifecycle traces now persist to a dedicated `lifecycle_events` stream in the same SQLite sidecar so MCP boot, runtime init, queue transitions, and pre/post Graphiti call boundaries can be inspected without relying on transient stderr logs
 - Recall Lab still displays live results and verdicts, but it does not write a new `recall_lab_runs`
-  row without independent scope proof for every contribution. Existing history remains readable.
+  row without independent scope proof for every contribution. Extraction Lab does not save runs
+  either. Existing history of both remains readable until retention removes it.
 - startup reconciliation now recovers orphaned/stale `ENRICHING` rows before normal queue resume, but rows that have already exhausted retry budget are failed instead of being recycled into dead `PENDING`
 - graceful MCP runtime shutdown now releases any `ENRICHING` rows owned by the current worker, again failing exhausted rows instead of requeueing work that no worker can claim
 - `failure_events` now distinguish malformed Graphiti output (`graphiti_invalid_output`, manual review) from oversized preflight rejection (`graphiti_preflight_rejected`, terminal), so retry sweeps stop wasting budget on those cases

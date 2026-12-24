@@ -158,19 +158,14 @@ def create_explorer_router() -> Any:
 
     @router.post("/explorer/api/extraction-lab/run", response_class=JSONResponse)
     async def extraction_lab_api(request: Request, body: ExtractionLabRequest) -> JSONResponse:
-        # Above the router-level readonly floor: a real extraction -- LLM calls plus an
-        # extraction_lab_runs row. A readonly token must not be able to spend extraction budget.
+        # Above the router-level readonly floor: a real extraction makes LLM calls, and a
+        # readonly token must not be able to spend extraction budget.
         _require_explorer_agent()
         payload = await run_extraction_lab(body, graph_backend=_request_graph_backend(request))
         result_payload = payload.model_dump(mode="json")
-        store = _extraction_lab_store(request)
-        run_id = await asyncio.to_thread(
-            store.record_extraction_lab_run,
-            request_payload=body.model_dump(mode="json"),
-            result_payload=result_payload,
-        )
-        result_payload["saved"] = run_id is not None
-        result_payload["saved_run_id"] = run_id
+        # Runs can hold memory text that a single-memory erase could not find, so none are saved.
+        result_payload["saved"] = False
+        result_payload["saved_run_id"] = None
         return JSONResponse(result_payload)
 
     @router.get("/explorer/api/extraction-lab/history", response_class=JSONResponse)

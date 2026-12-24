@@ -2,7 +2,7 @@
 
 Verifies that ``mcp_events`` gains ``namespace`` / ``node_uuid`` and
 ``extraction_lab_runs`` gains ``namespace`` via the ``ensure_lineage_columns``
-migration, and that the write paths persist and round-trip them.
+migration, and that the ``mcp_events`` write path persists and round-trips them.
 
 All stores are built under pytest's ``tmp_path``; the real telemetry database is
 never touched.
@@ -49,18 +49,6 @@ def _mcp_event_row(db_path: Path) -> sqlite3.Row:
             """
             SELECT namespace, node_uuid
             FROM mcp_events
-            ORDER BY id ASC
-            """
-        ).fetchone()
-
-
-def _extraction_lab_run_row(db_path: Path) -> sqlite3.Row:
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        return conn.execute(
-            """
-            SELECT namespace
-            FROM extraction_lab_runs
             ORDER BY id ASC
             """
         ).fetchone()
@@ -123,40 +111,6 @@ def test_record_without_new_kwargs_gets_safe_default_lineage(tmp_path: Path) -> 
     assert row is not None
     assert row["namespace"] == "default"
     assert row["node_uuid"] is None
-
-
-@pytest.mark.unit
-def test_record_extraction_lab_run_round_trips_namespace(tmp_path: Path) -> None:
-    db_path = tmp_path / "lab-namespace.db"
-    store = McpTelemetryStore(db_path=db_path)
-    run_id = store.record_extraction_lab_run(
-        request_payload={"query": "q"},
-        result_payload={"current_message": "hello", "arms": []},
-        namespace="beta",
-    )
-    assert run_id is not None
-
-    row = _extraction_lab_run_row(db_path)
-    assert row is not None
-    assert row["namespace"] == "beta"
-
-
-@pytest.mark.unit
-def test_record_extraction_lab_run_without_namespace_stores_explicit_unscoped_lineage(
-    tmp_path: Path,
-) -> None:
-    """A current raw-message row must never be NULL-lineage CF-165 residue."""
-    db_path = tmp_path / "lab-no-namespace.db"
-    store = McpTelemetryStore(db_path=db_path)
-    run_id = store.record_extraction_lab_run(
-        request_payload={"query": "q"},
-        result_payload={"current_message": "hello", "arms": []},
-    )
-    assert run_id is not None
-
-    row = _extraction_lab_run_row(db_path)
-    assert row is not None
-    assert row["namespace"] == "__extraction_lab_unscoped__"
 
 
 @pytest.mark.unit
