@@ -93,8 +93,8 @@ _PRESENT_RE = re.compile(
 def _says_it_is_so_now(text: str, subject: str) -> bool:
     """Whether the memory speaks of the present, so a newer value can put it out of date.
 
-    ``text`` holds one field a line, the name last. The name is read only when it is all there is: it is
-    often a noun phrase, and "user trophies" is not something the user does.
+    ``text`` is what the memory says, without its name unless that is all there is: a name is often a noun
+    phrase, and "user trophies" is not something the user does.
 
     "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
     asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
@@ -106,8 +106,7 @@ def _says_it_is_so_now(text: str, subject: str) -> bool:
     who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
     adverbs = "currently|now|still|also|usually|always|only"
     verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always|sometimes|perhaps)\b)[a-z]+s\b"
-    said = text.rsplit("\n", 1)[0]
-    return bool(_PRESENT_RE.search(said) or re.search(verb, said, re.IGNORECASE))
+    return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
 
 
 def _was_replaced(row: dict[str, Any]) -> bool:
@@ -117,17 +116,31 @@ def _was_replaced(row: dict[str, Any]) -> bool:
             and not is_current_value(row["stale_value"], row["current_value"]))
 
 
-def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
+def _memory_texts(row: dict[str, Any]) -> tuple[str, str]:
+    """A memory with its name, and what it says without it (the name when that is all there is).
+
+    The name can say who the memory is about, and the summary can say more than the content. The name
+    goes last: a yes/no value is read from the words before the topic's first mention.
+    """
+    fields = [str(row[key]) for key in ("content", "summary", "name") if row.get(key)]
+    said = fields[:-1] if row.get("name") and len(fields) > 1 else fields
+    return "\n".join(dict.fromkeys(fields)), "\n".join(said)
+
+
+def _replaced_value_rows(
+    backend: GraphBackend, namespace: str, memories: dict[str, tuple[str, str]],
+) -> list[dict[str, Any]]:
     """The provenance rows whose memory says nothing but a value that has since been replaced.
 
     A row only shows that the memory and the old value share a source, and one message can mention
     many things. There is no question here, hence the empty one.
     """
-    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
+    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(memories))
+    texts = {uuid: with_name for uuid, (with_name, _said) in memories.items()}
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
         if row["is_replaced_value_memory"] and _was_replaced(row)
-        and _says_it_is_so_now(texts[row["candidate_uuid"]], row["subject_display"])
+        and _says_it_is_so_now(memories[row["candidate_uuid"]][1], row["subject_display"])
     ]
 
 
@@ -153,7 +166,7 @@ def nominate(
         scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
-    texts: dict[str, str] = {}
+    memories: dict[str, tuple[str, str]] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
     for row in rows:
@@ -186,15 +199,13 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
-        # The name can say who the memory is about, and the summary can say more than the content. The
-        # name goes last: a yes/no value is read from the words before the topic's first mention.
-        texts[uuid] = "\n".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
+        memories[uuid] = _memory_texts(row)
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in _replaced_value_rows(backend, ns, {u: texts[u] for u in chunk}):
+        for prov in _replaced_value_rows(backend, ns, {u: memories[u] for u in chunk}):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue
@@ -243,7 +254,7 @@ def gather_evidence(
         if scalar:
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} "
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {scalar.get('unit') or ''} "
                 f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
                 f"{scalar.get('stale_span') or scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",

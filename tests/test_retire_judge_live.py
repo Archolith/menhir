@@ -409,6 +409,19 @@ def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
     assert jenv.nominated() == {}
 
 
+@pytest.mark.parametrize(("name", "content", "summary", "listed"), [
+    ("user owns 20 rare coins", "user owns 20 rare coins", None, True),
+    ("rare coins", "rare coins", "user owns 20 rare coins", True),
+    ("rare coins", None, "user owns 20 rare coins", True),
+    ("user coins", "user bought 20 rare coins", None, False),
+])
+def test_scalar_replaced_reads_the_tense_from_the_text_not_the_name(jenv, name, content, summary, listed):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = $name, n.content = $content, n.summary = $summary",
+             name=name, content=content, summary=summary)
+    assert (ids["stale_mem"] in jenv.nominated()) is listed
+
+
 def test_scalar_replaced_follows_the_view_not_the_last_stated_value(jenv):
     """20, then 37, then "I sold 17": the memory of 20 is right again."""
     ids = _seed_scalar(jenv)
