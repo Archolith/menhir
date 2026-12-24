@@ -154,8 +154,9 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
-        # The name can say who the memory is about, and the summary can say more than the content.
-        texts[uuid] = " ".join(dict.fromkeys(str(row[k]) for k in ("name", "content", "summary") if row.get(k)))
+        # The name can say who the memory is about, and the summary can say more than the content. The
+        # name goes last: a yes/no value is read from the words before the topic's first mention.
+        texts[uuid] = " ".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]

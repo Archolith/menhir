@@ -414,6 +414,25 @@ def test_scalar_replaced_needs_a_later_value(jenv):
     assert jenv.nominated() == {}
 
 
+@pytest.mark.parametrize(("content", "old", "listed"), [
+    ("user is vegetarian", "true", True),
+    ("user was vegetarian", "true", False),
+    ("user is not vegetarian", "false", True),
+])
+def test_scalar_replaced_reads_a_yes_no_memory_past_its_name(jenv, content, old, listed):
+    """A bare topic word as the name must not stand for "yes, now"."""
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute(
+        "MATCH (a:TypedAssertion {namespace:$ns}) SET a.attribute = 'is_vegetarian', a.value_kind = 'boolean', "
+        "a.stated_span = $span, a.value_json = CASE a.episode_uuid WHEN $old_ep THEN $old ELSE $new END "
+        "WITH DISTINCT 1 AS _ MATCH (v:Entity {group_id:$ns, view_kind:'scalar_state'}) "
+        "SET v.ss_attribute = 'is_vegetarian', v.ss_kind = 'boolean'",
+        {"ns": jenv.ns, "old_ep": ids["stale_ep"], "span": content.replace("user is", "I am"), "old": old,
+         "new": "false" if old == "true" else "true"})
+    jenv.set(ids["stale_mem"], "n.name = 'vegetarian', n.content = $c", c=content)
+    assert (ids["stale_mem"] in jenv.nominated()) is listed
+
+
 def test_scalar_replaced_reads_the_summary_too(jenv):
     ids = _seed_scalar(jenv)
     jenv.set(ids["stale_mem"], "n.summary = 'user owns 20 rare coins and a house in Reno'")

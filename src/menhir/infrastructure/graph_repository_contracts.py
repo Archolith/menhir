@@ -1108,5 +1108,5 @@ class TypedAssertionRepositoryContract(Protocol):
         self, *, merge_op_id: str, namespace: str | None = None
     ) -> dict[str, Any]: ...
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str]
+        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True
     ) -> list[dict[str, Any]]: ...
