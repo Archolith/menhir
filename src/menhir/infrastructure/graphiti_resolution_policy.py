@@ -473,15 +473,19 @@ async def _identity_match_decision(
     """Score one person-vs-person (extracted, candidate) pair; True to EXCLUDE (band low).
 
     Records the result under ``(extracted uuid, candidate uuid)`` so the recorder can read it while
-    writing the surface. A low band excludes the candidate (the mention is kept as a new entity and
-    the recorder leaves a ``p`` naming it). Any other band includes it. Evidence read failure,
-    timeout and budget exhaustion score the pair ``evidence_unavailable`` -> band medium -> INCLUDE.
+    writing the surface. A low band excludes the candidate and keeps the mention as a new entity. A
+    pair with neither match evidence nor a name the identity gate would accept is marked
+    unsupported, so it is never proposed as a merge; every pair the flag-off code could merge
+    passes that gate's name check, so its proposal is kept. Any other band includes it. Evidence
+    read failure, timeout and budget exhaustion score the pair ``evidence_unavailable`` -> band
+    medium -> INCLUDE.
     """
     from menhir.domain.identity_match import (
         BAND_LOW,
         BAND_MEDIUM,
         EVIDENCE_UNAVAILABLE,
         MatchResult,
+        has_match_evidence,
         score_identity_match,
     )
 
@@ -489,18 +493,28 @@ async def _identity_match_decision(
     candidate_uuid = str(getattr(candidate, "uuid", "") or "")
     if not extracted_uuid or not candidate_uuid:
         return False
+    extracted_name = str(getattr(extracted, "name", "") or "")
+    candidate_name = str(getattr(candidate, "name", "") or "")
     surfaces = await state.evidence_for(candidate_uuid)
+    pairs = candidate_surface_pairs(surfaces or [])
     if surfaces is None:
         result = MatchResult(score=0, band=BAND_MEDIUM, reasons=(EVIDENCE_UNAVAILABLE,))
     else:
         result = score_identity_match(
-            extracted_name=str(getattr(extracted, "name", "") or ""),
+            extracted_name=extracted_name,
             extracted_summary=str(getattr(extracted, "summary", "") or ""),
-            candidate_name=str(getattr(candidate, "name", "") or ""),
-            candidate_surfaces=candidate_surface_pairs(surfaces),
+            candidate_name=candidate_name,
+            candidate_surfaces=pairs,
             candidate_summary=str(getattr(candidate, "summary", "") or ""),
         )
     state.record(extracted_uuid, candidate_uuid, result)
+    if not has_match_evidence(
+        extracted_name=extracted_name,
+        candidate_name=candidate_name,
+        candidate_surfaces=pairs,
+        result=result,
+    ) and not _has_positive_identity_evidence(extracted_name, candidate_name):
+        state.mark_unsupported(extracted_uuid, candidate_uuid)
     if result.band == BAND_LOW:
         state.exclude(extracted_uuid, candidate_uuid)
         return True
@@ -519,7 +533,7 @@ class MenhirCandidateFilterHook:
     With MENHIR_IDENTITY_MATCH on and both nodes a person, a scored low band (a detected
     relation conflict, or a name that is not the candidate's name or alias: a merely near name is
     low too) additionally EXCLUDEs the candidate, after the structural/view/self rules above have already decided INCLUDE.
-    Every such exclusion is recorded in the per-episode state so the surface can carry the proposal.
+    The per-episode state records it so the surface can carry a proposal when the pair has evidence.
     """
 
     async def filter_candidate(self, context: Any) -> CandidateFilterDecision:
