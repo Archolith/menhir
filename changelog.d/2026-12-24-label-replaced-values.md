@@ -8,3 +8,4 @@
 - `MENHIR_RECALL_CHANGE_LABELS_ENABLED` (default true) turns all of this off and returns the output from before.
 - `src/menhir/infrastructure/typed_assertion_change_reads.py`: the new read behind the labels (`GraphBackend.changed_values`, Neo4j and FalkorDB). It starts from the few messages behind the returned text, not from every message that mentions a memory.
 - Agent-facing text: the `recall_memories` argument text describes the new fields, and one word of the server instructions changed. Connected clients see this only after they reconnect.
+- `TurnEvidence.turn_id` is now a required index, because the labels look user turns up by id on every recall. Neo4j already created it; an existing FalkorDB store builds it at the next start. On FalkorDB the lookup also gains from the `Episodic.resolved_episode_uuid` index of #1363.

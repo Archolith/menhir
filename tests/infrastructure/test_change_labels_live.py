@@ -176,3 +176,21 @@ def test_a_value_whose_own_message_is_withheld_labels_nothing(store: Any, ns: st
 
 def test_nothing_asked_reads_nothing(store: Any) -> None:  # noqa: F811
     assert _changed(store, "empty") == {}
+
+
+def test_an_existing_falkor_store_builds_the_turn_id_index(tmp_path):
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure import falkor_schema
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "existing.rdb")
+    try:
+        assert falkor_schema.bootstrap_phase_one(repo, schema_only=True).success
+        repo.execute("DROP INDEX FOR (t:TurnEvidence) ON (t.turn_id)")
+        assert not falkor_schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+        assert falkor_schema.bootstrap_phase_one(repo, schema_only=True).success
+        plan = str(repo._get_db().select_graph(repo.database).explain(
+            "MATCH (t:TurnEvidence) WHERE t.turn_id IN ['a'] RETURN t"))
+        assert "Node By Index Scan" in plan
+    finally:
+        repo.close()
