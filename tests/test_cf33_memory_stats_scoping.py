@@ -82,9 +82,9 @@ def test_turn_evidence_is_scoped_on_namespace_not_group_id() -> None:
     MemoryQueryRepository(neo4j).fetch_memory_overview("archolith")
 
     admission_query, admission_params = next(c for c in neo4j.calls if "ADMITTED_ON" in c[0])
-    assert "t.namespace IN $ns" in admission_query
-    assert "group_id" not in admission_query
-    assert admission_params == {"ns": ["archolith"]}
+    assert tenant_scope_cypher("t") in admission_query
+    assert "t.group_id IN" not in admission_query
+    assert admission_params == tenant_scope_params("archolith")
 
 
 def test_the_admission_edge_count_is_scoped_too() -> None:
@@ -94,7 +94,9 @@ def test_the_admission_edge_count_is_scoped_too() -> None:
     MemoryQueryRepository(neo4j).fetch_memory_overview("archolith")
 
     admission_query, _ = next(c for c in neo4j.calls if "ADMITTED_ON" in c[0])
-    assert "-[r:ADMITTED_ON]->(t:TurnEvidence) WHERE t.namespace IN $ns" in admission_query
+    assert (
+        f"-[r:ADMITTED_ON]->(t:TurnEvidence) WHERE {tenant_scope_cypher('t')}" in admission_query
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +127,7 @@ def test_the_default_silo_query_carries_both_spellings() -> None:
     MemoryQueryRepository(neo4j).fetch_memory_overview("default")
 
     _, admission_params = next(c for c in neo4j.calls if "ADMITTED_ON" in c[0])
-    assert set(admission_params["ns"]) == {"default", ""}
+    assert set(admission_params["tenant_namespaces"]) == {"default", ""}
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +145,7 @@ def test_no_namespace_still_counts_every_silo() -> None:
     for query, params in neo4j.calls:
         assert params is None, query
         assert "group_id IN" not in query
-        assert "t.namespace IN" not in query
+        assert "t.namespace" not in query
 
 
 def test_the_tool_declares_the_scope_its_signature_supports() -> None:

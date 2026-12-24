@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from menhir.domain.namespace import tenant_scope_cypher
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.temporal_repository import TemporalRepository
 
@@ -242,8 +243,8 @@ def test_list_in_window_unscoped_has_no_namespace_predicate() -> None:
 
     query = neo4j.calls[0]["query"]
     params = neo4j.calls[0]["params"]
-    assert "coalesce(n.namespace" not in query
-    assert params["namespace"] is None
+    assert "n.namespace" not in query
+    assert params["tenant_namespaces"] is None
 
 
 @pytest.mark.unit
@@ -255,8 +256,19 @@ def test_list_in_window_scoped_injects_namespace_predicate() -> None:
 
     query = neo4j.calls[0]["query"]
     params = neo4j.calls[0]["params"]
-    assert "coalesce(n.namespace, 'default') = $namespace" in query
-    assert params["namespace"] == "tenantA"
+    assert tenant_scope_cypher("n") in query
+    assert params["tenant_namespaces"] == ["tenantA"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("namespace", ["", "  ", "default"])
+def test_list_in_window_reads_a_blank_scope_as_the_default_silo(namespace: str) -> None:
+    neo4j = _EchoNeo4j()
+
+    TemporalRepository(neo4j).list_in_window(window_days=30, namespace=namespace)
+
+    assert tenant_scope_cypher("n") in neo4j.calls[0]["query"]
+    assert neo4j.calls[0]["params"]["tenant_namespaces"] == ["default", ""]
 
 
 @pytest.mark.unit
@@ -267,7 +279,7 @@ def test_list_in_window_scoped_query_is_still_valid_shape() -> None:
     repo.list_in_window(window_days=30, namespace="tenantA")
 
     query = neo4j.calls[0]["query"]
-    assert query.index("coalesce(n.namespace") < query.index("RETURN")
+    assert query.index(tenant_scope_cypher("n")) < query.index("RETURN")
 @pytest.mark.online
 @pytest.mark.asyncio
 async def test_lifecycle_transitions_survive_real_graph_generic_reads(test_neo4j_repo, stub_graphiti_client):

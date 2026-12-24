@@ -384,7 +384,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
     def fetch_memories_by_scope(
         self, scope: str, limit: int = 10, *, namespace: str | None = None
     ) -> list[dict[str, Any]]:
-        """Return memory nodes filtered by scope, optionally restricted to one namespace."""
+        """Return memory nodes filtered by scope; a blank or omitted namespace reads every one."""
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
@@ -395,8 +395,8 @@ class FlaggedLookupMixin(MemoryQueryBase):
         ]
         params: dict[str, Any] = {"scope": scope, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
-            params["namespace"] = str(namespace).strip()
+            where.append(tenant_scope_cypher("n"))
+            params.update(tenant_scope_params(str(namespace).strip()))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(
@@ -413,15 +413,15 @@ class FlaggedLookupMixin(MemoryQueryBase):
     def fetch_memories_by_type(
         self, memory_type: str, limit: int = 10, *, namespace: str | None = None
     ) -> list[dict[str, Any]]:
-        """Return entity memories filtered by type, optionally restricted to one namespace."""
+        """Return entity memories filtered by type; a blank or omitted namespace reads every one."""
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
         where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n", native=False)])]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
-            params["namespace"] = str(namespace).strip()
+            where.append(tenant_scope_cypher("n"))
+            params.update(tenant_scope_params(str(namespace).strip()))
         builder = Cypher().match("(n:Entity)").where(*where)
         if native:
             builder.with_clause(
