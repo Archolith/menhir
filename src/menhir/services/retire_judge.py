@@ -23,6 +23,7 @@ from menhir.domain.retire_judge import (
     vote,
 )
 from menhir.domain.secret_scrub import detect_secrets
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
@@ -79,6 +80,12 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
+def _without_the_user(rows: list[dict[str, Any]], namespace: str) -> list[dict[str, Any]]:
+    """Every message mentions the user, so the node that stands for them is never a stale memory."""
+    own = {self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace)}
+    return [row for row in rows if str(row["uuid"]) not in own]
+
+
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
     old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
@@ -89,9 +96,11 @@ def _was_replaced(row: dict[str, Any]) -> bool:
 def _memory_text(row: dict[str, Any]) -> str:
     """All a memory says. The name can say who it is about, and the summary more than the content.
 
-    The name goes last: a yes/no value is read from the words before the topic's first mention.
+    Longest first: a yes/no value is read from the words before the topic's first mention, and a field
+    that is only the topic ("vegetarian") must not come before the one that says "not" or "was".
     """
-    return "\n".join(dict.fromkeys(str(row[key]) for key in ("content", "summary", "name") if row.get(key)))
+    fields = dict.fromkeys(str(row[key]) for key in ("content", "summary", "name") if row.get(key))
+    return "\n".join(sorted(fields, key=len, reverse=True))
 
 
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
@@ -133,7 +142,7 @@ def nominate(
     texts: dict[str, str] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
-    for row in rows:
+    for row in _without_the_user(rows, ns):
         uuid = str(row["uuid"])
         pair = {str(u) for u in (row.get("pair_uuids") or [uuid])}
         if pair & seen_pairs:
@@ -173,7 +182,8 @@ def nominate(
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue
-            cand["scalar"] = prov
+            # The judge must see the words that got it listed.
+            cand.update(scalar=prov, content=texts[cand["uuid"]])
             cand["signals"].append("scalar_replaced")
     for i in range(0, len(order), _PROVENANCE_CHUNK):
         # Restricted to the candidates: a namespace-wide read is a top-N window by dirty_at.
@@ -222,7 +232,7 @@ def gather_evidence(
                 "replacing_value",
                 f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {unit} "
                 f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
-                f"{scalar.get('stale_span') or scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
+                f"{_clip(_withhold(str(scalar.get('stale_span') or scalar.get('stale_value'))))} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")

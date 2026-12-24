@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from menhir.domain.retire_judge import (
+    JUDGE_SYSTEM_PROMPT,
     MUST_NOT_KEEP,
     build_judge_prompt,
     parse_judge_response,
@@ -524,6 +525,10 @@ def test_gather_evidence_passes_namespace_and_withholds_secret_straddling_clip()
     texts = [e["text"] for e in cand["evidence"]]
     assert AWS_KEY not in texts[0] and AWS_KEY[:5] not in texts[0]
     assert svc.WITHHELD in texts[0]
+
+
+def test_the_judge_is_told_that_the_past_stays_true():
+    assert "a past state" in JUDGE_SYSTEM_PROMPT and "is not superseded" in JUDGE_SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize(("kind", "unit", "display", "shown"), [
