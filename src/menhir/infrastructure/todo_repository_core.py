@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, verified_memory_scope_cypher
 from menhir.domain.todo_location import TODO_LINK_RELATIONS
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 _VALID_PRIORITIES = frozenset({"low", "normal", "high"})
 
@@ -45,6 +46,7 @@ TODO_INBOUND_LINKS_CYPHER = f"""
     WHERE type(r) IN $edge_types
       AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
       AND {verified_memory_scope_cypher("m")}
+    {row_erasure_gate_cypher("m", "m, r, t")}
     RETURN type(r) AS relation, m.uuid AS memory_uuid,
            m.name AS memory_name, m.created_at AS created_at
     ORDER BY m.created_at DESC
