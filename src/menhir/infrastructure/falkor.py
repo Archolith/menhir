@@ -890,6 +890,10 @@ def _project_publication_statement(
     parameters["structure_name"] = str(scan.name)
     if attribution is not None:
         parameters.update(attribution.params())
+    # No name lock is taken here: this command reads name ownership (the guard's
+    # _STRUCTURE_NAME_OWNERSHIP_CYPHER section) and writes the project in ONE command, and the
+    # store runs write commands one at a time, so a rival identity cannot read "no owner" and
+    # commit in between.
     parts = [
         _STRUCTURE_PUBLICATION_GUARD_CYPHER,
         _STRUCTURE_OBSERVATION_ORDER_CYPHER,

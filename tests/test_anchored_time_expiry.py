@@ -16,6 +16,7 @@ import pytest
 
 pytest.importorskip("graphiti_core")
 
+from graphiti_core.driver.driver import GraphProvider  # noqa: E402
 from graphiti_core.edges import EntityEdge  # noqa: E402
 from graphiti_core.nodes import EpisodeType, EpisodicNode  # noqa: E402
 from graphiti_core.utils.maintenance.edge_operations import resolve_extracted_edge  # noqa: E402
@@ -25,10 +26,13 @@ from menhir.infrastructure.anchored_time import AnchoredTimeReport, AnchoredTime
 from menhir.infrastructure.anchored_time_persist import (  # noqa: E402
     CONTRACT_PROPERTIES,
     EXPIRY_PERSIST_CYPHER,
+    EXPIRY_PERSIST_CYPHER_FALKOR,
     LOCK_PROPERTY,
     PERSIST_CYPHER,
     contract_rows,
     persist_anchored_time,
+    persist_anchored_time_in_command,
+    persist_anchored_time_in_tx,
 )
 from menhir.infrastructure.anchored_time_resolver import AnchoredTimeResolver  # noqa: E402
 
@@ -439,6 +443,16 @@ def test_expiry_statement_shape() -> None:
     assert q.startswith(PERSIST_CYPHER.split("RETURN")[0])  # P2 contract write unchanged
 
 
+def test_falkor_expiry_statement_compares_a_stored_utc_string() -> None:
+    q = EXPIRY_PERSIST_CYPHER_FALKOR
+    assert "datetime(" not in q
+    assert "r.invalid_at = row.time_world_end_utc" in q
+    for clause in ("row.time_world_end_s IS NOT NULL", "r.expired_at IS NULL",
+                   "r.invalid_at IS NOT NULL", "AS stamp"):
+        assert clause in q
+    assert "//" not in q
+
+
 class _Driver:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict]] = []
@@ -471,6 +485,100 @@ async def test_persist_uses_p2_statement_unless_a_world_end_was_recorded() -> No
     await persist_anchored_time(driver, rep, episode_uuid="ep-1", group_id="ns", edge_uuids=["e0"],
                                 speech_date=None)
     assert driver.calls[0][0] == PERSIST_CYPHER and rep.stamped == 0
+
+
+class _Capture:
+    def __init__(self) -> None:
+        self.writes: list[tuple[str, dict]] = []
+        self.callbacks: list = []
+        self.plan = SimpleNamespace(write=self._write)
+
+    def _write(self, statement, params, **kwargs) -> None:
+        self.writes.append((statement, params))
+
+    def on_commit(self, callback) -> None:
+        self.callbacks.append(callback)
+
+
+def test_command_path_uses_the_falkor_statement_and_world_end_utc() -> None:
+    capture = _Capture()
+    rep = _report(_result("e0", world_end=TRIP_END))
+    persist_anchored_time_in_command(capture, rep, episode_uuid="ep-1", group_id="ns",
+                                     edge_uuids=["e0"], speech_date=None)
+    statement, params = capture.writes[0]
+    assert statement == EXPIRY_PERSIST_CYPHER_FALKOR
+    assert params["rows"][0]["time_world_end_utc"] == "2024-04-01T00:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_tx_path_keeps_the_neo4j_statement_and_rows() -> None:
+    calls: list[tuple[str, dict]] = []
+
+    async def run(query, params):
+        calls.append((query, params))
+        return [{"written": 1, "stamped": 1}]
+
+    rep = _report(_result("e0", world_end=TRIP_END))
+    await persist_anchored_time_in_tx(run, rep, episode_uuid="ep-1", group_id="ns",
+                                      edge_uuids=["e0"], speech_date=None)
+    statement, params = calls[0]
+    assert statement == EXPIRY_PERSIST_CYPHER
+    assert "time_world_end_utc" not in params["rows"][0]
+
+
+class _FalkorDriver:
+    provider = GraphProvider.FALKORDB
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    async def execute_query(self, cypher_query_, **kwargs):
+        self.calls.append((cypher_query_, kwargs))
+        return [{"written": 1, "stamped": 1}], ["written", "stamped"], None
+
+
+@pytest.mark.asyncio
+async def test_persist_uses_the_falkor_statement_for_a_falkor_driver() -> None:
+    driver = _FalkorDriver()
+    rep = _report(_result("e0", world_end=TRIP_END))
+    await persist_anchored_time(driver, rep, episode_uuid="ep-1", group_id="ns", edge_uuids=["e0"],
+                                speech_date=None)
+    statement, kwargs = driver.calls[0]
+    assert statement == EXPIRY_PERSIST_CYPHER_FALKOR
+    assert set(kwargs) == {"rows", "group_id", "episode_uuid", "tenant_namespaces"}
+    assert "params" not in kwargs
+    assert kwargs["group_id"] == "ns" and kwargs["episode_uuid"] == "ep-1"
+    assert kwargs["tenant_namespaces"]
+    assert kwargs["rows"][0]["time_world_end_utc"] == "2024-04-01T00:00:00+00:00"
+    assert (rep.persist, rep.stamped) == ("ok", 1)
+    assert rep.persisted == 1
+
+
+@pytest.mark.asyncio
+async def test_persist_uses_the_p2_statement_for_a_falkor_driver_without_a_world_end() -> None:
+    driver = _FalkorDriver()
+    rep = _report(_result("e0"))
+    await persist_anchored_time(driver, rep, episode_uuid="ep-1", group_id="ns", edge_uuids=["e0"],
+                                speech_date=None)
+    statement, kwargs = driver.calls[0]
+    assert statement == PERSIST_CYPHER
+    assert set(kwargs) == {"rows", "group_id", "episode_uuid", "tenant_namespaces"}
+    assert "params" not in kwargs
+    assert kwargs["group_id"] == "ns" and kwargs["episode_uuid"] == "ep-1"
+    assert rep.persist == "ok"
+    assert rep.persisted == 1
+
+
+def test_offset_and_naive_world_ends_normalise_to_one_world_end_utc() -> None:
+    offset = _result("e0", world_end=datetime(2024, 4, 1, 2, 0, tzinfo=timezone(timedelta(hours=2))))
+    naive = _result("e1", world_end=datetime(2024, 4, 1))
+    capture = _Capture()
+    reps = _report(offset, naive)
+    persist_anchored_time_in_command(capture, reps, episode_uuid="ep-1", group_id="ns",
+                                     edge_uuids=["e0", "e1"], speech_date=None)
+    rows = {row["uuid"]: row for row in capture.writes[0][1]["rows"]}
+    assert rows["e0"]["time_world_end"] != rows["e1"]["time_world_end"]
+    assert rows["e0"]["time_world_end_utc"] == rows["e1"]["time_world_end_utc"] == "2024-04-01T00:00:00+00:00"
 
 
 # --- settings -------------------------------------------------------------------------------------

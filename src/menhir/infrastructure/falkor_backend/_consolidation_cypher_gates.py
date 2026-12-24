@@ -5,8 +5,9 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 from menhir.domain.namespace import (
     edge_create_namespace_cypher,
@@ -18,31 +19,29 @@ from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import RETENTION_SOURCE_RELATIONSHIP, same_tenant_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.falkor_atomic import FalkorCommandPlan
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.publish_fence import COPY_NODE_KEY_CYPHER
+from menhir.infrastructure.saga_timeout import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
     _reTAINING_view_optional, _harmful_allowed_scalar, _today_iso, _normalize_dt,
     _lifecycle_mutation_protection_scalar,
 )
 
-def _check_decay_delete_gate_falkor(
-    repo: Any,
-    node_uuid: str,
-    *,
-    min_days: float,
-    max_edge_count: int,
-    max_sharpness: float,
-    read_type: str,
-    read_edge_count: int,
-    read_sharpness: float,
-    read_recency: str,
-    requires_target_date: bool,
-    read_rel_count: int,
-    read_rel_signatures: list[str],
-) -> bool:
+logger = logging.getLogger(__name__)
+
+
+class _GraphExecutor(Protocol):
+    """The read surface a bridge pre-read needs from a repository."""
+
+    def execute(
+        self, query: str, params: dict[str, object] | None = None
+    ) -> list[dict[str, object]]: ...
+
+
+def _decay_delete_gate_match() -> str:
     recency = memory_recency_cypher("n", native=True)
-    rows = repo.execute(
-        f"""
+    return f"""
         MATCH (n:Entity {{uuid: $node_uuid}})
         {_reTAINING_view_optional("n")}
         WITH n, count(_rv) AS _rv_cnt, ({_harmful_allowed_scalar("n")}) AS _harmful_ok
@@ -60,26 +59,63 @@ def _check_decay_delete_gate_falkor(
           AND coalesce(toInteger(n.edge_count), 0) <= $read_edge_count
           AND n.sharpness IS NOT NULL AND toFloat(n.sharpness) < $max_sharpness
           AND toFloat(n.sharpness) <= $read_sharpness
+        """
+
+
+def _decay_gate_signature() -> str:
+    return (
+        "CASE WHEN inc IS NULL THEN null ELSE "
+        "type(inc) + '|' + CASE WHEN startNode(inc) = n THEN 'out' ELSE 'in' END "
+        "+ '|' + coalesce(peer.uuid, peer.name, toString(id(peer))) "
+        "END"
+    )
+
+
+def _decay_delete_gate_params(
+    node_uuid: str,
+    *,
+    min_days: float,
+    max_edge_count: int,
+    max_sharpness: float,
+    read_type: str,
+    read_edge_count: int,
+    read_sharpness: float,
+    read_recency: str,
+    requires_target_date: bool,
+    read_rel_count: int,
+    read_rel_signatures: list[str],
+) -> dict[str, object]:
+    return {
+        "node_uuid": node_uuid,
+        "read_type": read_type,
+        "requires_target_date": requires_target_date,
+        "today": _today_iso(),
+        "cutoff": falkor_cutoff(days=min_days),
+        "read_recency": _normalize_dt(read_recency) or read_recency,
+        "max_edge_count": max_edge_count,
+        "read_edge_count": read_edge_count,
+        "max_sharpness": max_sharpness,
+        "read_sharpness": read_sharpness,
+        "read_rel_count": read_rel_count,
+        "read_rel_signatures": list(read_rel_signatures),
+    }
+
+
+def _decay_delete_gate_rows(
+    repo: _GraphExecutor, params: dict[str, object]
+) -> list[dict[str, object]]:
+    query = f"""
+        {_decay_delete_gate_match()}
         OPTIONAL MATCH (n)-[inc]-(peer)
         RETURN n.uuid AS uuid,
-               collect(CASE WHEN inc IS NULL THEN null ELSE
-                   type(inc) + '|' + CASE WHEN startNode(inc) = n THEN 'out' ELSE 'in' END
-                   + '|' + coalesce(peer.uuid, peer.name, toString(id(peer)))
-               END) AS raw_sigs
-        """,
-        params={
-            "node_uuid": node_uuid,
-            "read_type": read_type,
-            "requires_target_date": requires_target_date,
-            "today": _today_iso(),
-            "cutoff": falkor_cutoff(days=min_days),
-            "read_recency": _normalize_dt(read_recency) or read_recency,
-            "max_edge_count": max_edge_count,
-            "read_edge_count": read_edge_count,
-            "max_sharpness": max_sharpness,
-            "read_sharpness": read_sharpness,
-        },
-    )
+               collect({_decay_gate_signature()}) AS raw_sigs
+        """
+    return repo.execute(query, params=params)
+
+
+def _decay_delete_gate_passes(
+    rows: list[dict[str, object]], *, read_rel_count: int, read_rel_signatures: list[str]
+) -> bool:
     if not rows:
         return False
     sigs = [s for s in (rows[0].get("raw_sigs") or []) if s is not None]
@@ -88,6 +124,40 @@ def _check_decay_delete_gate_falkor(
     # Multiset equality: a parallel edge swapped for one to a new peer keeps the count and the
     # set of signatures a deduplicated comparison sees.
     return Counter(sigs) == Counter(read_rel_signatures)
+
+
+def _check_decay_delete_gate_falkor(
+    repo: Any,
+    node_uuid: str,
+    *,
+    min_days: float,
+    max_edge_count: int,
+    max_sharpness: float,
+    read_type: str,
+    read_edge_count: int,
+    read_sharpness: float,
+    read_recency: str,
+    requires_target_date: bool,
+    read_rel_count: int,
+    read_rel_signatures: list[str],
+) -> bool:
+    params = _decay_delete_gate_params(
+        node_uuid,
+        min_days=min_days,
+        max_edge_count=max_edge_count,
+        max_sharpness=max_sharpness,
+        read_type=read_type,
+        read_edge_count=read_edge_count,
+        read_sharpness=read_sharpness,
+        read_recency=read_recency,
+        requires_target_date=requires_target_date,
+        read_rel_count=read_rel_count,
+        read_rel_signatures=read_rel_signatures,
+    )
+    rows = _decay_delete_gate_rows(repo, params)
+    return _decay_delete_gate_passes(
+        rows, read_rel_count=read_rel_count, read_rel_signatures=read_rel_signatures
+    )
 
 
 def _bridge_neighbor_read(*, scoped: bool, carry: str = "") -> str:
@@ -144,6 +214,32 @@ def _eligible_bridge_neighbors_falkor(
     return [str(r["uuid"]) for r in rows if r.get("uuid")]
 
 
+def _bridge_pair_linked(repo: _GraphExecutor, a_uuid: str, b_uuid: str) -> bool:
+    rows = repo.execute(
+        f"""
+        MATCH (a:Entity {{uuid: $a}})-[r:{adjacency_edge_pattern()}]-(b:Entity {{uuid: $b}})
+        RETURN count(r) AS c
+        """,
+        params={"a": a_uuid, "b": b_uuid},
+    )
+    return bool(rows and int(rows[0].get("c") or 0) > 0)
+
+
+def _collect_bridge_pairs(
+    repo: _GraphExecutor, neighbors: list[str]
+) -> list[dict[str, object]]:
+    pairs: list[dict[str, object]] = []
+    for i in range(len(neighbors)):
+        for j in range(i + 1, len(neighbors)):
+            a_uuid, b_uuid = neighbors[i], neighbors[j]
+            pairs.append({
+                "a": a_uuid,
+                "b": b_uuid,
+                "linked": _bridge_pair_linked(repo, a_uuid, b_uuid),
+            })
+    return pairs
+
+
 def _create_bridges_for_removed_falkor(
     repo: Any,
     removed_uuid: str,
@@ -171,14 +267,7 @@ def _create_bridges_for_removed_falkor(
     for i in range(len(neighbors)):
         for j in range(i + 1, len(neighbors)):
             a_uuid, b_uuid = neighbors[i], neighbors[j]
-            existing = repo.execute(
-                f"""
-                MATCH (a:Entity {{uuid: $a}})-[r:{adjacency_edge_pattern()}]-(b:Entity {{uuid: $b}})
-                RETURN count(r) AS c
-                """,
-                params={"a": a_uuid, "b": b_uuid},
-            )
-            if existing and int(existing[0].get("c") or 0) > 0:
+            if _bridge_pair_linked(repo, a_uuid, b_uuid):
                 continue
             edge_uuid = uuid4().hex
             repo.execute(
@@ -211,6 +300,113 @@ def _create_bridges_for_removed_falkor(
     return len(created_uuids), created_uuids, False
 
 
+def _add_decay_gate_guard(plan: FalkorCommandPlan, params: dict[str, object]) -> None:
+    plan.guard(
+        f"""
+        {_decay_delete_gate_match()}
+        OPTIONAL MATCH (n)-[inc]-(peer)
+        WITH count(DISTINCT n) AS found, collect({_decay_gate_signature()}) AS live
+        RETURN CASE
+            WHEN found = 1
+             AND size(live) = $read_rel_count
+             AND size($read_rel_signatures) = size(live)
+             AND all(sig IN $read_rel_signatures WHERE
+                 size([x IN live WHERE x = sig]) = size([y IN $read_rel_signatures WHERE y = sig]))
+            THEN null ELSE 'gate_changed' END AS veto
+        """,
+        params,
+    )
+
+
+def _add_neighbors_guard(
+    plan: FalkorCommandPlan,
+    *,
+    removed_uuid: str,
+    excluded: list[str],
+    expected: list[str],
+) -> None:
+    plan.guard(
+        f"""
+        MATCH (n:Entity {{uuid: $removed_uuid}})
+        {_bridge_neighbor_read(scoped=False)}
+        WITH collect(DISTINCT uuid) AS live
+        RETURN CASE
+            WHEN size(live) = size($expected)
+             AND all(u IN live WHERE u IN $expected)
+            THEN null ELSE 'neighbors_changed' END AS veto
+        """,
+        params={"removed_uuid": removed_uuid, "excluded": excluded, "expected": expected},
+    )
+
+
+def _add_links_guard(plan: FalkorCommandPlan, pairs: list[dict[str, object]]) -> None:
+    plan.guard(
+        f"""
+        UNWIND $pairs AS p
+        OPTIONAL MATCH (a:Entity {{uuid: p.a}})-[r:{adjacency_edge_pattern()}]-(b:Entity {{uuid: p.b}})
+        WITH p, count(r) AS c
+        WITH collect(CASE WHEN (c > 0) <> p.linked THEN 1 END) AS changed
+        RETURN CASE WHEN size(changed) = 0 THEN null ELSE 'links_changed' END AS veto
+        """,
+        params={"pairs": pairs},
+    )
+
+
+def _add_decay_guards(
+    plan: FalkorCommandPlan,
+    gate_params: dict[str, object],
+    *,
+    node_uuid: str,
+    neighbors: list[str],
+    pairs: list[dict[str, object]],
+) -> None:
+    _add_decay_gate_guard(plan, gate_params)
+    _add_neighbors_guard(
+        plan, removed_uuid=node_uuid, excluded=[node_uuid], expected=neighbors
+    )
+    if pairs:
+        _add_links_guard(plan, pairs)
+
+
+def _unlinked_bridge_pairs(
+    pairs: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    return [
+        {"a": pair["a"], "b": pair["b"], "edge_uuid": uuid4().hex}
+        for pair in pairs
+        if not pair["linked"]
+    ]
+
+
+def _add_bridge_write(
+    plan: FalkorCommandPlan,
+    *,
+    unlinked: list[dict[str, object]],
+    removed_uuid: str,
+    now: str,
+) -> None:
+    plan.write(
+        """
+        UNWIND $pairs AS pair
+        MATCH (a:Entity {uuid: pair.a}), (b:Entity {uuid: pair.b})
+        CREATE (a)-[r:RELATES_TO {
+            uuid: pair.edge_uuid,
+            type: 'bridged',
+            bridged_from: $removed_uuid,
+            weight: 1.0,
+            source: 'system-derived',
+            scope: 'PERSISTENT',
+            created_at: $now,
+            last_traversed: $now
+        }]->(b)
+        """,
+        params={"pairs": unlinked, "removed_uuid": removed_uuid, "now": now},
+        label="bridges",
+        exactly=len(unlinked),
+        failure="bridge_create_failed",
+    )
+
+
 def bridge_and_delete_falkor(
     repo: Any,
     node_uuid: str,
@@ -228,13 +424,13 @@ def bridge_and_delete_falkor(
     read_rel_signatures: list[str],
 ) -> dict[str, Any]:
     # The node's namespace fence lock: the same one erasure seals and copy-fenced writes take, so
-    # no erase or copy interleaves with the gate check, bridge creation and delete. (The old key
-    # was a str passed where hold() takes an iterable of keys, i.e. one lock per character.)
+    # no erase or copy interleaves with the reads this command is shaped on or its dispatch. The
+    # guards, bridge writes and delete are ONE composed command, so no bridge edge commits unless
+    # the delete commits with it, and the guards re-check the reads inside that command.
     found = repo.execute(COPY_NODE_KEY_CYPHER, {"uuid": node_uuid})
     fence_key = str((dict(found[0]).get("fence_key") if found else "") or "") or "default"
     with repo.fence_locks.hold([fence_key]):
-        if not _check_decay_delete_gate_falkor(
-            repo,
+        gate_params = _decay_delete_gate_params(
             node_uuid,
             min_days=min_days,
             max_edge_count=max_edge_count,
@@ -246,28 +442,56 @@ def bridge_and_delete_falkor(
             requires_target_date=requires_target_date,
             read_rel_count=read_rel_count,
             read_rel_signatures=read_rel_signatures,
+        )
+        gate_rows = _decay_delete_gate_rows(repo, gate_params)
+        if not _decay_delete_gate_passes(
+            gate_rows,
+            read_rel_count=read_rel_count,
+            read_rel_signatures=read_rel_signatures,
         ):
             return {"edges_bridged": 0, "deleted": 0}
         neighbors = _eligible_bridge_neighbors_falkor(
             repo, node_uuid, [node_uuid], max_bridge_neighbours=max_bridge_neighbours
         )
-        edges_bridged, bridge_uuids, bridge_skipped = _create_bridges_for_removed_falkor(
-            repo, node_uuid, neighbors, max_bridge_neighbours=max_bridge_neighbours
+        if len(neighbors) > max_bridge_neighbours:
+            return {
+                "edges_bridged": 0,
+                "deleted": 0,
+                "bridge_uuids": [],
+                "bridge_skipped_hubs": [node_uuid],
+                "reason": "bridge_cap_exceeded",
+            }
+        pairs = _collect_bridge_pairs(repo, neighbors)
+        plan = FalkorCommandPlan()
+        _add_decay_guards(
+            plan, gate_params, node_uuid=node_uuid, neighbors=neighbors, pairs=pairs
         )
-        if not bridge_skipped:
-            repo.execute(
-                "MATCH (n:Entity {uuid: $u}) DETACH DELETE n",
-                params={"u": node_uuid},
+        unlinked = _unlinked_bridge_pairs(pairs)
+        bridge_uuids = [str(pair["edge_uuid"]) for pair in unlinked]
+        if unlinked:
+            _add_bridge_write(
+                plan, unlinked=unlinked, removed_uuid=node_uuid, now=falkor_now()
             )
-        result: dict[str, Any] = {
-            "edges_bridged": edges_bridged,
-            "deleted": 0 if bridge_skipped else 1,
+        plan.write(
+            "MATCH (n:Entity {uuid: $u}) DETACH DELETE n",
+            params={"u": node_uuid},
+            label="node",
+            exactly=1,
+            failure="node_delete_failed",
+        )
+        query, params = plan.compose()
+        outcome = plan.interpret(
+            repo.execute(query, params, timeout_s=SAGA_MUTATION_TIMEOUT_S)
+        )
+        if outcome.veto is not None:
+            if outcome.veto == "guard_cardinality":
+                logger.warning("decay delete of %s vetoed: guard_cardinality", node_uuid)
+            return {"edges_bridged": 0, "deleted": 0}
+        return {
+            "edges_bridged": len(bridge_uuids),
+            "deleted": 1,
             "bridge_uuids": bridge_uuids,
         }
-        if bridge_skipped:
-            result["bridge_skipped_hubs"] = [node_uuid]
-            result["reason"] = "bridge_cap_exceeded"
-        return result
 
 
 def decay_delete_gate_passes_falkor(

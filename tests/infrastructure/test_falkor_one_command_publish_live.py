@@ -17,7 +17,8 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ import pytest
 from menhir.infrastructure import falkor_publish as fp
 from menhir.infrastructure import publish_fence as pf
 from menhir.infrastructure.anchored_time_persist import (
+    persist_anchored_time,
     persist_anchored_time_in_command,
     persist_anchored_time_in_tx,
 )
@@ -210,7 +212,9 @@ def _fence(g: _Graph, store: Any, extras: tuple[Any, ...], *, capture: bool) -> 
 
 
 async def _publish(
-    store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True, rome_labels: list[str] | None = None,
+    store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True,
+    rome_labels: list[str] | None = None, new_fact_invalid_at: datetime | None = None,
+    new_fact_expired_at: datetime | None = None,
 ) -> None:
     """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris."""
     from graphiti_core.edges import EntityEdge, EpisodicEdge
@@ -229,6 +233,7 @@ async def _publish(
         uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
         created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
         valid_at=_T1, fact_embedding=_NEW_VEC,
+        invalid_at=new_fact_invalid_at, expired_at=new_fact_expired_at,
     )
     expired = EntityEdge(
         uuid=g.old_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.paris,
@@ -549,7 +554,87 @@ async def test_anchored_time_contract_counts_come_back_from_the_command(backend:
     assert row == {"expression": "since December"}
 
 
+def _world_end_report(edge_uuid: str, world_end: datetime) -> AnchoredTimeReport:
+    """The report of an episode whose world-end expiry switch was on, ending at ``world_end``."""
+    report = _anchored_report(edge_uuid)
+    result = replace(report.results[0], world_end=world_end)
+    return replace(report, expiry=True, results=(result,))
+
+
+def _anchored_persist(g: _Graph, report: AnchoredTimeReport) -> Any:
+    """The anchored-time persist step as a publish after-write extra."""
+
+    async def persist(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        capture = fp.publish_capture_of(tx)
+        kwargs = {"episode_uuid": episode_uuid, "group_id": g.ns, "edge_uuids": entity_edge_uuids,
+                  "speech_date": date(2026, 12, 20)}
+        if capture is not None:
+            persist_anchored_time_in_command(capture, report, **kwargs)
+        else:
+            await persist_anchored_time_in_tx(partial(pf._tx_run, tx), report, **kwargs)
+
+    return persist
+
+
+@pytest.mark.parametrize(
+    ("world_end", "invalid_at", "expired_at", "stamped"),
+    [
+        pytest.param(_T1, _T1, None, 1, id="same-instant"),
+        pytest.param(_T1.astimezone(timezone(timedelta(hours=2))), _T1, None, 1, id="other-zone"),
+        pytest.param(_T1, _T1 - timedelta(microseconds=1), None, 0, id="one-microsecond-off"),
+        pytest.param(_T1, _T1, _T1, 0, id="expired-at-set"),
+    ],
+)
+@pytest.mark.timeout(120)
+async def test_anchored_time_world_end_expiry_stamp(
+    backend: tuple[Any, Any], world_end: datetime, invalid_at: datetime,
+    expired_at: datetime | None, stamped: int,
+) -> None:
+    """#1509: the persist step stamps time_expiry='world_end' only on a live edge whose invalid_at
+    is still the world end recorded for it, to the microsecond and across zones."""
+    store, driver = backend
+    g = _Graph("world-end-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    report = _world_end_report(g.new_fact, world_end)
+
+    await _publish(
+        store, driver, g, _anchored_persist(g, report),
+        new_fact_invalid_at=invalid_at, new_fact_expired_at=expired_at,
+    )
+    assert (report.persist, report.persisted, report.stamped) == ("ok", 1, stamped)
+    [row] = store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() "
+        "RETURN r.time_expiry AS time_expiry, r.time_contract AS time_contract",
+        {"u": g.new_fact},
+    )
+    assert row["time_expiry"] == ("world_end" if stamped else None)
+    assert row["time_contract"] is not None
+
+
 # --------------------------------------------------------------------------- Falkor-only
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_world_end_expiry_stamp_on_the_direct_persist_path(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """#1509: outside a fenced command, persist_anchored_time stamps the same world end."""
+    store, driver = falkor
+    g = _Graph("world-end-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    report = _world_end_report(g.new_fact, _T1)
+    await _publish(store, driver, g, new_fact_invalid_at=_T1)
+
+    await persist_anchored_time(
+        driver, report, episode_uuid=g.twin, group_id=g.ns, edge_uuids=[g.new_fact],
+        speech_date=date(2026, 12, 20),
+    )
+    assert (report.persist, report.persisted, report.stamped) == ("ok", 1, 1)
+    [row] = store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() RETURN r.time_expiry AS time_expiry",
+        {"u": g.new_fact},
+    )
+    assert row["time_expiry"] == "world_end"
 
 
 @pytest.mark.timeout(120)

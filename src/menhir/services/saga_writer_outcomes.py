@@ -33,8 +33,11 @@ def server_rolled_back(exc: BaseException) -> bool:
 
     True only for errors the SERVER reported for the statement: ``ClientError`` (which includes
     ``ConstraintError``, e.g. a plain DELETE of a node that gained a relationship) and
-    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back), and
-    FalkorDB's own "Query timed out" reply. False for every ``DriverError``
+    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back),
+    FalkorDB's own "Query timed out" reply, and FalkorDB's listed statement errors: a redis
+    ``ResponseError`` (exact type) whose whole text is on the allowlist in
+    :func:`menhir.infrastructure.falkor_atomic.is_statement_rejected`; an unlisted server error
+    proves nothing. False for every ``DriverError``
     (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed), ``DatabaseError`` (an
     internal server failure, not asserted to be a clean rollback), and every other exception
     (which may have been raised after the statement committed).
@@ -56,6 +59,8 @@ def close_after_failed_mutation(
     Returns whether the row was closed. Never swallows ``exc``: the caller re-raises it either way.
     ``prove_before`` re-reads the graph and returns True only when it is at the op's before-state;
     if it raises, nothing is proven and the row stays PREPARED for a reconciler.
+    The rollback proof covers one statement, and ``prove_before`` compares only part of the graph, so
+    on FalkorDB the mutation must be a single write command.
     ``refused`` is the caller's word that ``exc`` means the statement matched nothing and wrote
     nothing (an erase fence refusal); it replaces the rollback proof and starts the stored reason.
     """

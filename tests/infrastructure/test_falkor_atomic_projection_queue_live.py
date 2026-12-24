@@ -7,6 +7,7 @@ durable state of BOTH the source row and the projection work row after the attem
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -14,13 +15,16 @@ from typing import Any
 import pytest
 
 from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
-from menhir.domain.projection_lifecycle import StaleProjectionDefinitionError
+from menhir.domain.projection_lifecycle import (
+    StaleProjectionDefinitionError,
+    StaleProjectionWorkError,
+)
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.falkor_atomic import FalkorAtomicWriteRolledBack
 from menhir.infrastructure.falkor_backend.projection_lifecycle import (
     FalkorProjectionLifecycleRepository,
 )
-from menhir.infrastructure.projection_lifecycle_repository_encoding import _work_key
+from menhir.infrastructure.projection_lifecycle_repository_encoding import _target_json, _work_key
 
 pytestmark = pytest.mark.online
 
@@ -432,3 +436,97 @@ def test_falkor_changed_receipt_invalidates_certificate(falkor_repo: FalkorLiteR
     )
     assert result.state == "stale"
     assert "derivation_receipt_id_mismatch" in result.reason
+
+
+def _work_generation_and_target_json(
+    falkor_repo: FalkorLiteRepository, work_key: str,
+) -> dict[str, Any]:
+    rows = falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "RETURN w.generation AS generation, w.target_json AS target_json",
+        {"work_key": work_key},
+    )
+    return dict(rows[0])
+
+
+def test_a_quarantined_hold_is_superseded_by_dirty_targets(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation, w.target_json = '{'",
+        {"work_key": work_key},
+    )
+    (token,) = lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert token.generation == 2
+    row = _work_generation_and_target_json(falkor_repo, work_key)
+    assert row["generation"] == 2
+    assert row["target_json"] == _target_json(_target())
+
+
+def test_a_quarantined_hold_is_superseded_by_reconcile_all_targets(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    canonical = _target_json(_target())
+    pretty = json.dumps(json.loads(canonical), indent=2)
+    assert pretty != canonical
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation, w.target_json = $pretty",
+        {"work_key": work_key, "pretty": pretty},
+    )
+    (token,) = lifecycle.reconcile_all_targets(definition, [])
+    assert token.generation == 2
+    assert token.target_present is False
+    row = _work_generation_and_target_json(falkor_repo, work_key)
+    assert row["generation"] == 2
+    assert row["target_json"] == canonical
+
+
+def test_a_retained_hold_without_quarantine_is_not_superseded(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version",
+        {"work_key": work_key},
+    )
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert _work_generation_and_target_json(falkor_repo, work_key)["generation"] == 1
+
+
+def test_a_hold_quarantined_at_an_older_generation_is_still_retained(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation - 1",
+        {"work_key": work_key},
+    )
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert _work_generation_and_target_json(falkor_repo, work_key)["generation"] == 1

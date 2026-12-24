@@ -651,3 +651,38 @@ def is_statement_timeout(error: BaseException) -> bool:
     type and proves nothing, because the server may still be running the statement.
     """
     return type(error).__name__ == "ResponseError" and str(error) == STATEMENT_TIMEOUT_TEXT
+
+
+#: Server rejections of a statement that were probed on falkordblite 0.11.0 and observed to
+#: leave no trace of the same command's writes; anything else stays ambiguous.
+_STATEMENT_REJECTED_PATTERNS = (
+    re.compile(r"errMsg: Invalid input .+?: expected .+ line: \d+, .*", re.DOTALL),
+    re.compile(r"Unknown function '[^'\s]+'"),
+    re.compile(r"'[^'\s]+' not defined"),
+    re.compile(re.escape("Missing parameters")),
+    re.compile(r"unique constraint violation on node of type [^'\s]+"),
+    re.compile(
+        r"mandatory constraint violation: node with label [^'\s]+ missing property [^'\s]+"
+    ),
+    re.compile(re.escape("ArgumentError: step argument to range() can't be 0")),
+    re.compile(re.escape("Type mismatch: expected String or Null but was Integer")),
+    re.compile(re.escape("Division by zero")),
+    re.compile(
+        re.escape(
+            "Property values can only be of primitive types or arrays of primitive types"
+        )
+    ),
+    re.compile(re.escape("Cannot merge node using null property value")),
+)
+
+
+def is_statement_rejected(error: BaseException) -> bool:
+    """Whether ``error`` is a server rejection that proves the statement wrote nothing.
+
+    Only an exact allowlisted server text counts: the server rolls the whole command back, writes
+    made before the failure included, while anything unrecognised stays ambiguous.
+    """
+    if type(error).__name__ != "ResponseError":
+        return False
+    text = str(error)
+    return any(pattern.fullmatch(text) for pattern in _STATEMENT_REJECTED_PATTERNS)

@@ -46,6 +46,7 @@ _REPORT_FIELDS = (
 )
 
 
+# A quarantined hold is corrupt, not reviewable (#1146).
 _DIRTY_TARGETS_BODY = """
             UNWIND $targets AS row
             MERGE (w:ProjectionWorkState {work_key: row.work_key})
@@ -56,7 +57,8 @@ _DIRTY_TARGETS_BODY = """
                             w.created_at = $now
             WITH w, row, coalesce(w.review_generation = w.generation
                              AND w.review_definition_version = w.definition_version
-                             AND w.generation > coalesce(w.applied_generation, 0), false) AS retained
+                             AND w.generation > coalesce(w.applied_generation, 0)
+                             AND NOT coalesce(w.quarantine_generation = w.generation, false), false) AS retained
             FOREACH (item IN CASE WHEN retained THEN [] ELSE [w] END |
               SET item.target_json = CASE
                     WHEN w.definition_id = $definition_id AND w.quarantine_generation = w.generation
