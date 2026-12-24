@@ -2,9 +2,9 @@
 
 The suppression read links a memory to an outdated typed assertion through a shared source message.
 A message names many things, so that link alone does not show that the memory is about the value.
-These checks read the memory's own text. They can only keep a memory: a word or number that neither
-the slot, its old value nor a one-clause quote accounts for is taken as something else it says. The
-gates in :func:`menhir.domain.scalar_view_authority.decide_view_authority` still have to pass.
+These checks read the memory's own text. They can only keep a memory: a word that neither the
+slot, its old value nor a one-clause quote accounts for is taken as something else it says, and so is
+a number outside the value and the slot. The gates in :func:`menhir.domain.scalar_view_authority.decide_view_authority` still have to pass.
 """
 
 from __future__ import annotations
