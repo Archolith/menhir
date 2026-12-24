@@ -5,6 +5,7 @@ Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 class ReadsProvenanceMixin:
@@ -357,6 +358,15 @@ class ReadsProvenanceMixin:
     ) -> list[dict[str, Any]]:
         return self.typed_assertions().suppressible_provenance(
             namespace=namespace, candidate_uuids=candidate_uuids
+        )
+
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self.typed_assertions().changed_values(
+            namespace=namespace, episode_uuids=episode_uuids, memory_uuids=memory_uuids,
+            assertion_ids=assertion_ids,
         )
 
     def extraction_candidate_names(self, namespace: str) -> list[str]:

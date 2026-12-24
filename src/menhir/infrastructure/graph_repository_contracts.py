@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from datetime import datetime
     from menhir.infrastructure.graph_tx_types import GraphExecutor
     from menhir.infrastructure.project_identity_binding import BindingState
@@ -1110,3 +1110,7 @@ class TypedAssertionRepositoryContract(Protocol):
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]: ...
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]: ...

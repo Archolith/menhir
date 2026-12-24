@@ -23,7 +23,7 @@ identifiers.
 
 Start with one focused recall naming the component and decision. For code-linked questions, pass \
 file_context and file_context_project. Rephrase only if evidence is missing. \
-include_invalidated=true adds superseded facts attached to returned memories; it is not \
+include_invalidated=true adds more superseded facts attached to returned memories; it is not \
 exhaustive history search.
 
 Recall returns summaries and facts, plus a separate section of raw source \

@@ -106,7 +106,8 @@ There is no `erase_memory` MCP tool and no data export command.
 While an erase is running or stuck in a namespace, `memory://node/...` returns that namespace's
 memories with no text and says why (`withheld`), and the `memory://scope/...` and
 `memory://type/...` lists leave them out. This covers the whole namespace, even when only one
-memory is being erased. Once the erase finishes, the erased memory is not found.
+memory is being erased. Once the erase finishes, the erased memory is not found, or, if it was still
+being processed when it was erased, is returned with no text and `withheld: erased`.
 
 The same holds for other reads once an erase covers a memory or its namespace (an erase marker on
 the memory, or an unfinished erase in the namespace):

@@ -120,7 +120,9 @@ def test_scored_memory_has_required_fields() -> None:
     #   needs_review / review_reason / review_flagged_at — verifier drift advisory, rank-inert (#173)
     #   self_tier          — "anchored"/"inferred" label on first-person self facts; display only (#355)
     #   provenance         — who said it (user/agent/mixed/unknown) from receipts; display only (#168)
+    #   changed_values     — values the text states that have changed since; display only (#1672)
     assert fields - required == {
+        "changed_values",
         "warden_label",
         "temporal_facts",
         "is_superseded_view",
