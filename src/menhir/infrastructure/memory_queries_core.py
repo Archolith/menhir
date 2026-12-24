@@ -59,7 +59,9 @@ _DIGEST_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 # The predicate's first part and its comment live in namespace_erase_scope.
 _NAMESPACE_ERASE_END = f"""
                OR (n:Todo AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)"""
+               OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:StaleAnchorVerification AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:AssertionRebind AND {_NAMESPACE_SILO} = $namespace_key)"""
 
 def namespace_erase_predicate(head_membership: str) -> str:
     """Build the namespace-erase closure with the engine's event-head membership expression."""
@@ -84,22 +86,23 @@ NAMESPACE_ERASE_PREDICATE = (
 
 
 # Subordinate expansion. Input: `direct` (list of directly doomed nodes). Output column: `subs`,
-# the Todo/WorkArtifact children that carry no namespace/group_id themselves and have no
-# incoming owner edge from a node outside `direct`. Use as: WITH ..., direct <this> then
-# WITH ..., direct + subs AS doomed.
+# the Todo/WorkArtifact children and Entity Evidence that carry no namespace/group_id themselves
+# and have no incoming owner edge from a node outside `direct`. Use as: WITH ..., direct
+# <this> then WITH ..., direct + subs AS doomed.
 NAMESPACE_SUBORDINATES_CALL = """
             CALL {
                 WITH direct
                 UNWIND direct AS d
-                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s)
                 WHERE (
                         (d:Todo AND s:TodoLocation)
                         OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
                                                 OR s:OpenQuestion OR s:ArtifactDeclaration))
+                        OR (d:Entity AND s:Evidence)
                       )
                   AND NOT s IN direct
                   AND NOT EXISTS {
-                      MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                      MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s)
                       WHERE NOT o IN direct
                   }
                 RETURN collect(DISTINCT s) AS subs
@@ -119,12 +122,15 @@ NAMESPACE_PRIMARY_LABEL_CASE = """CASE
                 WHEN n:TurnEvidence THEN 'TurnEvidence'
                 WHEN n:Episodic THEN 'Episodic'
                 WHEN n:Entity THEN 'Entity'
+                WHEN n:Evidence THEN 'Evidence'
                 WHEN n:TypedAssertionHead THEN 'TypedAssertionHead'
                 WHEN n:TypedAssertion THEN 'TypedAssertion'
                 WHEN n:TypedEventAssertionHead THEN 'TypedEventAssertionHead'
                 WHEN n:TypedEventAssertion THEN 'TypedEventAssertion'
                 WHEN n:ScalarConsolidationWatermark THEN 'ScalarConsolidationWatermark'
                 WHEN n:EventConsolidationWatermark THEN 'EventConsolidationWatermark'
+                WHEN n:AssertionRebind THEN 'AssertionRebind'
+                WHEN n:StaleAnchorVerification THEN 'StaleAnchorVerification'
                 ELSE coalesce(head(labels(n)), 'unlabeled')
             END"""
 

@@ -58,10 +58,17 @@ namespace delete and unmerge do not depend on either switch.
 - **`delete_memory(node_uuid)`** is a hard delete and needs the operator tier. REST equivalent:
   `DELETE /api/memory/{uuid}`. It removes the memory node, its Graphiti twin, admitted TurnEvidence
   with their projections, typed assertions and consolidation watermarks, and clears addressable
-  sidecar content columns. It reports `nothing_to_erase`, `graph_already_absent`,
-  `residual_content_after_purge` (quarantined), and a note when some sidecar rows could not be
-  addressed. The REST reply carries `deleted`, true only for a complete erasure, and the `reason`
-  the erasure saga reported, so a caller can tell `graph_already_absent` from `nothing_to_erase`.
+  sidecar content columns. It also removes the memory's check notes (the stored result of a
+  stale-anchor verification, with its free-text notes), the read markers of the turns and episodes
+  it erases, the merge rebind records that name its erased typed assertions, and an artifact's
+  evidence note and reference when the erased id is the artifact's memory; evidence another memory
+  also uses is kept. Read markers and merge rebind records hold ids only, no text. Writing a check
+  note is refused once an erase covers the memory or its namespace: `erased` (REST 410) or, while
+  the erase runs, `erase_in_progress` (REST 503). It reports `nothing_to_erase`,
+  `graph_already_absent`, `residual_content_after_purge` (quarantined), and a note when some
+  sidecar rows could not be addressed. The REST reply carries `deleted`, true only for a complete
+  erasure, and the `reason` the erasure saga reported, so a caller can tell `graph_already_absent`
+  from `nothing_to_erase`.
   When the saga recorded why an erasure was incomplete, the reply also lists those codes in
   `incomplete_reasons` (for example `foreign_target` when a client pinned to one namespace names
   captured evidence in another).
@@ -76,7 +83,8 @@ namespace delete and unmerge do not depend on either switch.
   namespace erase and the turn-evidence purge on both engines do the same.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
-  namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts. It refuses
+  namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, and the
+  namespace's check notes, read markers and merge rebind records. It refuses
   `default` and the shared structure group, and `max_nodes` is a blast-radius guard, not a backup.
   Use `dry_run=true` first; it lists the counts per label.
 - **`list_namespace_memories(namespace="default", kind="memory")`** and
@@ -171,7 +179,8 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   https://github.com/Archolith/menhir/issues/476). Its data shares a graph group with the
   code-structure graph, so it is removed by id instead (`list_namespace_memories`, then
   `delete_memories`). `default`'s TODOs and WorkArtifacts stay, because no tool deletes a single
-  TODO or WorkArtifact.
+  TODO or WorkArtifact. Memories saved with evidence attached (artifact memories) belong to no
+  named namespace, so they and their evidence are also removed by id.
 - `graph_operations` journal snapshots: erasure purges the ones that name an erased item (#475).
   Snapshots of completed deletes and TTL deletes are cleared after the diagnostic retention window.
   Merge snapshots are kept until the merged item is erased, because unmerge needs them. Journal

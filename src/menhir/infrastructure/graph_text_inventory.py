@@ -244,6 +244,18 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "OpenQuestion", "node", ("text", "raw_segment"),
         (HolderSelector.CLOSURE,), EraseAction.DELETE,
     ),
+    TextHolder(
+        # The receipt's caller text (operator notes, the reviewed path and the stated basis);
+        # the rest are ids, enums, timestamps and hashes.
+        "StaleAnchorVerification", "node", ("notes", "path", "basis"),
+        (HolderSelector.SOURCE_UUID, HolderSelector.CLOSURE), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # Evidence attached to an artifact by SUPPORTED_BY: the caller's note and reference text;
+        # the rest are ids, enums and timestamps.
+        "Evidence", "node", ("note", "ref"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
 )
 
 
