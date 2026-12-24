@@ -416,7 +416,8 @@ locks the identity and checks both values in one Neo4j transaction containing ev
 mutation and prune. A missing or superseded scan generation refuses before changing the index;
 an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
-2,000-file cap records partial coverage and cannot authorize pruning unseen paths.
+5,000-file cap records partial coverage and cannot authorize pruning unseen paths. When it binds,
+data files are dropped first, then tests, then source.
 Partial scans also preserve unseen symbols from older file rows without timestamps. Skipped
 fingerprint reads and binding refreshes match the claimed project identity, so one project's
 scan cannot refresh another same-name project. Transported scan payloads must include

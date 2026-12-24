@@ -777,7 +777,8 @@ class GraphStructureReads:
         return {
             "changed": sorted(changed_set),
             "directly_affected": sorted(direct),
-            "transitively_affected": sorted(transitive),
+            # Nearest first, so a reader that shows only the start keeps the closest files.
+            "transitively_affected": sorted(transitive, key=lambda p: (min_hop[p], p)),
             "affected_tests": affected_tests,
             "cross_project_refs": cross_refs,
             "related_memories": related_memories,

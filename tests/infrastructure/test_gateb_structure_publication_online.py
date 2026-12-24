@@ -15,7 +15,14 @@ import pytest
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-from menhir.infrastructure.project_scanner import FileEntry, ProjectScanResult
+from menhir.infrastructure.project_scanner import (
+    _MAX_KEY_FILES,
+    CallEdge,
+    FileEntry,
+    ImportEdge,
+    ProjectScanResult,
+    SymbolEntry,
+)
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
@@ -619,3 +626,71 @@ def test_project_completion_cardinality_failure_rolls_back(graph, monkeypatch, c
             _scan(name, root, claim, "must-rollback", "b.py", token), "s", "u"
         )
     assert _state(repo, name) == before
+
+
+def _project_at_the_cap(name: str, root: str, claim: IdentityClaim, generation: int) -> ProjectScanResult:
+    """A scan as large as the file cap allows, at menhir's own 13 symbols and 13 calls per file."""
+    half = _MAX_KEY_FILES // 2
+    sources = [f"src/pkg{i // 50}/m{i}.py" for i in range(half)]
+    tests = [f"tests/pkg{i // 50}/test_m{i}.py" for i in range(half)]
+    symbols = [
+        SymbolEntry(path, f"f{n}", "function", n + 1, f"def f{n}(value: int, flag: bool = False) -> int",
+                    "Return the value for the caller.", "")
+        for path in sources + tests for n in range(13)
+    ]
+    files = [FileEntry(rel_path=p, file_mtime=1.0) for p in sources]
+    files += [FileEntry(rel_path=p, role="test", file_mtime=1.0) for p in tests]
+    return ProjectScanResult(
+        name=name, root_path=root, stack="python", description="fixture", files=files,
+        symbols=symbols,
+        imports=[ImportEdge(t, s) for t, s in zip(tests, sources, strict=True)]
+        + [ImportEdge(sources[i], sources[(i + k) % half]) for i in range(half) for k in (1, 7, 49)],
+        call_edges=[
+            CallEdge(f"{path}::f{n}", f"{path}::f{(n + 1) % 13}")
+            for path in sources + tests for n in range(13)
+        ],
+        files_discovered=len(files), files_eligible=len(files), files_indexed=len(files),
+        scan_fingerprint=f"cap-{generation}", project_id=claim.project_id,
+        identity_generation=claim.generation, scan_generation=generation,
+    )
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph):
+    """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""
+    import time
+    import warnings
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from tests._falkor_indexes import build_installed_indexes
+
+    repo, adapter, name, root, claim = graph
+    if isinstance(repo, FalkorLiteRepository):
+        build_installed_indexes(repo)
+    else:
+        adapter.bootstrap_phase_one()
+    times = []
+    for schema in (None, 15):  # a first publish, then the rewrite an upgraded server does
+        if schema is not None:
+            repo.execute(
+                "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) "
+                "SET p.scanner_schema = $s", {"n": name, "s": schema},
+            )
+        token = adapter.begin_structure_scan(claim)
+        started = time.monotonic()
+        adapter.write_project_structure(_project_at_the_cap(name, root, claim, token), "s", "u")
+        times.append(round(time.monotonic() - started, 1))
+    counts = repo.execute(
+        "MATCH (n:Entity {structure_project: $n}) RETURN n.structure_role AS role, count(n) AS c",
+        {"n": name},
+    )
+    started = time.monotonic()
+    found = StructureGraphWriter(repo).query_affected_tests(name, ["src/pkg0/m3.py"])
+    warnings.warn(f"CAP {type(repo).__name__} publish={times}s query={time.monotonic() - started:.1f}s", stacklevel=1)
+
+    by_role = {row["role"]: row["c"] for row in counts}
+    assert by_role["file"] == by_role["test"] == _MAX_KEY_FILES // 2
+    assert by_role["symbol"] == _MAX_KEY_FILES * 13
+    assert found["test_files"] == ["tests/pkg0/test_m3.py"]
+    assert found["coverage"]["partial_index"] is False

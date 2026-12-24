@@ -596,6 +596,23 @@ def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
     )
 
 
+#: Downstream files listed before the rest become a count. Every line costs the caller context,
+#: and one file can reach over a thousand others through imports.
+_DOWNSTREAM_SHOWN = 20
+
+
+def _transitive_lines(files: list[str]) -> list[str]:
+    if not files:
+        return []
+    hidden = len(files) - _DOWNSTREAM_SHOWN
+    order = ", nearest first" if hidden > 0 else ""
+    lines = [f"\nTransitively affected ({len(files)}{order}):"]
+    lines.extend(f"  <<- {f}" for f in files[:_DOWNSTREAM_SHOWN])
+    if hidden > 0:
+        lines.append(f"  ... and {hidden} more. To follow a branch, query imports on a file above.")
+    return lines
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
@@ -615,10 +632,7 @@ def _format_blast_radius(data: dict, project: str) -> str:
         for f in data["directly_affected"]:
             lines.append(f"  <- {f}")
 
-    if data["transitively_affected"]:
-        lines.append(f"\nTransitively affected ({len(data['transitively_affected'])}):")
-        for f in data["transitively_affected"]:
-            lines.append(f"  <<- {f}")
+    lines.extend(_transitive_lines(data["transitively_affected"]))
     if data.get("depth_truncated"):
         lines.append(
             f"  DEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
@@ -742,6 +756,9 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
             "covering them are not in this list:"
         )
         lines.extend(f"  ? {p}" for p in missing)
+    caveat = _coverage_caveat(data)
+    if caveat:
+        lines.append(f"\n{caveat} Run the full suite before relying on this list.")
     if data.get("depth_truncated"):
         lines.append(
             f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
@@ -752,10 +769,10 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
         lines.append(
             f"\nAlso affected ({len(data['affected_source_files'])} downstream files):"
         )
-        for f in data["affected_source_files"][:20]:
+        for f in data["affected_source_files"][:_DOWNSTREAM_SHOWN]:
             lines.append(f"  <- {f}")
-        if len(data["affected_source_files"]) > 20:
-            lines.append(f"  ... and {len(data['affected_source_files']) - 20} more")
+        if len(data["affected_source_files"]) > _DOWNSTREAM_SHOWN:
+            lines.append(f"  ... and {len(data['affected_source_files']) - _DOWNSTREAM_SHOWN} more")
 
     lines.append(f"\nTests to run ({len(data['test_files'])}):")
     for t in data["test_files"]:

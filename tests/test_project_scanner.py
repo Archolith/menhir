@@ -12,6 +12,7 @@ import pytest
 from menhir.infrastructure.project_scanner import (
     ProjectScanner,
     SCANNER_SCHEMA_VERSION,
+    _MAX_KEY_FILES,
     _cap_files,
     _classify_file_role,
     _detect_test_edges,
@@ -578,6 +579,32 @@ class TestCapPriority:
         ]
         kept = _cap_files(list(files), 1)
         assert kept[0].rel_path == "db/schema.sql"
+
+
+    def test_data_files_are_dropped_before_tests(self):
+        """#1487: 328 JSON records under `.agent/` kept their place while 1,193 tests lost theirs."""
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in (
+                ".agent/audit/units/a.json", "tests/data/fixture.jsonl", "a/b/c/rows.csv",
+                "tests/deep/er/test_a.py", "src/pkg/mod.py",
+            )
+        ]
+        kept = _cap_files(files, 2)
+        assert {f.rel_path for f in kept} == {"tests/deep/er/test_a.py", "src/pkg/mod.py"}
+
+    @pytest.mark.parametrize("rel_path", [
+        "apps/web/ui/package.json", "apps/web/ui/package-lock.json", "config.json",
+    ])
+    def test_manifests_and_root_config_are_not_data(self, rel_path):
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in ("tests/test_a.py", rel_path)
+        ]
+        assert _cap_files(files, 1)[0].rel_path == rel_path
+
+    def test_the_cap_leaves_a_menhir_sized_project_whole(self):
+        assert _MAX_KEY_FILES >= 5000
 
 
 @pytest.mark.unit

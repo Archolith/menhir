@@ -153,8 +153,9 @@ the rest N/A. Three statements above need a correction.
   JavaScript, Kotlin, Java, Go, Rust, C and C++ through Tree-sitter. The 30-minute rescan still stands,
   and accuracy outside Python has not been measured.
 - **Claim 1's "coverage-aware `affected_tests`" (section 3) holds only in part.** Menhir refuses a path
-  it never indexed. But when the 2,000-file cap drops tests, it returns a short list with no warning. On
-  Menhir's own repository that affects 720 of 1,057 source files.
+  it never indexed. But when the 2,000-file cap dropped tests, it returned a short list with no warning.
+  On Menhir's own repository that affected 720 of 1,057 source files. The change that adds this addendum
+  raises the cap to 5,000 and adds the warning.
 - **The doubt about agent benefit now has mixed evidence.** Independent runs of SpannerCG and CodeGraph
   show fewer tool calls, but tokens and cost went up on many tasks and down on others.
 

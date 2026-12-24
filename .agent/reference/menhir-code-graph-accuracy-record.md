@@ -16,13 +16,13 @@ here. This note authorizes no implementation.
 
 ## The short version
 
-- The 2,000-file cap drops 1,281 of Menhir's own 3,281 eligible files, mostly tests. `affected_tests`
-  then returns the full list for 6 of 1,057 source files. For 720 it returns a short list with no
-  warning.
+- The 2,000-file cap dropped 1,281 of Menhir's own 3,281 eligible files, mostly tests. `affected_tests`
+  then returned the full list for 6 of 1,057 source files. For 720 it returned a short list with no
+  warning. Fixed: see [After the first two fixes](#after-the-first-two-fixes).
 - The Python call graph has no wrong links that the reference could find, but it misses 35% of the
   real ones. The largest gaps are calls on another object and constructor calls.
 - Six resolution rules, with no guessing by name, took recall from 64.5% to 96.9% in a prototype.
-- `blast_radius` has no limit on its transitive list, which is about 90% of the text.
+- `blast_radius` had no limit on its transitive list, which was about 90% of the text. Fixed too.
 
 ## Setup
 
@@ -117,6 +117,33 @@ Characters in the file, test and function-caller lines of `blast_radius`, over t
 | No file cap, first 20 transitive files | 3,336 | 9,630 | 39,526 | 9 |
 
 `affected_tests` already shows 20 downstream files and a count. Memory and TODO lines are not included.
+
+## After the first two fixes
+
+The file cap is now 5,000 and drops data files, then tests, then source. A test list from a partial or
+unverified index says so. `blast_radius` lists the 20 nearest transitive files and counts the rest.
+
+| On Menhir's own repository | Before | After |
+|---|---|---|
+| `test_*.py` files indexed | 334 of 1,527 | 1,527 of 1,527 |
+| Source files with the complete test list | 6 | 1,015 |
+| Source files with a short list and no warning | 720 | 0 |
+| Source files where no test exists | 42 | 42 |
+| Median `blast_radius` answer, in characters | 6,559 | 3,661 |
+| 90th percentile | 33,749 | 10,020 |
+| Answers over 24,000 | 228 | 9 |
+| Scan time | 26.5 s | 43.0 s |
+| Symbols stored | 18,676 | 42,024 |
+| Call links stored | 17,442 | 42,962 |
+| Import links stored | 6,610 | 12,593 |
+
+These answer sizes come from the real formatter with its headings and warnings, so the "before" column is
+slightly larger than the line counts above. The 9 long answers are files that many others import
+directly; direct dependents and tests are still listed in full.
+
+The cap is 5,000 because a remote client must fit its scan in a 32 MB upload. Menhir's own grew from 7.3 MB
+to 16.3 MB, about 5 KB per file. A made-up project of 6,001 files kept all 3,000 source files and 1,999
+of 2,700 tests, dropped its 300 data files first, and was marked partial.
 
 ## Limits
 

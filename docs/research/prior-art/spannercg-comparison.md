@@ -49,8 +49,8 @@ improvements.
 | Unknown receiver | Falls back to a matching name and stores a confidence. The answer text does not show it | No link |
 | Accuracy | Vendor: "compiler-verified" with SCIP. Third party: 59% of Django references resolved without SCIP, 97% with it | Measured on itself: 64.5% of links found, none wrong |
 | Freshness | Local: file watcher, 0.3 to 2 seconds after a save. Shared: as of the last CI sync | Rescan every 30 minutes, or on demand |
-| Scope limit | Census step, then exclude patterns | 2,000 files, tests dropped first |
-| Answer size | `explore` stops at 13,000 to 24,000 characters by repository size | `blast_radius` has no limit: median 6,153, largest 54,658 on Menhir |
+| Scope limit | Census step, then exclude patterns | 2,000 files, tests dropped first (now 5,000, data files first) |
+| Answer size | `explore` stops at 13,000 to 24,000 characters by repository size | `blast_radius` had no limit: median 6,153, largest 54,658 on Menhir (now 20 transitive files and a count) |
 | Local cost | Node 22.16 or later. Omni needs Docker and about 5 GB of free memory (third party) | Python, and Neo4j or FalkorDB |
 
 ## 3. Section-by-Section Comparison (`S1`–`S8`)
@@ -107,7 +107,8 @@ improvements.
 
 ## 6. What Menhir Should Borrow
 
-Ranked. Evidence is Menhir's own repository at `9f482ba7`.
+Ranked. Evidence is Menhir's own repository at `9f482ba7`. Items 1 and 2 are built in the same change as
+this comparison; the accuracy record has the figures before and after.
 
 | # | Improvement | What it fixes | Evidence | Size |
 |---|---|---|---|---|
@@ -151,7 +152,7 @@ Notes on order:
 
 - Impact analysis over a shared, remote code graph through MCP. SpannerCG does this across repositories.
 - Coverage-aware impact without a qualifier. Menhir does refuse paths it never indexed. But a partial
-  index gives a short test list with no warning, so the claim holds only after improvement 1.
+  index gave a short test list with no warning, so the claim holds only from improvement 1 on.
 
 What stands is the combination: impact answers that carry the memories, decisions and TODOs tied to the
 affected files, on a graph that does not guess.

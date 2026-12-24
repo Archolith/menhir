@@ -708,3 +708,81 @@ def test_the_call_cap_counts_distinct_callees_not_call_sites(tmp_path: Path) -> 
     calls = {(c.caller_path, c.callee_path) for c in ProjectScanner().scan(tmp_path).call_edges}
 
     assert ("m.py::f", "m.py::other") in calls
+
+
+def test_transitive_dependents_come_nearest_first() -> None:
+    """#1487: a shortened list must keep the closest files, not the first in the alphabet."""
+    neo = _ScriptedNeo4j(
+        _blast_script(
+            [("src/z.py", "src/a.py"), ("src/y.py", "src/z.py"), ("src/b.py", "src/y.py")],
+            {},
+            [],
+        )
+    )
+    radius = StructureGraphWriter(neo4j=neo).query_blast_radius("p", ["src/a.py"])
+
+    assert radius["directly_affected"] == ["src/z.py"]
+    assert radius["transitively_affected"] == ["src/y.py", "src/b.py"]
+
+
+def _radius(transitive: list[str]) -> dict:
+    return {
+        "changed": ["src/a.py"], "directly_affected": [], "transitively_affected": transitive,
+        "affected_tests": [], "cross_project_refs": [],
+        "coverage": {"known": True, "partial_index": False},
+    }
+
+
+def test_a_long_transitive_list_is_cut_to_the_first_20_and_counted() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    out = _format_blast_radius(_radius([f"src/m{i:03}.py" for i in range(287)]), "p")
+
+    assert "Transitively affected (287, nearest first):" in out
+    assert out.count("  <<- ") == 20
+    assert "<<- src/m019.py" in out and "src/m020.py" not in out
+    assert "... and 267 more" in out
+    assert "Total impact: 288 files" in out
+
+
+def test_a_short_transitive_list_is_shown_whole() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    out = _format_blast_radius(_radius([f"src/m{i:03}.py" for i in range(20)]), "p")
+
+    assert "Transitively affected (20):" in out
+    assert out.count("  <<- ") == 20 and "more" not in out
+
+
+def _selected(coverage: dict) -> str:
+    from menhir.mcp.tools.recall.query_structure import _format_affected_tests
+
+    return _format_affected_tests(
+        {
+            "changed_files": ["src/a.py"], "affected_source_files": [],
+            "test_files": ["tests/test_a.py"], "test_command": "pytest tests/test_a.py",
+            "test_commands": ["pytest tests/test_a.py"], "unindexed_paths": [],
+            "coverage": coverage,
+        }
+    )
+
+
+def test_a_test_list_from_a_partial_index_says_it_may_be_short() -> None:
+    """#1487: 720 of menhir's 1,057 source files got a short list with no warning."""
+    out = _selected(
+        {"known": True, "partial_index": True, "files_indexed": 2000, "files_eligible": 3281}
+    )
+
+    assert "INCOMPLETE" in out and "2000/3281 files indexed" in out
+    assert "Run the full suite" in out
+    assert "tests/test_a.py" in out
+
+
+def test_a_test_list_from_an_unverified_index_says_so() -> None:
+    assert "COVERAGE UNVERIFIED" in _selected({"known": False})
+
+
+def test_a_test_list_from_a_complete_index_has_no_warning() -> None:
+    out = _selected({"known": True, "partial_index": False})
+
+    assert "INCOMPLETE" not in out and "UNVERIFIED" not in out and "full suite" not in out

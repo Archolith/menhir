@@ -22,6 +22,8 @@ from menhir.infrastructure.project_scanner_core import (
     _MANIFEST_PATTERN,
     _DOC_EXTENSIONS,
     _BINARY_EXTENSIONS,
+    _DATA_EXTENSIONS,
+    _STACK_SIGNALS,
 )
 from menhir.infrastructure.project_scanner_imports import _analyze_python_imports
 
@@ -99,15 +101,29 @@ def is_eligible_file(rel_path: str, role: str) -> bool:
     return True
 
 
+_STACK_MANIFESTS = frozenset(name for name, _stack in _STACK_SIGNALS)
+
+
+def _is_data_file(f: FileEntry) -> bool:
+    """True for a data file or fixture; root config and dependency manifests are not data."""
+    name = f.rel_path.rsplit("/", 1)[-1]
+    return (
+        f.role in ("file", "test")
+        and os.path.splitext(name)[1].lower() in _DATA_EXTENSIONS
+        and name not in _STACK_MANIFESTS
+        and not _MANIFEST_PATTERN.match(name)
+    )
+
+
 def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list[FileEntry]:
-    """Cap the file list, retaining structural files ahead of tests.
+    """Cap the file list, retaining source ahead of tests and tests ahead of data files.
 
     Eligibility filtering has already removed documentation and binaries, so every file
     reaching here is structural -- there is no `is_code` term, which previously demoted any
     language absent from `_CODE_EXTENSIONS` (SQL, Vue, Svelte, C#, Ruby, PHP) below tests.
 
-    When the cap binds, tests are dropped before source and TESTS edges degrade. That is
-    deliberate and still strictly better than the inverse: retaining a test whose target was
+    When the cap binds, data files go first: nothing imports them, so losing one costs no edge.
+    Tests are then dropped before source and TESTS edges degrade. That is deliberate and still strictly better than the inverse: retaining a test whose target was
     dropped yields an orphan that consumes budget and can never be linked. A binding cap is
     reported via `partial_index` rather than hidden.
     """
@@ -117,7 +133,8 @@ def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list
     def sort_key(f: FileEntry) -> tuple[int, int, str]:
         role_priority = {"entrypoint": 0, "file": 1, "config": 2, "test": 3}
         depth = f.rel_path.count("/")
-        return (role_priority.get(f.role, 4), depth, f.rel_path)
+        priority = 5 if _is_data_file(f) else role_priority.get(f.role, 4)
+        return (priority, depth, f.rel_path)
 
     files.sort(key=sort_key)
     kept, dropped = files[:limit], files[limit:]
