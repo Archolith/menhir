@@ -501,6 +501,12 @@ def lock_structure_project(
     ``structure_name_lock_unique`` guarantees one node per name). Being a separate statement, the
     guard's ownership read runs after the lock is held and sees the winner's committed project.
 
+    **FalkorDB takes no name lock.** ``FalkorLiteRepository.publish_project`` reads name ownership
+    and writes the project in ONE command, and the store runs write commands one at a time, so a
+    rival cannot observe "no owner" and commit in between. The race is covered by
+    ``tests/infrastructure/test_falkor_native_publication.py``, see
+    ``test_two_identities_racing_for_one_name_have_one_winner``.
+
     **Global lock order: name lock, then own identity.** Every caller that passes a name
     (publish and refresh_indexed_binding on Neo4j) goes through here, so it is the only order.
     Admission and release take identity-then-fence but in their own already-committed

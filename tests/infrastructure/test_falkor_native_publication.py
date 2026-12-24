@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,13 @@ import pytest
 from menhir.config import MemorySettings
 from menhir.core import runtime_preflight
 from menhir.core.runtime import start_runtime, stop_runtime
+from menhir.infrastructure import falkor
 from menhir.infrastructure.falkor import FalkorStoreBusy
 from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
+from menhir.infrastructure.project_identity_binding import root_key_for
+from menhir.infrastructure.project_scanner import DirEntry, FileEntry, ProjectScanResult
 from menhir.infrastructure.publish_fence import PublishFenced
+from menhir.infrastructure.structure_write_fence import IdentityClaim, StructureNameOwned
 
 NAMES = ("Ada North", "Juniper Atlas")
 FACT = "Ada North maintains Juniper Atlas."
@@ -345,3 +350,181 @@ async def test_native_publication(
             await _check_ready(reopened, ns, queued, twin)
         finally:
             await stop_runtime()
+
+
+# ---------------------------------------------------------------------------
+# #1533. One structure name, two project identities racing on FalkorDBLite
+# ---------------------------------------------------------------------------
+
+_RACE_NAME = "race-project"
+_RACE_ROOT = "/srv/race"
+_RACE_HOST = "host-a"
+
+
+def _race_claim(project_id: str, generation: int = 1) -> IdentityClaim:
+    return IdentityClaim(
+        project_id=project_id,
+        # One root per identity: (bound_host, root_key) is unique in the schema.
+        root_key=root_key_for(f"{_RACE_ROOT}/{project_id}"),
+        generation=generation,
+        host=_RACE_HOST,
+    )
+
+
+def _race_scan(name: str, claim: IdentityClaim) -> ProjectScanResult:
+    """The minimal scan shape ``write_project`` accepts, under *claim*'s identity."""
+    return ProjectScanResult(
+        name=name,
+        root_path=f"{_RACE_ROOT}/{claim.project_id}",
+        stack="python",
+        description="race fixture",
+        directories=[DirEntry(rel_path="src", purpose="source")],
+        files=[FileEntry(rel_path="src/main.py", file_mtime=1.0)],
+        files_discovered=1,
+        files_eligible=1,
+        files_indexed=1,
+        scan_fingerprint="race-fp",
+        project_id=claim.project_id,
+        identity_generation=claim.generation,
+        scan_generation=1,
+    )
+
+
+def _bound_identity(repo: Any, claim: IdentityClaim) -> None:
+    """Create the bound identity node directly, as the publication guard reads it."""
+    repo.execute(
+        """
+        CREATE (:ProjectIdentity {
+            project_id: $project_id, state: 'bound', bound_host: $host,
+            root_key: $root_key, claim_generation: $generation,
+            structure_scan_generation: $scan_generation
+        })
+        """,
+        {
+            "project_id": claim.project_id, "host": claim.host,
+            "root_key": claim.root_key, "generation": claim.generation,
+            "scan_generation": 1,
+        },
+    )
+
+
+def _name_owners(repo: Any, name: str) -> list[dict[str, Any]]:
+    return repo.execute(
+        "MATCH (e:Entity {structure_project: $name, structure_role: 'project'}) "
+        "RETURN e.structure_project_id AS id",
+        {"name": name},
+    )
+
+
+class _EmptyRepo:
+    """A repository with no store: every read answers no rows."""
+
+    def execute(
+        self, query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        return []
+
+
+def test_publication_statement_guards_name_ownership_before_any_project_write() -> None:
+    """Offline: the composed FalkorDB command checks the name BEFORE writing the project."""
+    claim = _race_claim("offline-project")
+    statement, _ = falkor._project_publication_statement(
+        _EmptyRepo(), claim, _race_scan(_RACE_NAME, claim), "session", "user"
+    )
+
+    guard = statement.index("WHERE rival_owners = 0")
+    writes = [
+        statement.index(marker)
+        for marker in ("MERGE ", "CREATE ", "DELETE ", "REMOVE ")
+        if marker in statement
+    ]
+
+    assert writes, "the publication statement writes nothing"
+    assert guard < min(writes)
+    # Nothing updates state before the guard except the guard's own identity probe.
+    before_guard = statement[:guard]
+    assert before_guard.count("SET ") == 1
+    assert "SET p.last_publication_probe" in before_guard
+
+
+def _race_publish(
+    repo: Any,
+    claim: IdentityClaim,
+    scan: ProjectScanResult,
+    barrier: threading.Barrier,
+    outcomes: list[Any],
+    index: int,
+) -> None:
+    """One racer: publishes its own scan and records its own result or exception."""
+    try:
+        barrier.wait()
+        outcomes[index] = repo.publish_project(claim, scan, "session", "user")
+    except BaseException as exc:  # asserted in the main thread
+        outcomes[index] = exc
+
+
+def _race_two_identities(
+    repo: Any, claims: list[IdentityClaim], scans: list[ProjectScanResult]
+) -> list[Any]:
+    barrier = threading.Barrier(2, timeout=30)
+    outcomes: list[Any] = [None, None]
+    threads = [
+        threading.Thread(
+            target=_race_publish, args=(repo, claim, scan, barrier, outcomes, index)
+        )
+        for index, (claim, scan) in enumerate(zip(claims, scans, strict=True))
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+
+    assert not any(thread.is_alive() for thread in threads)
+    return outcomes
+
+
+def _assert_one_winner(outcomes: list[Any]) -> None:
+    """Exactly one publish committed; the other was refused as StructureNameOwned."""
+    winners = [outcome for outcome in outcomes if isinstance(outcome, dict)]
+    refusals = [outcome for outcome in outcomes if isinstance(outcome, StructureNameOwned)]
+
+    assert len(winners) == 1, outcomes
+    assert len(refusals) == 1, outcomes
+
+
+@pytest.mark.online
+@pytest.mark.timeout(180)
+def test_two_identities_racing_for_one_name_have_one_winner(tmp_path: Path) -> None:
+    """#1533: FalkorDB takes no name lock, because ownership read and project write are one
+    command and the store runs write commands one at a time."""
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure import falkor_schema
+
+    repo = falkor.FalkorLiteRepository(tmp_path / "name-race.rdb")
+    try:
+        falkor_schema.bootstrap_phase_one(repo, require_graphiti=False)
+
+        # Control: once identity one has published the name, identity two is refused.
+        control = f"control-{uuid4().hex[:8]}"
+        first = _race_claim(f"first-{uuid4().hex[:8]}")
+        second = _race_claim(f"second-{uuid4().hex[:8]}")
+        for claim in (first, second):
+            _bound_identity(repo, claim)
+        repo.publish_project(first, _race_scan(control, first), "session", "user")
+        with pytest.raises(StructureNameOwned):
+            repo.publish_project(second, _race_scan(control, second), "session", "user")
+        assert len(_name_owners(repo, control)) == 1
+
+        for _round in range(20):
+            name = f"race-{uuid4().hex[:8]}"
+            claims = [_race_claim(f"{name}-a"), _race_claim(f"{name}-b")]
+            scans = [_race_scan(name, claim) for claim in claims]
+            for claim in claims:
+                _bound_identity(repo, claim)
+
+            outcomes = _race_two_identities(repo, claims, scans)
+
+            _assert_one_winner(outcomes)
+            assert len(_name_owners(repo, name)) == 1, (name, _name_owners(repo, name))
+    finally:
+        repo.close()

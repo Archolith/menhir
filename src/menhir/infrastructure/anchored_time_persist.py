@@ -93,7 +93,7 @@ PERSIST_CYPHER = (
 #: P3 (world-end expiry under MENHIR_ANCHORED_TIME_RESOLVER): same lock and re-check, then stamp the world end on a live
 #: edge whose ``invalid_at`` is still the instant recorded at extraction. Never touches
 #: ``expired_at``: a contradiction that expired or truncated the edge leaves it unstamped.
-EXPIRY_PERSIST_CYPHER = (
+_EXPIRY_PERSIST_PREFIX = (
     "UNWIND $rows AS row "
     "MATCH ()-[r:RELATES_TO {uuid: row.uuid}]->() "
     "WHERE " + _ELIGIBLE + " "
@@ -102,14 +102,29 @@ EXPIRY_PERSIST_CYPHER = (
     "WITH r, row "
     "WHERE " + _ELIGIBLE + " "
     "SET " + ", ".join(f"r.{name} = row.{name}" for name in CONTRACT_PROPERTIES) + " "
-    # Full precision: a contradiction that moved invalid_at by under 1 ms must still win.
     "WITH r, row, (row.time_world_end_s IS NOT NULL AND r.expired_at IS NULL "
     "AND r.invalid_at IS NOT NULL "
-    "AND datetime(r.invalid_at).epochSeconds = row.time_world_end_s "
-    "AND datetime(r.invalid_at).nanosecond = row.time_world_end_ns) AS stamp "
+)
+_EXPIRY_PERSIST_SUFFIX = (
+    ") AS stamp "
     "FOREACH (_ IN CASE WHEN stamp THEN [1] ELSE [] END | "
     "SET r.time_expiry = 'world_end', r.time_world_end = row.time_world_end) "
     "RETURN count(r) AS written, sum(CASE WHEN stamp THEN 1 ELSE 0 END) AS stamped"
+)
+# Full precision: a contradiction that moved invalid_at by under 1 ms must still win.
+_EXPIRY_COMPARISON_NEO4J = (
+    "AND datetime(r.invalid_at).epochSeconds = row.time_world_end_s "
+    "AND datetime(r.invalid_at).nanosecond = row.time_world_end_ns"
+)
+# FalkorDB stores every datetime as its UTC-normalised isoformat string, so the stored
+# ``invalid_at`` and the row's ``time_world_end_utc`` compare equal exactly, microseconds included.
+# FalkorDB has no ``datetime()`` function, so the comparison must be string equality.
+_EXPIRY_COMPARISON_FALKOR = "AND r.invalid_at = row.time_world_end_utc"
+EXPIRY_PERSIST_CYPHER = (
+    _EXPIRY_PERSIST_PREFIX + _EXPIRY_COMPARISON_NEO4J + _EXPIRY_PERSIST_SUFFIX
+)
+EXPIRY_PERSIST_CYPHER_FALKOR = (
+    _EXPIRY_PERSIST_PREFIX + _EXPIRY_COMPARISON_FALKOR + _EXPIRY_PERSIST_SUFFIX
 )
 
 
@@ -168,6 +183,16 @@ def _epoch_s_ns(value: datetime) -> tuple[int, int]:
     return seconds, rest // timedelta(microseconds=1) * 1000
 
 
+def _utc_isoformat(value: str) -> str:
+    """UTC-normalised isoformat of a stored datetime string (naive means UTC, as in Graphiti)."""
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    else:
+        stamp = stamp.astimezone(timezone.utc)
+    return stamp.isoformat()
+
+
 def _namespace_of(group_id: str) -> str:
     return group_id or DEFAULT_NAMESPACE
 
@@ -179,6 +204,7 @@ def persist_statement(
     group_id: str,
     edge_uuids: Iterable[str],
     speech_date: date | None,
+    native: bool = False,
 ) -> tuple[str, dict[str, Any], bool] | None:
     """``(cypher, params, expiry)`` for this call's contract write, or None when there is nothing
     to write (``report.persist`` is then set to ``no_episode`` / ``no_rows``)."""
@@ -196,7 +222,15 @@ def persist_statement(
         "tenant_namespaces": namespace_spellings(_namespace_of(group_id)),
     }
     expiry = any("time_world_end_s" in row for row in rows)
-    return (EXPIRY_PERSIST_CYPHER if expiry else PERSIST_CYPHER), params, expiry
+    if native and expiry:
+        for row in rows:
+            if "time_world_end" in row:
+                row["time_world_end_utc"] = _utc_isoformat(row["time_world_end"])
+    if not expiry:
+        statement = PERSIST_CYPHER
+    else:
+        statement = EXPIRY_PERSIST_CYPHER_FALKOR if native else EXPIRY_PERSIST_CYPHER
+    return statement, params, expiry
 
 
 async def persist_anchored_time_in_tx(
@@ -255,6 +289,7 @@ def persist_anchored_time_in_command(
         group_id=group_id,
         edge_uuids=edge_uuids,
         speech_date=speech_date,
+        native=True,
     )
     if prepared is None:
         return
@@ -288,23 +323,29 @@ async def persist_anchored_time(
 ) -> None:
     """Write the contract for this call's new edges. Sets ``report.persist``; never raises
     except on cancellation."""
+    from graphiti_core.driver.driver import GraphProvider
+
+    native = getattr(driver, "provider", None) == GraphProvider.FALKORDB
     prepared = persist_statement(
         report,
         episode_uuid=episode_uuid,
         group_id=group_id,
         edge_uuids=edge_uuids,
         speech_date=speech_date,
+        native=native,
     )
     if prepared is None:
         return
     statement, params, expiry = prepared
     rows = params["rows"]
     try:
-        result = await asyncio.wait_for(
-            driver.execute_query(statement, params=params, routing_="w"),
-            timeout=PERSIST_TIMEOUT_S,
-        )
-        records = getattr(result, "records", None) or []
+        # FalkorDriver builds the Cypher parameters from **kwargs, so params=... and routing_=...
+        # would be bound as $params/$routing_ instead of the rows being passed top-level.
+        query = (driver.execute_query(statement, **params) if native
+                 else driver.execute_query(statement, params=params, routing_="w"))
+        result = await asyncio.wait_for(query, timeout=PERSIST_TIMEOUT_S)
+        records = ((result[0] if result is not None else []) if native
+                   else (getattr(result, "records", None) or []))
         report.persisted = int(records[0]["written"]) if records else 0
         if expiry and records:
             report.stamped = int(records[0]["stamped"] or 0)
