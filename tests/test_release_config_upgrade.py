@@ -136,7 +136,7 @@ def test_upgrade_keeps_explicit_opt_outs_despite_changed_template(
 
 
 @pytest.mark.parametrize("raw,expected", [("false", False), ("0", False), ("no", False),
-    ("", False), ("on", False), ("typo", False), ("TRUE", True), ("1", True), ("yes", True)])
+    ("on", False), ("typo", False), ("TRUE", True), ("1", True), ("yes", True)])
 def test_process_environment_wins_over_file_for_campaign_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_campaign_env: None, raw: str, expected: bool,
 ) -> None:
@@ -148,6 +148,22 @@ def test_process_environment_wins_over_file_for_campaign_flags(
     env_file.load_menhir_env()
     settings = MemorySettings.from_env()
     assert all(getattr(settings, attr) is expected for attr in CAMPAIGN_FLAGS.values())
+
+
+@pytest.mark.parametrize("file_value", ["true", "false"])
+def test_blank_process_env_masks_campaign_flags_in_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_campaign_env: None, file_value: str,
+) -> None:
+    path = tmp_path / "selected.env"
+    path.write_text("".join(f"{key}={file_value}\n" for key in CAMPAIGN_FLAGS))
+    monkeypatch.setenv("ENV_FILE", str(path))
+    for key in CAMPAIGN_FLAGS:
+        monkeypatch.setenv(key, "")
+    env_file.load_menhir_env()
+    settings = MemorySettings.from_env()
+    assert all(
+        getattr(settings, attr) is getattr(MemorySettings, attr) for attr in CAMPAIGN_FLAGS.values()
+    )
 
 
 def test_documented_campaign_names_are_present_but_commented() -> None:
