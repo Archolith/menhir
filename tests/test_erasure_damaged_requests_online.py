@@ -247,7 +247,15 @@ def test_b_replay_of_a_crashed_memory_erase_keeps_unfenced_inflight(rig, monkeyp
     assert outcome == "REPLAYED", diag
     assert "unfenced_inflight" in diag.get("incomplete_reasons", []), diag
     assert "unfenced_inflight" in _recorded_reasons(rig, op_id)
-    assert _count(rig, "Episodic", "uuid", queue) == 0
+    # An in-flight episode is kept as an emptied stub so its worker stops; its text is gone.
+    [stub] = rig.repo.execute(
+        "MATCH (n:Episodic {uuid: $u}) RETURN n.processing_state AS state, "
+        "n.processing_substage AS substage, n.processing_owner AS owner, n.content AS content",
+        params={"u": queue},
+    )
+    assert (stub["state"], stub["substage"]) == ("FAILED", "deleted_by_user")
+    assert stub["owner"] is None and stub["content"] is None
+    assert _nodes_holding(rig, SECRET) == 0
 
 
 @pytest.mark.online
