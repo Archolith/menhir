@@ -673,4 +673,3 @@ def test_graph_api_still_404s_for_a_missing_node(monkeypatch: pytest.MonkeyPatch
         response = client.get("/explorer/api/graph/missing")
 
     assert response.status_code == 404
-

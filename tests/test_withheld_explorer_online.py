@@ -1570,7 +1570,7 @@ def test_node_detail_returns_every_column_and_its_relations_when_clear(
         ]
     )
     assert _episode_rows(episodes) == sorted(
-        [(episode_uuid, _EPI_NAME, ("Episodic",), _at(3600))]
+        [(episode_uuid, _EPI_NAME, ("Episodic",), _norm_instant(_at(3600)))]
     )
 
 
