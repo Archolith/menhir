@@ -53,11 +53,21 @@ _HOLDS_SOMETHING_PREDICATE = (
     " OR coalesce(v.content, '') <> ''"
     f" OR (v.view_key IS NOT NULL AND {_NOT_SCALAR_V})"
 )
+# A claim copies the name fields to the claimed_* ones, and nothing clears the copies.
+_RECEIPT_NAME_FIELDS: tuple[str, ...] = (
+    "view_key",
+    "predicate",
+    "domain",
+    "claimed_view_key",
+    "claimed_predicate",
+    "claimed_domain",
+)
+_RECEIPT_HOLDS_NAME = " OR ".join(f"coalesce(r.{f}, '') <> ''" for f in _RECEIPT_NAME_FIELDS)
+_RECEIPT_CLEAR_NAMES = ",\n    ".join(
+    f"r.{f} = CASE WHEN {_NOT_SCALAR_R} THEN null ELSE r.{f} END" for f in _RECEIPT_NAME_FIELDS
+)
 _RECEIPT_CLEAR_PREDICATE = (
-    f"(({_NOT_SCALAR_R}"
-    " AND (coalesce(r.view_key, '') <> ''"
-    " OR coalesce(r.predicate, '') <> ''"
-    " OR coalesce(r.domain, '') <> ''))"
+    f"(({_NOT_SCALAR_R} AND ({_RECEIPT_HOLDS_NAME}))"
     " OR (coalesce(r.status, '') <> 'claimed'"
     " AND coalesce(r.last_error, '') <> ''))"
 )
@@ -130,9 +140,7 @@ MATCH (r:ViewProjectionRepair {{repair_key: repair_key}})
 SET r.repair_key = r.repair_key
 WITH r
 WHERE {_RECEIPT_CLEAR_PREDICATE}
-SET r.view_key = CASE WHEN {_NOT_SCALAR_R} THEN null ELSE r.view_key END,
-    r.predicate = CASE WHEN {_NOT_SCALAR_R} THEN null ELSE r.predicate END,
-    r.domain = CASE WHEN {_NOT_SCALAR_R} THEN null ELSE r.domain END,
+SET {_RECEIPT_CLEAR_NAMES},
     r.last_error = CASE WHEN coalesce(r.status, '') <> 'claimed' THEN null ELSE r.last_error END
 RETURN r.repair_key AS repair_key
 """

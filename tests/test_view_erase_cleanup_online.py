@@ -131,6 +131,7 @@ def _create_receipt(
     predicate: str = "",
     domain: str = "",
     last_error: str = "",
+    claimed: tuple[str, str, str] | None = None,
 ) -> None:
     fields = (
         "repair_key: $k, status: $s, view_key: $key, predicate: $p, "
@@ -147,6 +148,9 @@ def _create_receipt(
     if view_kind is not None:
         fields += ", view_kind: $vk"
         params["vk"] = view_kind
+    if claimed is not None:
+        fields += ", claimed_view_key: $ck, claimed_predicate: $cp, claimed_domain: $cd"
+        params["ck"], params["cp"], params["cd"] = claimed
     case.store.execute(
         f"CREATE (r:ViewProjectionRepair {{{fields}}})",
         params=params,
@@ -524,4 +528,43 @@ def test_receipts_clear_name_fields_by_kind_and_keep_claimed_error(
     missing = _receipt_props(case, missing_kind_key) or {}
     assert missing.get("view_key") is None
     assert missing.get("status") == "pending"
+    _assert_no_sentinel(case, case.sentinel)
+
+
+def test_receipts_clear_the_copies_a_claim_made(case: SimpleNamespace) -> None:
+    """A claim copies the name fields; the copies outlive the claim and must go too."""
+    copies = (f"{case.sentinel}-ck", f"{case.sentinel}-cp", f"{case.sentinel}-cd")
+    kept = ("scalar-ck-kept", "scalar-cp-kept", "scalar-cd-kept")
+    names = ("claimed_view_key", "claimed_predicate", "claimed_domain")
+    only_one = [f"{case.base}-only-{name}" for name in names]
+    for index, repair_key in enumerate(only_one):
+        _create_receipt(
+            case,
+            repair_key=repair_key,
+            view_kind="timeline",
+            status="terminal_not_rebuildable",
+            claimed=tuple(c if i == index else "" for i, c in enumerate(copies)),
+        )
+    held_key = f"{case.base}-held"
+    _create_receipt(
+        case, repair_key=held_key, view_kind="counter", status="claimed", claimed=copies
+    )
+    scalar_key = f"{case.base}-scalar"
+    _create_receipt(
+        case, repair_key=scalar_key, view_kind="scalar_state", status="claimed", claimed=kept
+    )
+
+    preview = run_view_erase_cleanup(case.store, apply=False, page_size=2)
+    assert preview.receipts == 4
+
+    applied = run_view_erase_cleanup(case.store, apply=True, page_size=2)
+    assert applied.blanked == {"views": 0, "receipts": 4}
+    assert applied.remaining == {"views": 0, "receipts": 0}
+    assert applied.ok is True
+
+    for repair_key in (*only_one, held_key):
+        props = _receipt_props(case, repair_key) or {}
+        assert [props.get(name) for name in names] == [None, None, None]
+    scalar = _receipt_props(case, scalar_key) or {}
+    assert tuple(scalar.get(name) for name in names) == kept
     _assert_no_sentinel(case, case.sentinel)

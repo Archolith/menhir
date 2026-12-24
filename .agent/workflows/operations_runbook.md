@@ -258,10 +258,14 @@ menhir erasure-blank-views --apply     # blank the Views and clear the repair re
 The command covers the Views retired with reason `contributing_evidence_erased` or
 `contributing_namespace_erased`, every older version reachable from them by `SUPERSEDES` links
 that is not current, and View repair receipts that still hold subject names (`view_key`,
-`predicate`, `domain`; not on `scalar_state` or `scalar_history`) or error text (except on claimed
-ones). It prints counts per `view_kind`, the older-version count and the receipt count, never a
-subject, name, key or text. Run the preview first and check the counts. `--apply` is permanent and
-cannot be undone. An older version not linked to an erased View cannot be found.
+`predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or `scalar_history`) or
+error text (except on claimed ones). It prints counts per `view_kind`, the older-version count and
+the receipt count, never a subject, name, key or text. Run the preview first and check the counts.
+`--apply` is permanent and cannot be undone. An older version not linked to an erased View cannot be
+found; that includes a version already replaced before the erase by a View that is still current.
+
+With embedded FalkorDB, stop the server first: otherwise the command exits 3 with `FalkorStoreBusy`.
+A repair that fails again records a new error type, so a later preview can count that receipt again.
 
 Exit 0 means done. Exit 1 means something is still left: run the command again. Exit 3 is a
 failure and prints only the exception type name. The command is safe to repeat, so an interrupted
