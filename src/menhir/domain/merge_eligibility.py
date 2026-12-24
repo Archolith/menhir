@@ -31,11 +31,14 @@ Hard vetoes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import source_retention_protected_cypher
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.cypher_dialect import CypherDialect
 
 
 # Stable reason codes. These are contract surface -- telemetry, tests, and operator tooling key on
@@ -133,7 +136,13 @@ def mutable_eligibility_cypher(
     clauses = []
     for var in (survivor, absorbed):
         clauses.extend(
-            _node_mutable_clauses(var, native=native, include_source_retention=True)
+            _node_mutable_clauses(
+                var,
+                retired=memory_retired_cypher(
+                    var, protection_checked_by_caller=True, native=native
+                ),
+                source_retention=source_retention_protected_cypher(var, native=native),
+            )
         )
     clauses.append(
         f"coalesce({survivor}.namespace, {survivor}.group_id, 'default')"
@@ -143,9 +152,12 @@ def mutable_eligibility_cypher(
 
 
 def _node_mutable_clauses(
-    var: str, *, native: bool, include_source_retention: bool
+    var: str, *, retired: str, source_retention: str | None
 ) -> list[str]:
-    """The mutable-eligibility clauses for one node variable, in emission order."""
+    """The mutable-eligibility clauses for one node variable, in emission order.
+
+    ``retired`` and ``source_retention`` are the terms already rendered for the engine.
+    """
     clauses = [
         f"coalesce({var}.is_self, false) = false",
         f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'self'",
@@ -155,20 +167,26 @@ def _node_mutable_clauses(
         f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
         f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
         f"coalesce({var}.user_flagged, false) = false",
-        f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}",
+        f"NOT {retired}",
     ]
-    if include_source_retention:
-        clauses.append(f"NOT {source_retention_protected_cypher(var, native=native)}")
+    if source_retention is not None:
+        clauses.append(f"NOT {source_retention}")
     clauses.append(
         f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states"
     )
     return clauses
 
 
-def single_node_mutable_cypher(var: str, *, native: bool) -> str:
+def single_node_mutable_cypher(var: str, *, dialect: CypherDialect) -> str:
     """The per-variable clauses of ``mutable_eligibility_cypher`` without the retention clause."""
     return "\n              AND ".join(
-        _node_mutable_clauses(var, native=native, include_source_retention=False)
+        _node_mutable_clauses(
+            var,
+            retired=memory_retired_cypher(
+                var, protection_checked_by_caller=True, native=dialect.native
+            ),
+            source_retention=None,
+        )
     )
 
 

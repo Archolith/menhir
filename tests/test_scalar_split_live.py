@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 from menhir.domain.typed_assertion import AssertionRebindFenced
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services.scalar_state_service import ScalarStateService
@@ -75,6 +77,7 @@ def _claim(
 ) -> None:
     ep = f"{tag}-ep-{aid}"
     turn = f"{tag}-turn-{aid}"
+    instant = dialect_for(store).instant_parameter("valid")
     store.execute(
         """
         CREATE (t:TurnEvidence {
@@ -88,7 +91,7 @@ def _claim(
             attribute: $attr, scope: '', value_kind: 'count', unit: '',
             operation: $op, value: $value, value_json: $value_json,
             stated_span: 'claim', span_start: 0, span_end: 1,
-            valid_at: datetime($valid), learned_at: datetime($valid),
+            valid_at: """ + instant + ", learned_at: " + instant + """,
             evidence_tier: 'user', perceiver_version: 'v1', episode_uuid: $ep,
             namespace: $ns, group_id: $ns, test_tag: $tag,
             superseded: false, binding_pending: false,
@@ -161,7 +164,8 @@ def _receipt(store: Any, op: str, kind: str) -> str | None:
 
 def _svc(store: Any, adapter: Any, *, history: bool = False) -> ScalarStateService:
     return ScalarStateService(
-        TypedAssertionRepository(store), adapter, scalar_history_enabled=history)
+        build_graph_backend(store).typed_assertions(), adapter,
+        scalar_history_enabled=history)
 
 
 def _view(adapter: Any, subject: str, ns: str, attribute: str) -> dict[str, Any] | None:
@@ -580,8 +584,7 @@ def test_5b_f_live_committed_undo_finished_by_next_pass_and_orphan_pass_is_clean
     assert _claim_row(store, f"{tag}-a1")["subject"] == n
     # the committed undo's statement deleted N, then CRASHED before its scalar step
     store.execute("MATCH (x:Entity {uuid: $n}) DETACH DELETE x", params={"n": n})
-    repo = TypedAssertionRepository(store)
-    assert [w["subject_uuid"] for w in repo.orphaned_assertions(namespaces=[ns], limit=10)] == [n]
+    assert [w["subject_uuid"] for w in adapter.orphaned_assertions(namespaces=[ns], limit=10)] == [n]
 
     out = svc.repair_incomplete_reconciliations(
         committed_split_undos=[{"op_id": u, "split_op_id": s,

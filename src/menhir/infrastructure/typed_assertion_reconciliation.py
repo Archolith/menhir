@@ -26,6 +26,11 @@ from menhir.infrastructure.typed_assertion_models import (
 )
 
 class TypedAssertionReconciliationMixin:
+    #: Limits claims ``a0`` to one stored namespace spelling. Exact on purpose: reconciliation runs
+    #: once per stored spelling and keys its receipts by it, so matching both spellings of the
+    #: default silo (``tenant_scope_cypher``) would move claims another receipt answers for.
+    _CLAIM_IN_NAMESPACE = " AND a0.namespace = $namespace"
+
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
         namespace: str | None = None, operation_kind: str = "ENTITY_MERGE",
@@ -71,7 +76,7 @@ class TypedAssertionReconciliationMixin:
                 f"rebind_assertions needs operation_kind in {self.RECONCILE_KINDS}")
         if absorbed_uuid.strip() == survivor_uuid.strip():
             return {"rebound": 0, "source_keys": []}
-        ns_pred = " AND a0.namespace = $namespace" if namespace is not None else ""
+        ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
         rows = self._execute(
@@ -168,7 +173,7 @@ class TypedAssertionReconciliationMixin:
         keys = [str(k).strip() for k in (source_keys or []) if str(k).strip()]
         if not keys:
             return {"rebound": 0, "source_keys": []}
-        ns_pred = " AND a0.namespace = $namespace" if namespace is not None else ""
+        ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
         rows = self._execute(

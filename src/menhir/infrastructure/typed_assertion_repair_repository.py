@@ -319,17 +319,17 @@ class TypedAssertionRepairMixin:
         keys = [str(k).strip() for k in (source_keys or []) if str(k).strip()]
         if not keys:
             return {"target_present": target_present, "stranded": 0}
-        ns_pred = " AND a.namespace = $namespace" if namespace is not None else ""
+        ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         rows = self._execute(
             f"""
-            MATCH (a:TypedAssertion)
-            WHERE NOT coalesce(a.superseded, false)
-              AND a.source_key IN $source_keys
-              AND a.subject_uuid <> $new{ns_pred}
-            OPTIONAL MATCH (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
-            WITH a, r
+            MATCH (a0:TypedAssertion)
+            WHERE NOT coalesce(a0.superseded, false)
+              AND a0.source_key IN $source_keys
+              AND a0.subject_uuid <> $new{ns_pred}
+            OPTIONAL MATCH (r:AssertionRebind {{rebind_key: $op + '::' + a0.assertion_id}})
+            WITH a0, r
             WHERE r IS NULL
-            RETURN count(DISTINCT a) AS stranded
+            RETURN count(DISTINCT a0) AS stranded
             """,
             params={"new": new, "op": op, "source_keys": keys, "namespace": namespace},
         )

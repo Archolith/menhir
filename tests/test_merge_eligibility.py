@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from menhir.domain import merge_eligibility as me
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 
 
 pytestmark = pytest.mark.unit
@@ -173,15 +174,16 @@ class TestMergeEligibility:
             (False, _MUTABLE_CYPHER_NEO4J),
             (True, _MUTABLE_CYPHER_NATIVE),
         ):
+            dialect = FALKOR if native else NEO4J
             assert "retention_source" in whole
             without_retention = "\n".join(
                 line for line in whole.split("\n") if "retention_source" not in line
             )
             for var in ("survivor", "absorbed"):
-                part = me.single_node_mutable_cypher(var, native=native)
+                part = me.single_node_mutable_cypher(var, dialect=dialect)
                 assert "retention_source" not in part
                 assert f"NOT {me.memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}" in part
                 assert f"{var}.is_self" in part
-            assert me.single_node_mutable_cypher("survivor", native=native) + (
-                "\n              AND " + me.single_node_mutable_cypher("absorbed", native=native)
+            assert me.single_node_mutable_cypher("survivor", dialect=dialect) + (
+                "\n              AND " + me.single_node_mutable_cypher("absorbed", dialect=dialect)
             ) == without_retention.rsplit("\n              AND ", 1)[0]

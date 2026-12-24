@@ -18,6 +18,7 @@ from menhir.domain.entity_split import (
 )
 from menhir.domain.namespace import tenant_scope_params
 from menhir.domain.retention import same_tenant_cypher
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.live_visibility_cypher import (
@@ -77,10 +78,10 @@ class CorrelationSplitMixin:
         gates) rather than a second copy. An invisible O, or one outside the caller's namespace,
         yields no rows.
         """
-        native = dialect_for(self._neo4j).native
+        dialect = dialect_for(self._neo4j)
         query = (
-            f"{visible_entity_match('n.uuid = $uuid', native=native)}"
-            f"{live_mentions_match(same_tenant_cypher('e', 'n'), native=native)}"
+            f"{visible_entity_match('n.uuid = $uuid', dialect=dialect)}"
+            f"{live_mentions_match(same_tenant_cypher('e', 'n'), dialect=dialect)}"
             "RETURN DISTINCT e.uuid AS uuid\n"
             "ORDER BY uuid"
         )
@@ -240,10 +241,10 @@ class CorrelationSplitMixin:
             else "$name_embedding"
         )
         picked_live = live_mentions_where(
-            same_tenant_cypher("pe", "o"), native=native, episode="pe"
+            same_tenant_cypher("pe", "o"), dialect=dialect, episode="pe"
         )
         other_live = live_mentions_where(
-            same_tenant_cypher("oe", "o"), native=native, episode="oe"
+            same_tenant_cypher("oe", "o"), dialect=dialect, episode="oe"
         )
         fact_live = split_moved_fact_cypher(dialect, original="o", fact="lf", peer="lp")
         fact_ids = split_moved_fact_cypher(dialect, original="o", fact="fx", peer="fpx")
@@ -254,7 +255,7 @@ class CorrelationSplitMixin:
             // conflict read before its commit would be written back over it.
             SET o._merge_lock = true
             REMOVE o._merge_lock
-            WITH o, ({me.single_node_mutable_cypher('o', native=native)}) AS mutation_eligible
+            WITH o, ({me.single_node_mutable_cypher('o', dialect=dialect)}) AS mutation_eligible
             WHERE mutation_eligible
             // The new uuid must be free, or N would be a second node under one identity.
             OPTIONAL MATCH (existing {{uuid: $new_uuid}})
@@ -457,7 +458,7 @@ class CorrelationSplitMixin:
               AND size(coalesce(n.merged_from, [])) = 0
               AND size(coalesce(n.split_audit, [])) = 0
               AND coalesce(n.user_flagged, false) = false
-              AND coalesce(n.memory_retired, false) = false
+              AND NOT {stored_memory_retired_cypher('n')}
               AND NOT toLower(trim(coalesce(n.conflict_status, '')))
                       IN $protected_conflict_states
             WITH o, n,

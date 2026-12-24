@@ -15,10 +15,11 @@ from menhir.domain.recall_visibility import (
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.base.graph_reads import entity_not_withheld_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 
-def visible_entity_match(predicate: str, *, native: bool) -> str:
+def visible_entity_match(predicate: str, *, dialect: CypherDialect) -> str:
     """MATCH ``(n:Entity)`` rows a live lookup may serve; ends with only ``n`` bound.
 
     One definition for every entity lookup: an ordinary, unretired memory of the caller's silo
@@ -29,7 +30,7 @@ def visible_entity_match(predicate: str, *, native: bool) -> str:
         f"AND {non_structural_memory_cypher('n')} AND {tenant_scope_cypher('n')} "
         f"AND {entity_not_withheld_cypher('n')} AND "
     )
-    if native:
+    if dialect.native:
         # FalkorDB cannot use the retired check (a pattern comprehension) inside WHERE.
         visible = (
             "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE' "
@@ -42,7 +43,7 @@ def visible_entity_match(predicate: str, *, native: bool) -> str:
     return f"{base}{visible}\n{row_erasure_gate_cypher('n', 'n')}"
 
 
-def live_mentions_where(predicate: str, *, native: bool, episode: str = "e") -> str:
+def live_mentions_where(predicate: str, *, dialect: CypherDialect, episode: str = "e") -> str:
     """The WHERE body of :func:`live_mentions_match`: ``predicate`` and the episode's gates.
 
     Factored out so a statement that cannot open with the MATCH prefix (a mutation that re-checks
@@ -51,7 +52,7 @@ def live_mentions_where(predicate: str, *, native: bool, episode: str = "e") -> 
     episode that is not already a source of ``execute_copy_fenced``.
     """
     retired_e = memory_retired_cypher(
-        episode, protection_checked_by_caller=True, native=native,
+        episode, protection_checked_by_caller=True, native=dialect.native,
         mentioning_episodes="[]",
     )
     return (
@@ -60,10 +61,10 @@ def live_mentions_where(predicate: str, *, native: bool, episode: str = "e") -> 
     )
 
 
-def live_mentions_match(predicate: str, *, native: bool) -> str:
+def live_mentions_match(predicate: str, *, dialect: CypherDialect) -> str:
     """MATCH the MENTIONS edges whose episode a live lookup may serve; keeps ``e, m, n``."""
     return (
         "MATCH (e:Episodic)-[m:MENTIONS]->(n:Entity)\n"
-        f"WHERE {live_mentions_where(predicate, native=native)}\n"
+        f"WHERE {live_mentions_where(predicate, dialect=dialect)}\n"
         f"{row_erasure_gate_cypher('e', 'e, m, n')}"
     )

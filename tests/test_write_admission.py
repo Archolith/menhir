@@ -299,4 +299,6 @@ def test_only_the_repair_job_skips_the_flag_and_only_listed_writers_claim_new_te
         # built from counts and ids rather than read from memory.
         "view_write_repository_core.py", "memory_graph_adapter.py", "verifier_sync.py",
         "metric_write_coordinator_reconcile.py",
+        # Entity split undo: moves edges as they are now and writes no text read earlier.
+        "correlation_queries_split.py",
     }

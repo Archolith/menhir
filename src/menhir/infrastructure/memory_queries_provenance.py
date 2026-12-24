@@ -170,11 +170,11 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         One definition for every entity lookup here: an ordinary, unretired memory of the caller's
         silo that is not withheld, not marked erased, and not in a silo an erase is running on.
         """
-        return visible_entity_match(predicate, native=self._dialect.native)
+        return visible_entity_match(predicate, dialect=self._dialect)
 
     def _live_mentions_match(self, predicate: str) -> str:
         """MATCH the MENTIONS edges whose episode a live lookup may serve; keeps ``e, m, n``."""
-        return live_mentions_match(predicate, native=self._dialect.native)
+        return live_mentions_match(predicate, dialect=self._dialect)
 
     def _newest_mention_edges(
         self, predicate: str, *, params: dict[str, Any], limit: int,
