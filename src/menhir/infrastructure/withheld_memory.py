@@ -1,0 +1,127 @@
+"""Single-memory fetch that withholds text while an erasure covers the node.
+
+An erase marker on the node, or an active fence on its namespace, means a memory fetched by uuid
+must not surface its text. The marker is written when an erase of that node starts. The row keeps its identity fields so callers can still tell the
+node exists, while every other projected field is blanked. Unknown projection fields fail closed:
+only the explicit keep list survives withholding, so a field added to ``MEMORY_RETURN_FIELDS``
+later is hidden by default.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.cypher import MEMORY_RETURN_FIELDS, Cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    episode_erasure_lookup_cypher,
+    row_erasure_gate_cypher,
+)
+from menhir.infrastructure.graph_tx_types import GraphExecutor
+
+__all__ = ["fetch_memory_row", "fetch_receipts_row"]
+
+#: Row keys kept when a row is withheld; every other key stays present but becomes None.
+_WITHHELD_KEEP_FIELDS: frozenset[str] = frozenset({
+    "uuid",
+    "labels",
+    "type",
+    "scope",
+    "status",
+    "created_at",
+    "user_flagged",
+    "bootstrap_scope",
+    "processing_state",
+    "withheld",
+})
+
+
+def fetch_memory_row(
+    store: GraphExecutor, node_uuid: str, namespace: str | None
+) -> dict[str, Any] | None:
+    """Find one entity or episode, with text withheld while an erase covers it."""
+    where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
+    params: dict[str, Any] = {"node_uuid": node_uuid}
+    where.append(tenant_scope_cypher("n"))
+    params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
+    query = (
+        Cypher()
+        .match("(n)")
+        .where(*where)
+        .raw(episode_erasure_lookup_cypher("n"))
+        .with_clause("n, _episode_marker, _episode_fence LIMIT 1")
+        .return_fields(
+            MEMORY_RETURN_FIELDS,
+            "CASE WHEN _episode_marker IS NOT NULL THEN 'erased' "
+            "WHEN _episode_fence IS NOT NULL THEN 'erase_in_progress' "
+            "ELSE null END AS withheld",
+        )
+        .build()
+    )
+    rows = store.execute(query, params=params)
+    if not rows:
+        return None
+    row = rows[0]
+    if not row.get("withheld"):
+        return row
+    return {
+        key: value if key in _WITHHELD_KEEP_FIELDS else None
+        for key, value in row.items()
+    }
+
+
+def fetch_receipts_row(
+    store: GraphExecutor, node_uuid: str, namespace: str | None
+) -> dict[str, Any] | None:
+    """Find one entity's receipts, with text withheld while an erase covers the node."""
+    scope_params = tenant_scope_params(namespace)
+    query = f"""
+        MATCH (n:Entity {{uuid: $uuid}})
+        WHERE {tenant_scope_cypher("n")}
+        {episode_erasure_lookup_cypher("n")}
+        WITH n, CASE WHEN _episode_marker IS NOT NULL THEN 'erased'
+                      WHEN _episode_fence IS NOT NULL THEN 'erase_in_progress'
+                      ELSE null END AS withheld LIMIT 1
+        RETURN n.uuid AS uuid,
+               coalesce(n['view_name'], n.name) AS name,
+               n.view_kind AS view_kind,
+               [ (n)-[supported_by]->(ev:Evidence)
+                 WHERE type(supported_by) = $supported_by_type
+                 | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
+               [ (n)-[:ANCHORED_TO]->(st:Entity)
+                 WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
+               withheld
+    """
+    rows = store.execute(
+        query,
+        params={
+            "uuid": node_uuid,
+            "supported_by_type": "SUPPORTED_BY",
+            "evidence_kind_key": "kind",
+            "evidence_ref_key": "ref",
+            **scope_params,
+        },
+    )
+    if not rows:
+        return None
+    row = dict(rows[0])
+    if row.get("withheld"):
+        return {
+            **row, "name": None, "view_kind": None,
+            "episodes": [], "evidence": [], "anchor_paths": [],
+        }
+    # A separate read, because FalkorDB fails the indexed marker lookup when an OPTIONAL MATCH
+    # left the episode null. An erase that starts between the two reads hides the episodes here.
+    episodes = store.execute(
+        f"""
+        MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity {{uuid: $uuid}})
+        WHERE {tenant_scope_cypher("n")} AND {tenant_scope_cypher("epi")}
+        {row_erasure_gate_cypher("epi", "epi")}
+        OPTIONAL MATCH (receipt:Episodic)
+          WHERE receipt.resolved_episode_uuid = epi.uuid AND {tenant_scope_cypher("receipt")}
+        RETURN epi.uuid AS uuid, epi.source AS source, epi.content AS content,
+               epi.created_at AS created_at, receipt.uuid AS episode_id
+        """,
+        params={"uuid": node_uuid, **scope_params},
+    )
+    return {**row, "episodes": [dict(episode) for episode in episodes]}

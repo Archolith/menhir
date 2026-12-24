@@ -145,9 +145,13 @@ def _erase(rig: _Rig, attempt: ErasureAttempt | None) -> None:
 
 
 def _identities(rig: _Rig) -> dict[str, list[str]]:
-    """Identity of every tagged node (by the identity table itself), grouped by label set."""
+    """Identity of every tagged node (by the identity table itself), grouped by label set.
+
+    Also by uuid: an erase that blanks a dependent View drops its ``test_tag`` but keeps the node.
+    """
     rows = rig.repo.execute(
-        f"MATCH (n) WHERE n.test_tag = $tag RETURN {identity_cypher('n')} AS identity, labels(n) AS labels",
+        "MATCH (n) WHERE n.test_tag = $tag OR n.uuid STARTS WITH $tag "
+        f"RETURN {identity_cypher('n')} AS identity, labels(n) AS labels",
         params={"tag": rig.tag},
     )
     return {str(r["identity"]): sorted(r["labels"]) for r in rows if r["identity"] is not None}

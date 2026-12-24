@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.pending_actions import PendingActionStore
@@ -379,15 +380,100 @@ CREATE (currEp)-[:MENTIONS]->(currMem)
 CREATE (staleA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$stale_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'20', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 20 rare coins',
     valid_at: datetime('2026-07-01T00:00:00Z'), superseded:false, test_tag:$tag})
 CREATE (currA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'absolute',
     episode_uuid:$curr_ep, subject_uuid:$subj, attribute:'owned', scope:'',
     value_kind:'count', unit:'', value_json:'37', evidence_tier:'user',
+    subject_display:'user', stated_span:'I own 37 rare coins',
     valid_at: datetime('2026-07-15T00:00:00Z'), superseded:false, test_tag:$tag})
 CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$ns, namespace:$ns,
     ss_attribute:'owned', ss_scope:'', ss_kind:'count', ss_unit:'', view_current:true,
+    ss_value:'37', ss_display:'37', valid_at: datetime('2026-07-15T00:00:00Z'),
     test_tag:$tag})
 """
+
+
+def test_scalar_replaced_ignores_other_memories_of_the_same_episode(jenv):
+    ids = _seed_scalar(jenv)
+    dana = jenv.entity("dana", age_days=1, content="Dana is a nurse")
+    jenv.repo.execute("MATCH (e:Episodic {uuid:$e}), (n:Entity {uuid:$n}) CREATE (e)-[:MENTIONS]->(n)",
+                      {"e": ids["stale_ep"], "n": dana})
+    assert list(jenv.nominated()) == [ids["stale_mem"]]
+
+
+def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute("MATCH (a:TypedAssertion {episode_uuid:$e}) SET a.value_json = '20.00' "
+                      "WITH a MATCH (v:Entity {view_subject_uuid:a.subject_uuid}) SET v.ss_value = '20'",
+                      {"e": ids["curr_ep"]})
+    assert jenv.nominated() == {}
+
+
+@pytest.mark.parametrize(("name", "content", "summary", "listed"), [
+    ("user owns 20 rare coins", "user owns 20 rare coins", None, True),
+    ("rare coins", "rare coins", "user owns 20 rare coins", True),
+    ("rare coins", None, "user owns 20 rare coins", True),
+    ("Priya", "owns 20 rare coins", None, False),
+])
+def test_scalar_replaced_reads_content_summary_and_name(jenv, name, content, summary, listed):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = $name, n.content = $content, n.summary = $summary",
+             name=name, content=content, summary=summary)
+    assert (ids["stale_mem"] in jenv.nominated()) is listed
+
+
+def test_the_judge_sees_the_words_that_got_a_memory_listed(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = 'coins', n.content = 'coins', n.summary = 'user owns 20 rare coins'")
+    assert "user owns 20 rare coins" in jenv.nominated()[ids["stale_mem"]]["content"]
+
+
+def test_the_node_for_the_user_never_counts_as_replaced(jenv):
+    """Every message mentions it, so any old value the user stated would point at it."""
+    ids = _seed_scalar(jenv)
+    for own in (self_uuid_for_namespace(jenv.ns), inferred_self_uuid_for_namespace(jenv.ns)):
+        jenv.repo.execute(
+            "MATCH (e:Episodic {uuid:$e}) CREATE (e)-[:MENTIONS]->(:Entity {uuid:$u, group_id:$ns, namespace:$ns, "
+            "test_tag:$tag, name:'user', summary:'user owns 20 rare coins'})",
+            {"e": ids["stale_ep"], "u": own, "ns": jenv.ns, "tag": jenv.tag})
+    assert list(jenv.nominated()) == [ids["stale_mem"]]
+    # It is still checked for the rest: a credential stored on it must be reported.
+    jenv.set(own, "n.summary = $s", s=f"key {AWS_KEY}")
+    assert jenv.nominated()[own]["signals"] == ["secret_hit"]
+
+
+def test_scalar_replaced_follows_the_view_not_the_last_stated_value(jenv):
+    """20, then 37, then "I sold 17": the memory of 20 is right again."""
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute("MATCH (v:Entity {view_subject_uuid:$s}) SET v.ss_value = '20'", {"s": ids["subj"]})
+    assert jenv.nominated() == {}
+
+
+@pytest.mark.parametrize(("content", "old", "listed"), [
+    ("user is vegetarian", "true", True),
+    ("user was vegetarian", "true", False),
+    ("user is not vegetarian", "false", True),
+])
+@pytest.mark.parametrize("field", ["content", "summary"])
+def test_scalar_replaced_reads_a_yes_no_memory_past_its_topic(jenv, content, old, listed, field):
+    """A field that is only the topic word must not stand for "yes, now"."""
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute(
+        "MATCH (a:TypedAssertion {namespace:$ns}) SET a.attribute = 'is_vegetarian', a.value_kind = 'boolean', "
+        "a.stated_span = $span, a.value_json = CASE a.episode_uuid WHEN $old_ep THEN $old ELSE $new END "
+        "WITH DISTINCT 1 AS _ MATCH (v:Entity {group_id:$ns, view_kind:'scalar_state'}) "
+        "SET v.ss_attribute = 'is_vegetarian', v.ss_kind = 'boolean', v.ss_value = $new",
+        {"ns": jenv.ns, "old_ep": ids["stale_ep"], "span": content.replace("user is", "I am"), "old": old,
+         "new": "false" if old == "true" else "true"})
+    jenv.set(ids["stale_mem"], f"n.name = 'vegetarian', n.content = 'vegetarian', n.{field} = $c", c=content)
+    assert (ids["stale_mem"] in jenv.nominated()) is listed
+
+
+def test_scalar_replaced_reads_the_summary_too(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.summary = 'user owns 20 rare coins and a house in Reno'")
+    assert jenv.nominated() == {}
 
 
 def _seed_scalar(env: _Env) -> dict[str, str]:

@@ -5,6 +5,7 @@ Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 class ReadsProvenanceMixin:
@@ -14,18 +15,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Find one entity or episode, optionally scoped to a namespace."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
-        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+        from menhir.infrastructure.withheld_memory import fetch_memory_row
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        where.append(tenant_scope_cypher("n"))
-        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
-        query = (
-            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
-        )
-        rows = self._store.execute(query, params=params)
-        return rows[0] if rows else None
+        return fetch_memory_row(self._store, node_uuid, namespace)
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
@@ -253,44 +245,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, namespace: str | None = None
     ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.withheld_memory import fetch_receipts_row
 
-        query = f"""
-            MATCH (n:Entity {{uuid: $uuid}})
-            WHERE {tenant_scope_cypher("n")}
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-              WHERE {tenant_scope_cypher("epi")}
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-                AND {tenant_scope_cypher("receipt")}
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self._store.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-                **tenant_scope_params(namespace),
-            },
-        )
-        return dict(rows[0]) if rows else None
+        return fetch_receipts_row(self._store, node_uuid, namespace)
 
     def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
@@ -401,6 +358,15 @@ class ReadsProvenanceMixin:
     ) -> list[dict[str, Any]]:
         return self.typed_assertions().suppressible_provenance(
             namespace=namespace, candidate_uuids=candidate_uuids
+        )
+
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self.typed_assertions().changed_values(
+            namespace=namespace, episode_uuids=episode_uuids, memory_uuids=memory_uuids,
+            assertion_ids=assertion_ids,
         )
 
     def extraction_candidate_names(self, namespace: str) -> list[str]:

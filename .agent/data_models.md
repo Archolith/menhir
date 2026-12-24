@@ -546,10 +546,15 @@ version-local audit receipt, while `(:Episodic|:TurnEvidence)-[:MENTIONS]->(:Ent
 is the live retention link. A current FACT View with declared contributors is writable and
 recallable only when every UUID resolves to one of those evidence labels. Derived Views are excluded
 from ordinary memory compression/deletion. Explicit memory, TurnEvidence, or namespace erasure
-atomically retires dependent current Views (`retired_reason=contributing_evidence_erased`), removes
-the erased identifiers from all retained View receipts, and clears the affected counter/scalar/event
-watermarks so surviving evidence may rebuild the projection. Direct UUID inspection may still show
-retired history; generic recent/bootstrap/scored recall does not. Explicit memory erasure also
+(and the turn-evidence purge on both engines) retires dependent current Views
+(`retired_reason=contributing_evidence_erased`), removes the erased identifiers from all retained
+View receipts, clears the affected counter/scalar/event watermarks, and leaves every dependent
+View as an empty node: text, values and subject names are removed from every version (current,
+superseded, retired), including text that came from other memories. `scalar_state` and
+`scalar_history` Views are rebuilt from what is left when consolidation runs with scalar state
+enabled; timelines, counters and admission records are not rebuilt. Direct UUID inspection may
+show the retired empty node; generic recent/bootstrap/scored recall does not. Views retired by
+erases done before this change are not yet cleaned. Explicit memory erasure also
 removes Graphiti `RELATES_TO` facts and `:Entity` nodes derived only from the erased episodes; shared
 ones have their `fact` / `summary` / `content` blanked and get
 `rederive_pending/rederive_reason/rederive_flagged_at` plus a

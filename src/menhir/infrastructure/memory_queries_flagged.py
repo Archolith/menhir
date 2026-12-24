@@ -27,6 +27,7 @@ from menhir.infrastructure.cypher import (
     memory_recency_cypher,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, NEO4J
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.startup_memory_reads import (
     STARTUP_READ_CLOCK,
@@ -402,6 +403,8 @@ class FlaggedLookupMixin(MemoryQueryBase):
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
+        # Erased rows (marker or active namespace fence) must not consume a page slot.
+        builder.raw(row_erasure_gate_cypher("n", "n"))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
@@ -427,6 +430,8 @@ class FlaggedLookupMixin(MemoryQueryBase):
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
+        # Erased rows (marker or active namespace fence) must not consume a page slot.
+        builder.raw(row_erasure_gate_cypher("n", "n"))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)

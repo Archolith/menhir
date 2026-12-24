@@ -49,6 +49,7 @@ INDEXES = {
     "metric_receipt_op_idx": ("Metric", ("metric_last_receipt_op_id",), "RANGE"),
     "erased_retry_key_record_key_idx": ("ErasedRetryKey", ("record_key",), "RANGE"),
     "erased_retry_key_op_id_idx": ("ErasedRetryKey", ("op_id",), "RANGE"),
+    "turn_evidence_turn_id_idx": ("TurnEvidence", ("turn_id",), "RANGE"),
 }
 UNIQUE_NODES = tuple(
     dict.fromkeys(

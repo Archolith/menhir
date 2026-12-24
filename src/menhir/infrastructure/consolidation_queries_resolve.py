@@ -17,6 +17,7 @@ from menhir.domain.namespace import (
 )
 from menhir.infrastructure.cypher import Cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import episode_erasure_lookup_cypher
 from menhir.infrastructure.fence_reasons import resolve_refusal_detail
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
 from menhir.infrastructure.publish_fence import (
@@ -150,7 +151,8 @@ class ConflictResolveMixin:
             if not allow_promoted_removal:
                 promoted = sorted(
                     (
-                        str(row.get("name") or "(unnamed)"),
+                        "(name withheld)" if row.get("erasing")
+                        else str(row.get("name") or "(unnamed)"),
                         str(row.get("uuid") or ""),
                     )
                     for row in rows
@@ -174,11 +176,14 @@ class ConflictResolveMixin:
                 .where("n.conflict_group_id = $group_id",
                        namespace_predicate,
                        automatic_lifecycle_protection_cypher("n"))
+                .raw(episode_erasure_lookup_cypher("n"))
+                .raw("WITH DISTINCT n, (_episode_fence IS NOT NULL) AS erasing")
                 .return_raw("n.uuid AS uuid, n.scope AS scope, n.name AS name, "
                             f"{fence_key_cypher('n')} AS fence_key, "
                             "head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE "
                             f"f.namespace_key = {fence_key_cypher('n')} "
-                            "RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch")
+                            "RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch, "
+                            "erasing")
                 .build()),
             params=group_params,
         )

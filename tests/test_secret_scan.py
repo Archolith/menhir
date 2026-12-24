@@ -206,3 +206,99 @@ def test_cursor_codec_and_dialect_element_id() -> None:
     falkor_exec = _fake_composite_execute()
     secret_scan_page(falkor_exec, "work", after="", limit=5, dialect=FALKOR)
     assert all("toString(id(n))" in q for q, _ in falkor_exec.calls)
+
+
+def test_evidence_secret_in_kind_is_counted_under_evidence() -> None:
+    evidence = [
+        {"uuid": "e1", "scan_element_id": "1", "labels": ["Evidence"], "type": None,
+         "kind": f"key {AWS}", "note": "clean"},
+    ]
+    report = scan_namespace(_fake_composite_execute(evidence_rows=evidence), "work")
+    data = report.to_dict()
+    assert data["nodes_scanned"] == 1 and data["nodes_with_hits"] == 1
+    assert {"memory_type": "Evidence", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert AWS not in json.dumps(data)
+
+
+def test_entity_secret_in_type_is_counted_under_entity() -> None:
+    nodes = [
+        {"uuid": "n1", "scan_element_id": "1", "labels": ["Entity"], "type": f"key {AWS}",
+         "content": "clean"},
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert data["nodes_scanned"] == 1 and data["nodes_with_hits"] == 1
+    assert {"memory_type": "Entity", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert AWS not in json.dumps(data)
+
+
+def test_stored_type_outside_plain_label_pattern_falls_back_to_label() -> None:
+    stored_types = ["password=hunter2pass", "user:hunter2pass@host", "x" * 65, 987654]
+    nodes = [
+        {"uuid": f"t{i}", "scan_element_id": str(i), "labels": ["Episodic"], "type": stored,
+         "content": f"key {AWS}"}
+        for i, stored in enumerate(stored_types, start=1)
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert data["nodes_scanned"] == 4 and data["nodes_with_hits"] == 4
+    assert {"memory_type": "Episodic", "kind": "AWS Access Key", "nodes": 4} in data["matches"]
+    dumped = json.dumps(data)
+    assert all(str(stored) not in dumped for stored in stored_types)
+
+
+def test_ordinary_stored_type_is_still_echoed() -> None:
+    stored_types = ["preference", "session_summary"]
+    nodes = [
+        {"uuid": f"t{i}", "scan_element_id": str(i), "labels": ["Entity"], "type": stored,
+         "content": f"key {AWS}"}
+        for i, stored in enumerate(stored_types, start=1)
+    ]
+    report = scan_namespace(_fake_composite_execute(node_rows=nodes), "work")
+    data = report.to_dict()
+    assert {"memory_type": "preference", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert {"memory_type": "session_summary", "kind": "AWS Access Key", "nodes": 1} in data["matches"]
+    assert AWS not in json.dumps(data)
+
+
+def test_cli_prints_no_secret_stored_in_kind_or_type(monkeypatch) -> None:
+    from menhir.cli import app
+
+    rows = [
+        {"uuid": "c1", "labels": ["Entity"], "type": f"key {AWS}", "content": "clean",
+         "summary": None, "name": "n", "text": None, "diff": None},
+        {"uuid": "c2", "labels": ["Entity"], "type": "SEMANTIC", "content": "clean",
+         "summary": None, "name": "n", "text": None, "diff": None, "kind": f"key {GH}"},
+    ]
+
+    class FakeNeo4j:
+        def __init__(self, **_kw):
+            self.execute = _fake_execute(rows)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+    monkeypatch.setattr("menhir.infrastructure.neo4j.Neo4jRepository", FakeNeo4j)
+    monkeypatch.setattr("menhir.env_file.load_menhir_env", lambda *a, **k: None)
+    text = CliRunner().invoke(app, ["secrets", "scan", "--namespace", "work"])
+    assert text.exit_code == 1
+    assert "with_hits=2" in text.output
+    assert AWS not in text.output and GH not in text.output
+    as_json = CliRunner().invoke(app, ["secrets", "scan", "--namespace", "work", "--json"])
+    assert json.loads(as_json.output)["nodes_with_hits"] == 2
+    assert AWS not in as_json.output and GH not in as_json.output
+
+
+def test_every_scan_query_projects_kind_and_type() -> None:
+    from menhir.infrastructure.secret_scan_queries import SECRET_SCAN_QUERIES
+
+    assert len(SECRET_SCAN_QUERIES) == 3
+    for query in SECRET_SCAN_QUERIES:
+        assert "n.kind AS kind" in query
+        assert "n.type AS type" in query
+        # Every scanned field must be projected, and no dangling comma before ORDER BY.
+        assert all(f"n.{field} AS {field}" in query for field in secret_scan._TEXT_FIELDS)
+        assert "n.fact AS fact\nORDER BY" in query

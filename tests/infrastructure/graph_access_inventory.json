@@ -282,6 +282,9 @@
   "src/menhir/api/production_routes.py": {
     "graphiti": 1
   },
+  "src/menhir/cli/__init__.py": {
+    "construction": 1
+  },
   "src/menhir/cli/artifacts.py": {
     "construction": 2
   },
@@ -633,7 +636,7 @@
     "query": 13
   },
   "src/menhir/infrastructure/falkor_backend/reads_provenance.py": {
-    "query": 14
+    "query": 12
   },
   "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py": {
     "query": 17
@@ -674,7 +677,7 @@
     "query": 21
   },
   "src/menhir/infrastructure/graph_backend.py": {
-    "construction": 8,
+    "construction": 9,
     "query": 2
   },
   "src/menhir/infrastructure/graph_operations_prepare.py": {
@@ -800,13 +803,13 @@
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
-    "query": 13
+    "query": 12
   },
   "src/menhir/infrastructure/neo4j_backend/explorer.py": {
     "query": 15
   },
   "src/menhir/infrastructure/neo4j_backend/pending_reads.py": {
-    "query": 7
+    "query": 6
   },
   "src/menhir/infrastructure/neo4j_backend/projections.py": {
     "query": 2
@@ -949,6 +952,9 @@
   "src/menhir/infrastructure/turn_evidence_repository_record.py": {
     "query": 5
   },
+  "src/menhir/infrastructure/typed_assertion_change_reads.py": {
+    "query": 6
+  },
   "src/menhir/infrastructure/typed_assertion_reconciliation.py": {
     "query": 8,
     "schema": 1
@@ -964,6 +970,9 @@
   },
   "src/menhir/infrastructure/verifier_repository.py": {
     "query": 9
+  },
+  "src/menhir/infrastructure/view_erase_cleanup.py": {
+    "query": 6
   },
   "src/menhir/infrastructure/view_projection_repair.py": {
     "query": 7
@@ -990,6 +999,9 @@
   },
   "src/menhir/infrastructure/view_write_repository_write.py": {
     "driver": 6
+  },
+  "src/menhir/infrastructure/withheld_memory.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/work_artifact_repository.py": {
     "driver": 9,

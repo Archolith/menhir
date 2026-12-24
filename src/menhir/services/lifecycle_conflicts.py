@@ -97,6 +97,22 @@ class LifecycleConflictMixin:
             "done": len(candidates) < page_size,
         }
 
+    async def _has_unlisted_members(self, group_id: str, namespace: str | None) -> bool:
+        """Whether a group listed with fewer than two members really has more.
+
+        The listing leaves out members whose namespace is being erased; a lookup by group id
+        keeps them, without text. Such a group is not spurious and waits for a later run.
+        """
+        groups = await asyncio.to_thread(
+            self.graph_adapter.list_conflict_groups,
+            status=None,
+            limit=1,
+            group_id=group_id,
+            namespace=namespace,
+            include_all_members=True,
+        )
+        return any(len(group.get("members") or []) >= 2 for group in groups)
+
     async def confirm_pending_conflicts(
         self, *, limit: int = 20, verbose: bool = False, status: str = "pending_llm_review",
         namespace: str | None = None,
@@ -172,6 +188,8 @@ class LifecycleConflictMixin:
             members = [m for m in (group.get("members") or []) if str(m.get("uuid") or "")]
 
             if len(members) < 2:
+                if await self._has_unlisted_members(group_id, namespace):
+                    continue
                 # Spurious single-member group — clear without LLM call
                 outcome = await asyncio.to_thread(
                     self.graph_adapter.resolve_conflict_group,

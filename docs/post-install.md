@@ -102,6 +102,11 @@ policy for fresh versus existing installs. Before any future new-install-only pr
 owner must choose an implementation that distinguishes those paths or explicitly preserve the
 upgrade configuration. No promotion is authorized by this audit.
 
+An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
+algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
+merge/delete mode, `MENHIR_STARTUP_SCOPE` or `MENHIR_RUNTIME_MODE` is rejected. An API key of only
+spaces counts as unset.
+
 To opt out, set explicit `false` in the selected configuration and remove any conflicting
 process/service override, then restart the backend and workers that captured the settings.
 For example, the scalar lane (counting reads its state, so turn counting off with it) uses:
@@ -114,8 +119,8 @@ This stops the lane's model calls and its recall authority. It does not delete s
 undo earlier writes. Retired settings (`feature_flags.RETIRED`, for example
 `MENHIR_FRONTIER_SOURCE_MEMORIES`) are ignored: the startup log warns when one is set to false,
 and the feature it named stays on or stays removed. Boolean switches accept `true`, `1`, or
-`yes` (case-insensitive); `false`, `0`, `no`, blank and unrecognized strings all load as false.
-Use explicit `false` rather than a blank or misspelled opt-out. Commented template lines do not
+`yes` (case-insensitive); `false`, `0`, `no` and unrecognized strings all load as false. A blank
+value takes the default, so use explicit `false`, not a blank, to opt out. Commented template lines do not
 set values; the evidence-anchor example is a code-corpus choice, not its code default.
 
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
@@ -144,8 +149,9 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
 compose Neo4j when asked, waits for Bolt, prints a tier report (each missing capability with the
-`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` stops after the
-report and starts nothing. The steps below are the same path taken manually.
+`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` prints the same
+report, including the `.env` changes it would make; it writes nothing and leaves nothing running. The steps below
+are the same path taken manually.
 
 ## 2. Configure and verify the runtime
 

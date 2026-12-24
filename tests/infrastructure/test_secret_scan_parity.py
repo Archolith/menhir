@@ -145,3 +145,32 @@ def test_scan_handles_duplicate_keys_straddling_page_boundary(
             "MATCH (n) WHERE n.namespace = $ns OR n.uuid = $tied DETACH DELETE n",
             {"ns": ns, "tied": tied_key},
         )
+
+
+@pytest.mark.online
+def test_scan_covers_secret_in_evidence_kind_and_entity_type(scan_repo) -> None:
+    ns = f"scan-kind-type-{uuid4().hex[:8]}"
+    ids = {"owner": uuid4().hex, "evidence": uuid4().hex, "entity": uuid4().hex}
+    secret = f"key {AWS}"
+    scan_repo.execute(
+        """
+        CREATE (o:Entity {uuid: $owner, namespace: $ns, name: 'owner', content: 'clean'})
+        CREATE (o)-[:SUPPORTED_BY]->(:Evidence {uuid: $evidence, artifact_id: 'x', kind: $s})
+        CREATE (:Entity {uuid: $entity, namespace: $ns, name: 'typed', content: 'clean', type: $s})
+        """,
+        {**ids, "ns": ns, "s": secret},
+    )
+    try:
+        backend = build_graph_backend(scan_repo)
+        report = scan_namespace(backend, ns)
+        # The clean owner is scanned too; the Evidence and Entity rows hold the secret in kind
+        # and type only.
+        assert (report.nodes_scanned, report.nodes_with_hits) == (3, 2)
+        matches = {m["memory_type"]: m["nodes"] for m in report.to_dict()["matches"]}
+        assert matches == {"Evidence": 1, "Entity": 1}
+        assert AWS not in str(report.to_dict())
+    finally:
+        scan_repo.execute(
+            "MATCH (n) WHERE n.namespace = $ns OR n.uuid = $evidence DETACH DELETE n",
+            {"ns": ns, "evidence": ids["evidence"]},
+        )
