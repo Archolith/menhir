@@ -12,7 +12,6 @@
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/infrastructure/graph_text_inventory.py",
     "src/menhir/services/erasure_fence_registry.py",
-    "src/menhir/services/erasure_veto.py",
     "src/menhir/services/subject_export.py"
   ],
   "watches": [
@@ -30,23 +29,22 @@
     "src/menhir/infrastructure/erasure_fence.py#seal_memory",
     "src/menhir/infrastructure/erasure_fence.py#seal_namespace",
     "src/menhir/infrastructure/erasure_fence.py#release_memory",
-    "src/menhir/services/erasure_veto.py#ErasureVeto.filter_rows",
-    "src/menhir/services/erasure_veto.py#ErasureVeto.assert_readable"
+    "src/menhir/infrastructure/erasure_subjects.py#suppressed_node_uuids"
   ],
   "tests": [
     "tests/infrastructure/test_falkor_erasure_fence.py",
     "tests/services/test_cf180_subject_export.py",
     "tests/test_erasure_fence_seal_online.py",
     "tests/test_erasure_subjects.py",
+    "tests/test_erasure_suppression_contract.py",
     "tests/test_erasure_text_writer_lint.py",
-    "tests/test_erasure_veto.py",
     "tests/test_fence_lock_off_event_loop.py",
     "tests/test_fence_lock_off_event_loop_online.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "The read veto fails closed: when suppression state cannot be read, rows are withheld and a single-subject read raises instead of returning content."
+      "text": "Sidecar read suppression fails closed: when suppression state cannot be read, every candidate is treated as suppressed instead of being returned."
     },
     {
       "id": "I2",
@@ -93,12 +91,8 @@
       "text": "src/menhir/services/erasure_fence_registry.py: data-only registry. `COPIERS` (59-373) holds one `CopierEntry` per function that writes inventoried memory text, with a `Gate` of G-q, G-create, G-copy, G-fenced, G-publish, exempt or UNFENCED (33-40). Entries marked UNFENCED (for example `write_edge_facts`, `merge_entity`, `restore_merge_snapshot`, `write_turn_evidence`, `_record_cypher` and the view writes, at 173-229, plus two operator scripts at 236-246) are the recorded current violators; `apply_derived_rederive` is recorded as G-copy (206-212), and per the docstring (21-22) their notes must start with R2, P5, owner-accepted or UNTRIAGED. Nothing in this module enforces a gate at run time; the T14 lint test does."
     },
     {
-      "id": "I13",
-      "text": "src/menhir/services/erasure_veto.py: `ErasureVeto` (60-160) is a frozen dataclass with a mutable in-instance cache, so it must be short-lived per request (64-67). `_keys` (80-91) checks a node uuid as NODE_UUID, DERIVED_UUID, FLAGGED_UUID and EPISODE_UUID and a given namespace as NAMESPACE, with a blank or 'default' namespace checked under both names; an absent uuid or a None namespace adds no lookup. `_suppressed` (93-115) uses the lookup's batch `suppressed_subjects` when its type has one and has_live_erasure per key otherwise, and fails closed: an exception is logged and the affected keys are treated as suppressed; results, including failures, are cached under a lock when `cache_enabled`. `filter_rows` (123-146) drops suppressed rows and passes through rows missing both keys; `assert_readable` (148-160) raises `ErasedSubjectError`. The subject-type constants must match `ErasureSubjectStore.SUBJECT_TYPES`."
-    },
-    {
       "id": "I14",
-      "text": "src/menhir/services/subject_export.py: `export_subject_data` (185-228) reads the whole suppression state first (210) and refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state` 139-182; a missing `erasure_subjects` table returns an empty state at 157-160, and an existing table with no unpurged rows also yields empty sets) or if the requested namespace is under live erasure (212-216). The sidecar is opened with a `mode=ro` URI (`_connect_readonly` 125-136), so the export cannot write. If `_export` raises, the whole output directory is removed with rmtree, whether or not it existed before the call (223-228)."
+      "text": "src/menhir/services/subject_export.py: `export_subject_data` (185-228) reads the erasure fences and then the whole suppression state, reads the fences again before the manifest, and refuses with `ExportRefused` on an active in-scope fence, a moved epoch or a failed fence read; it also refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state` 139-182; a missing `erasure_subjects` table returns an empty state at 157-160, and an existing table with no unpurged rows also yields empty sets) or if the requested namespace is under live erasure (212-216). The sidecar is opened with a `mode=ro` URI (`_connect_readonly` 125-136), so the export cannot write. A blank namespace filter is normalized to `default` before any read. The bundle is built in a temporary staging folder beside the output folder and moved in, manifest last, only after the second fence reading passes, so a refusal leaves the output folder as it was."
     },
     {
       "id": "I15",
