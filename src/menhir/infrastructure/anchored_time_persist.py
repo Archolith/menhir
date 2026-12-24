@@ -341,9 +341,10 @@ async def persist_anchored_time(
     try:
         # FalkorDriver builds the Cypher parameters from **kwargs, so params=... and routing_=...
         # would be bound as $params/$routing_ instead of the rows being passed top-level.
-        query = (driver.execute_query(statement, **params) if native
-                 else driver.execute_query(statement, params=params, routing_="w"))
-        result = await asyncio.wait_for(query, timeout=PERSIST_TIMEOUT_S)
+        kwargs = params if native else {"params": params, "routing_": "w"}
+        result = await asyncio.wait_for(
+            driver.execute_query(statement, **kwargs), timeout=PERSIST_TIMEOUT_S
+        )
         records = ((result[0] if result is not None else []) if native
                    else (getattr(result, "records", None) or []))
         report.persisted = int(records[0]["written"]) if records else 0
