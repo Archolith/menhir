@@ -7,6 +7,7 @@ come from the production code, and only the episode Graphiti would have written 
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -187,7 +188,11 @@ def test_an_existing_falkor_store_builds_the_turn_id_index(tmp_path):
     try:
         assert falkor_schema.bootstrap_phase_one(repo, schema_only=True).success
         repo.execute("DROP INDEX FOR (t:TurnEvidence) ON (t.turn_id)")
-        assert not falkor_schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+        # FalkorDB lists the old index until the replacement without this property is built.
+        deadline = time.monotonic() + 10
+        while falkor_schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True):
+            assert time.monotonic() < deadline, "the dropped turn_id index is still listed"
+            time.sleep(0.01)
         assert falkor_schema.bootstrap_phase_one(repo, schema_only=True).success
         plan = str(repo._get_db().select_graph(repo.database).explain(
             "MATCH (t:TurnEvidence) WHERE t.turn_id IN ['a'] RETURN t"))

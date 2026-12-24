@@ -193,6 +193,63 @@ def test_an_empty_filter_matches_the_default_fence_key(tmp_path, telemetry_db):
     _refusal(backend, tmp_path, telemetry_db, namespace="")
 
 
+@pytest.mark.parametrize("blank", ["", "  "], ids=["empty", "spaces"])
+def test_a_blank_filter_reads_only_the_default_namespace(tmp_path, telemetry_db, blank):
+    """The graph reads treat a blank filter as no filter, so it must never reach them."""
+    asked: list[str | None] = []
+
+    class _Recording(_FakeBackend):
+        def subject_export_nodes(self, namespace):
+            asked.append(namespace)
+            return super().subject_export_nodes(namespace)
+
+        def subject_export_relationships(self, namespace):
+            asked.append(namespace)
+            return super().subject_export_relationships(namespace)
+
+    erasing_elsewhere = [_fence("proj", 1, erasing=True)]
+    manifest = export_subject_data(
+        _Recording([erasing_elsewhere, erasing_elsewhere]),
+        output_dir=tmp_path / "bundle",
+        telemetry_db_path=telemetry_db,
+        namespace=blank,
+    )
+
+    assert asked == ["default", "default"]
+    assert manifest["coverage"]["namespace_filter"] == "default"
+
+
+def test_a_late_refusal_leaves_an_existing_folder_as_it_was(tmp_path, telemetry_db):
+    out = tmp_path / "bundle"
+    out.mkdir()
+    (out / "manifest.json").write_text("earlier", encoding="utf-8")
+    (out / "notes.txt").write_text("mine", encoding="utf-8")
+    backend = _FakeBackend([[_fence("yawn", 1)], [_fence("yawn", 2, erasing=True)]])
+
+    with pytest.raises(ExportRefused):
+        export_subject_data(backend, output_dir=out, telemetry_db_path=telemetry_db)
+
+    assert {p.name: p.read_text(encoding="utf-8") for p in out.iterdir()} == {
+        "manifest.json": "earlier",
+        "notes.txt": "mine",
+    }
+    assert not list(tmp_path.glob(".bundle.partial-*"))
+
+
+def test_an_export_into_an_existing_folder_keeps_other_files(tmp_path, telemetry_db):
+    out = tmp_path / "bundle"
+    out.mkdir()
+    (out / "manifest.json").write_text("earlier", encoding="utf-8")
+    (out / "notes.txt").write_text("mine", encoding="utf-8")
+
+    export_subject_data(_FakeBackend([[], []]), output_dir=out, telemetry_db_path=telemetry_db)
+
+    assert (out / "notes.txt").read_text(encoding="utf-8") == "mine"
+    assert (out / "graph_nodes.jsonl").exists()
+    assert "graph_nodes" in (out / "manifest.json").read_text(encoding="utf-8")
+    assert not list(tmp_path.glob(".bundle.partial-*"))
+
+
 def test_an_idle_fence_with_an_unchanged_epoch_succeeds(tmp_path, telemetry_db):
     backend = _FakeBackend(
         [

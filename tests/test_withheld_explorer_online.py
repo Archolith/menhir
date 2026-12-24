@@ -863,6 +863,7 @@ def _seed_mentioning_episode(
         "content": _EPI_CONTENT,
         "source": _SEED_SOURCE,
         "scope": "SESSION",
+        "session_id": case.session_id,
         "namespace": namespace,
     }
     props, params = _node_props(case, values, {"created_at": _at(3600)})
@@ -1543,10 +1544,31 @@ def _episode_rows(entries: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
             str(entry["uuid"]),
             entry["name"],
             tuple(entry["labels"]),
+            entry["session_id"],
             _norm_instant(entry["created_at"]),
         )
         for entry in entries
     )
+
+
+def test_a_neighbour_without_a_uuid_does_not_break_the_detail_or_graph(
+    case: SimpleNamespace,
+) -> None:
+    """A turn is keyed by ``turn_id`` and may have no uuid, so its marker lookup compares null."""
+    seed = _seed_detail_node(case, namespace=case.namespace)
+    _neighbor_uuid, episode_uuid = seed.members
+    case.store.execute(
+        "MATCH (e:Episodic {uuid: $uuid}) "
+        "CREATE (e)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: $turn, namespace: $ns})",
+        params={"uuid": episode_uuid, "turn": f"turn-{episode_uuid}", "ns": case.namespace},
+    )
+
+    detail = case.repo.node_detail(episode_uuid)
+    elements = case.repo.graph_elements(episode_uuid, 1)
+
+    assert detail is not None
+    assert [entry["uuid"] for entry in detail["neighbors"]] == [seed.uuid]
+    assert {node["data"]["id"] for node in elements["nodes"]} >= {episode_uuid, seed.uuid}
 
 
 def test_node_detail_returns_every_column_and_its_relations_when_clear(
@@ -1570,7 +1592,7 @@ def test_node_detail_returns_every_column_and_its_relations_when_clear(
         ]
     )
     assert _episode_rows(episodes) == sorted(
-        [(episode_uuid, _EPI_NAME, ("Episodic",), _norm_instant(_at(3600)))]
+        [(episode_uuid, _EPI_NAME, ("Episodic",), case.session_id, _norm_instant(_at(3600)))]
     )
 
 
