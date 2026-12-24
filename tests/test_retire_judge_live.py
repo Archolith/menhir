@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.pending_actions import PendingActionStore
@@ -409,17 +410,43 @@ def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
     assert jenv.nominated() == {}
 
 
+@pytest.mark.parametrize(("name", "content", "summary", "listed"), [
+    ("user owns 20 rare coins", "user owns 20 rare coins", None, True),
+    ("rare coins", "rare coins", "user owns 20 rare coins", True),
+    ("rare coins", None, "user owns 20 rare coins", True),
+    ("Priya", "owns 20 rare coins", None, False),
+])
+def test_scalar_replaced_reads_content_summary_and_name(jenv, name, content, summary, listed):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = $name, n.content = $content, n.summary = $summary",
+             name=name, content=content, summary=summary)
+    assert (ids["stale_mem"] in jenv.nominated()) is listed
+
+
+def test_the_judge_sees_the_words_that_got_a_memory_listed(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = 'coins', n.content = 'coins', n.summary = 'user owns 20 rare coins'")
+    assert "user owns 20 rare coins" in jenv.nominated()[ids["stale_mem"]]["content"]
+
+
+def test_the_node_for_the_user_never_counts_as_replaced(jenv):
+    """Every message mentions it, so any old value the user stated would point at it."""
+    ids = _seed_scalar(jenv)
+    for own in (self_uuid_for_namespace(jenv.ns), inferred_self_uuid_for_namespace(jenv.ns)):
+        jenv.repo.execute(
+            "MATCH (e:Episodic {uuid:$e}) CREATE (e)-[:MENTIONS]->(:Entity {uuid:$u, group_id:$ns, namespace:$ns, "
+            "test_tag:$tag, name:'user', summary:'user owns 20 rare coins'})",
+            {"e": ids["stale_ep"], "u": own, "ns": jenv.ns, "tag": jenv.tag})
+    assert list(jenv.nominated()) == [ids["stale_mem"]]
+    # It is still checked for the rest: a credential stored on it must be reported.
+    jenv.set(own, "n.summary = $s", s=f"key {AWS_KEY}")
+    assert jenv.nominated()[own]["signals"] == ["secret_hit"]
+
+
 def test_scalar_replaced_follows_the_view_not_the_last_stated_value(jenv):
     """20, then 37, then "I sold 17": the memory of 20 is right again."""
     ids = _seed_scalar(jenv)
     jenv.repo.execute("MATCH (v:Entity {view_subject_uuid:$s}) SET v.ss_value = '20'", {"s": ids["subj"]})
-    assert jenv.nominated() == {}
-
-
-@pytest.mark.parametrize("text", ["user had 20 rare coins", "user owned 20 rare coins", "user no longer owns 20 rare coins"])
-def test_scalar_replaced_ignores_a_memory_of_the_past(jenv, text):
-    ids = _seed_scalar(jenv)
-    jenv.set(ids["stale_mem"], "n.name = $t, n.content = $t", t=text)
     assert jenv.nominated() == {}
 
 
@@ -428,8 +455,9 @@ def test_scalar_replaced_ignores_a_memory_of_the_past(jenv, text):
     ("user was vegetarian", "true", False),
     ("user is not vegetarian", "false", True),
 ])
-def test_scalar_replaced_reads_a_yes_no_memory_past_its_name(jenv, content, old, listed):
-    """A bare topic word as the name must not stand for "yes, now"."""
+@pytest.mark.parametrize("field", ["content", "summary"])
+def test_scalar_replaced_reads_a_yes_no_memory_past_its_topic(jenv, content, old, listed, field):
+    """A field that is only the topic word must not stand for "yes, now"."""
     ids = _seed_scalar(jenv)
     jenv.repo.execute(
         "MATCH (a:TypedAssertion {namespace:$ns}) SET a.attribute = 'is_vegetarian', a.value_kind = 'boolean', "
@@ -438,7 +466,7 @@ def test_scalar_replaced_reads_a_yes_no_memory_past_its_name(jenv, content, old,
         "SET v.ss_attribute = 'is_vegetarian', v.ss_kind = 'boolean', v.ss_value = $new",
         {"ns": jenv.ns, "old_ep": ids["stale_ep"], "span": content.replace("user is", "I am"), "old": old,
          "new": "false" if old == "true" else "true"})
-    jenv.set(ids["stale_mem"], "n.name = 'vegetarian', n.content = $c", c=content)
+    jenv.set(ids["stale_mem"], f"n.name = 'vegetarian', n.content = 'vegetarian', n.{field} = $c", c=content)
     assert (ids["stale_mem"] in jenv.nominated()) is listed
 
 

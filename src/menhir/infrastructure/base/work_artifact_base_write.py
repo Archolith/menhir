@@ -6,6 +6,7 @@ Part of BaseWorkArtifactRepository; composed by menhir.infrastructure.base.work_
 from __future__ import annotations
 
 from abc import ABC
+from dataclasses import dataclass
 from datetime import (
     datetime,
     timezone,
@@ -13,6 +14,7 @@ from datetime import (
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.artifact_shape import ShapeReport, validate_shape
 from menhir.domain.namespace import normalize_namespace, stamped_namespace
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import parse_code_ref
@@ -23,6 +25,32 @@ from menhir.domain.work_artifact import (
     require_known_medium,
     resolve_registration,
 )
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+
+
+@dataclass(frozen=True)
+class PreparedArtifactCreate:
+    """Everything one artifact create writes, settled before the write admission.
+
+    ``work`` may re-run after a rollback: identifiers and timestamps are minted,
+    text scrubbed and locations parsed before admission rather than inside it.
+    """
+
+    artifact_uuid: str
+    artifact_type: str
+    title: str
+    status: str
+    status_raw: str | None
+    status_unresolved_reason: str | None
+    namespace: str
+    created_at: str
+    source_props: dict[str, Any] | None
+    source_seen_at: str | None
+    location_rows: list[dict[str, Any]]
+    shape_report: ShapeReport | None
+    shape_checked_at: str | None
 
 
 class WriteMixin(ABC):
@@ -61,6 +89,51 @@ class WriteMixin(ABC):
         that genuinely is in that state, which makes the gap findable instead of
         invisible.
         """
+        prepared = self._prepare_artifact_create(
+            artifact_type=artifact_type,
+            title=title,
+            source=source,
+            code_refs=code_refs,
+            namespace=namespace,
+            status=status,
+            status_raw=status_raw,
+            status_unresolved_reason=status_unresolved_reason,
+            document=document,
+            structure_project=structure_project,
+            artifact_uuid=artifact_uuid,
+        )
+
+        def work(tx: FenceExecutor) -> dict[str, Any]:
+            return self._create_artifact_body(tx, prepared)
+
+        # ADR 0028: one erase write admission around the artifact, its embodiment,
+        # its locations and its shape verdict. The fence key is the artifact's
+        # normalized namespace.
+        with refusing_erased_writes():
+            return execute_copy_fenced(
+                self.neo4j,
+                prepared.namespace,
+                NEW_TEXT,
+                (),
+                work,
+            )
+
+    def _prepare_artifact_create(
+        self,
+        *,
+        artifact_type: str,
+        title: str,
+        source: ArtifactSourceSpec | None,
+        code_refs: str | None,
+        namespace: str | None,
+        status: str | None,
+        status_raw: str | None,
+        status_unresolved_reason: str | None,
+        document: str | None,
+        structure_project: str | None,
+        artifact_uuid: str | None,
+    ) -> PreparedArtifactCreate:
+        """Resolve, scrub and mint everything the admitted create will write."""
         # CF-48: the domain decides registration legality, matching how `can_transition` is
         # already delegated a few methods down. The repository gathers and writes; it does not rule.
         resolved_status = resolve_registration(artifact_type, status)
@@ -76,7 +149,58 @@ class WriteMixin(ABC):
         now = datetime.now(timezone.utc).isoformat()
         safe_namespace = normalize_namespace(namespace)
 
-        self.neo4j.execute(
+        source_props: dict[str, Any] | None = None
+        source_seen_at: str | None = None
+        if source is not None:
+            require_known_medium(source.medium)  # CF-48
+            source_props = source.as_properties()
+            source_seen_at = datetime.now(timezone.utc).isoformat()
+
+        # Reuses ``parse_code_ref`` rather than reimplementing it -- the same
+        # normalizer that backs :TodoLocation, so multi-path declarations, line
+        # ranges, symbols and unresolvable prose all behave identically here.
+        location_rows: list[dict[str, Any]] = []
+        if code_refs:
+            location_rows = [
+                loc.as_properties()
+                for loc in parse_code_ref(
+                    code_refs,
+                    structure_project=structure_project,
+                    known_projects=self._known_projects(),
+                    workspace_marker=default_workspace_marker(),
+                )
+            ]
+
+        # Ingest validates when it was given the bytes. Passing no document
+        # leaves shape_status absent rather than 'conforming', so "not checked"
+        # never masquerades as "checked and fine".
+        shape_report: ShapeReport | None = None
+        shape_checked_at: str | None = None
+        if document is not None:
+            shape_report = validate_shape(artifact_type, document)
+            shape_checked_at = datetime.now(timezone.utc).isoformat()
+
+        return PreparedArtifactCreate(
+            artifact_uuid=artifact_uuid,
+            artifact_type=artifact_type,
+            title=title,
+            status=resolved_status,
+            status_raw=status_raw,
+            status_unresolved_reason=status_unresolved_reason,
+            namespace=safe_namespace,
+            created_at=now,
+            source_props=source_props,
+            source_seen_at=source_seen_at,
+            location_rows=location_rows,
+            shape_report=shape_report,
+            shape_checked_at=shape_checked_at,
+        )
+
+    def _create_artifact_body(
+        self, executor: FenceExecutor, prepared: PreparedArtifactCreate
+    ) -> dict[str, Any]:
+        """Run every create statement through ``executor`` (the admitted transaction)."""
+        executor.execute(
             """
             CREATE (a:WorkArtifact {
                 artifact_uuid:     $uuid,
@@ -93,52 +217,63 @@ class WriteMixin(ABC):
             })
             """,
             {
-                "uuid": artifact_uuid,
-                "artifact_type": artifact_type,
-                "title": title,
-                "status": resolved_status,
-                "status_raw": status_raw,
-                "status_unresolved_reason": status_unresolved_reason,
-                "namespace": stamped_namespace(safe_namespace),
-                "now": now,
+                "uuid": prepared.artifact_uuid,
+                "artifact_type": prepared.artifact_type,
+                "title": prepared.title,
+                "status": prepared.status,
+                "status_raw": prepared.status_raw,
+                "status_unresolved_reason": prepared.status_unresolved_reason,
+                "namespace": stamped_namespace(prepared.namespace),
+                "now": prepared.created_at,
                 "schema_version": ARTIFACT_SCHEMA_VERSION,
             },
         )
 
-        embodiment = self._write_source(artifact_uuid, source)
-        locations = self._write_locations(artifact_uuid, code_refs, structure_project)
-
-        # Ingest validates when it was given the bytes. Passing no document
-        # leaves shape_status absent rather than 'conforming', so "not checked"
-        # never masquerades as "checked and fine".
-        shape = (
-            self.record_shape(artifact_uuid, artifact_type, document)
-            if document is not None
-            else None
+        embodiment = self._write_source(
+            executor,
+            prepared.artifact_uuid,
+            prepared.source_props,
+            prepared.source_seen_at,
+        )
+        locations = self._write_locations(
+            executor, prepared.artifact_uuid, prepared.location_rows
         )
 
+        if prepared.shape_report is not None:
+            self._write_shape(
+                executor,
+                prepared.artifact_uuid,
+                prepared.shape_report,
+                prepared.shape_checked_at,
+            )
+
         return {
-            "artifact_uuid": artifact_uuid,
-            "artifact_type": artifact_type,
-            "title": title,
-            "status": resolved_status,
-            "namespace": safe_namespace,
-            "created_at": now,
+            "artifact_uuid": prepared.artifact_uuid,
+            "artifact_type": prepared.artifact_type,
+            "title": prepared.title,
+            "status": prepared.status,
+            "namespace": prepared.namespace,
+            "created_at": prepared.created_at,
             "embodiment": embodiment,
             "locations": locations,
-            "shape": shape.as_properties() if shape else None,
+            "shape": (
+                prepared.shape_report.as_properties()
+                if prepared.shape_report is not None
+                else None
+            ),
         }
 
     def _write_source(
-        self, artifact_uuid: str, source: ArtifactSourceSpec | None
+        self,
+        executor: FenceExecutor,
+        artifact_uuid: str,
+        props: dict[str, Any] | None,
+        seen_at: str | None,
     ) -> dict[str, Any] | None:
         """Attach one embodiment. Several may be attached over time (md, pdf)."""
-        if source is None:
+        if props is None:
             return None
-        require_known_medium(source.medium)  # CF-48
-
-        props = source.as_properties()
-        self.neo4j.execute(
+        executor.execute(
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})
             CREATE (a)-[:EMBODIED_IN]->(s:ArtifactSource)
@@ -147,7 +282,7 @@ class WriteMixin(ABC):
             {
                 "uuid": artifact_uuid,
                 "props": props,
-                "now": datetime.now(timezone.utc).isoformat(),
+                "now": seen_at,
             },
         )
         return props
@@ -186,28 +321,15 @@ class WriteMixin(ABC):
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
     def _write_locations(
-        self, artifact_uuid: str, code_refs: str | None, structure_project: str | None
+        self,
+        executor: FenceExecutor,
+        artifact_uuid: str,
+        rows: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Normalize code references the artifact discusses into :ArtifactLocation.
-
-        Reuses ``parse_code_ref`` rather than reimplementing it -- the same
-        normalizer that backs :TodoLocation, so multi-path declarations, line
-        ranges, symbols and unresolvable prose all behave identically here.
-        """
-        if not code_refs:
+        """Write the code references pre-normalized into :ArtifactLocation rows."""
+        if not rows:
             return []
-
-        locations = parse_code_ref(
-            code_refs,
-            structure_project=structure_project,
-            known_projects=self._known_projects(),
-            workspace_marker=default_workspace_marker(),
-        )
-        if not locations:
-            return []
-
-        rows = [loc.as_properties() for loc in locations]
-        self.neo4j.execute(
+        executor.execute(
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})
             UNWIND $rows AS row
@@ -217,3 +339,23 @@ class WriteMixin(ABC):
             {"uuid": artifact_uuid, "rows": rows},
         )
         return rows
+
+    def _write_shape(
+        self,
+        executor: FenceExecutor,
+        artifact_uuid: str,
+        report: ShapeReport,
+        checked_at: str | None,
+    ) -> None:
+        """Store a shape verdict; the same statement ``record_shape`` issues."""
+        executor.execute(
+            """
+            MATCH (a:WorkArtifact {artifact_uuid: $uuid})
+            SET a += $props, a.shape_checked_at = $now, a.updated_at = $now
+            """,
+            {
+                "uuid": artifact_uuid,
+                "props": report.as_properties(),
+                "now": checked_at,
+            },
+        )

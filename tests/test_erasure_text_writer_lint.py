@@ -12,6 +12,10 @@ Run ``python -m tests.test_erasure_text_writer_lint`` to print the census as mar
 Known blind spots (the scanner is static): Cypher assembled from runtime data (``str.join`` over
 variables, dict-driven clause lists), queries read from files, and writers reached only through
 ``getattr``. Writers whose variable cannot be bound to a label are reported with label ``?``.
+
+No ``menhir.*`` entry may be UNFENCED: every module writer is gated or an argued EXEMPT. The
+remaining UNFENCED entries are owner-accepted operator scripts and their note must start with
+``owner-accepted:``. ``UNFENCED_ALLOWLIST_MAX`` is a ratchet; it never rises.
 """
 
 from __future__ import annotations
@@ -766,6 +770,26 @@ def test_unfenced_entries_are_tagged() -> None:
         and not c.note.startswith(("R2 ", "P5 ", "owner-accepted:", "UNTRIAGED:"))
     ]
     assert not bad, "UNFENCED entries without an R2/P5/owner-accepted/UNTRIAGED tag: " + "; ".join(bad)
+
+
+def test_no_menhir_entry_is_unfenced() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and c.module.startswith("menhir.")
+    ]
+    assert not bad, "a menhir.* writer must be gated, not UNFENCED: " + "; ".join(bad)
+
+
+def test_unfenced_entries_are_owner_accepted() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}: {c.note!r}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and not c.note.startswith("owner-accepted:")
+    ]
+    assert not bad, "UNFENCED entries are owner-accepted and must say so: " + "; ".join(bad)
 
 
 def test_exempt_entries_carry_a_reason() -> None:

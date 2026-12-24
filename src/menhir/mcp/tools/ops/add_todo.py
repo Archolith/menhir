@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
+from menhir.mcp.tools.ingest.add_memory import erase_write_refusal
 from menhir.mcp.contracts import ToolScope
 
 #: The priorities todo_repository stores; a test pins the two sets equal.
@@ -75,15 +77,18 @@ class AddTodoTool(BaseTextTool):
                 f"Use one of: {', '.join(TODO_PRIORITIES)}."
             )
         backend = self.get_backend()
-        todo = await backend.create_todo(
-            content=text,
-            code_ref=code_ref,
-            priority=priority,
-            episode_uuid=episode_uuid,
-            structure_project=structure_project,
-            due_date=due_date,
-            namespace=namespace or None,
-        )
+        try:
+            todo = await backend.create_todo(
+                content=text,
+                code_ref=code_ref,
+                priority=priority,
+                episode_uuid=episode_uuid,
+                structure_project=structure_project,
+                due_date=due_date,
+                namespace=namespace or None,
+            )
+        except ErasedWriteRefusedError as exc:
+            raise erase_write_refusal("Cannot add todo", exc) from exc
         uuid = todo.get("uuid", "?")
         ref = f"  {todo['code_ref']}" if todo.get("code_ref") else ""
         tag = (todo.get("priority") or "normal").upper()

@@ -33,6 +33,7 @@ from menhir.infrastructure.candidate_repository import CandidateRepository
 from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
 from menhir.mcp.tools.ingest.review_candidate import ReviewCandidateTool
 from menhir.services.candidate_service import CandidateService
+from tests._erasure_fence_fakes import admit_copies
 
 _OPS = ("fetch_candidate", "promote_candidate", "reject_candidate", "approve_candidate")
 
@@ -365,7 +366,7 @@ async def test_dispatch_pins_fetch_candidate(monkeypatch) -> None:
 
 @pytest.mark.unit
 def test_create_candidate_scrubs_the_label_it_stores_as_the_name() -> None:
-    neo4j = _RecordingNeo4j(rows=[{"uuid": "c-1", "created": True}])
+    neo4j = admit_copies(_RecordingNeo4j(rows=[{"uuid": "c-1", "created": True}]))
     secret = "AKIA" + "ABCDEFGHIJKLMNOP"
     CandidateRepository(neo4j).create_candidate(
         content="c", source="s", cluster_id="k", label=f"key {secret}"

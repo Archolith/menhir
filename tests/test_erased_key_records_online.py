@@ -12,7 +12,15 @@ from typing import Any
 
 import pytest
 
-from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
+from menhir.domain.erased_keys import (
+    CANDIDATE_KEY,
+    INGEST_KEY,
+    TURN_KEY,
+    candidate_stored_key,
+    erased_record_key,
+)
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.work_artifact import ArtifactType
 from menhir.infrastructure import erased_key_records
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository
@@ -257,3 +265,97 @@ def test_recording_works_with_the_lifecycle_schema_installed(rig) -> None:
     rig.episode("e", ns=rig.ns)
     rig.coord.erase_namespace(rig.ns)
     assert len(rig.records()) == 1
+
+
+def _write_todo(rig: _Rig) -> dict[str, Any]:
+    return rig.adapter.create_todo(
+        content="call the bank", code_ref="src/a.py:3", due_date="2027-02-16", namespace=rig.ns
+    )
+
+
+def _write_temporal(rig: _Rig) -> dict[str, Any]:
+    return rig.adapter.create_temporal(
+        content="passport expires", target_date="2027-02-16", namespace=rig.ns
+    )
+
+
+def _write_candidate(rig: _Rig, cluster_id: str = "c1") -> dict[str, Any]:
+    return rig.adapter.create_candidate(
+        content="retries the build", source="painscan", cluster_id=cluster_id, label="retries",
+        namespace=rig.ns,
+    )
+
+
+def _write_work_artifact(rig: _Rig) -> dict[str, Any]:
+    return rig.adapter._work_artifacts.create_artifact(
+        artifact_type=ArtifactType.PLAN, title="plan", namespace=rig.ns
+    )
+
+
+WRITERS = {
+    "todo": (_write_todo, "Todo"),
+    "temporal": (_write_temporal, "Entity"),
+    "candidate": (_write_candidate, "Entity"),
+    "work_artifact": (_write_work_artifact, "WorkArtifact"),
+}
+
+
+def _count(rig: _Rig, label: str) -> int:
+    [row] = rig.repo.execute(f"MATCH (n:{label}) RETURN count(n) AS c")
+    return int(row["c"])
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("writer", list(WRITERS))
+def test_a_write_waits_for_an_open_erase_and_succeeds_after_it(rig, writer) -> None:
+    write, label = WRITERS[writer]
+    fence = ErasureFenceRepository(rig.repo)
+    fence.seal_namespace("op-open", rig.ns, attempt_id="a", owns=lambda: True)
+
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        write(rig)
+    assert refused.value.code == "erase_in_progress"
+    assert _count(rig, label) == 0
+
+    fence.release_attempt("op-open", "a")
+    write(rig)
+    assert _count(rig, label) == 1
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("target", ["namespace", "memory"])
+def test_an_erased_candidate_is_refused_until_it_has_a_new_cluster_id(rig, target) -> None:
+    uuid = _write_candidate(rig)["uuid"]
+    # A merge or enrichment can rewrite ``source``; the recorded key must not follow it.
+    rig.repo.execute(
+        "MATCH (n:Entity {uuid: $u}) SET n.source = 'merged'", params={"u": uuid}
+    )
+
+    if target == "namespace":
+        assert rig.coord.erase_namespace(rig.ns)["reason"] == "erased"
+    else:
+        rig.coord.erase_memory(uuid)
+    assert _count(rig, "Entity") == 0
+    assert rig.record_keys() == [
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key(rig.ns, "painscan", "c1"))
+    ]
+
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        _write_candidate(rig)
+    assert refused.value.code == "erased" and refused.value.permanent
+    assert _count(rig, "Entity") == 0
+    assert _write_candidate(rig, "c2")["created"]
+
+
+@pytest.mark.online
+def test_a_todo_citing_an_erased_memory_is_refused_and_an_uncited_one_is_not(rig) -> None:
+    episode = rig.episode("cited", ns=rig.ns)
+    rig.coord.erase_memory(episode)
+
+    with pytest.raises(ErasedWriteRefusedError) as refused:
+        rig.adapter.create_todo(content="follow up", episode_uuid=episode, namespace=rig.ns)
+    assert refused.value.code == "erased"
+    assert _count(rig, "Todo") == 0
+
+    _write_todo(rig)
+    assert _count(rig, "Todo") == 1

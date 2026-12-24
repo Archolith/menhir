@@ -21,10 +21,16 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor import encode_instant
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import (
+    NEW_TEXT,
+    CopyFenced,
+    execute_copy_fenced,
+)
 
 
 @graph_operations("temporal")
@@ -79,8 +85,13 @@ class TemporalRepository:
             Dict with uuid, content, target_date, status, created_at.
         """
         import logging
+
+        from menhir.domain.namespace import (
+            namespace_to_group_id,
+            normalize_namespace,
+            stamped_namespace,
+        )
         from menhir.domain.secret_scrub import ensure_scrubbed
-        from menhir.domain.namespace import namespace_to_group_id, stamped_namespace
 
         content = ensure_scrubbed(content)
         name = ensure_scrubbed(name)
@@ -139,8 +150,7 @@ class TemporalRepository:
         group_id = namespace_to_group_id(namespace)
         node_namespace = stamped_namespace(namespace)
 
-        self.neo4j.execute(
-            f"""
+        query = f"""
             // CF-158 criterion 1: MERGE on the uuid, not CREATE. `:Entity.uuid` carries no
             // uniqueness constraint and cannot be given one (graphiti owns a plain index on that
             // property and recreates it every startup), so a re-executed CREATE leaves TWO nodes
@@ -167,20 +177,35 @@ class TemporalRepository:
                 n.freshness    = 'ACTIVE',
                 n.edge_count   = 0,
                 n.sharpness    = 1.0
-            """,
-            {
-                "uuid": node_uuid,
-                "name": node_name,
-                "content": content,
-                "group_id": group_id,
-                "namespace": node_namespace,
-                "target_date": target_date,
-                "source": effective_source,
-                "user_flagged": user_flagged,
-                "bootstrap_scope": bootstrap_scope,
-                "now": now,
-            },
-        )
+            """
+        write_params = {
+            "uuid": node_uuid,
+            "name": node_name,
+            "content": content,
+            "group_id": group_id,
+            "namespace": node_namespace,
+            "target_date": target_date,
+            "source": effective_source,
+            "user_flagged": user_flagged,
+            "bootstrap_scope": bootstrap_scope,
+            "now": now,
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=write_params))
+
+        # ADR 0028: a first write of new text, refused while its namespace has an erase open or
+        # when the turn evidence it cites is marked. The anchor is the caller-given uuid.
+        anchors = [turn_evidence_uuid] if turn_evidence_uuid else []
+        with refusing_erased_writes():
+            execute_copy_fenced(
+                self.neo4j,
+                normalize_namespace(node_namespace),
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=anchors,
+            )
 
         # Audit trail (best-effort): record admission verdict. Never block on audit write.
         if verdict is not None and audit_recorder is not None:

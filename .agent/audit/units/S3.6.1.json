@@ -84,7 +84,7 @@
     },
     {
       "id": "I8",
-      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:38-51)."
+      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:54-67)."
     },
     {
       "id": "I9",

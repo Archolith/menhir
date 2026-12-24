@@ -88,13 +88,25 @@ The invariant does not cover:
    - On Neo4j the admission locks, checks and writes in one transaction. On FalkorDB it holds the
      process's fence lock, which is sufficient because one process owns the file (ADR 0027). A
      FalkorDB write has no rollback, so each writer there must be one statement or one native
-     command, and never a sequence that can stop halfway.
+     command, and never a sequence that can stop halfway. A FalkorDB sequence under one fence hold
+     is allowed only when every statement leaves nodes the namespace erase still reaches: each node
+     carries the writer's namespace or is reachable from one that does.
+   - The last product writers are on the admission: todos, with their reminder, `CREATED_FROM`
+     edge and location writes in one admission; dated reminders (`TEMPORAL` memories); candidates,
+     with a retry key built from the normalized namespace, source and cluster id
+     (`candidate_stored_key`); L4 artifacts; and `WorkArtifact` create, register, attach source,
+     declare from frontmatter and add open questions. The `WorkArtifact` writers name an artifact
+     and read its stored namespace first to choose the fence key.
+   - A citation is named as an anchor, which is refused only by an `ErasureMarker`. A namespace
+     erase writes no per-member markers, so a citation of something removed by a namespace erase
+     is not recognised; only a memory erase's marker refuses it.
 2. **An erase records retry keys before it deletes.** Each erased turn's `turn_key` and each erased
-   episode's `ingest_key` becomes one `ErasedRetryKey` graph node.
-   - **Properties:** `record_key`, `key_type` (`turn` or `ingest`), `namespace_key` and `op_id`.
+   episode's `ingest_key` becomes one `ErasedRetryKey` graph node. So does each erased
+   candidate's key, built from its namespace, source and cluster id.
+   - **Properties:** `record_key`, `key_type` (`turn`, `ingest` or `candidate`), `namespace_key` and `op_id`.
      `record_key` is `sha256(key_type + "\0" + stored key)` in hex (`domain/erased_keys.py`). The
-     namespace is not hashed again, because both stored keys already contain it (turn keys the raw
-     spelling, ingest keys the normalized one). Hashing also keeps a raw `turn_key` stored by an old
+     namespace is not hashed again, because every stored key already contains it (turn keys the raw
+     spelling, ingest and candidate keys the normalized one). Hashing also keeps a raw `turn_key` stored by an old
      release out of the record, so there is no separate `key_digest`. `namespace_key` is information
      only and is never looked up. A second erase of the same key keeps the first `op_id`.
    - **Storage:** the record lives in the graph because the check must share the write's
@@ -108,11 +120,15 @@ The invariant does not cover:
      erase from every member that exists after the seal. If recording fails, nothing is deleted.
      A scoped memory erase refuses, before writing any record, a target outside the caller's
      namespace. A reset records nothing; a stored mode that cannot be read records.
-   - **Known gap until the write admission of decision 1:** the first attempt of a namespace erase
-     is not held to a member list, so a turn or episode written between the recording and the delete
-     is deleted without a record. The admission closes it by refusing those writers while an erase
-     runs. It is closed for turns and episodes. `TEMPORAL` memories written with `valid_at` use
-     another writer, which is not on the admission yet.
+   - **Known gap:** the first attempt of a namespace erase is not held to a member list, so a
+     turn or episode written between the recording and the delete is deleted without a record.
+     The write admission refuses those writers while an erase runs, and now covers turns,
+     episodes, dated reminders, todos, candidates, L4 artifacts and `WorkArtifact` writes.
+     Todos and reminders carry no retry key, so the same text sent after an erase is stored as
+     new. A candidate absorbed by a merge loses its own key: the merge deletes the absorbed node
+     without carrying its candidate key forward, so a later erase cannot record it. After an
+     erase, startup reconciliation can register documents still on disk again, because the files
+     remain and registration is a first write of new text.
    - **Replay:** recording runs again before the deletes, including when the seal is skipped because
      its markers already exist. Keys of nodes that are already gone were recorded before the first
      delete. A namespace erase records in batches, and a crash between batches is replayed the same
@@ -125,7 +141,11 @@ The invariant does not cover:
    `erased` for an erased turn or key, and 503 with `Retry-After` and the code `erase_in_progress`
    while an erase runs. `add_memory` reports the same two outcomes over REST (`POST /api/memory`)
    and MCP (`add_memory` and `add_memory_and_track`, as refusals with the same codes). Clients must
-   not retry a 410. A `TEMPORAL` memory with `valid_at` is not covered.
+   not retry a 410. A `TEMPORAL` memory with `valid_at` gets the same two outcomes.
+   - **MCP and reconciliation:** `add_memory` on its dated path, `add_todo` and `add_candidate`
+     return a tool refusal with the code `erase_in_progress` (try again later) or `erased`, with
+     wording for what each write cited. Artifact reconciliation reports the refusal as a skipped
+     action and retries it on the next run.
    - **Re-ingest:** `ingest_document` and `ingest_project` key their episode on a hash of the
      content. Running the ingest again is a new decision and not a retry, so after an erase they
      store the text under a derived key (`<key>:r1` to `<key>:r20`). The derivation is fixed, so a
@@ -162,9 +182,9 @@ The invariant does not cover:
      delay. After a fixed number of failures it moves the row to `NEEDS_REVIEW`, which keeps the
      fence closed, and logs a warning that names the operation. The operator commands list it.
    - **A retry must not delete newer memories.** A closed fence does not prove that there are none:
-     `EXEMPT` writers, such as `TEMPORAL` memories, candidates and todos, do not check it, and an
-     older version may have opened it. So a namespace erase records its members, and lists them again
-     after the seal and before the first delete. An automatic retry without a graph-step record,
+     an operator script may write without checking it, an older version may have opened it, and
+     an older version's `TEMPORAL`, candidate and todo writers did not check it. So a namespace
+     erase records its members, and lists them again after the seal and before the first delete. An automatic retry without a graph-step record,
      including replay at startup, deletes only if every node it would delete is in that list. Each
      delete checks this in its own transaction. If a node is not listed or cannot be identified,
      that delete changes nothing, the retry stops, and only the operator command may finish the
@@ -204,7 +224,9 @@ The invariant does not cover:
 7. **The lint closes the list.** ADR 0018 says the `UNFENCED` list only shrinks. It now ends:
    `UNFENCED` is not allowed for a product writer. Operator scripts may keep it only with an
    owner-accepted reason. An `EXEMPT` entry must say why its text cannot come from an erased source
-   or a retry.
+   or a retry. Two operator scripts keep it: `repair_embedding_dimensions`, which only
+   recomputes the vector of a fact that is still there, and `replay_fold_flags`, which refuses
+   the production graph.
 
 Three related fixes complete the behavior but are not part of the admission:
 
@@ -300,8 +322,7 @@ would break the version chain and its links to evidence that remains.
 - While an unfinished erase holds the fence, the affected namespace's fenced writes are blocked until
   a retry or an operator finishes it. That happens after a failed graph step, after a crash between
   seal and release, or when the release itself failed. A lasting graph fault therefore blocks writes
-  in that namespace until an operator acts. Until step 3 ships, the `UNFENCED` writers are not
-  blocked.
+  in that namespace until an operator acts. Every product writer of step 3 checks the fence.
 - An unfinished namespace erase without a graph-step record, such as one from an older version, can
   only be finished by deleting everything now in the namespace. The operator command shows how many
   newer memories that includes and refuses without an explicit flag.

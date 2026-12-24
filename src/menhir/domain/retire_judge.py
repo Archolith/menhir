@@ -43,7 +43,9 @@ JUDGE_SYSTEM_PROMPT = (
     + _UNTRUSTED_DATA_NOTICE
     + "The memory is in <memory_content>. Evidence items are listed as <evidence handle=\"E1\"> "
     "and so on. Choose exactly one category: "
-    "\"superseded\" (a later item says the same thing with a newer value, so this one is stale); "
+    "\"superseded\" (a later item says the same thing with a newer value, so this one is stale; "
+    "a memory of a past event or a past state, like \"won 3 trophies\" or \"used to live in Reno\", "
+    "stays true and is not superseded); "
     "\"irrelevant\" (no lasting value: chatter, a one-off status, a passing remark); "
     "\"expired\" (it was true for a window that has ended, for example a past target date); "
     "\"wrong\" (an evidence item shows it is incorrect); "

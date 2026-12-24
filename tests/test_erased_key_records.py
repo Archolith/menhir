@@ -14,7 +14,13 @@ from typing import Any
 
 import pytest
 
-from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
+from menhir.domain.erased_keys import (
+    CANDIDATE_KEY,
+    INGEST_KEY,
+    TURN_KEY,
+    candidate_stored_key,
+    erased_record_key,
+)
 from menhir.infrastructure import erased_key_records
 from menhir.infrastructure.erasure_attempt_guard import (
     ErasureAttempt,
@@ -49,12 +55,57 @@ def _spelling(node: dict[str, Any]) -> str:
 
 
 def _identity(node: dict[str, Any]) -> str:
+    if node["label"] == "Entity":
+        return f"uuid|{node['id']}"
     return f"uuid|{node['id']}" if node["label"] == "Episodic" else f"TurnEvidence|{node['id']}"
 
 
-def _node(label: str, node_id: str, *, ns=KEY, gid=None, key="", state="DONE") -> dict[str, Any]:
+def _source(node: dict[str, Any]) -> str | None:
+    """The source a candidate's key is built from: ``candidate_source`` wins over ``source``."""
+    return node["candidate_source"] if node["candidate_source"] is not None else node["source"]
+
+
+def _node(
+    label: str,
+    node_id: str,
+    *,
+    ns=KEY,
+    gid=None,
+    key="",
+    state="DONE",
+    source=None,
+    candidate_source=None,
+    cluster_id=None,
+) -> dict[str, Any]:
     stored = f"key-of-{node_id}" if key == "" else key
-    return {"label": label, "id": node_id, "ns": ns, "gid": gid, "key": stored, "state": state}
+    return {
+        "label": label, "id": node_id, "ns": ns, "gid": gid, "key": stored, "state": state,
+        "source": source, "candidate_source": candidate_source, "cluster_id": cluster_id,
+    }
+
+
+def _candidate(
+    node_id: str,
+    *,
+    ns: str | None = KEY,
+    gid: str | None = None,
+    source: str | None = "agent",
+    candidate_source: str | None = None,
+    cluster_id: str | None = "cluster-1",
+) -> dict[str, Any]:
+    """A candidate ``:Entity`` node: keyed on its namespace, source and cluster id."""
+    return _node(
+        "Entity", node_id, ns=ns, gid=gid, key=None,
+        source=source, candidate_source=candidate_source, cluster_id=cluster_id,
+    )
+
+
+def _candidate_key_of(node: dict[str, Any]) -> str | None:
+    """The stored key a candidate node's record is made from, or None when it has no source."""
+    source = _source(node)
+    if source is None or node["cluster_id"] is None:
+        return None
+    return candidate_stored_key(_silo(node), source, node["cluster_id"])
 
 
 class _KeyStore(_GuardStore):
@@ -77,7 +128,7 @@ class _KeyStore(_GuardStore):
             raise
 
     def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
-        if "AS silo_key" in query:
+        if "AS silo_key" in query or query.startswith("MATCH (n:Entity)"):
             self.selections.append((query, params))
             return self._select(query, params)
         if "MERGE (k:ErasedRetryKey" in query:
@@ -90,6 +141,8 @@ class _KeyStore(_GuardStore):
         return super()._dispatch(query, params)
 
     def _select(self, query: str, params: dict[str, Any]) -> list[dict]:
+        if query.startswith("MATCH (n:Entity)"):
+            return self._select_candidates(params)
         label = "Episodic" if query.startswith("MATCH (n:Episodic)") else "TurnEvidence"
         rows = []
         for node in self.nodes:
@@ -110,6 +163,28 @@ class _KeyStore(_GuardStore):
                 })
         rows.sort(key=lambda row: row["key"])
         return rows[: params["limit"]] if "limit" in params else rows
+
+    def _select_candidates(self, params: dict[str, Any]) -> list[dict]:
+        """The candidate ``:Entity`` rows the query asks for, one per record to build."""
+        memory = "uuids" in params
+        rows = []
+        for node in self.nodes:
+            if node["label"] != "Entity" or node["cluster_id"] is None:
+                continue
+            if memory:
+                wanted = node["id"] in params["uuids"]
+            else:
+                wanted = node["gid"] == params["group_id"] and node["id"] > params["after"]
+            if wanted:
+                rows.append({
+                    "cursor": node["id"], "cluster_id": node["cluster_id"],
+                    "source": _source(node), "silo_key": _silo(node),
+                    "identity": _identity(node), "op": None,
+                })
+        if memory:
+            return rows
+        rows.sort(key=lambda row: row["cursor"])
+        return rows[: params["limit"]]
 
 
 class _RealRecords(_Fences):
@@ -195,11 +270,17 @@ class _KeyRig(_Rig):
         return self.coord.erase_namespace(KEY, **kwargs)
 
     def stored_keys(self) -> set[str]:
-        return {
+        keys = {
             erased_record_key(INGEST_KEY if n["label"] == "Episodic" else TURN_KEY, n["key"])
             for n in self.store.nodes
-            if n["key"] is not None
+            if n["key"] is not None and n["label"] != "Entity"
         }
+        keys |= {
+            erased_record_key(CANDIDATE_KEY, key)
+            for n in self.store.nodes
+            if n["label"] == "Entity" and (key := _candidate_key_of(n)) is not None
+        }
+        return keys
 
     def alive(self) -> set[str]:
         return {n["id"] for n in self.store.nodes}
@@ -280,7 +361,11 @@ def test_the_turn_selection_also_carries_the_turn_purge_scope(tmp_path) -> None:
         query.split(")")[0]: "$tenant_namespaces" in query
         for query, _ in rig.store.selections
     }
-    assert scoped == {"MATCH (n:Episodic": False, "MATCH (n:TurnEvidence": True}
+    assert scoped == {
+        "MATCH (n:Entity": False,
+        "MATCH (n:Episodic": False,
+        "MATCH (n:TurnEvidence": True,
+    }
 
 
 def test_a_blank_logical_namespace_leaves_out_the_turn_purge_scope() -> None:
@@ -294,8 +379,135 @@ def test_a_blank_logical_namespace_leaves_out_the_turn_purge_scope() -> None:
         ErasureAttempt("op", "a"), "group", "   "
     )
 
-    assert len(store.selections) == 2 and store.records == {}
+    assert len(store.selections) == 3 and store.records == {}
     assert all("$tenant_namespaces" not in query for query, _ in store.selections)
+
+
+@pytest.mark.parametrize("namespace", [None, "", "  "], ids=["null", "empty", "blank"])
+def test_the_key_from_writer_inputs_equals_the_recorded_key(namespace) -> None:
+    """The writer merges on the blank namespaces as the default silo, so the record is that key."""
+    store = _KeyStore()
+    store.fence("default").erasing_ops = ["op"]
+    store.fence("default").erasing_attempts = [attempt_entry("op", "a")]
+    store.nodes = [_candidate("c-1", ns=namespace, gid="default")]
+
+    ErasureFenceRepository(store).record_memory_keys(ErasureAttempt("op", "a"), ["c-1"], None)
+
+    assert set(store.records) == {
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key(namespace, "agent", "cluster-1"))
+    }
+
+
+def test_candidate_source_wins_over_source(tmp_path) -> None:
+    rig = _KeyRig(tmp_path)
+    rig.store.nodes = [_candidate("c-1", ns=KEY, gid=KEY, candidate_source="human")]
+
+    rig.erase("namespace")
+
+    assert set(rig.store.records) == {
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key(KEY, "human", "cluster-1"))
+    }
+
+
+def test_a_null_source_is_not_recorded_and_does_not_end_the_paging(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(erased_key_records, "BATCH_SIZE", 2)
+    rig = _KeyRig(tmp_path)
+    rig.store.nodes = [
+        _candidate("c-1", ns=KEY, gid=KEY, source=None),
+        _candidate("c-2", ns=KEY, gid=KEY, source=None),
+        _candidate("c-3", ns=KEY, gid=KEY),
+    ]
+    expected = rig.stored_keys()
+
+    rig.erase("namespace")
+
+    assert set(rig.store.records) == expected and len(expected) == 1
+
+
+def test_more_than_one_page_of_candidates_is_fully_recorded(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(erased_key_records, "BATCH_SIZE", 2)
+    rig = _KeyRig(tmp_path)
+    rig.store.nodes = [
+        _candidate(f"c-{i}", ns=KEY, gid=KEY, cluster_id=f"cluster-{i}") for i in range(5)
+    ]
+    expected = rig.stored_keys()
+
+    rig.erase("namespace")
+
+    assert set(rig.store.records) == expected and len(expected) == 5
+
+
+def test_separator_characters_in_a_candidate_key_cannot_collide(tmp_path) -> None:
+    """A quote, comma, bracket or NUL in one part cannot forge the key of another split."""
+    rig = _KeyRig(tmp_path)
+    rig.store.nodes = [
+        _candidate("a", ns=KEY, gid=KEY, source='a","b', cluster_id="c"),
+        _candidate("b", ns=KEY, gid=KEY, source="a", cluster_id='b","c'),
+        _candidate("c", ns=KEY, gid=KEY, source="a\x00", cluster_id="b"),
+        _candidate("d", ns=KEY, gid=KEY, source="a", cluster_id="\x00b"),
+        _candidate("e", ns=KEY, gid=KEY, source="a][", cluster_id="b"),
+        _candidate("f", ns=KEY, gid=KEY, source="a", cluster_id="][b"),
+    ]
+    expected = rig.stored_keys()
+
+    rig.erase("namespace")
+
+    assert len(expected) == 6 and set(rig.store.records) == expected
+
+
+def test_another_namespace_gives_another_key() -> None:
+    store = _KeyStore()
+    store.fence(KEY).erasing_ops = ["op"]
+    store.fence(KEY).erasing_attempts = [attempt_entry("op", "a")]
+    store.nodes = [
+        _candidate("mine", ns=KEY, gid=KEY),
+        _candidate("other", ns="another", gid="another"),
+    ]
+
+    ErasureFenceRepository(store).record_memory_keys(
+        ErasureAttempt("op", "a"), ["mine", "other"], None
+    )
+
+    assert set(store.records) == {
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key(KEY, "agent", "cluster-1")),
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key("another", "agent", "cluster-1")),
+    }
+
+
+def test_a_memory_erase_records_a_candidate_target(tmp_path) -> None:
+    rig = _KeyRig(tmp_path)
+    rig.fences.closure = ["c-1"]
+    rig.store.nodes = [_candidate("c-1", ns=KEY, gid=KEY)]
+    before = rig.stored_keys()
+
+    assert rig.erase("memory")["reason"] == "erased"
+
+    assert before - rig.stored_keys() == set(rig.store.records)
+    assert set(rig.store.records) == {
+        erased_record_key(CANDIDATE_KEY, candidate_stored_key(KEY, "agent", "cluster-1"))
+    }
+
+
+def test_a_memory_erase_refuses_a_foreign_namespace_candidate(tmp_path) -> None:
+    rig = _KeyRig(tmp_path)
+    rig.fences.closure = ["foreign-c"]
+    rig.store.nodes = [_candidate("foreign-c", ns="another", gid="another")]
+
+    with pytest.raises(PermissionError):
+        rig.erase("memory", caller_namespace=KEY)
+
+    assert rig.store.records == {} and "foreign-c" in rig.alive() and rig.graph.events == []
+
+
+def test_a_reset_with_a_candidate_node_records_nothing(tmp_path) -> None:
+    rig = _KeyRig(tmp_path)
+    rig.store.nodes = [_candidate("c-1", ns=KEY, gid=KEY)]
+
+    assert rig.erase("namespace", reset=True)["reason"] == "erased"
+
+    assert rig.store.records == {} and rig.alive() == set()
 
 
 def test_a_legacy_raw_turn_key_leaves_no_text_in_a_record(tmp_path) -> None:

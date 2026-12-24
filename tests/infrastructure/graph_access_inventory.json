@@ -375,7 +375,7 @@
   },
   "src/menhir/infrastructure/base/work_artifact_base_register.py": {
     "driver": 7,
-    "query": 7
+    "query": 8
   },
   "src/menhir/infrastructure/base/work_artifact_base_relationships.py": {
     "driver": 10,
@@ -391,7 +391,7 @@
   },
   "src/menhir/infrastructure/base/work_artifact_base_write.py": {
     "driver": 4,
-    "query": 4
+    "query": 5
   },
   "src/menhir/infrastructure/bench_graph_reads.py": {
     "query": 1
@@ -509,7 +509,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/erased_key_records.py": {
-    "query": 4
+    "query": 7
   },
   "src/menhir/infrastructure/erasure_attempt_guard.py": {
     "transaction": 1

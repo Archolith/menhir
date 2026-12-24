@@ -35,6 +35,7 @@ from menhir.domain.artifact_reconciliation import (
     route_for_path,
     WorkArtifactIdentitySnapshot,
 )
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.work_artifact import ArtifactMedium, ArtifactStatus
 from menhir.infrastructure.artifact_corpus_scanner import (
     GitEvidence,
@@ -589,6 +590,14 @@ class ArtifactReconciliationService:
             return self._apply_one(
                 action, observed_commit=observed_commit, now=now, run_id=run_id
             )
+        except ErasedWriteRefusedError as exc:
+            logger.info(
+                "artifact reconciliation _apply_one refused for %s (%s): %s",
+                action.kind,
+                action.path or action.old_path,
+                exc.code,
+            )
+            return {"applied": False, "reason": exc.code}
         except Exception as exc:
             logger.warning(
                 "artifact reconciliation _apply_one failed for %s (%s): %s",
