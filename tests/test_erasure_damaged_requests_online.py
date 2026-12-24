@@ -329,3 +329,47 @@ def test_d_damaged_row_is_finished_by_name_and_text_is_gone(rig, monkeypatch, ki
         assert result["incomplete_reasons"] == ["stored_request_damaged"], result
     else:
         assert result["ok"] is True and result["complete"] is True, result
+
+
+@pytest.mark.online
+def test_e_b2_missing_memory_inventory_needs_review_and_finishes_by_name(
+    rig, monkeypatch
+) -> None:
+    memory = _seed_episode(rig, "lost-memory")
+    _crash_before_delete(
+        rig, monkeypatch, lambda: rig.coord.erase_memory(memory), "delete_memory_detailed"
+    )
+    op_id = str(rig.row()["op_id"])
+    with closing(sqlite3.connect(rig.journal.db_path)) as conn, conn:
+        conn.execute("DELETE FROM erasure_subjects WHERE op_id = ?", (op_id,))
+        conn.commit()
+    _quarantine_damaged(rig, op_id)
+    res = ops.complete_erasure(rig.journal, {"EXPLICIT_ERASURE": rig.coord}, op_id,
+                               by="alice", apply=True, memory=memory)
+    assert res["row_closed"] and res["incomplete_reasons"] == ["stored_request_damaged"]
+    assert _count(rig, "Episodic", "uuid", memory) == 0
+
+
+@pytest.mark.online
+def test_e_b3_namespace_missing_inventory_needs_name_and_include_newer(
+    rig, monkeypatch
+) -> None:
+    memory = _seed_episode(rig, "lost-namespace-memory")
+    _crash_before_delete(
+        rig, monkeypatch, lambda: rig.coord.erase_namespace(rig.ns), "delete_namespace"
+    )
+    op_id = str(rig.row()["op_id"])
+    with closing(sqlite3.connect(rig.journal.db_path)) as conn, conn:
+        conn.execute(
+            "DELETE FROM erasure_subjects WHERE op_id = ? AND subject_type = 'NAMESPACE'",
+            (op_id,),
+        )
+        conn.commit()
+    _quarantine_damaged(rig, op_id)
+    refused = ops.complete_erasure(rig.journal, {"EXPLICIT_ERASURE": rig.coord}, op_id,
+                                   by="alice", apply=True, namespace=rig.ns)
+    assert refused["refused"] and "--include-newer" in refused["reason"]
+    res = ops.complete_erasure(rig.journal, {"EXPLICIT_ERASURE": rig.coord}, op_id,
+                               by="alice", apply=True, include_newer=True, namespace=rig.ns)
+    assert res["row_closed"] and res["incomplete_reasons"] == ["stored_request_damaged"]
+    assert _count(rig, "Episodic", "uuid", memory) == 0

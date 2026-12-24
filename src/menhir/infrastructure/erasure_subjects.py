@@ -38,15 +38,19 @@ from menhir.clock import utc_now_iso as _utc_now_iso
 # 6). It has no sidecar text to purge, so ``record_subjects`` stores it with ``purged_at`` already
 # set: every "unpurged" reader ignores it, also in an older version. It never enters
 # CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+# INVENTORY_RESTORED: marker recorded in the same call that restores an operator-named subject
+# when a row's recorded subjects were missing. Value is the fixed text ``memory`` or ``namespace``.
+# Born purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+INVENTORY_RESTORED = "INVENTORY_RESTORED"
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER",
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", INVENTORY_RESTORED,
     }
 )
 
 #: Subject types with no sidecar text to purge: stored already purged.
-_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER"})
+_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED})
 
 _EXPLICIT_ERASURE_KIND = "EXPLICIT_ERASURE"
 

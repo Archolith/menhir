@@ -10,7 +10,10 @@ from __future__ import annotations
 import json
 
 from menhir.infrastructure.graph_operations_graph_step import lenient_text
-from menhir.infrastructure.graph_operations_model import _participants_from_request_json
+from menhir.infrastructure.graph_operations_model import (
+    _participants_from_request_json,
+    encodes_utf8,
+)
 from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
 
 
@@ -29,15 +32,24 @@ def _decode_request(request_json: object) -> dict[str, object] | None:
     return request if isinstance(request, dict) else None
 
 
+def _utf8_text_list(value: object) -> bool:
+    """True for a list whose every item is a non-empty string that encodes to UTF-8."""
+    return isinstance(value, list) and all(encodes_utf8(item) and item for item in value)
+
+
 def _memory_request_is_damaged(request_json: object, target_uuid: object) -> bool:
     """True when a memory erase's request has no usable target list."""
     request = _decode_request(request_json)
     if request is None:
         return True
     targets = request.get("targets")
-    if not isinstance(targets, list) or not targets:
+    if not targets or not _utf8_text_list(targets):
         return True
-    if not all(isinstance(target, str) and target for target in targets):
+    # Present fence_uuids must be a list of storable uuids (an empty list is fine); anything else
+    # is damaged, and so is a uuid SQLite cannot store as TEXT.
+    if "fence_uuids" in request and not _utf8_text_list(request["fence_uuids"]):
+        return True
+    if target_uuid is not None and not encodes_utf8(target_uuid):
         return True
     return bool(target_uuid) and target_uuid not in targets
 

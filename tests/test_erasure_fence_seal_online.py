@@ -6,6 +6,7 @@ unique uuid4-based ids and namespaces and cleans up by namespace / namespace_key
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid as uuidlib
 from pathlib import Path
@@ -91,7 +92,8 @@ class _Rig:
         with connect_telemetry_db(self.db) as conn:
             self.journal.prepare(
                 operation_kind=ERASURE_KIND,
-                request_json=f'{{"op_id":"{op_id}","kind":"{ERASURE_KIND}","targets":[]}}',
+                # A memory erase has always stored its target; only a namespace erase stores none.
+                request_json=json.dumps({"targets": [target] if target else []}),
                 target_uuid=target,
                 target_key=None if target else f"erasure:test:{op_id}",
                 op_id=op_id,

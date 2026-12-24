@@ -15,7 +15,7 @@ from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_graph_step import UNDECODABLE_RECORD_TEXT
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_transitions import ESCALATED
-from menhir.services import erasure_ended_mark
+from menhir.services import erasure_ended_mark, saga_operator as ops
 from tests.test_erasure_retry_job import REMOTE, _Rig
 
 pytestmark = [pytest.mark.unit]
@@ -373,3 +373,108 @@ def test_escalation_still_refuses_an_undecodable_non_erasure_request(tmp_path):
             "SELECT state FROM graph_operations WHERE op_id = ?", (op_id,)
         ).fetchone()[0]
     assert state == "FAILED"
+
+
+def _lock_rows(journal):
+    with sqlite3.connect(journal.db_path) as conn:
+        rows = conn.execute("SELECT entity_uuid, op_id FROM graph_operation_locks").fetchall()
+    return {(entity_uuid, op_id) for entity_uuid, op_id in rows}
+
+
+# The crashed memory erase of ``_Rig``: one node, no twins, so its only participant is the node.
+_MEMORY = "root"
+_DEEP_NESTED = "[" * 100000 + "]" * 100000
+_SURROGATE = "\\ud800"  # the JSON escape for a lone surrogate, in the stored text
+
+_DAMAGED_SHAPES = [
+    '{"targets": 5}',
+    '{"targets": true}',
+    '{"targets": "m-1"}',
+    '{"targets": {"a": 1}}',
+    '{"targets": ["root"], "fence_uuids": 5}',
+    '{"targets": ["root"], "fence_uuids": true}',
+    _DEEP_NESTED,
+    '{"targets": ' + _DEEP_NESTED + "}",
+    '{"targets": ["' + _SURROGATE + '"]}',
+    '{"targets": ["root"], "fence_uuids": ["' + _SURROGATE + '"]}',
+    '{"targets": ["root"], "caller_namespace": "' + _SURROGATE + '"}',
+]
+_SHAPE_IDS = [
+    "targets-int",
+    "targets-bool",
+    "targets-string",
+    "targets-object",
+    "fence-uuids-int",
+    "fence-uuids-bool",
+    "deep-nested-array",
+    "deep-nested-in-object",
+    "surrogate-in-target",
+    "surrogate-in-fence-uuid",
+    "surrogate-in-caller-namespace",
+]
+
+
+@pytest.mark.parametrize("state", ["PREPARED", "NEEDS_REVIEW"])
+@pytest.mark.parametrize("damaged", _DAMAGED_SHAPES, ids=_SHAPE_IDS)
+def test_a_new_journal_opens_for_every_damaged_shape_and_an_operator_finishes_it(
+    tmp_path, damaged, state
+):
+    rig = _Rig(tmp_path)
+    op_id = rig.crash("memory")
+    first = rig.coord.journal
+    held = _locks(first, op_id)
+    assert held == {_MEMORY}
+    _set_request(first, op_id, damaged)
+    if state == "NEEDS_REVIEW":
+        owner = first.get(op_id)["owner_token"]
+        first.mark_needs_review(op_id, owner_token=owner, observed_error="damaged request")
+
+    second = GraphOperationsJournal(db_path=rig.db)
+    assert second.get(op_id)["state"] == state
+    other = second.prepare(
+        operation_kind="ENTITY_DELETE",
+        request_json=json.dumps({"targets": ["other"]}),
+        target_key=None,
+        owner_token=_OWNER,
+    )
+    assert second.get(other)["state"] == "PREPARED"
+    # The reopen backfills locks from the damaged request: no junk lock may come from iterating a
+    # string or object, or from a number.
+    assert _lock_rows(second) == {(_MEMORY, op_id), ("other", other)}
+
+    rig.coord.journal = second
+    rig.due()
+    out = rig.job()
+
+    assert second.get(op_id)["state"] == "NEEDS_REVIEW"
+    assert out["needs_review"] == ([op_id] if state == "PREPARED" else [])
+
+    res = ops.complete_erasure(
+        second,
+        {"EXPLICIT_ERASURE": rig.coord},
+        op_id,
+        by="alice",
+        apply=True,
+        memory=_MEMORY,
+    )
+
+    assert res["row_closed"] is True
+    assert res["incomplete_reasons"] == ["stored_request_damaged"]
+    assert second.get(op_id)["state"] == "COMMITTED"
+    assert _locks(second, op_id) == set()  # a terminal row releases its locks
+
+
+def test_a_committed_erasure_with_deeply_nested_request_does_not_stop_the_subject_backfill(tmp_path):
+    journal = GraphOperationsJournal(db_path=tmp_path / "ops.db")
+    op_id = _prepare_erasure(journal)
+    journal.mark_committed(op_id, owner_token=_OWNER, after_graph_work=False)
+    _set_request(journal, op_id, _DEEP_NESTED)
+    _sql(journal, "DELETE FROM graph_operation_subjects")
+    _sql(journal, "DROP TABLE graph_operation_subjects_backfill")
+
+    second = GraphOperationsJournal(db_path=journal.db_path)
+
+    assert second.get(op_id)["state"] == "COMMITTED"
+    with sqlite3.connect(journal.db_path) as conn:
+        subjects = conn.execute("SELECT subject_uuid FROM graph_operation_subjects").fetchall()
+    assert ("m-1",) in subjects

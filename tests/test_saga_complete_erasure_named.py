@@ -196,3 +196,60 @@ def test_undamaged_row_with_wrong_name_is_refused(tmp_path):
     assert dry["refused"] and applied["refused"]
     assert coord.journal.get(op_id) == before
     assert adapter.deleted_nodes == []
+
+
+@pytest.mark.parametrize(
+    "extra", [{"memory": ""}, {"namespace": "  "}], ids=["blank-memory", "blank-namespace"]
+)
+@pytest.mark.parametrize("apply", [False, True], ids=["dry-run", "apply"])
+def test_blank_name_option_is_refused_and_changes_nothing(tmp_path, extra, apply):
+    coord, adapter, _fence = _rig(tmp_path, members=["m-1"])
+    kind = "memory" if "memory" in extra else "namespace"
+    op_id = f"{kind}-blank-name"
+    _quarantined(coord, kind, op_id)
+    before_row = coord.journal.get(op_id)
+    before_subjects = _subjects(coord, op_id)
+
+    res = ops.complete_erasure(
+        coord.journal, _HANDLERS(coord), op_id, by="alice", apply=apply, **extra
+    )
+
+    assert res["refused"]
+    assert "--memory and --namespace must not be blank" in res["reason"]
+    assert coord.journal.get(op_id) == before_row
+    assert _subjects(coord, op_id) == before_subjects
+    assert adapter.deleted_nodes == [] and adapter.deleted_namespaces == []
+
+
+@pytest.mark.parametrize(
+    "target_key",
+    ["erasure:namespace:", "erasure:namespace: ns-1 "],
+    ids=["blank-group", "spaced-group"],
+)
+def test_missing_namespace_subject_with_unusable_target_key_refuses_name(tmp_path, target_key):
+    coord, adapter, _fence = _rig(tmp_path, members=["m-1"])
+    op_id = "namespace-unusable-key"
+    coord.journal.prepare(
+        operation_kind="EXPLICIT_ERASURE",
+        request_json="{not json",
+        target_key=target_key,
+        op_id=op_id,
+    )
+    coord.subjects.record_subjects(op_id, [("NODE_UUID", "m-1")])
+    coord.journal.mark_needs_review(
+        op_id, owner_token=oo.process_owner_token(), observed_error=DAMAGED_REQUEST
+    )
+    before_row = coord.journal.get(op_id)
+    before_subjects = _subjects(coord, op_id)
+
+    dry = ops.complete_erasure(
+        coord.journal, _HANDLERS(coord), op_id, by="alice", namespace="ns-1"
+    )
+    applied = ops.complete_erasure(
+        coord.journal, _HANDLERS(coord), op_id, by="alice", apply=True, namespace="ns-1"
+    )
+
+    assert dry["refused"] and applied["refused"]
+    assert coord.journal.get(op_id) == before_row
+    assert _subjects(coord, op_id) == before_subjects
+    assert adapter.deleted_nodes == [] and adapter.deleted_namespaces == []

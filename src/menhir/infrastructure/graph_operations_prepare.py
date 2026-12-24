@@ -31,6 +31,7 @@ from menhir.infrastructure.graph_operations_model import (
     UnresolvedOperationError,
     _PARTICIPANT_KINDS,
     _participants_from_request_json,
+    encodes_utf8,
 )
 from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_prepare
 from menhir.infrastructure.telemetry import connect_telemetry_db
@@ -263,12 +264,16 @@ class _GraphOperationsPrepareMixin:
                     raise GraphOperationError(_UNDECODABLE_REQUEST)
                 try:
                     request = json.loads(request_json) if request_json else {}
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, RecursionError):
                     request = {}
                 if not isinstance(request, dict):
                     request = {}
-                subjects = _snapshot_subject_uuids(request, snapshot_json)
-                if target_uuid:
+                # A subject uuid a TEXT column cannot store (a lone surrogate) is skipped, not
+                # raised: one damaged row must not block the journal from opening.
+                subjects = {
+                    s for s in _snapshot_subject_uuids(request, snapshot_json) if encodes_utf8(s)
+                }
+                if target_uuid and encodes_utf8(target_uuid):
                     subjects.add(str(target_uuid))
                 conn.executemany(
                     "INSERT OR IGNORE INTO graph_operation_subjects (op_id, subject_uuid) "

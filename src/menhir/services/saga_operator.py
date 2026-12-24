@@ -19,6 +19,11 @@ from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
+from menhir.services.erasure_lost_inventory import (
+    effective_subjects,
+    erasable_subjects,
+    missing_name_kind,
+)
 from menhir.services.erasure_request import EraseName
 from menhir.services.saga_reconcile_outcomes import (
     REPLAYED,
@@ -321,16 +326,38 @@ _DAMAGED_MEMORY_NAME_NEEDED = (
 _DAMAGED_NAMESPACE_NAME_NEEDED = (
     "this erase's stored request is damaged: re-run with --namespace NAME to finish it"
 )
+_MISSING_SUBJECTS_MEMORY_NEEDED = (
+    "subject inventory is missing: this erase's recorded subjects are missing: "
+    "re-run with --memory UUID to finish it"
+)
+_MISSING_SUBJECTS_NAMESPACE_NEEDED = (
+    "subject inventory is missing: this erase's recorded subjects are missing: "
+    "re-run with --namespace NAME to finish it"
+)
+_MISSING_SUBJECTS_NAME_NEEDED = {
+    "memory": _MISSING_SUBJECTS_MEMORY_NEEDED,
+    "namespace": _MISSING_SUBJECTS_NAMESPACE_NEEDED,
+}
 _NAMED_MEMORY_UNSCOPED_WARNING = (
     "the matching name resolves to no single namespace, so this finish is not limited to one namespace"
 )
+_BLANK_NAME_REFUSAL = "--memory and --namespace must not be blank"
 
 
-def _erase_name(memory: str | None, namespace: str | None) -> EraseName | None:
-    """The operator's supplied name, or None when neither option was given."""
+def _given_but_blank(value: str | None) -> bool:
+    """True for a name option that was given but holds no text."""
+    return value is not None and not value.strip()
+
+
+def _erase_name(
+    memory: str | None, namespace: str | None, *, context: dict[str, Any]
+) -> tuple[EraseName | None, dict[str, Any] | None]:
+    """``(named, refusal)`` for the operator's name; a given but blank option is refused."""
+    if _given_but_blank(memory) or _given_but_blank(namespace):
+        return None, _refuse(_BLANK_NAME_REFUSAL, **context)
     if not memory and not namespace:
-        return None
-    return EraseName(memory=memory or None, namespace=namespace or None)
+        return None, None
+    return EraseName(memory=memory or None, namespace=namespace or None), None
 
 
 def _supports_named(handler: object) -> bool:
@@ -342,9 +369,25 @@ def _is_namespace_row(row: Mapping[str, Any]) -> bool:
     return isinstance(target, str) and target.startswith(NAMESPACE_KEY_PREFIX)
 
 
-def _named_memory_is_unscoped(handler: object, op_id: str) -> bool:
+def _named_memory_is_unscoped(
+    handler: object, op_id: str, named: EraseName | None = None
+) -> bool:
     check = getattr(handler, "named_memory_is_unscoped", None)
-    return bool(check(op_id)) if callable(check) else False
+    if not callable(check):
+        return False
+    return bool(check(op_id) if named is None else check(op_id, named=named))
+
+
+def _missing_inventory_name(
+    handler: ErasureCoordinator, row: Mapping[str, Any], op_id: str
+) -> str | None:
+    """The name-needed text for a restorable row without one, or None."""
+    try:
+        recorded = handler.subjects.fetch_subjects(op_id)
+    except Exception:  # noqa: BLE001
+        return None  # _count_recorded_subjects reports the unreadable inventory
+    kind = missing_name_kind(row, recorded)
+    return _MISSING_SUBJECTS_NAME_NEEDED.get(kind) if kind is not None else None
 
 
 def _erase_name_check(
@@ -375,9 +418,40 @@ def _erase_name_check(
             return None, _refuse(needed, **context)
         return needed, None
     if damaged and named is not None and named.memory and not apply:
-        if _named_memory_is_unscoped(handler, op_id):
+        if _named_memory_is_unscoped(handler, op_id, named):
             return _NAMED_MEMORY_UNSCOPED_WARNING, None
     return None, None
+
+
+def _resolve_erase_name(
+    handler: ErasureCoordinator,
+    row: Mapping[str, Any],
+    op_id: str,
+    *,
+    memory: str | None,
+    namespace: str | None,
+    apply: bool,
+    context: dict[str, Any],
+) -> tuple[EraseName | None, str | None, dict[str, Any] | None]:
+    """``(named, name_warning, refusal)`` for the name the operator gave and the row's inventory."""
+    named, refusal = _erase_name(memory, namespace, context=context)
+    if refusal is not None:
+        return None, None, refusal
+    name_warning: str | None = None
+    missing_name = _missing_inventory_name(handler, row, op_id) if named is None else None
+    if named is None and missing_name is not None:
+        # A restorable row with missing inventory names the option it needs first: this takes
+        # precedence over the damaged-request message and works when the request is readable.
+        if apply:
+            return named, name_warning, _refuse(missing_name, **context)
+        name_warning = missing_name
+    else:
+        name_warning, refusal = _erase_name_check(
+            handler, op_id, row, named, apply=apply, context=context
+        )
+        if refusal is not None:
+            return named, name_warning, refusal
+    return named, name_warning, None
 
 
 def _finish_erasure_dry_run(
@@ -408,35 +482,43 @@ def _finish_erasure_dry_run(
         subjects_total=subjects_total,
         graph_step_finished=graph_step_finished,
         unrecorded_members=unrecorded_members,
-        newer_members=_newer_members(handler, op_id),
+        newer_members=_newer_members(handler, op_id, named),
         namespace_without_record=namespace_without_record,
         record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
         name_warning=name_warning,
     )
 
 
-def _count_recorded_subjects(handler: ErasureCoordinator, op_id: str) -> tuple[int, str | None]:
-    """``(count, refusal)`` over every recorded subject, purged or not.
+def _count_recorded_subjects(
+    handler: ErasureCoordinator,
+    op_id: str,
+    row: Mapping[str, Any],
+    named: EraseName | None,
+) -> tuple[int, str | None]:
+    """``(count, refusal)`` over every effective erasable subject, purged or not.
 
     Replay commits a row with no unpurged subjects, which is right when they were all purged and
-    wrong when none was ever recorded.
+    wrong when none was ever recorded. A row whose missing inventory a matching name restores
+    counts that restored subject, and a restorable row without a name is not refused here so the
+    name-needed warning or refusal reports it instead.
     """
     try:
         recorded = handler.subjects.fetch_subjects(op_id)
     except Exception as exc:  # noqa: BLE001
         return 0, f"subject inventory unreadable: {type(exc).__name__}"
-    # GRAPH_MEMBER rows are the member list, not something a finish can erase from.
-    recorded = [r for r in recorded if r["subject_type"] != "GRAPH_MEMBER"]
-    if not recorded:
-        return 0, (
-            "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
-            "complete from"
-        )
-    return len(recorded), None
+    erasable = erasable_subjects(effective_subjects(row, recorded, named))
+    if erasable:
+        return len(erasable), None
+    if missing_name_kind(row, recorded) is not None:
+        return 0, None
+    return 0, (
+        "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
+        "complete from"
+    )
 
 
 def _graph_step_status(
-    handler: ErasureCoordinator, op_id: str
+    handler: ErasureCoordinator, op_id: str, named: EraseName | None = None
 ) -> tuple[bool | None, int | None]:
     """``(graph_step_finished, unrecorded_members)`` from the coordinator, or ``(None, None)``.
 
@@ -446,17 +528,22 @@ def _graph_step_status(
     status = getattr(handler, "namespace_graph_step_status", None)
     if not callable(status):
         return None, None
-    recorded, unrecorded = status(op_id)
+    if named is None:
+        recorded, unrecorded = status(op_id)
+    else:
+        recorded, unrecorded = status(op_id, named=named)
     return recorded, unrecorded
 
 
-def _newer_members(handler: ErasureCoordinator, op_id: str) -> int | None:
+def _newer_members(
+    handler: ErasureCoordinator, op_id: str, named: EraseName | None = None
+) -> int | None:
     """Members added by an earlier ``--include-newer`` run; None when it cannot be told."""
     count = getattr(handler, "namespace_newer_members", None)
     if not callable(count):
         return None
     try:
-        return count(op_id)
+        return count(op_id) if named is None else count(op_id, named=named)
     except Exception:  # noqa: BLE001
         return None
 
@@ -524,7 +611,8 @@ def complete_erasure(
     namespace partition including memories stored since. ``include_newer`` acknowledges that and
     allows the finish; without it such a row is refused.
 
-    ``memory`` or ``namespace`` names the row's target when its stored request is damaged.
+    ``memory`` or ``namespace`` names the row's target when its stored request is damaged or its
+    recorded subjects are missing.
     """
     if not (by or "").strip():
         return _refuse("--by is required")
@@ -539,18 +627,23 @@ def complete_erasure(
     if not hasattr(handler, "replay_prepared_row"):
         return _refuse(f"no handler with replay_prepared_row for kind {ERASURE_KIND!r}", **context)
 
-    named = _erase_name(memory, namespace)
-    name_warning, name_refusal = _erase_name_check(
-        handler, op_id, row, named, apply=apply, context=context
+    named, name_warning, refusal = _resolve_erase_name(
+        handler,
+        row,
+        op_id,
+        memory=memory,
+        namespace=namespace,
+        apply=apply,
+        context=context,
     )
-    if name_refusal is not None:
-        return name_refusal
-    subjects_total, unusable = _count_recorded_subjects(handler, op_id)
+    if refusal is not None:
+        return refusal
+    subjects_total, unusable = _count_recorded_subjects(handler, op_id, row, named)
     if unusable is not None:
         return _refuse(unusable, **context)
     try:
-        graph_step_finished, unrecorded_members = _graph_step_status(handler, op_id)
-        namespace_without_record = _is_namespace_erase_without_record(handler, op_id)
+        graph_step_finished, unrecorded_members = _graph_step_status(handler, op_id, named)
+        namespace_without_record = _is_namespace_erase_without_record(handler, op_id, named)
     except Exception as exc:  # noqa: BLE001
         return _refuse(f"graph-step status unreadable: {type(exc).__name__}", **context)
     if apply:
@@ -623,12 +716,14 @@ def _dry_run_result(
     return result
 
 
-def _is_namespace_erase_without_record(handler: ErasureCoordinator, op_id: str) -> bool:
+def _is_namespace_erase_without_record(
+    handler: ErasureCoordinator, op_id: str, named: EraseName | None = None
+) -> bool:
     """True when ``op_id`` is a namespace erase with no recorded graph step, per the handler."""
     check = getattr(handler, "is_namespace_erase_without_record", None)
     if not callable(check):
         return False
-    return bool(check(op_id))
+    return bool(check(op_id) if named is None else check(op_id, named=named))
 
 
 def _apply_complete_erasure(

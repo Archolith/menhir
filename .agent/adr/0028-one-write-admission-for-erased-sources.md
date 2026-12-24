@@ -228,10 +228,17 @@ The invariant does not cover:
    recomputes the vector of a fact that is still there, and `replay_fold_flags`, which refuses
    the production graph.
 8. **A stored request that cannot be read is never replayed.** No graph or sidecar work runs from it;
-   the row moves to `NEEDS_REVIEW` and the fence stays closed.
+   the row moves to `NEEDS_REVIEW` and the fence stays closed. An erase with no recorded subjects is
+   never closed as done either: replay moves it to `NEEDS_REVIEW` with `subject inventory is
+   missing`.
 9. **An operator finishes such a row by naming its memory or namespace.** The name is checked against
-   the row's own columns and recorded subjects; a name that does not match changes nothing.
-10. **A memory erase finished by name reports `stored_request_damaged`.**
+   the row's own columns and recorded subjects; a name that does not match changes nothing. For
+   missing recorded subjects, a matching name may restore them only from the row's own column: a
+   memory erase's `target_uuid`, or the namespace in a namespace erase's `target_key`. The stored
+   request is never used to pick what is restored.
+10. **A memory erase finished by name reports `stored_request_damaged`.** An erase finished over
+    missing recorded subjects also reports it, with `ok` false, `row_closed` true and `complete`
+    false.
 11. **Gaps seen by the first attempt are stored before the step that would lose them.**
     `twin_missing`, `unknown_provenance` and `unfenced_inflight` are stored first, so a later attempt
     still reports them.

@@ -167,5 +167,5 @@ def test_subject_types_cover_required_kinds():
     # GRAPH_MEMBER (ADR 0028 decision 6): member list of a namespace erase; stored already purged.
     assert SUBJECT_TYPES == {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER",
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "INVENTORY_RESTORED",
     }

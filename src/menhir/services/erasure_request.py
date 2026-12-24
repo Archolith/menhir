@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.graph_operations_model import encodes_utf8
 from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
 from menhir.services.erasure_resend import stored_mode
 
@@ -158,7 +159,11 @@ def _check_key_types(request: Mapping[str, Any]) -> None:
     """Raise when a present request key holds a value of the wrong type."""
     for key in _TEXT_KEYS:
         value = request.get(key)
-        if key in request and value is not None and not isinstance(value, str):
+        if (
+            key in request
+            and value is not None
+            and not (isinstance(value, str) and encodes_utf8(value))
+        ):
             raise DamagedEraseRequestError
     for key in _TEXT_LIST_KEYS:
         if key in request and not _is_text_list(request[key]):
@@ -172,8 +177,8 @@ def _check_key_types(request: Mapping[str, Any]) -> None:
 
 
 def _is_text_list(value: object) -> bool:
-    """True for a list whose every item is a non-empty string."""
-    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+    """True for a list whose every item is a non-empty string that encodes to UTF-8."""
+    return isinstance(value, list) and all(encodes_utf8(item) and item for item in value)
 
 
 def _matched_scope(
