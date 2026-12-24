@@ -6,10 +6,12 @@ Part of menhir.mcp.contracts; re-exported by that facade.
 from __future__ import annotations
 
 import inspect
+import json
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Awaitable
 from menhir.core.backend_protocol import MemoryBackend
 from menhir.core.request_context import get_request_tool_allowlist
+from menhir.core.tenancy import NAMESPACE_TARGET_OPERATIONS, namespace_target_refusal
 from menhir.mcp.service_access import (
     build_memory_backend, get_client_tool_allowlist, get_pinned_namespace, oauth_tool_scope_denial, get_request_tier, request_uses_query_auth, require_trusted_client_identity,
 )
@@ -23,6 +25,31 @@ from menhir.mcp.contracts_query_auth import (
 )
 if TYPE_CHECKING:
     from fastmcp import FastMCP
+
+
+def _attach_background_warnings(result: str, warnings: list[str]) -> str:
+    """Append buffered background warnings to a text tool result.
+
+    A result that parses as a JSON object stays JSON: the warnings go under a
+    ``"background_errors"`` list key (key order and ASCII escaping are kept), so a caller that
+    parses the result is not broken by trailing text. Plain text, an array, or invalid JSON keeps the ``[background-error]`` line append.
+    """
+    stripped = result.strip()
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            existing = parsed.get("background_errors")
+            parsed["background_errors"] = [
+                *(existing if isinstance(existing, list) else []),
+                *warnings,
+            ]
+            return json.dumps(parsed, ensure_ascii=stripped.isascii())
+    warn_block = "\n".join(f"[background-error] {w}" for w in warnings)
+    return f"{result or ''}\n\n{warn_block}"
+
 
 class BaseTool:
     """Contract base for MCP tools."""
@@ -128,11 +155,21 @@ class BaseTool:
         it, whether by passing another namespace or by omitting the argument
         entirely (a small model does both). Unpinned clients are untouched, so
         default behavior is unchanged.
+
+        The one exception is a tool whose namespace is the TARGET of a whole-silo mutation
+        (`NAMESPACE_TARGET_OPERATIONS`). Forcing the pin there would delete or reset the
+        caller's own silo when it named another, so a foreign value is refused instead
+        (#1380). An omitted value still gets the pin.
         """
         pinned = get_pinned_namespace()
         if not pinned or not self._accepts_namespace():
             return kwargs
         requested = str(kwargs.get("namespace") or "").strip()
+        action = NAMESPACE_TARGET_OPERATIONS.get(self.name)
+        if action is not None:
+            refusal = namespace_target_refusal(requested, pin=pinned, action=action)
+            if refusal:
+                raise McpToolRefusal(refusal, code="outside_namespace")
         if requested and requested != pinned:
             logger.warning(
                 "namespace pin: client requested namespace=%r for `%s`; forcing %r",
@@ -231,10 +268,12 @@ class BaseTool:
                         f"Client is not permitted to invoke `{self.name}` "
                         "(restricted by MENHIR_CLIENT_TOOLS allowlist)"
                     )
+            # Before the audit record: a namespace-target refusal (#1380) changes nothing, and
+            # the audit must not show a delete that never ran.
+            call_kwargs = self._apply_pinned_namespace(kwargs)
             # Record destructive ops (operator tier) for audit
             if self.required_tier == "operator":
                 _try_record_destructive_op_mcp(self.name, tier)
-            call_kwargs = self._apply_pinned_namespace(kwargs)
             if self.writes_namespace:
                 from menhir.domain.namespace import namespace_group_id_error
 
@@ -273,8 +312,7 @@ class BaseTool:
             )
             warnings = []
         if warnings and isinstance(result, str):
-            warn_block = "\n".join(f"[background-error] {w}" for w in warnings)
-            result = f"{result or ''}\n\n{warn_block}"
+            result = _attach_background_warnings(result, warnings)
         elif warnings:
             logger.warning(
                 "Background client warnings omitted from non-text MCP result for %s",

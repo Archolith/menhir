@@ -6,6 +6,7 @@ unique uuid4-based ids and namespaces and cleans up by namespace / namespace_key
 
 from __future__ import annotations
 
+import logging
 import uuid as uuidlib
 from pathlib import Path
 from typing import Any
@@ -211,7 +212,7 @@ def test_closure_covers_link_reservations_backlinked_twin_turn_and_projection(
 
 
 @pytest.mark.online
-def test_cascade_failure_still_releases_and_is_not_a_success(
+def test_cascade_failure_keeps_the_fence_closed_and_is_not_a_success(
     test_neo4j_repo, tmp_path
 ) -> None:
     rig = _Rig(test_neo4j_repo, tmp_path)
@@ -225,7 +226,7 @@ def test_cascade_failure_still_releases_and_is_not_a_success(
         except RuntimeError:
             raised = True
         assert raised or reply.get("reason") not in SUCCESS_REASONS, reply
-        assert rig.fence()["ops"] == []
+        assert len(rig.fence()["ops"]) == 1, "only the retry or an operator opens the fence"
         assert rig.markers(q), "markers must stay after a failed cascade"
     finally:
         rig.cleanup()
@@ -267,9 +268,10 @@ def test_orphan_release_clears_terminal_ops_holds_prepared_and_fresh_absent_ops(
                 (terminal,),
             )
             conn.commit()
+        q = rig.seed_q()  # before the seals: a sealed namespace admits no new episode
         for op in (terminal, absent_ns, prepared):
             seal_namespace(test_neo4j_repo, op, rig.ns)
-        seal_memory(test_neo4j_repo, absent_mem, [rig.seed_q()])  # markers, no journal row
+        seal_memory(test_neo4j_repo, absent_mem, [q])  # markers, no journal row
         assert sorted(rig.fence()["ops"]) == sorted([terminal, absent_ns, prepared, absent_mem])
 
         released = release_orphaned_erasing_ops(test_neo4j_repo, rig.journal)
@@ -280,6 +282,41 @@ def test_orphan_release_clears_terminal_ops_holds_prepared_and_fresh_absent_ops(
         released = release_orphaned_erasing_ops(test_neo4j_repo, rig.journal, absent_grace_s=0)
         assert released == [absent_mem], released
         assert sorted(rig.fence()["ops"]) == sorted([absent_ns, prepared])
+    finally:
+        rig.cleanup()
+
+
+@pytest.mark.online
+def test_orphan_release_holds_needs_review_op_and_warns(
+    test_neo4j_repo, tmp_path, caplog
+) -> None:
+    """#893: a NEEDS_REVIEW row is quarantined -- the sweep keeps its fence hold and warns once."""
+    rig = _Rig(test_neo4j_repo, tmp_path)
+    try:
+        quarantined = uuidlib.uuid4().hex
+        rig.prepare_row(quarantined, None, [("NAMESPACE", rig.ns)])
+        with connect_telemetry_db(rig.db) as conn:
+            conn.execute(
+                "UPDATE graph_operations SET state = 'NEEDS_REVIEW' WHERE op_id = ?",
+                (quarantined,),
+            )
+            conn.commit()
+        seal_namespace(test_neo4j_repo, quarantined, rig.ns)
+        assert rig.fence()["ops"] == [quarantined]
+
+        with caplog.at_level(logging.WARNING):
+            released = release_orphaned_erasing_ops(test_neo4j_repo, rig.journal, absent_grace_s=0)
+
+        assert released == [], released
+        assert rig.fence()["ops"] == [quarantined]
+        warnings = [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelno == logging.WARNING and quarantined in r.getMessage()
+        ]
+        assert len(warnings) == 1, warnings
+        assert "NEEDS_REVIEW" in warnings[0]
+        assert "menhir saga complete-erasure" in warnings[0]
     finally:
         rig.cleanup()
 

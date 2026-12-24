@@ -1,0 +1,320 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3b3d1c498cd4a8f8ae17add3e6112e8778e12802",
+        "path": "src/menhir/infrastructure/falkor.py"
+      },
+      {
+        "blob": "b510d62d4c7802d85351839a164d04f19c81068b",
+        "path": "src/menhir/infrastructure/falkor_backend/structure_writes.py"
+      },
+      {
+        "blob": "4fec4c86975c75427405226c8aa356692e15e0d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "938069aab4e47cc044102d880bc11b801695a62e",
+        "path": "src/menhir/infrastructure/neo4j_backend/schema_structure.py"
+      },
+      {
+        "blob": "805798401db4d7f9b2be9dc2ad3611ee8aaf62c7",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "c0d0319bb5607a5b76cb1f1e6a375fcff12ee710",
+        "path": "src/menhir/infrastructure/structure_queries.py"
+      },
+      {
+        "blob": "e59f7975594e417ce0c0ce66c6494d2b7c004cef",
+        "path": "src/menhir/infrastructure/structure_queries_cleanup.py"
+      },
+      {
+        "blob": "73b42dcbf143464bbfe3127a04ef7567d3379a2e",
+        "path": "src/menhir/infrastructure/structure_queries_core.py"
+      },
+      {
+        "blob": "505338c995f72d39d3dc5355a286325454a131a3",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "284ddd8ce173b2cafdecce849ba3cc9927b27e78",
+        "path": "src/menhir/infrastructure/structure_queries_project.py"
+      },
+      {
+        "blob": "2f276ef1ea28b52e88e2ba9b4cb5d3ef3979ac4e",
+        "path": "src/menhir/infrastructure/structure_queries_reads.py"
+      },
+      {
+        "blob": "4a057e54726e6315a800d753b470a70f7a248b02",
+        "path": "src/menhir/infrastructure/structure_queries_writes.py"
+      },
+      {
+        "blob": "25f9e368edfab53849bda1220a7ca30e671d53d0",
+        "path": "src/menhir/infrastructure/structure_write_fence.py"
+      },
+      {
+        "blob": "1467acc61309f7a55c5ffa7d801f50ae5d895a10",
+        "path": "tests/infrastructure/test_cf257_detached_write_identity.py"
+      },
+      {
+        "blob": "5af198581583d3b93f29b2c28ca33f9f690945c2",
+        "path": "tests/infrastructure/test_cf99_prune_identity_keying.py"
+      },
+      {
+        "blob": "8986cdf36a0cbf21851a84ea4fb348d361f91123",
+        "path": "tests/test_structure_edges_c2.py"
+      },
+      {
+        "blob": "38682fb41cb8d9fb129da474f55a47cf74a56592",
+        "path": "tests/test_structure_queries.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/__init__.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_structure_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+      "src/menhir/infrastructure/structure_queries_reads.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_structure_queries.py tests/test_structure_edges_c2.py tests/infrastructure/test_cf99_prune_identity_keying.py tests/infrastructure/test_cf257_detached_write_identity.py [129 passed, 1 skipped, 2 warnings in 2.68s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "19c676d43e1000c01a80465dabc8306c2d58afa808df3833947a3991f4e52245"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F01",
+      "status": "open",
+      "summary": "structure-writer tests miss the name-only symbol/edge statements, the symbols_truncated reset, guard ambiguity and empty-keep multi/directories (identity-keying sweep covers only prune/mtime helpers) (tests/infrastructure/test_cf99_prune_identity_keying.py:87-102 (searched); src/menhir/infrastructure/structure_queries_cleanup.py:212-222 | tests/infrastructure/test_cf99_prune_identity_keying.py:80-96 (exercising...) [P2]; related #1301"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F02",
+      "status": "open",
+      "summary": "`symbols_truncated` is never reset (writes.py:113-125) (src/menhir/infrastructure/structure_queries_writes.py:113-125) [P2]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F03",
+      "status": "open",
+      "summary": "`_owner_arms` degrades to name-only when project_id is falsy (structure_queries_index.py:347-391) (src/menhir/infrastructure/structure_queries_index.py:347-391) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F04",
+      "status": "open",
+      "summary": "empty keep-list: `_delete_stale_role_entities_multi` and `_delete_stale_directories` return 0 while `_delete_stale_role_entities` deletes all (cleanup.py:68-82, 177-195) (src/menhir/infrastructure/structure_queries_cleanup.py:68-82, 177-195; src/menhir/infrastructure/structure_queries_project.py:141-156, 193-214) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F05",
+      "status": "open",
+      "summary": "`get_beacon_evidence_guard` LIMIT 1 without ORDER BY (index.py:161-190) (src/menhir/infrastructure/structure_queries_index.py:161-190, 227-257) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F06",
+      "status": "open",
+      "summary": "id-less `write_project` mutates, then the completion marker raises (project.py:415-443) (src/menhir/infrastructure/structure_queries_project.py:415-443; src/menhir/infrastructure/structure_queries_index.py:116-130) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F07",
+      "status": "open",
+      "summary": "entity descriptions, purpose, endpoint, name, parent, decorator and stack fields are written to the graph unscrubbed (only content and signature are scrubbed) (src/menhir/infrastructure/structure_queries_project.py:102, 128, 167, 251, 285; src/menhir/infrastructure/structure_queries_core.py:118-127 | src/menhir/infrastructure/structure_queries_writes.py:34-36, 127-146, 232-324) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F08",
+      "status": "open",
+      "summary": "Falkor write_document drops the claim kwarg and refresh_indexed_binding does only a fingerprint CAS / no claim validation before admission (None claim raises AttributeError) (src/menhir/infrastructure/structure_queries_index.py:76-92, 278-345 | src/menhir/infrastructure/falkor_backend/structure_writes.py:118-145) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F09",
+      "status": "open",
+      "summary": "MERGE keyed on {structure_project, structure_path} re-stamps another identity's node (writes.py:199-324) (src/menhir/infrastructure/structure_queries_writes.py:199-205, 239, 253, 264, 285, 299, 311) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F10",
+      "status": "open",
+      "summary": "`_merge_entity` passes `scan_generation: None`, which the guard treats as unchecked (writes.py:219-224; fence.py:258-259) (src/menhir/infrastructure/structure_queries_writes.py:219-224 (guard at src/menhir/infrastructure/structure_write_fence.py:258-259)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F11",
+      "status": "open",
+      "summary": "`props.update(extra)` on create vs `n += $extra` then explicit SETs on match (writes.py:182-206) (src/menhir/infrastructure/structure_queries_writes.py:182-206) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F12",
+      "status": "open",
+      "summary": "Falkor admission refuses only `scan_generation is None`; 0 passes (falkor_backend/structure_writes.py:44-52, 97-101) (src/menhir/infrastructure/falkor_backend/structure_writes.py:44, 47-52, 97-101) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F13",
+      "status": "open",
+      "summary": "inferred-edge source MATCH without identity; missing source silently drops the edge; evidence/mechanism stored raw (writes.py:390-451) (src/menhir/infrastructure/structure_queries_writes.py:390-410, 432-451) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F14",
+      "status": "open",
+      "summary": "directory branch of `_build_contains_edges` does not normalise backslashes (writes.py:334-347) (src/menhir/infrastructure/structure_queries_writes.py:334-347) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7439a703-8a4d-4c70-ac76-8f07c1336452/F15",
+      "status": "open",
+      "summary": "batch merge helpers return `len(rows)` without readback (writes.py:232-324) (src/menhir/infrastructure/structure_queries_writes.py:232-276, 278-324) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "7439a703-8a4d-4c70-ac76-8f07c1336452",
+  "reviewed_at": "2026-12-16T13:50:15Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.1.5 at c49df407. Lanes (S5.1.5-L1, S5.1.5-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.1.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S5.1.5-L1] Dead writer wrappers with no production caller (#8); other entry points are composed and called as described in I1/I10. [S5.1.5-L2] Entry points reachable via Falkor mixin (`write_project_structure`/`write_document`/`refresh_indexed_binding`) and `StructureGraphWriter` composition; private helpers only called from `write_project`/`write_document` paths read in unit scope.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F05, F06, F11, F14, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S5.1.5-L1] `_backend` is keyword-only and forwarded wrappers construct a backend when absent (structure_queries_index.py:94-114, 146-159); no wiring defect found in lane files. [S5.1.5-L2] `host`/`binding_host()` and claim construction wire into `admit_structure_writer`/`publish_project` as documented (structure_writes.py:41-64); asymmetry noted in #10. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "[S5.1.5-L1] Owner-arm queries are split for indexed lookups and prunes are bounded by scan lists; no unbounded work found in lane files. [S5.1.5-L2] Batch writes are single `UNWIND` statements; `_edge_clock_expression` re-derives dialect per call (line 351-353) but work is bounded by row count. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "[S5.1.5-L1] Split into topic mixins with facade re-exports is coherent; duplication noted only as dead wrappers (#8). [S5.1.5-L2] No duplicated policy beyond the documented name-only statements in #1; helpers delegate to shared core/fence constants. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S5.1.5-L1] Beacon guards return stored fingerprint/counts/partial flag and refuse ambiguity by id (structure_queries_index.py:227-276); by-name ambiguity is finding #4. [S5.1.5-L2] Finding #12 (counts) and caller-supplied `now` written verbatim to `created_at`/`last_accessed` (lines 192-193, 261-262, 308-309) with no server-time bound in these files.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S5.1.5-L1] Prune/skip paths log project name and counts (structure_queries_project.py:67-83, 141-156, 193-214); no sensitive-log defect found in lane files. [S5.1.5-L2] Findings #7, #12: missing source project silently drops cross-project edges; batch counts returned regardless of rows matched.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S5.1.5-L1] No memory-text read feeding model/rewrite/export in lane files; document writes are covered under A07. [S5.1.5-L2] These files are writes of scan data, not reads feeding a model/rewrite/export; no erasure-marker handling present to assess.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F03, F09, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S5.1.5-L1] No current-time assertion or future-dated activation logic in lane files; mtimes are equality-compared only. [S5.1.5-L2] No future-dated/activation logic in these files; `now` is caller-supplied (see A14 note) but no current-value assertion is made here.",
+      "verdict": "not_run"
+    }
+  ]
+}

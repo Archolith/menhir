@@ -22,14 +22,15 @@ return ``None`` and callers treat the evidence as unavailable.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 LEGACY_WORKSPACE_STATE_SUBDIR = ".agent"
 DEFAULT_STATE_DIR_NAME = ".menhir"
 
 
-def _env_path(name: str) -> Path | None:
-    raw = os.getenv(name, "").strip()
+def _env_path(name: str, default: str | None = None) -> Path | None:
+    raw = os.getenv(name, default or "").strip()
     return Path(raw).expanduser() if raw else None
 
 
@@ -39,13 +40,17 @@ def workspace_root() -> Path | None:
     return _env_path("WORKSPACE_ROOT")
 
 
-def state_dir() -> Path:
-    """Return the directory that holds Menhir's local durable state (see module docstring)."""
+def state_dir(*, defaults: Mapping[str, str | None] | None = None) -> Path:
+    """Choose local state, optionally previewing setup's dotenv without changing the process.
 
-    configured = _env_path("MENHIR_STATE_DIR")
+    As with load_dotenv(override=False), even an empty shell value masks the file's value.
+    """
+
+    defaults = defaults or {}
+    configured = _env_path("MENHIR_STATE_DIR", defaults.get("MENHIR_STATE_DIR"))
     if configured is not None:
         return configured
-    legacy_root = workspace_root()
+    legacy_root = _env_path("WORKSPACE_ROOT", defaults.get("WORKSPACE_ROOT"))
     if legacy_root is not None:
         return legacy_root / LEGACY_WORKSPACE_STATE_SUBDIR
     return Path.home() / DEFAULT_STATE_DIR_NAME

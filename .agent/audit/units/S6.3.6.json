@@ -14,23 +14,26 @@
     "src/menhir/explorer/explorer_app_router.py",
     "src/menhir/explorer/feature_taxonomy.py",
     "src/menhir/infrastructure/neo4j_backend/explorer.py",
-    "src/menhir/infrastructure/falkor_backend/explorer.py"
+    "src/menhir/infrastructure/falkor_backend/explorer.py",
+    "src/menhir/privacy.py"
   ],
   "watches": [
     "src/menhir/explorer/recall_lab.py",
     "src/menhir/explorer/extraction_lab.py",
     "src/menhir/explorer/bench_runs.py",
-    "src/menhir/privacy.py",
     "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/pending_actions.py",
     "src/menhir/mcp/telemetry/__init__.py",
     "src/menhir/services/candidate_service.py",
-    "src/menhir/services/lifecycle_service.py",
     "src/menhir/domain/verbatim_skip_status.py",
     "src/menhir/infrastructure/graph_telemetry.py",
     "src/menhir/api/routes_support.py",
     "src/menhir/api/route_tools.py",
-    "src/menhir/mcp/tools/__init__.py"
+    "src/menhir/mcp/tools/__init__.py",
+    "src/menhir/__init__.py",
+    "src/menhir/services/lifecycle_consolidation.py",
+    "src/menhir/extensions.py",
+    "src/menhir/services/lifecycle_service.py"
   ],
   "entry_points": [
     "src/menhir/explorer/app.py#create_app",
@@ -53,7 +56,8 @@
     "tests/test_explorer_app.py",
     "tests/test_high_wave5_explorer_domain.py",
     "tests/test_feature_taxonomy.py",
-    "tests/test_api_auth.py"
+    "tests/test_api_auth.py",
+    "tests/test_explorer_namespace_pin.py"
   ],
   "invariants": [
     {
@@ -74,7 +78,7 @@
     },
     {
       "id": "I5",
-      "text": "Backend delegation and access guards: src/menhir/explorer/explorer_app_helpers.py _explorer_backend wraps a GraphBackend or builds one and returns repo.explorer() (42-45); all read helpers delegate to that backend (48-100); _feature_report rolls telemetry up through feature_taxonomy.classify and parent_order (103-177); _reveal honors menhir_reveal=1 only on a loopback bind (180-196); _redact_detail/_redact_session/_redact_graph_elements mask content when reveal is false while preserving structural fields (199-237); _require_explorer_readonly reuses the API's _require_tier with the readonly tier and refuse_restricted_client for the explorer client (267-282); _require_explorer_agent requires agent tier (285-293)."
+      "text": "Backend delegation and access guards: src/menhir/explorer/explorer_app_helpers.py _explorer_backend wraps a GraphBackend or builds one and returns repo.explorer() (42-45); all read helpers delegate to that backend (48-100); _feature_report rolls telemetry up through feature_taxonomy.classify and parent_order (103-177); _reveal honors menhir_reveal=1 only on a loopback bind (180-196); _redact_detail/_redact_session/_redact_graph_elements mask content when reveal is false while preserving structural fields (199-237); _require_explorer_readonly reuses the API's _require_tier with the readonly tier, refuse_restricted_client for a client with a tool allowlist and refuse_pinned_client for a namespace-pinned client (267-285); _require_explorer_agent requires agent tier (288-296)."
     },
     {
       "id": "I6",

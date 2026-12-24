@@ -42,6 +42,9 @@ from menhir.services.saga_writer_outcomes import (
 
 pytestmark = pytest.mark.unit
 
+#: The class name redis-py uses, without needing redis installed.
+ResponseError = type("ResponseError", (Exception,), {})
+
 _REMOTE = "instance-unset:otherhost:4242:0123456789abcdef0123456789abcdef"
 
 
@@ -56,6 +59,7 @@ def _merge(journal, owner: str) -> str:
         request_json=json.dumps({"survivor_uuid": "sur", "absorbed_uuid": "abs"}),
         target_key="sur|abs",
         owner_token=owner,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 
@@ -90,6 +94,7 @@ def _taken_over(journal) -> tuple[str, str]:
     ClientError("syntax"),
     ConstraintError("node still has relationships"),
     TransientError("deadlock"),
+    ResponseError("Query timed out"),  # FalkorDB stopped it at its time limit
 ])
 def test_server_reported_statement_errors_prove_rollback(exc):
     assert server_rolled_back(exc) is True
@@ -100,6 +105,8 @@ def test_server_reported_statement_errors_prove_rollback(exc):
     SessionExpired("session gone"),
     DatabaseError("internal"),
     RuntimeError("raised after the statement may have committed"),
+    TimeoutError("Query timed out"),  # the client gave up, the server may not have
+    ResponseError("some other server error"),
 ])
 def test_ambiguous_errors_prove_nothing(exc):
     assert server_rolled_back(exc) is False
@@ -295,6 +302,7 @@ def test_a_stale_replay_blocks_a_live_boot_and_is_not_reported_as_a_live_owner(j
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"survivor_uuid": "sur", "absorbed_uuid": "abs"}),
         owner_token=_REMOTE,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     _expire_and_attest(journal, op_id)
     handler = _StaleHandler()

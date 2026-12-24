@@ -106,6 +106,12 @@ class SchedulerGraphAdapter(Protocol):
         ...
 
 
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        ...
+
+
 class SchedulerLifecycleService(Protocol):
     def auto_resolve_stale_conflicts(self, *, max_age_days: int, limit: int) -> int:
         ...
@@ -128,6 +134,8 @@ class LifecycleServiceProtocol(Protocol):
         node_uuid: str,
         new_context: str | None,
         source_node_uuid: str | None = None,
+        *,
+        namespace: str | None = None,
     ) -> bool:
         ...
 

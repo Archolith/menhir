@@ -427,6 +427,34 @@ def test_every_apply_branch_runs_under_the_copy_fence(name: str, extra: dict, fr
     assert store.calls[2][1]["tenant_namespaces"] == [NAMESPACE]
 
 
+@pytest.mark.parametrize(
+    "embedding,reembed,rhs",
+    [
+        ([1.0, 0.0], False, "vecf32($embedding)"),
+        ([1.0, 0.0], True, "vecf32($embedding)"),
+        (None, False, "$embedding"),
+    ],
+    ids=["rewrite", "embed-retry", "missing-embedding"],
+)
+def test_falkor_fact_apply_writes_native_vector_or_null(
+    tmp_path, monkeypatch, embedding: list[float] | None, reembed: bool, rhs: str
+) -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    store = FalkorLiteRepository(tmp_path / "unused.rdb")
+    script = _ScriptedFalkor([[{"epoch": EPOCH, "erasing_ops": 0, "marked": []}], [{"c": 1}]])
+    monkeypatch.setattr(store, "execute", script.execute)
+
+    assert MemoryQueryRepository(store).apply_derived_rederive(
+        **_BASE_APPLY, item_kind="fact", new_text="rewritten fact", embedding=embedding,
+        embedding_missing=embedding is None, reembed=reembed,
+    )
+    recheck, write = script.calls
+    assert recheck[1] == {"namespace_key": FENCE_KEY, "sources": ["ep-1"]}
+    assert f"r.fact_embedding = {rhs}," in write[0]
+    assert write[1]["embedding"] == embedding
+
+
 def test_fact_apply_without_a_fence_key_fences_its_own_namespace_not_default():
     """A caller that passes no ``fence_key`` gets the edge's own key resolved (namespace-scoped
     match) before the copy fence, so the recheck runs on that namespace and never on 'default'."""
@@ -436,7 +464,7 @@ def test_fact_apply_without_a_fence_key_fences_its_own_namespace_not_default():
         [{"epoch": 0, "erasing_ops": 0, "marked": []}],  # COPY_RECHECK_CYPHER
         [{"c": 1}],  # the write
     ])
-    base = {k: v for k, v in _BASE_APPLY.items() if k not in ("fence_key", "read_epoch")}
+    base = {**{k: v for k, v in _BASE_APPLY.items() if k != "fence_key"}, "read_epoch": 0}
 
     applied = MemoryQueryRepository(store).apply_derived_rederive(
         **base, item_kind="fact", new_text="new fact", embedding=[0.1]
@@ -451,7 +479,7 @@ def test_fact_apply_without_a_fence_key_fences_its_own_namespace_not_default():
 
 def test_fact_apply_without_a_fence_key_and_no_edge_writes_nothing():
     store = _FencedNeo4j([[]])
-    base = {k: v for k, v in _BASE_APPLY.items() if k not in ("fence_key", "read_epoch")}
+    base = {**{k: v for k, v in _BASE_APPLY.items() if k != "fence_key"}, "read_epoch": 0}
 
     applied = MemoryQueryRepository(store).apply_derived_rederive(
         **base, item_kind="fact", new_text="new fact", embedding=[0.1]

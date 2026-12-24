@@ -1,0 +1,6 @@
+## 2026-12-22 - Fix S3 C5 scoring bounds and empty recall traces
+
+- `src/menhir/services/scoring_service.py`: Reject non-finite similarity for rows with no independent source; independently supported rows are kept with neutral similarity. Trace the actual reranked floor decision (#1285): only candidates with a rerank logit bypass the finite-score floor, and dropped tails have no rank or breakdown. A `NaN` `min_similarity` falls back to the default, `+inf` is rejected and `-inf` stays an explicit override. Remove the unused recency default.
+- `src/menhir/services/recall_pipeline_run.py`: Drop search rows with a non-finite score (logging how many) before source maps and facet fusion are built, give pending and file-linked copies of them similarity 0.0, and keep opt-in timings and rank diagnostics when recall exits with no candidates.
+- `src/menhir/domain/retrieval_trace_models.py`, `src/menhir/core/backend_shared.py` and `src/menhir/services/ranking_explain.py`: Detach completed trace snapshots from scoring state, serialize contributing sources as a sorted list, and report only the weights that acted in ranking.
+- `tests/test_retrieval_trace.py`, `tests/test_edge_cases.py` and `tests/test_recall_ranking_strategies.py`: Add and update scoring and trace regression tests.

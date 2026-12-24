@@ -26,6 +26,7 @@ BASELINE_JOB_NAMES = [
     "confirm_conflicts",
     "derived_rederive",
     "erasure_fence_orphans",
+    "erasure_retry",
     "erasure_twin_compensation",
     "observe_queue_health",
     "prune_telemetry_revisions",

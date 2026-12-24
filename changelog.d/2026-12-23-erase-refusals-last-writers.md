@@ -1,0 +1,6 @@
+## 2026-12-23 - Todos, reminders, candidates and artifacts refuse writes an erase forbids (ADR 0028)
+
+- `add_todo`, `add_candidate` and `add_memory` with a dated reminder now refuse a write that an erase forbids, answering `erase_in_progress` (try again later) or `erased` (do not retry). They also refuse while an erase is running in that namespace, and a candidate erased by a namespace erase is refused when the same source, cluster id and namespace are sent again.
+- Todos, their reminders and location rows, dated reminders, candidates, L4 artifacts, and work artifact create, register, attach source, declare from frontmatter and open-question writes now take one erase-checked write admission. Artifact reconciliation reports such a refusal as a skipped action and retries it on the next run.
+- `scripts/backfill_todo_locations.py --apply` skips and reports a todo whose namespace is being erased.
+- Not covered: todos and reminders carry no retry key, so the same text sent after an erase is stored as new; a candidate absorbed by a merge loses its own key; a citation of something removed by a namespace erase is not recognised; after an erase, startup reconciliation can register documents still on disk again.

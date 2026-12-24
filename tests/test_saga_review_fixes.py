@@ -192,6 +192,7 @@ def test_prepare_stamps_the_kind_derived_expiry(journal, kind):
         request_json=json.dumps({"op_id": op_id, "targets": ["n1"]}),
         target_key=f"k-{kind}",
         op_id=op_id,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     row = journal.get(op_id)
 
@@ -213,6 +214,7 @@ def test_metric_prepare_gets_a_longer_durable_claim_than_a_single_statement_kind
             request_json=json.dumps({"op_id": kind, "targets": ["n"]}),
             target_key=key,
             op_id=kind,
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
     def _ttl(op):

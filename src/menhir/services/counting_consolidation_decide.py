@@ -6,7 +6,7 @@ Part of menhir.services.counting_consolidation; re-exported by that facade.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 from menhir.domain.count_decide import (
     COSINE_MIN, DECIDE_K, DECIDE_SYSTEM_PROMPT, apply_decide_rules, build_decide_prompt, key_text, parse_decide_response, vote,
@@ -14,6 +14,7 @@ from menhir.domain.count_decide import (
 from menhir.domain.count_match import (
     RELATED_PER_CANDIDATE, RELATED_POOL_LIMIT, related_sets, relation_needles, relation_tokens,
 )
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.counting_consolidation_core import logger
 from menhir.services.counting_consolidation_rebuild import _rebuild_incomplete, _rebuild_subject
 
@@ -42,6 +43,8 @@ class _DecideContext:
     call_budget: int | None
     embed: Callable[[str], list[float] | None] | None
     embed_version: str | None
+    #: shared by the whole pass, see `_rebuild_subjects`.
+    rebuilds_failed: set[tuple[str, str]] = field(default_factory=set)
 
 
 def _key_vectors(ctx: _DecideContext, rows: list[dict[str, Any]]) -> dict[str, list[float]]:
@@ -173,14 +176,19 @@ def _decide_and_rebuild(
         if rid in decided_ids:
             by_subject.setdefault(str(r.get("subject_uuid") or ""), []).append(rid)
     for subject in subjects:
+        ctx.rebuilds_failed.add((ns, subject))
         try:
             if _rebuild_incomplete(
                     _rebuild_subject(ctx.state_service, subject, ns, history=ctx.history)):
                 logger.warning("counting: rebuild after decisions incomplete for %s in %s; "
                                "projection_pending left for the repair pass", subject, ns)
                 continue
+            ctx.rebuilds_failed.discard((ns, subject))
             if by_subject.get(subject):
                 ctx.graph.mark_projection_complete(by_subject[subject])
+        except CopyFenced as exc:
+            logger.info("counting: rebuild after decisions refused for %s in %s (%s); "
+                        "projection_pending left for the repair pass", subject, ns, exc.reason)
         except Exception:
             logger.exception("counting: rebuild after decisions failed for %s in %s; "
                              "projection_pending left for the repair pass", subject, ns)

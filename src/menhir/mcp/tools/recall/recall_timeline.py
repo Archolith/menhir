@@ -39,7 +39,8 @@ async def recall_timeline(
         window_to: ISO instant ending an ascending time window.
         around: Memory uuid to anchor the page on.
         cursor: Opaque cursor from a previous page (prev_cursor / next_cursor).
-        direction: "before", "after", or "both" (default).
+        direction: Neighbors before, after, or both (default) for at/around/query.
+            Windows page forward, subject-only pages start latest, and a cursor sets direction.
         limit: Max entries per page (default: 10, max: 50).
         detail: "headline" (default) or "full" content.
         facts: Attach RELATES_TO facts to the page's entries (default: false).
@@ -206,4 +207,7 @@ class RecallTimelineTool(BaseJsonTool):
             ns_note = await namespace_note(backend, namespace)
             if ns_note:
                 payload["namespace_note"] = ns_note
-        return self.render_recall_json(payload)
+        # Query text is needed for opt-in telemetry; don't add it to the response body.
+        return self.render_recall_json(
+            payload, log_context={"namespace": namespace or None, "limit": limit, "query": query},
+        )

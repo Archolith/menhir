@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from menhir.domain.recall import CandidateData, QueryPreset
+from menhir.domain.retrieval_tuning import CandidateSource
 from menhir.infrastructure.embedding_cache import EmbeddingCache
 from menhir.domain.models import ProcessingState
 from menhir.services.scoring_service import ScoringService
@@ -57,13 +58,23 @@ def _candidate(**overrides: object) -> CandidateData:
 class TestNanInfScoring:
     """NaN or Inf in candidate fields must not corrupt ranking."""
 
-    def test_nan_similarity_coerced_to_zero(self):
+    @pytest.mark.parametrize("similarity", [float("nan"), float("inf"), float("-inf"), None])
+    def test_invalid_vector_similarity_is_dropped(self, similarity):
         svc = ScoringService()
         results = svc.score_candidates(
-            [_candidate(uuid="nan-sim", similarity=float("nan"))],
+            [_candidate(uuid="no-score", similarity=similarity, source=CandidateSource.VECTOR)],
             QueryPreset.KNOWLEDGE,
         )
-        assert len(results) == 1
+        assert results == []
+
+    @pytest.mark.parametrize("similarity", [float("nan"), float("inf"), float("-inf"), None])
+    def test_invalid_similarity_is_neutral_with_independent_source(self, similarity):
+        svc = ScoringService()
+        results = svc.score_candidates(
+            [_candidate(uuid="lexical", similarity=similarity, source=CandidateSource.BM25)],
+            QueryPreset.KNOWLEDGE,
+        )
+        assert [row.uuid for row in results] == ["lexical"]
         assert results[0].breakdown.semantic_similarity == 0.0
         assert math.isfinite(results[0].final_score)
 
@@ -100,18 +111,8 @@ class TestNanInfScoring:
         )
         assert results[0].breakdown.adjacency_bonus == 0.0
 
-    def test_inf_similarity_coerced_to_zero(self):
-        svc = ScoringService()
-        results = svc.score_candidates(
-            [_candidate(uuid="inf-sim", similarity=float("inf"))],
-            QueryPreset.KNOWLEDGE,
-        )
-        assert len(results) == 1
-        assert results[0].breakdown.semantic_similarity == 0.0
-        assert math.isfinite(results[0].final_score)
-
-    def test_mixed_nan_normal_sort_deterministic(self):
-        """NaN sanitized → deterministic sort order."""
+    def test_mixed_nan_normal_preserves_finite_order(self):
+        """Dropping malformed vector input does not change the finite results or their order."""
         svc = ScoringService()
         results = svc.score_candidates(
             [
@@ -121,9 +122,8 @@ class TestNanInfScoring:
             ],
             QueryPreset.KNOWLEDGE,
         )
-        uuids = [r.uuid for r in results]
-        assert uuids[0] == "normal-a"  # highest similarity
-        assert uuids[-1] == "nan-node"  # NaN → 0.0 → lowest
+        assert [row.uuid for row in results] == ["normal-a", "normal-b"]
+        assert all(math.isfinite(row.final_score) for row in results)
 
 
 # ===========================================================================
@@ -870,7 +870,11 @@ class TestCountSimilarByCosineCounting:
         async def async_search(*args, **kwargs):
             return results
 
+        async def verify_nodes(_query, *, uuids, **_params):
+            return [{"uuid": uuid, "name": uuid} for uuid in uuids], None, None
+
         mock_client.search_ = async_search
+        mock_client.driver = SimpleNamespace(execute_query=verify_nodes)
 
         graphiti = GraphitiClient(client=mock_client)
         # Override the endpoint guard to not actually try to wake anything

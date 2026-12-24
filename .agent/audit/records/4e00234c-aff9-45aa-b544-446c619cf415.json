@@ -1,0 +1,249 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "64eda2d5d12a89e2acc9a63c6838d01aada506c1",
+        "path": "src/menhir/domain/structure_paths.py"
+      },
+      {
+        "blob": "8482fd7c63cd77cf91a695f88c4877dfeed33924",
+        "path": "src/menhir/infrastructure/falkor_backend/coverage_structure.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "afad1ce10beff37b1533dbb11bcea276126f812f",
+        "path": "src/menhir/infrastructure/falkor_backend/misc.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "96769b3729ac3c340e52dacd9e34fa0b8828ed5c",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_tool_events.py"
+      },
+      {
+        "blob": "a903ddbb69c66f17d4c68bc39af8360a00b3b8f5",
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py"
+      },
+      {
+        "blob": "ed08f2c1c39f036b7be96f8dd8b5b2e0ad057c63",
+        "path": "src/menhir/infrastructure/neo4j_backend/projections.py"
+      },
+      {
+        "blob": "80c79e969c3721125ba6a98ae14c7a3226a6ae93",
+        "path": "src/menhir/infrastructure/structural_anchoring.py"
+      },
+      {
+        "blob": "3f4b05b01d578346d32c5038c935e225de328abc",
+        "path": "src/menhir/services/enrichment_steps_repair.py"
+      },
+      {
+        "blob": "74d69f9849054eb261c25ae9caf7d66852c5b7b7",
+        "path": "src/menhir/services/recall_support_rehydration.py"
+      },
+      {
+        "blob": "4709febef71c784f2eac70318eee61af16d4ccb1",
+        "path": "tests/test_structural_anchoring.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/projections.py",
+      "src/menhir/services/enrichment_steps_repair.py",
+      "src/menhir/services/recall_support_rehydration.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_structural_anchoring.py [59 passed, 1 warning in 1.07s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1179d467f9bf8dd8846c260eda7f34554a371b3a0bab24b8de38eef65b4f62d6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F01",
+      "status": "open",
+      "summary": "`MERGE ... ON CREATE SET` only; weight, anchor_source, created_at never refresh (structural_anchoring.py:278-285; falkor_backend/misc.py:176-183) (src/menhir/infrastructure/structural_anchoring.py:278-285; src/menhir/infrastructure/falkor_backend/misc.py:176-183) [P2]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F02",
+      "status": "open",
+      "summary": "anchoring tests use a stub that returns canned rows (test_structural_anchoring.py:203-301) (tests/test_structural_anchoring.py:203-301) [P2]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F03",
+      "status": "open",
+      "summary": "twin differences: cap log, created_at type, LIMIT placement, argument order (structural_anchoring.py:260-284; misc.py:159-186; projections.py:67-72) (src/menhir/infrastructure/structural_anchoring.py:260-261, 284; src/menhir/infrastructure/falkor_backend/misc.py:159-186; src/menhir/infrastructure/neo4j_backend/projections.py:67-72) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F04",
+      "status": "open",
+      "summary": "every extracted path is resolved before the 256 cap (structural_anchoring.py:193-230; enrichment_steps_repair.py:217-228) (src/menhir/infrastructure/structural_anchoring.py:193-230; src/menhir/services/enrichment_steps_repair.py:217-228) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F05",
+      "status": "open",
+      "summary": "\"created\" count includes pre-existing edges (enrichment_steps_repair.py:262-267; structural_anchoring.py:253-290) (src/menhir/services/enrichment_steps_repair.py:262-267; src/menhir/infrastructure/structural_anchoring.py:253-254, 290) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F06",
+      "status": "open",
+      "summary": "bare-name suppression is global (structural_anchoring.py:60-66) (src/menhir/infrastructure/structural_anchoring.py:60-66) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "4e00234c-aff9-45aa-b544-446c619cf415/F07",
+      "status": "open",
+      "summary": "`resolve_file_reference` docstring says absolute only (structural_anchoring.py:78) (src/menhir/infrastructure/structural_anchoring.py:78) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4e00234c-aff9-45aa-b544-446c619cf415",
+  "reviewed_at": "2026-12-16T13:52:14Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.3.1 at c49df407. Lanes (S5.3.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.3.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired via graph_backend adapters into enrichment anchoring and recall file-context (enrichment_steps_repair.py:249-256, recall_support_rehydration.py:112-114). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. No namespace predicate on any DB read/write in the owned file, so a cross-namespace ANCHORED_TO edge is not prevented (#1).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. MERGE is idempotent sequentially, but concurrent MERGE of the same pair can duplicate edges (#8).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Single UNWIND execute per write; enrichment catches failures non-fatally and a retry re-runs the idempotent MERGE (enrichment_steps_repair.py:268-271). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Cross-namespace attribution possible through unfenced MATCHes (#1); pre-existing duplicate edges are never cleaned (#8).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Owned file logs only the cap and anchor_source (structural_anchoring.py:261); no raw episode text or secrets logged. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Setting-to-object wiring verified: enrichment weights 1.0/0.3 flow through anchor_semantic_to_structural into both backend create functions. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F05, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. No ErasureMarker/erasing_ops predicate in the reverse lookup or its downstream admission chain (#2).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. find_cross_linked_semantic_entities and both writes carry no namespace predicate; downstream namespace filter is conditional (#1).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "created_at is stamped at write time on both backends: datetime() (structural_anchoring.py:284) and $now from falkor_now() (misc.py:182,186). No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

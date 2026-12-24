@@ -215,7 +215,7 @@ class PendingEpisodeMixin:
         user_id: str,
         source: str,
         *,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> str | None:
         """Create a raw-capture entity for a failed episode with memorable content.
 
@@ -272,3 +272,6 @@ class PendingEpisodeMixin:
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
         return self._episodes.fetch_episode_processing(episode_uuid)
+
+    def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
+        return self._episodes.fetch_episode_processing_batch(episode_uuids)

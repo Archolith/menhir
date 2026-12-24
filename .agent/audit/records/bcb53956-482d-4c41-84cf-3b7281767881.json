@@ -1,0 +1,279 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "f96e9b1423532ac6c9f85b9d227137db0c729f22",
+        "path": "src/menhir/core/backend_runtime.py"
+      },
+      {
+        "blob": "9a4039d4de44fdeba19f33512f0e89316a3e06c9",
+        "path": "src/menhir/core/runtime.py"
+      },
+      {
+        "blob": "572d61cc1389ad7788a1dfc464e4188aa8358ab4",
+        "path": "src/menhir/core/runtime_core.py"
+      },
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "fbc7823234aba32df72d5846c570d13850d1d3fe",
+        "path": "src/menhir/core/runtime_preflight.py"
+      },
+      {
+        "blob": "e12b22ce712a1a1e7ab26d2cd3901ed6004c80f0",
+        "path": "src/menhir/core/runtime_saga.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "a8d7f191c97096771919191011d966ee4a2deb2f",
+        "path": "src/menhir/core/runtime_shutdown.py"
+      },
+      {
+        "blob": "8ada2685262d4eadf369f44055deb0060f7a7bca",
+        "path": "src/menhir/core/runtime_startup.py"
+      },
+      {
+        "blob": "da5fea6a160c04471573788addba44c52fb1b95c",
+        "path": "src/menhir/core/runtime_support.py"
+      },
+      {
+        "blob": "7ef229714fd53d0baeaf83139d69b30899f90935",
+        "path": "tests/test_artifact_reconciliation_entrypoints.py"
+      },
+      {
+        "blob": "886117890251dba3e1a2dd75af32183c4b3db6e9",
+        "path": "tests/test_cf238_bootstrap_receipt_identity.py"
+      },
+      {
+        "blob": "3b07d65940ed714de29ab00a3ccd2129e7f24d0a",
+        "path": "tests/test_settings_event_history_runtime.py"
+      },
+      {
+        "blob": "0c579a54d021c4fa11557a7c5f04e35688696d00",
+        "path": "tests/test_thread_safety.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/runtime_saga.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/mcp/lifecycle.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/recall/recall_memories.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_artifact_reconciliation_entrypoints.py tests/test_cf238_bootstrap_receipt_identity.py tests/test_thread_safety.py tests/test_settings_event_history_runtime.py [48 passed, 2 warnings in 2.76s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "3eb712f2b28a81ae3d926430a9447b28766a097890a7a6c48f519031a5838e24"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F01",
+      "status": "open",
+      "summary": "runtime_init.py:229-238 fast path ignores candidate_readonly/settings (src/menhir/core/runtime_init.py:229-238) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F02",
+      "status": "open",
+      "summary": "shielded init survives shutdown, resurrects state (runtime_init.py:252-258/184-185) (src/menhir/core/runtime_init.py:252-258, 184-185, 210-215; src/menhir/core/runtime_shutdown.py:88-100; src/menhir/core/runtime_support.py:38-49) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F03",
+      "status": "open",
+      "summary": "runtime_shutdown.py:94-98 orphan-task exception skips cleanup (src/menhir/core/runtime_shutdown.py:88-100, 206-214 (runtime_scheduler.py)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F04",
+      "status": "open",
+      "summary": "scheduler-start failure leaves published _state (runtime_init.py:184,211) (src/menhir/core/runtime_init.py:184-185, 210-215, 259-261) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F05",
+      "status": "open",
+      "summary": "mcp_lifespan has no production caller (dead) (src/menhir/core/runtime_init.py:319-341; src/menhir/mcp/lifecycle.py:57-90; src/menhir/mcp/server.py:37) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F06",
+      "status": "open",
+      "summary": "initial-scan/reconcile tasks untracked at shutdown (runtime_scheduler.py:192-200) (src/menhir/core/runtime_scheduler.py:192-200 (watch); src/menhir/core/runtime_shutdown.py:88-100; src/menhir/core/runtime_startup.py:25-105) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F07",
+      "status": "open",
+      "summary": "_shutdown_runtime_sync schedules and returns (runtime_shutdown.py:127-129) (src/menhir/core/runtime_shutdown.py:103-129) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F08",
+      "status": "open",
+      "summary": "receipt dict unbounded, \"recent\" misnomer (runtime_support.py:34,135-155) (src/menhir/core/runtime_support.py:34, 135-155) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F09",
+      "status": "open",
+      "summary": "test gaps for L1-L5, L8 (tests/test_thread_safety.py:45-110; tests/test_cf238_bootstrap_receipt_identity.py:83-128; tests/test_artifact_reconciliation_entrypoints.py:132-226; tests/test_settings_event_history_runtime.py:80-258) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "bcb53956-482d-4c41-84cf-3b7281767881/F10",
+      "status": "open",
+      "summary": "facade copies vs module globals (src/menhir/core/runtime.py:30-57; src/menhir/core/runtime_startup.py:14-19, 91) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "bcb53956-482d-4c41-84cf-3b7281767881",
+  "reviewed_at": "2026-12-16T14:13:22Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.1 at c49df407. Lanes (S6.1.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02, F03, F04, F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No record writes in this unit; artifact reconcile digest-gated (runtime_startup.py:92-98). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #9: unredacted failure strings can reach lifecycle events/logs.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Settings→capabilities→scheduler/orphan wiring read at runtime_init.py:60-215; scheduler threading covered by test_settings_event_history_runtime.py. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory content, subject, or confidence handling in this unit.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #9: ordinary bootstrap failures swallowed to degraded serving (by design, I5) but error text may carry secrets; finding #5 loses refusal signal.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text reads feeding model/rewrite/export/recall in this unit.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Receipt key includes namespace (runtime_support.py:132); artifact reconcile is repository-scoped with `allow_new_repository=False` (runtime_startup.py:96-97). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No current/future-dated values consumed in this unit.",
+      "verdict": "not_run"
+    }
+  ]
+}

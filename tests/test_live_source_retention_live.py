@@ -116,13 +116,13 @@ def test_flag_unflag_reflag_is_live_and_beneficial_rehydration_is_allowed(
             == 1
         )
 
-    assert lifecycle.compress_node(tagged_graph["target"], "summary", read_content="full", min_days_since_accessed=0) is False
+    assert lifecycle.compress_node(tagged_graph["target"], "summary", read_content="full", min_days_since_accessed=0, read_epoch=0) is False
     assert adapter.unflag_memory(tagged_graph["source_b"]) is True
-    assert lifecycle.compress_node(tagged_graph["target"], "summary", read_content="full", min_days_since_accessed=0) is True
+    assert lifecycle.compress_node(tagged_graph["target"], "summary", read_content="full", min_days_since_accessed=0, read_epoch=0) is True
 
     assert adapter.flag_memory(tagged_graph["source_a"]) is True
-    assert lifecycle.complete_rehydration(tagged_graph["target"], "full again", read_summary="summary", read_base="full") is True
-    assert lifecycle.compress_node(tagged_graph["target"], "summary again", read_content="full again", min_days_since_accessed=0) is False
+    assert lifecycle.complete_rehydration(tagged_graph["target"], "full again", read_summary="summary", read_base="full", read_epoch=0) is True
+    assert lifecycle.compress_node(tagged_graph["target"], "summary again", read_content="full again", min_days_since_accessed=0, read_epoch=0) is False
 
     row = live_repo.execute(
         "MATCH (n:Entity {uuid:$uuid}) RETURN coalesce(n.user_flagged, false) AS direct",
@@ -175,6 +175,9 @@ def test_source_flag_added_between_merge_preflight_and_mutation_abstains(
             self.delegate = delegate
             self.injected = False
 
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.delegate, name)
+
         def execute(
             self, query: str, params: dict[str, Any] | None = None, **kwargs: Any
         ):
@@ -189,7 +192,8 @@ def test_source_flag_added_between_merge_preflight_and_mutation_abstains(
 
     repo = CorrelationRepository(FlagAfterSnapshot(live_repo))
     result = repo.merge_entity(
-        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99
+        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99,
+        read_epoch=repo.read_merge_copy_epoch(tagged_graph["survivor"]) or 0,
     )
 
     assert result["merged"] == 0
@@ -213,7 +217,8 @@ def test_merge_does_not_propagate_cross_tenant_retention_edge(
     )
 
     result = CorrelationRepository(live_repo).merge_entity(
-        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99
+        tagged_graph["survivor"], tagged_graph["absorbed"], similarity=0.99,
+        read_epoch=CorrelationRepository(live_repo).read_merge_copy_epoch(tagged_graph["survivor"]) or 0,
     )
 
     assert result["merged"] == 1

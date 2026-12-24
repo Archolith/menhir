@@ -224,3 +224,190 @@ def test_startup_safe_apply_runs_even_when_the_ledger_has_no_drift(
     assert applied["expected_digest"] == "digest"
     assert applied["repository"] == "menhir"
     assert applied["allow_new_repository"] is False
+
+
+@pytest.mark.unit
+def test_s433_metadata_list_values_empty_frontmatter_and_route_order() -> None:
+    """S4.3.3 F01/F02/F08: reject list-valued scalar fields, detect empty frontmatter, sort routes."""
+    from menhir.domain.artifact_reconciliation_metadata import read_document_metadata
+    from menhir.domain.artifact_reconciliation_routing import CORPUS_ROUTES
+
+    meta_lists = read_document_metadata(
+        "---\nartifact_type: [plan, review]\nartifact_status: [ACTIVE, CLOSED]\nartifact_schema: [1, 2]\n---\n# Title\n"
+    )
+    assert "unknown_artifact_type" in meta_lists.errors
+    assert "status_invalid_for_type" in meta_lists.errors
+    assert "invalid_artifact_schema" in meta_lists.errors
+    assert meta_lists.artifact_type is None
+    assert meta_lists.artifact_status is None
+    assert meta_lists.schema is None
+
+    empty_fm = read_document_metadata("---\n---\n# Title\n")
+    assert empty_fm.has_frontmatter is True
+
+    lengths = [len(r.directory) for r in CORPUS_ROUTES]
+    assert lengths == sorted(lengths, reverse=True)
+
+
+@pytest.mark.unit
+def test_s434_relocate_rejects_noop_move() -> None:
+    """S4.3.4 F21: relocate refuses identical old_path/new_path."""
+    from menhir.mcp.contracts import McpToolRefusal
+    from menhir.mcp.tools.ops.relocate_artifact_source import RelocateArtifactSourceTool
+
+    tool = RelocateArtifactSourceTool()
+    with pytest.raises(McpToolRefusal) as exc_info:
+        asyncio.run(
+            tool.endpoint(
+                artifact_uuid="a1",
+                old_path=".agent/plans/a.md",
+                new_path=".agent/plans/a.md",
+            )
+        )
+    assert exc_info.value.code == "invalid_argument"
+
+
+@pytest.mark.unit
+def test_group4_apply_one_exception_recorded_as_skipped_and_falkor_constraint_detected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """S4.3.4 F05 & S4.3.2 F06: _apply_one errors are skipped (blocking cursor, CLI exits non-zero) and Falkor recognizes constraint errors."""
+    from menhir.domain.artifact_reconciliation import (
+        ActionKind,
+        MatchBasis,
+        ReconciliationAction,
+        ReconciliationReport,
+    )
+    from menhir.infrastructure.falkor_backend.todos_and_artifacts_work import (
+        FalkorWorkArtifactRepository,
+    )
+    from menhir.services.artifact_reconciliation_service import ArtifactReconciliationService
+
+    class ResponseError(Exception):
+        pass
+
+    repo = FalkorWorkArtifactRepository(SimpleNamespace())
+    assert repo._is_constraint_error(ResponseError("Node already exists with unique constraint")) is True
+    assert repo._is_constraint_error(ResponseError("syntax error")) is False
+    assert repo._is_constraint_error(RuntimeError("unique constraint")) is False
+
+    # Real ArtifactReconciliationService.apply loop with _apply_one raising on the first action
+    action_fail = ReconciliationAction(
+        kind=ActionKind.RELOCATE_SOURCE,
+        basis=MatchBasis.GIT_RENAME,
+        path=".agent/plans/a.md",
+        old_path=".agent/plans/a0.md",
+        artifact_uuid="a1",
+        source_uuid="s1",
+    )
+    action_ok = ReconciliationAction(
+        kind=ActionKind.RELOCATE_SOURCE,
+        basis=MatchBasis.GIT_RENAME,
+        path=".agent/plans/b.md",
+        old_path=".agent/plans/b0.md",
+        artifact_uuid="a2",
+        source_uuid="s2",
+    )
+    report = ReconciliationReport(
+        repository="menhir",
+        observed_commit="abc123",
+        cursor_commit="old000",
+        evidence_from_commit="old000",
+        evidence_base_valid=True,
+        plan_digest="dig-1",
+        counts={"entries": 2, "sources": 2},
+        actions=(action_fail, action_ok),
+        contradictions=(),
+    )
+    svc = ArtifactReconciliationService(
+        SimpleNamespace(
+            get_artifact_reconciliation_cursor=lambda **_k: "old000",
+        )
+    )
+    monkeypatch.setattr(svc, "audit", lambda *_a, **_k: report)
+
+    def _flaky_apply(action, **_kw):
+        if action.artifact_uuid == "a1":
+            raise RuntimeError("transient db blip")
+        return {"applied": True}
+
+    monkeypatch.setattr(svc, "_apply_one", _flaky_apply)
+    res = svc.apply(tmp_path, expected_digest="dig-1", repository="menhir")
+    assert len(res.applied) == 1
+    assert len(res.skipped) == 1
+    assert res.skipped[0]["outcome"]["reason"] == "apply_error:RuntimeError"
+    assert res.cursor_advanced is False
+    assert res.cursor_reason == "writes_skipped"
+
+    # CLI exits non-zero when apply_error is present in result.skipped
+    monkeypatch.setattr("menhir.cli.artifacts._service", lambda _ctx: svc)
+    cli_res = CliRunner().invoke(
+        artifacts_app,
+        ["reconcile", "--repository", "menhir", "--repo", str(tmp_path), "--apply", "--plan-digest", "dig-1"],
+    )
+    assert cli_res.exit_code != 0
+
+
+@pytest.mark.unit
+def test_group4_audit_guards_bad_conflict_limit_and_reports_contradictions_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S4.3.4 F15: non-int conflict_limit falls back safely and contradictions_truncated is surfaced."""
+    from unittest.mock import AsyncMock
+
+    from menhir.infrastructure.memory_graph_adapter_work_artifacts import WorkArtifactsMixin
+    from menhir.mcp.tools.ops.audit_artifact_corpus import AuditArtifactCorpusTool
+
+    class _Item:
+        def __init__(self, label: str) -> None:
+            self.label = label
+
+        def as_dict(self) -> dict[str, str]:
+            return {"reason": self.label, "status": "ACTIVE", "path": ".agent/plans/a.md"}
+
+    fake_report = SimpleNamespace(
+        repository="menhir",
+        observed_commit="abc123",
+        cursor_commit=None,
+        evidence_from_commit=None,
+        evidence_base_valid=True,
+        plan_digest="dig",
+        counts={"entries": 2, "sources": 2},
+        conflicts=[],
+        contradictions=[_Item("c1"), _Item("c2"), _Item("c3")],
+    )
+
+    class _FakeService:
+        def __init__(self, _repo) -> None:
+            pass
+
+        def audit(self, *_a, **_k):
+            return fake_report
+
+    monkeypatch.setattr(
+        "menhir.services.artifact_reconciliation_service.ArtifactReconciliationService",
+        _FakeService,
+    )
+
+    class _Adapter(WorkArtifactsMixin):
+        def __init__(self) -> None:
+            self._work_artifacts = object()
+
+    # Non-int / bool conflict_limit does not raise
+    out_bad = _Adapter().fetch_artifact_corpus_audit(
+        repo_path=".", repository="menhir", conflict_limit="not-a-number"  # type: ignore[arg-type]
+    )
+    assert out_bad["contradictions_truncated"] == 0
+
+    out_capped = _Adapter().fetch_artifact_corpus_audit(
+        repo_path=".", repository="menhir", conflict_limit=1
+    )
+    assert len(out_capped["contradictions"]) == 1
+    assert out_capped["contradictions_truncated"] == 2
+
+    tool = AuditArtifactCorpusTool()
+    tool.get_backend = lambda: SimpleNamespace(
+        fetch_artifact_corpus_audit=AsyncMock(return_value=out_capped)
+    )
+    rendered = asyncio.run(tool.endpoint(repo_path=".", repository="menhir"))
+    assert "... 2 more" in rendered

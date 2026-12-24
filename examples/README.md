@@ -22,6 +22,8 @@ Also declare `semantic_hash`, a string naming your definition's semantics at its
 
 When you bump the version, pending work queued under the older version is kept for review rather than run or dropped. Pass `on_retained_work=policy` to decide it: after startup, the definition's lane asks `policy(token)` about each item in a background job, and `policy(token)` returns `"migrate"` to requeue that exact work under the new version, `"retire"` to queue removal of its target, or `None` to leave it pending for an operator. Without a policy, all of it stays pending, and so do its targets: until that work is migrated or retired (by the policy after a later start, or by an operator with `menhir projections`; see the operations runbook), a new write that dirties the same target is refused with `StaleProjectionWorkError`. A host still running the older version publishes nothing and resolves nothing; its lane stays idle until it is upgraded.
 
+Views written with `views.record(...)` or a built-in method such as `views.record_counter(...)` respect an erase without any work from your extension: Menhir reads the erase state of the token's namespace before it calls your materializer, and refuses the write if an erase started since. The token stays pending and is tried again later. Read your rows inside the materializer, not before it.
+
 Register your extension through `menhir.api.server.create_app(extensions=(your_extension,))`. While the HTTP lifespan is running against a disposable graph, call the installed helper with adapters for one test target. Scheduler start publishes your definition; an `initialize()` like the example's is only for tests that run without the scheduler.
 
 ```python

@@ -55,6 +55,7 @@ from menhir.services.erasure_coordinator import (
     ERASED,
     ErasureCoordinator,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = [pytest.mark.online]
 
@@ -240,8 +241,8 @@ def test_real_writer_ingest_then_saga_erase_leaves_zero_content_anywhere(product
     **Scope, named precisely because the earlier name overstated it.** This does not go over
     HTTP. It calls `adapter.create_pending_episode` and `coordinator.erase_memory` directly --
     the layers underneath the transports, not the transports themselves. `DELETE
-    /api/memory/{uuid}` reaches this same coordinator (`RuntimeProvider.delete_memory` ->
-    `erase_memory` -> `ErasureCoordinator`) and `test_two_tenant_e2e.py` covers the
+    /api/memory/{uuid}` reaches this same coordinator (`RuntimeProvider.erase_memory` ->
+    `ErasureCoordinator`) and `test_two_tenant_e2e.py` covers the
     transport->backend wiring, so the composition is proven; it is simply not proven *by this
     test*, and the name should not imply otherwise.
 
@@ -381,6 +382,7 @@ def test_a_crash_after_prepare_replays_to_the_same_zero_content_state(product_st
         journal=GraphOperationsJournal(db_path=db),
         subjects=ErasureSubjectStore(db_path=db),
     )
+    claim_for_retry(resumed.journal)
     prepared = list(resumed.journal.list_by_state("PREPARED", limit=50))
     assert prepared, "the crash left no PREPARED row, so there is nothing to replay"
     replayed = [resumed.replay_prepared_row(row, owner_token=row["owner_token"])[0] for row in prepared]

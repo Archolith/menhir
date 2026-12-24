@@ -31,7 +31,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Code-structure graph | File and symbol names, paths, signatures, first-line docstrings, README first paragraph | Neo4j, shared group (empty `group_id`) | Refreshed every 30 minutes by default; rescans prune stale entries | No tool |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
 | Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; `menhir erasure-backfill` for legacy rows |
-| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts`, Recall Lab and Extraction Lab runs | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace |
+| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts`, previously saved Recall Lab runs, and Extraction Lab runs | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid |
 | Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; `graph_operations` is not reached |
@@ -60,12 +60,20 @@ namespace delete and unmerge do not depend on either switch.
   with their projections, typed assertions and consolidation watermarks, and clears addressable
   sidecar content columns. It reports `nothing_to_erase`, `graph_already_absent`,
   `residual_content_after_purge` (quarantined), and a note when some sidecar rows could not be
-  addressed. A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
+  addressed. The REST reply carries `deleted`, true only for a complete erasure, and the `reason`
+  the erasure saga reported, so a caller can tell `graph_already_absent` from `nothing_to_erase`.
+  When the saga recorded why an erasure was incomplete, the reply also lists those codes in
+  `incomplete_reasons` (for example `foreign_target` when a client pinned to one namespace names
+  captured evidence in another).
+  A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
   text are blanked and it is flagged for re-derivation from the remaining sources. Content that
-  conflict resolution absorbed from the memory is cut out of the surviving entity.
+  conflict resolution absorbed from the memory is cut out of the surviving entity. Views built
+  from the memory stay as empty nodes: their text, values and subject names are removed from every
+  version (current, superseded and retired), including text that came from other memories. A
+  namespace erase and the turn-evidence purge on both engines do the same.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts. It refuses
@@ -82,8 +90,66 @@ namespace delete and unmerge do not depend on either switch.
   node GONE and absorbs its content into the survivor.
 - **`menhir erasure-backfill [--apply] [--redact-unaddressable]`** redacts legacy telemetry rows
   that erasure could not address.
+- **`menhir erasure-blank-views [--apply] [--json]`** blanks the Views that erases done before this
+  change retired but left with their text: the Views retired with reason
+  `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version
+  reachable from them by `SUPERSEDES` links that is not current. It also clears leftover subject
+  names (`view_key`, `predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or
+  `scalar_history`) and error text (except on claimed ones) from View repair receipts. It previews
+  by default; `--apply` blanks permanently and cannot be undone. An older version not linked to an
+  erased View cannot be found; that includes a version already replaced before the erase by a View
+  that is still current. It prints counts per `view_kind`, the older-version count, the receipt
+  count and, with `--json`, the View uuids, never a subject, name, key or text.
 
 There is no `erase_memory` MCP tool and no data export command.
+
+While an erase is running or stuck in a namespace, `memory://node/...` returns that namespace's
+memories with no text and says why (`withheld`), and the `memory://scope/...` and
+`memory://type/...` lists leave them out. This covers the whole namespace, even when only one
+memory is being erased. Once the erase finishes, the erased memory is not found, or, if it was still
+being processed when it was erased, is returned with no text and `withheld: erased`.
+
+The same holds for other reads once an erase covers a memory or its namespace (an erase marker on
+the memory, or an unfinished erase in the namespace):
+
+- **Provenance.** `get_provenance` answers `withheld`, never "not found", and names no episodes,
+  evidence or anchor paths. For a memory no erase covers, its episodes leave out the covered ones.
+- **Processing status.** The row keeps its identity and state, with no name, content, summary or
+  error text.
+- **Conflict lists.** Group listings leave covered members out. A lookup by group id keeps a
+  member held only by an unfinished erase, with its id and status, but no name or content.
+- **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
+  the row but leaves out its name and error text.
+- **Todo links.** A todo's inbound links leave covered memories out.
+- **Explorer.** The web dashboard's lists and graphs leave covered memories out. A covered
+  memory's detail page says it is withheld and shows none of its text.
+- **Views.** `GET /views` leaves covered nodes out of its counters and their history.
+
+The operator's namespace listing (`list_namespace_memories`) stays visible.
+
+### Writing the same thing again after an erase
+
+An erase keeps a hash of each retry key it removes, so a late retry cannot bring the text back:
+
+- **The same memory call, same `idempotency_key`** (`add_memory`, `add_memory_and_track`,
+  `POST /api/memory`): refused as `erased` (REST 410). Do not retry it. A new key stores it as a new
+  memory, and so does a call with no key.
+- **The same captured turn** (`POST /api/turn-evidence`): refused as `erased`. Only a new
+  `prompt_id` or `turn_key` stores it again. A turn sent with neither gets a key made from its text,
+  so the same text in the same session, source and directory stays refused.
+- **While an erase is running** in a namespace, new memories and turns there are refused as
+  `erase_in_progress` (REST 503 with `Retry-After`). Try again later.
+- **`ingest_document` and `ingest_project`** may store the same content again: running the ingest
+  is a new decision. `ingest_project` skips an unchanged project, so pass `force=True`.
+- **A namespace reset is not a privacy erase.** It records nothing, so the same data can be loaded
+  again, including by a late retry. A reset does not lift the refusals of an earlier erase.
+- **`add_todo` and `add_candidate`** refuse a write an erase forbids with `erased` or, while an
+  erase is running, `erase_in_progress` (try again later).
+- **`TEMPORAL` memories with `valid_at`** are on the same admission and refuse the same way.
+- **Items erased by an older version** have no key record. Todos and reminders carry no retry key,
+  so the same text sent after an erase is stored as new; a citation of something removed by a
+  namespace erase is not recognised; and after an erase, startup reconciliation can register
+  documents still on disk again.
 
 ## What deletion does not remove yet
 
@@ -93,7 +159,14 @@ There is no `erase_memory` MCP tool and no data export command.
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
-- Views built from an erased memory are marked retired but stay as nodes.
+- Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
+  values and subject names are removed from every version (current, superseded and retired),
+  including text that came from other memories. A current-value or value-history View
+  (`scalar_state`, `scalar_history`) is rebuilt from what is left when consolidation runs with
+  scalar state enabled; timelines, counters and admission records are not rebuilt. Views retired
+  by erases done before this change are cleaned by `menhir erasure-blank-views` (above). One case is
+  missed: after two entities are merged, a counter of the merged-away entity that lists the erased
+  memory only as an uncertain occurrence keeps its text.
 - `delete_namespace` never removes the `default` namespace (#476,
   https://github.com/Archolith/menhir/issues/476). Its data shares a graph group with the
   code-structure graph, so it is removed by id instead (`list_namespace_memories`, then
@@ -150,15 +223,20 @@ erasure journal and the erased-id suppression record.
 - `MENHIR_SECRET_POLICY` defaults to `redact`: recognised credentials in memory text are replaced with
   `[REDACTED:<kind>]` on write and on recall. `refuse` rejects such writes; `off` stores and returns
   text as given. See [security posture](security-posture.md).
-- `MENHIR_PRIVACY_REDACT` defaults to off. Recall Lab and Extraction Lab runs therefore keep raw
-  text in the sidecar for 90 days.
+- `MENHIR_PRIVACY_REDACT` defaults to off. Saved Extraction Lab runs and previously saved Recall Lab
+  runs can contain raw text in the sidecar. New Recall Lab results are displayed but not saved
+  because the lab cannot independently verify the scope of every contribution. Existing history
+  and its retention policy are unchanged.
 - `MENHIR_TELEMETRY_RECORD_RECALL_QUERIES` defaults to off. When on, each recall (MCP recall tools and
-  `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text, a SHA-256 of
-  the query, the ordered result ids and scores, and the recall receipt token. Rows are kept for 90
-  days. With `MENHIR_PRIVACY_REDACT=true` the query text is not stored; only the hash, ids and scores
-  are. Namespace erasure scrubs the query text of rows recorded with that namespace; the ids, scores
-  and hash stay. Recalls made without a namespace are recorded with a null namespace, which
-  namespace erasure does not reach, so for those only the 90-day retention removes the query text.
+  `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text (credentials
+  redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, the ordered result ids and scores,
+  and the recall receipt token. Rows are kept for 90 days. With `MENHIR_PRIVACY_REDACT=true` the query
+  text is not stored; only the hash, ids and scores are. Each row records the namespace the recall ran
+  in, or `default` when none was given. Erasing that namespace scrubs the query text; the ids, scores
+  and hash stay.
+- Logs and the recall audit trail never hold query text. They show a reference,
+  `sha256:<12 hex> len=<n>`, which is the start of `recall_query_log.query_sha256`. Errors that could
+  echo the query keep their type and stack, and their message is withheld.
 - To stop prompt capture, set `MENHIR_TURN_EVIDENCE_ENABLED=0` or remove the hooks.
 
 ## Source references

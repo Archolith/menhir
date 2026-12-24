@@ -48,6 +48,9 @@ INDEXES = {
     "metric_view_current_idx": ("Metric", ("view_current",), "RANGE"),
     "metric_source_idx": ("Metric", ("source",), "RANGE"),
     "metric_receipt_op_idx": ("Metric", ("metric_last_receipt_op_id",), "RANGE"),
+    "erased_retry_key_record_key_idx": ("ErasedRetryKey", ("record_key",), "RANGE"),
+    "erased_retry_key_op_id_idx": ("ErasedRetryKey", ("op_id",), "RANGE"),
+    "turn_evidence_turn_id_idx": ("TurnEvidence", ("turn_id",), "RANGE"),
 }
 UNIQUE_NODES = tuple(
     dict.fromkeys(
@@ -210,7 +213,8 @@ def bootstrap_phase_one(
         for query in _node_defaults_queries(now_expression="$schema_now") + _edge_defaults_queries(
             now_expression="$schema_now"
         ):
-            repo.execute(query, params, timeout_s=30)
+            # No limit: a stopped backfill is undone, so a large graph would fail every startup.
+            repo.execute(query, params)
             executed += 1
     except Exception as exc:  # noqa: BLE001 - bootstrap reports failure to the existing startup gate
         return PhaseOneSchemaResult(False, executed, [str(exc)])

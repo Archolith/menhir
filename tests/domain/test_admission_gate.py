@@ -337,6 +337,100 @@ class TestAdmissionGate:
         with pytest.raises(AttributeError):
             verdict.granted = False
 
+    @pytest.mark.parametrize("turn_id", [None, "", "   "])
+    def test_deny_missing_or_blank_turn_id(self, turn_id):
+        """S4.1.4 F02: a grant must never succeed without a non-blank turn_id."""
+        evidence = {
+            "role": "user",
+            "declarant": "user",
+            "text": "I bought a bicycle",
+            "session_id": "sess1",
+            "namespace": "ns1",
+        }
+        if turn_id is not None:
+            evidence["turn_id"] = turn_id
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence=evidence,
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is False
+        assert verdict.effective_source == "agent_inference"
+        assert verdict.turn_evidence_uuid is None
+        assert "turn_id" in verdict.reason
+
+    def test_role_and_declarant_case_and_whitespace_normalized(self):
+        """S4.1.4 F03: role and declarant compare stripped and lowercased."""
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence={
+                "turn_id": "  turn123  ",
+                "role": " USER ",
+                "declarant": " User ",
+                "text": "I bought a bicycle",
+                "session_id": "sess1",
+                "namespace": "ns1",
+            },
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is True
+        assert verdict.effective_source == "user"
+        assert verdict.turn_evidence_uuid == "turn123"
+
+    @pytest.mark.parametrize("raw_source,expected", [(" USER ", "user"), (" Manual ", "manual")])
+    def test_grant_returns_normalized_effective_source(self, raw_source, expected):
+        """S4.1.4 F07: granted effective_source is canonical lowercase/stripped."""
+        verdict = evaluate_user_tier_claim(
+            requested_source=raw_source,
+            turn_evidence={
+                "turn_id": "turn123",
+                "role": "user",
+                "declarant": "user",
+                "text": "I bought a bicycle",
+                "session_id": "sess1",
+                "namespace": "ns1",
+            },
+            claimed_text="I bought a bicycle",
+            session_id="sess1",
+            namespace="ns1",
+        )
+        assert verdict.granted is True
+        assert verdict.effective_source == expected
+
+    @pytest.mark.parametrize(
+        "ev_session,ing_session,ev_ns,ing_ns",
+        [
+            ("sess1", None, "ns1", "ns1"),
+            (None, "sess1", "ns1", "ns1"),
+            ("sess1", "sess1", "ns1", None),
+            ("sess1", "sess1", None, "ns1"),
+        ],
+    )
+    def test_one_sided_session_or_namespace_tolerated(
+        self, ev_session, ing_session, ev_ns, ing_ns
+    ):
+        """S4.1.4 F06: one-sided session_id or namespace does not trigger mismatch."""
+        verdict = evaluate_user_tier_claim(
+            requested_source="user",
+            turn_evidence={
+                "turn_id": "turn123",
+                "role": "user",
+                "declarant": "user",
+                "text": "I bought a bicycle",
+                "session_id": ev_session,
+                "namespace": ev_ns,
+            },
+            claimed_text="I bought a bicycle",
+            session_id=ing_session,
+            namespace=ing_ns,
+        )
+        assert verdict.granted is True
+        assert verdict.effective_source == "user"
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

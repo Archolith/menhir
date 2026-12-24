@@ -22,6 +22,10 @@ from menhir.infrastructure.erasure_fence import (
     FENCE_LOCK_ON_EVENT_LOOP,
     fence_lock_cypher,
     is_fence_lock_query,
+    release_attempt,
+    take_attempt,
+    take_attempt_for_memory_replay,
+    take_attempt_for_namespace_replay,
     warn_if_on_event_loop,
 )
 from menhir.infrastructure.neo4j import Neo4jTransaction
@@ -210,6 +214,11 @@ class _Corpus:
         func = call.func
         if isinstance(func, ast.Attribute) and cls is not None:
             receiver = func.value
+            if isinstance(receiver, ast.Call) and _call_name(receiver) == "super":
+                inherited = [h for _, node in self.classes.get(cls, []) for base in node.bases
+                             for h in self._method(_ref_name(base) or "", name)]
+                if inherited:
+                    return inherited
             if isinstance(receiver, ast.Name) and receiver.id in ("self", "cls"):
                 own = self._method(cls, name)
                 if not own:
@@ -359,6 +368,44 @@ def test_guard_logs_on_the_loop_only(caplog) -> None:
 
 
 @pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda store: take_attempt(store, "op", ["ns"], "A", lambda: True),
+                     id="take_attempt"),
+        pytest.param(lambda store: release_attempt(store, "op", "A"), id="release_attempt"),
+        pytest.param(lambda store: take_attempt_for_memory_replay(store, "op", "A", lambda: True),
+                     id="take_attempt_for_memory_replay"),
+        pytest.param(lambda store: take_attempt_for_namespace_replay(store, "op", "A", lambda: True),
+                     id="take_attempt_for_namespace_replay"),
+    ],
+)
+def test_attempt_writers_warn_on_the_event_loop(call, caplog) -> None:
+    """Each attempt writer logs FENCE_LOCK_ON_EVENT_LOOP when called on the loop thread.
+
+    The guard is the writer's first statement, so it fires before any graph access.
+    """
+    caplog.set_level(logging.ERROR, logger="menhir.infrastructure.erasure_fence")
+
+    class _MinimalStore:
+        """A store that lists no fence and lets the guarded take write succeed."""
+
+        def execute(self, query, params=None, **kwargs):
+            if "WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch" in query:
+                return [{"key": (params or {}).get("key"), "epoch": 1}]
+            return []
+
+        def execute_write(self, work, **kwargs):
+            return work(self)
+
+    async def on_loop() -> None:
+        call(_MinimalStore())
+
+    asyncio.run(on_loop())
+    assert FENCE_LOCK_ON_EVENT_LOOP in caplog.text
+    assert caplog.records[-1].name == "menhir.infrastructure.erasure_fence"
+
+
+@pytest.mark.parametrize(
     ("query", "locks"),
     [
         (fence_lock_cypher("$key"), True),
@@ -436,6 +483,23 @@ def test_fence_lock_predicate_covers_lowercase_and_generation(query: str) -> Non
 def test_census_derives_every_known_writer(corpus: _Corpus) -> None:
     """The derived set covers #600's hand list and every writer #602 found missing."""
     missing = sorted((LEGACY_FENCE_LOCK_WRITERS | ISSUE_602_WRITERS) - corpus.writers)
+    assert not missing, missing
+
+
+#: The attempt primitives #1598 added; each runs a sync fence-lock write via ``_take_locked`` /
+#: the guarded release, so the census must derive all four. ``warn_if_on_event_loop`` is their
+#: first statement, so an on-loop caller is caught both by the census and at run time.
+ATTEMPT_WRITERS = frozenset({
+    "take_attempt",
+    "release_attempt",
+    "take_attempt_for_memory_replay",
+    "take_attempt_for_namespace_replay",
+})
+
+
+def test_census_derives_the_attempt_writers(corpus: _Corpus) -> None:
+    """The fence-attempt primitives are fence-lock writers the census must derive."""
+    missing = sorted(ATTEMPT_WRITERS - corpus.writers)
     assert not missing, missing
 
 

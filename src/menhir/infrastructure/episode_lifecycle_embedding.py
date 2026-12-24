@@ -18,6 +18,7 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.episode_lifecycle_core import (
     SOURCE_EMBEDDING_FAILURE_COOLDOWN,
+    SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS,
     VECTOR_RECEIPT_CURRENT_CYPHER,
     source_embedding_population_cypher,
 )
@@ -158,14 +159,13 @@ class EpisodeEmbeddingMixin:
 
             return list_episodes_missing_content_embedding_falkor(
                 self.neo4j,
-                population_clauses=source_embedding_population_cypher(),
                 namespace=namespace,
                 model=model,
                 after_uuid=after_uuid,
                 ready_only=ready_only,
                 settled_only=settled_only,
                 max_failures=max_failures,
-                failure_cooldown_s=3600.0,
+                failure_cooldown_days=SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS,
                 limit=safe_limit,
             )
         where = [
@@ -226,7 +226,6 @@ class EpisodeEmbeddingMixin:
 
             return list_episodes_needing_reembed_falkor(
                 self.neo4j,
-                population_clauses=source_embedding_population_cypher(),
                 namespaces=list(namespaces),
                 model=model,
                 uuids=list(uuids) if uuids is not None else None,

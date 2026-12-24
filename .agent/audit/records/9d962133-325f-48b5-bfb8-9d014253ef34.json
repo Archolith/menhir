@@ -1,0 +1,295 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "6d579d58fa5e28760f134822a26b535648633655",
+        "path": "src/menhir/domain/facets.py"
+      },
+      {
+        "blob": "3ed8c7d0ad38ed11ea3abfdef04e08bffcb12912",
+        "path": "src/menhir/domain/intent_affinity.py"
+      },
+      {
+        "blob": "dbe79d7c51ec04ba989e735a557f68aabb87c229",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "827024990ab53355ecf2860f9ef4adc0e4c7f82b",
+        "path": "src/menhir/domain/oracles.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "f7c69404ff88b7a44ff9da0c94dbcb814b130fa5",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "2a12ef997b2a53467eba368665281923e49a6eb9",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "2377bc8e8fbd5728cafa03ce0ccea98b2421f824",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "385af21f730b9ace1c092bb4c85fe5a0e1486ad1",
+        "path": "src/menhir/services/rerank_oracle.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "4f9e1a94bc3e698c5b115aa67a3432a17665eea4",
+        "path": "tests/domain/test_cf59_temporal_lens_vocabulary.py"
+      },
+      {
+        "blob": "fe64372a6ce838270ac2dd270b5ab62ef301556d",
+        "path": "tests/test_oracle_executor.py"
+      },
+      {
+        "blob": "e5c1316313507188db33e9813fcc5f55e4b95ce3",
+        "path": "tests/test_oracle_live_inputs_579_566.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facets.py",
+      "src/menhir/domain/intent_affinity.py",
+      "src/menhir/domain/oracle_combiner.py",
+      "src/menhir/domain/warden.py",
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/rerank_oracle.py",
+      "src/menhir/services/retrieval_oracles.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/domain/test_cf59_temporal_lens_vocabulary.py tests/test_oracle_executor.py [12 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q tests/test_oracle_live_inputs_579_566.py [live-inputs suite; skipped in offline pass]",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "56918c49f778e8add2d1c65a8f330e437913efa5e731ce8f42399b3bdfae1e3a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F01",
+      "status": "open",
+      "summary": "OracleResult.neutral() hardcodes source_family='semantic' (reproduced offline), so every timeout/error/past-rerank_top_n neutral result penalizes SemanticOracle's independence weight by 1/sqrt(1+k) in LogSpaceOracleCombiner (oracles.py:105,112-119, oracle_executor.py:99-119)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F02",
+      "status": "open",
+      "summary": "OracleExecutor._run_batch evaluates by_id.get(c.id) outside try/except and evaluate() sorts r.oracle outside _run's try/except, crashing the entire pipeline if evaluate_batch or evaluate returns None (oracle_executor.py:106-132)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F03",
+      "status": "open",
+      "summary": "asyncio.to_thread worker threads cannot be cancelled on timeout: releasing sem immediately lets hung sync oracles violate max_concurrency and exhaust the shared default ThreadPoolExecutor (oracle_executor.py:86-99)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F04",
+      "status": "open",
+      "summary": "Every (candidate, oracle) pair (50x5=250 pure-CPU microsecond calls per recall) is dispatched to asyncio.to_thread with backoff-aware timeout; batch_oracles wait sequentially behind per-candidate gather with no concurrency bound (oracle_executor.py:93-95,124-126)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F05",
+      "status": "open",
+      "summary": "Duplicate CandidateMemory.id duplicates oracle results per candidate (distorting _independence and uncertainty); duplicate oracle.name silently corrupts _order priority map (oracle_executor.py:69-71,123-130)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F06",
+      "status": "open",
+      "summary": "prefetch returning [] still invokes all batch_oracles with []; OracleExecutor.oracles aliases caller's mutable list; per_oracle_timeout_s/batch_timeout_s are unvalidated against <=0/NaN/inf (oracle_executor.py:56-84,125)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F07",
+      "status": "open",
+      "summary": "OracleExecutor logs raw str(exc) on failure without content redaction and omits traceback (oracle_executor.py:101,115)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F08",
+      "status": "open",
+      "summary": "OracleResult accepts negative/out-of-range/NaN probability/confidence/directness/scope_match (causing complex q**1.5 TypeError or NaN-poisoned softmax in combiner); QueryContext.intent is unvalidated str allowing typos to fall back to CURRENT (oracles.py:65,94-110)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F09",
+      "status": "open",
+      "summary": "CandidateMemory.metadata shallow MappingProxyType leaves nested lists/dicts mutable across threads and makes CandidateMemory unhashable; OraclePacket is mutable and to_dict() omits contributions/ranking_score/results (oracles.py:5-14,81-91,145-171)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F10",
+      "status": "open",
+      "summary": "OracleTarget.SAFETY is unused in src/ and silently ignored by LogSpaceOracleCombiner (#1288); SCOPE_KEYS in oracles.py:26 is unread; OraclePolarity/OracleTarget/Role use (str, Enum) instead of StrEnum (oracles.py:26-47)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9d962133-325f-48b5-bfb8-9d014253ef34/F11",
+      "status": "open",
+      "summary": "Zero tests in test_oracle_executor.py for batch_oracles, max_concurrency<1, failed=True/MISSING assertions, duplicate IDs/names, prefetch returning [], or non-oracle_combiner bare TemporalLens literals."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9d962133-325f-48b5-bfb8-9d014253ef34",
+  "reviewed_at": "2026-12-15T16:53:13Z",
+  "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.3.1 at c8474cec. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.3.1",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F08, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

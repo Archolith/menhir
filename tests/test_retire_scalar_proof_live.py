@@ -124,7 +124,7 @@ class _Case:
             value_kind="count", unit="", operation="absolute", value=value, stated_span=span,
             span_start=start, span_end=start + len(span), episode_uuid=turn_id,
             valid_at=valid_at, learned_at=valid_at, evidence_tier="user",
-            perceiver_version="v1", namespace=self.ns, absolute_semantics=semantics))
+            perceiver_version="v1", namespace=self.ns, absolute_semantics=semantics), read_epoch=0)
         assert rec["binding_pending"] is False
         return str(rec["assertion_id"])
 
@@ -137,7 +137,7 @@ class _Case:
             span_start=start, span_end=start + len(span), claim_ordinal=1, episode_uuid=turn_id,
             valid_at=valid_at, learned_at=valid_at, evidence_tier="user",
             perceiver_version=_PV_COUNTING, namespace=self.ns, importance="tracked",
-            count_object=count_object))
+            count_object=count_object), read_epoch=0)
         assert rec["binding_pending"] is False
         return str(rec["assertion_id"])
 

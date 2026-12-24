@@ -30,6 +30,7 @@ from menhir.infrastructure.correlation_queries_core import (
 from menhir.infrastructure.correlation_queries_edges import CorrelationEdgeMixin
 from menhir.infrastructure.correlation_queries_eligibility import CorrelationEligibilityMixin
 from menhir.infrastructure.correlation_queries_snapshots import CorrelationSnapshotMixin
+from menhir.infrastructure.correlation_queries_split import CorrelationSplitMixin
 from menhir.infrastructure.correlation_queries_merge_state import CorrelationMergeStateMixin
 from menhir.infrastructure.correlation_queries_merge import CorrelationMergeMixin
 from menhir.infrastructure.correlation_queries_vetoes import CorrelationVetoMixin
@@ -66,6 +67,7 @@ class CorrelationRepository(
     CorrelationEdgeMixin,
     CorrelationEligibilityMixin,
     CorrelationSnapshotMixin,
+    CorrelationSplitMixin,
     CorrelationMergeStateMixin,
     CorrelationMergeMixin,
     CorrelationVetoMixin,

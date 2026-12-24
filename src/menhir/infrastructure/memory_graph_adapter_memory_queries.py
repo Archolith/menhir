@@ -14,6 +14,9 @@ from typing import Any
 
 import uuid as uuidlib
 
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.namespace_erase_members import NamespaceMembers
+
 
 import logging
 
@@ -73,23 +76,46 @@ class MemoryQueryMixin:
         """
         return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
 
-    def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+    def capture_namespace_members(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> NamespaceMembers:
+        """List every node ``delete_namespace`` and the turn purge would remove, for the retry guard.
+
+        Reads only. Pass the result as ``ErasureAttempt.members`` so a retry deletes only if every
+        node its two deletes would remove is on this list (ADR 0028 decision 6).
+        """
+        return self._backend.capture_namespace_members(group_id, namespace=namespace)
+
+    def delete_namespace(
+        self, group_id: str, *, namespace: str | None = None, attempt: ErasureAttempt | None = None
+    ) -> int:
         """Delete every node in the given graphiti group partition; returns the count.
 
         The caller is responsible for refusing the default/shared group and for any
         node-count safety gate. Intended for tearing down throwaway/eval namespaces.
         """
-        operation_id = uuidlib.uuid4().hex
+        # With an attempt the id carries its op_id, so the guard can tell this erase's own repair rows.
+        operation_id = (
+            uuidlib.uuid4().hex if attempt is None else f"{attempt.op_id}:{uuidlib.uuid4().hex}"
+        )
         logical_namespace = str(namespace or group_id).strip()
+        extra = {"attempt": attempt} if attempt is not None else {}
         result = self._memory_queries.delete_namespace_with_scalar_cascade(
-            group_id, logical_namespace, operation_id=operation_id)
-        repair = self.scalar_state_service().repair_pending_deletions(
-            operation_id=operation_id, as_of=datetime.now(timezone.utc))
-        if repair["failed"]:
-            logger.warning(
-                "namespace %s deleted with %d scalar projection repair(s) pending retry",
-                namespace, len(repair["failed"]),
-            )
+            group_id, logical_namespace, operation_id=operation_id, **extra)
+        # With an attempt the erase's fence is still closed: the coordinator repairs after release.
+        if attempt is None:
+            repair = self.scalar_state_service().repair_pending_deletions(
+                operation_id=operation_id, as_of=datetime.now(timezone.utc))
+            if repair["failed"]:
+                logger.warning(
+                    "namespace %s deleted with %d scalar projection repair(s) pending retry",
+                    namespace, len(repair["failed"]),
+                )
+            if repair.get("refused"):
+                logger.info(
+                    "namespace %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", namespace, len(repair["refused"]),
+                )
         return int(result["deleted"])
 
     def flag_memory(
@@ -133,6 +159,7 @@ class MemoryQueryMixin:
         deletable_entity_uuids: list[str] | None = None,
         scope_namespace: str | None = None,
         receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, object]:
         """delete_memory returning the full cascade result; erased_uuids spans the whole erasure.
 
@@ -140,24 +167,69 @@ class MemoryQueryMixin:
         erasure fenced them); any other single-source entity is flagged instead.
         scope_namespace: the caller's namespace; bounds the cleanup when the target is gone.
         """
-        operation_id = uuidlib.uuid4().hex
+        # With an attempt the id carries its op_id, so the erase finds its repair rows after release.
+        operation_id = (
+            uuidlib.uuid4().hex if attempt is None else f"{attempt.op_id}:{uuidlib.uuid4().hex}"
+        )
         extra: dict[str, object] = {"erased_uuids": erased_uuids} if erased_uuids else {}
         if deletable_entity_uuids is not None:
             extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
         if receipt_op:
             extra["receipt_op"] = receipt_op
+        if attempt is not None:
+            extra["attempt"] = attempt
         if scope_namespace is not None:
             extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(
             node_uuid, operation_id=operation_id, **extra)
-        repair = self.scalar_state_service().repair_pending_deletions(
-            operation_id=operation_id, as_of=datetime.now(timezone.utc))
-        if repair["failed"]:
-            logger.warning(
-                "memory %s deleted with %d scalar projection repair(s) pending retry",
-                node_uuid, len(repair["failed"]),
-            )
+        if attempt is None:
+            repair = self.scalar_state_service().repair_pending_deletions(
+                operation_id=operation_id, as_of=datetime.now(timezone.utc))
+            if repair["failed"]:
+                logger.warning(
+                    "memory %s deleted with %d scalar projection repair(s) pending retry",
+                    node_uuid, len(repair["failed"]),
+                )
+            if repair.get("refused"):
+                logger.info(
+                    "memory %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", node_uuid, len(repair["refused"]),
+                )
         return result
+
+    def repair_erased_projections(self, *, op_id: str | None = None) -> dict[str, int]:
+        """Rebuild the scalar Views an erase left pending receipts for, after its fence opened.
+
+        With ``op_id``, that erase's receipts; without it, the pending receipts of every erase
+        (never ``TIME_ACTIVATION``, which belongs to the scalar job). A full page that repaired
+        something is followed by another; ``failed`` is the last pass's count.
+
+        A namespace that lists an erase is skipped: a View written there is not on that erase's
+        member list, so its retry would stop for an operator. The scheduled job repairs it later.
+        """
+        selection: dict[str, Any] = (
+            {"operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}
+            if op_id is None else {"erase_op_id": op_id}
+        )
+        service = self.scalar_state_service()
+        limit = 200
+        repaired = 0
+        while True:
+            result = service.repair_pending_deletions(
+                limit=limit, skip_erasing=True, **selection)
+            done = len(result["repaired"])
+            repaired += done
+            if result["examined"] < limit or not done:
+                break
+        failed = len(result["failed"])
+        if failed:
+            logger.warning(
+                "erased scalar views: %d repaired, %d still pending retry", repaired, failed)
+        refused = len(result.get("refused") or ())
+        if refused:
+            logger.info(
+                "erased scalar views: %d refused while an erase runs; still pending", refused)
+        return {"repaired": repaired, "failed": failed}
 
     def fetch_candidate_metadata(
         self, node_uuids: list[str]
@@ -313,6 +385,120 @@ class MemoryQueryMixin:
         """Fetch bi-temporal fact-edge state for candidate nodes, scoped to ``namespace``."""
         return self._memory_queries.fetch_temporal_facts(node_uuids, namespace=namespace)
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        """Fetch one ordinary entity for a profile read, or None when not visible."""
+        return self._memory_queries.fetch_profile_entity(
+            node_uuid=node_uuid, namespace=namespace
+        )
+
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        """Fetch the stored ``entity_kind`` of each visible entity, keyed by uuid."""
+        return self._memory_queries.fetch_entity_kinds(uuids, namespace)
+
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        """Entities an episode in ``namespace`` called by the relation ``role`` ("my brother")."""
+        return self._memory_queries.find_entities_by_relation_said(
+            namespace=namespace, role=role, limit=limit
+        )
+
+    def find_entities_by_relation_said_seam(
+        self, namespace: str, role: str
+    ) -> list[dict[str, Any]]:
+        """Seam for typed-scalar binding: the relation read op with a small (limit 2) bound.
+
+        Limit 2 is deliberately just above unique: zero or one row binds, two distinct rows abstain
+        (the caller requires a UNIQUE match), so the bound can never hide an ambiguity.
+        """
+        return self.find_entities_by_relation_said(namespace=namespace, role=role, limit=2)
+
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """List ordinary entities in ``namespace``, optionally of one ``kind``, in name order."""
+        return self._memory_queries.list_profile_entities(
+            namespace=namespace, kind=kind, limit=limit, after=after
+        )
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts touching the given nodes, in stored direction."""
+        return self._memory_queries.fetch_profile_facts(
+            node_uuids=node_uuids, namespace=namespace, limit=limit
+        )
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch profile facts by edge uuid, with the same columns and filters."""
+        return self._memory_queries.fetch_profile_facts_by_uuid(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        """Fetch unresolved edge-invalidation conflicts touching the given edges."""
+        return self._memory_queries.fetch_fact_conflicts(
+            edge_uuids=edge_uuids, namespace=namespace
+        )
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        """Fetch mention totals and surface forms for the given nodes."""
+        return self._memory_queries.fetch_profile_mentions(
+            node_uuids=node_uuids, namespace=namespace, surface_limit=surface_limit
+        )
+
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges."""
+        return self._memory_queries.fetch_identity_evidence(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus proposed-uuid existence."""
+        return self._memory_queries.fetch_mention_bands(
+            node_uuid=node_uuid, namespace=namespace, edge_limit=edge_limit
+        )
+
+    def fetch_identity_proposals(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded identity proposals from the ``p`` keys on the newest MENTIONS surfaces."""
+        return self._memory_queries.fetch_identity_proposals(
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded ``r`` mentions and self/person profile facts, read-only."""
+        return self._memory_queries.fetch_self_relation_evidence(
+            namespace=namespace, limit=limit, entity_uuids=entity_uuids
+        )
+
+    def count_current_assertions(
+        self, subject_uuids: list[str], *, namespace: str | None = None
+    ) -> int:
+        """Count current typed assertions for the given subjects."""
+        return self._typed_assertions.count_current_assertions(
+            subject_uuids, namespace=namespace
+        )
+
     def fetch_candidate_fact_edges(
         self, node_uuids: list[str]
     ) -> list[dict[str, object]]:
@@ -320,10 +506,10 @@ class MemoryQueryMixin:
         return self._memory_queries.fetch_candidate_fact_edges(node_uuids)
 
     def fetch_candidate_provenance(
-        self, node_uuids: list[str]
+        self, node_uuids: list[str], *, namespace: str | None = None,
     ) -> list[dict[str, object]]:
         """Raw per-candidate provenance (SUPPORTED_BY / ANCHORED_TO project / MENTIONS source)."""
-        return self._memory_queries.fetch_candidate_provenance(node_uuids)
+        return self._memory_queries.fetch_candidate_provenance(node_uuids, namespace=namespace)
 
     def fetch_result_provenance(
         self, uuids: list[str], namespace: str | None = None
@@ -340,14 +526,13 @@ class MemoryQueryMixin:
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
-        """Find edges connecting candidates to each other or to context nodes."""
+        """Find edges connecting candidates to each other."""
         return self._memory_queries.fetch_adjacency_pairs(
-            candidate_uuids, context_uuids, namespace=namespace,
+            candidate_uuids, namespace=namespace,
         )
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         """Update last_accessed for retrieved nodes, return count touched."""
-        return self._memory_queries.touch_retrieved_nodes(node_uuids)
+        return self._memory_queries.touch_retrieved_nodes(node_uuids, namespace=namespace)

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import tempfile
@@ -37,8 +38,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from menhir.domain.repository_identity import remote_key
+from menhir.infrastructure.git_binding import run_git_strict
 from menhir.infrastructure.project_scanner import ProjectScanner
-from menhir.services.beacon_compat import child_environment
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PROVIDER_EVIDENCE_VERSION",
@@ -46,9 +49,9 @@ __all__ = [
     "BeaconEvidenceError",
     "BeaconEvidenceGuard",
     "BeaconEvidenceProjectReader",
+    "GitStateError",
     "RepositoryGitState",
     "capture_evidence",
-    "dump_evidence",
     "read_git_state",
     "require_evidence_guard",
     "write_evidence_document",
@@ -74,6 +77,10 @@ _GIT_TIMEOUT_SECONDS = 30
 
 class BeaconEvidenceError(ValueError):
     """Raised when required source evidence for the evidence dump is unavailable."""
+
+
+class GitStateError(BeaconEvidenceError):
+    """Git could not report the repository state (failure or timeout); callers refuse."""
 
 
 @dataclass(frozen=True)
@@ -109,44 +116,126 @@ class BeaconEvidenceGuard:
 class BeaconEvidenceProjectReader(Protocol):
     """The subset of StructureQueries the evidence dump reads; injectable for tests."""
 
-    def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]: ...
+    def get_beacon_evidence_guard(
+        self, project_name: str, root_path: str | None = None
+    ) -> dict[str, Any]: ...
 
-    def query_overview(self, project: str) -> dict[str, Any]: ...
+    # Content reads are keyed by the guard's ``project_id``: display names can collide.
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]: ...
 
-    def query_files(
-        self, project: str, path_filter: str = ""
-    ) -> list[dict[str, str]]: ...
+    def query_evidence_files(self, project_id: str) -> list[dict[str, str]]: ...
 
-    def query_documents(
-        self, project: str, path_filter: str = "", document_type: str | None = None
-    ) -> list[dict[str, str]]: ...
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, str]]: ...
 
 
-def _git_output(repo_root: Path, *args: str) -> str | None:
-    """Run one fixed, read-only git query at the root; ``None`` when it fails."""
-    try:
-        completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell
-            ["git", "--no-optional-locks", *args],
-            cwd=str(repo_root),
-            capture_output=True,
-            check=False,
-            timeout=_GIT_TIMEOUT_SECONDS,
-            env={**child_environment(), "GIT_TERMINAL_PROMPT": "0"},
+def _require_bound(raw: dict[str, Any], what: str) -> None:
+    """Refuse an identity that is not bound (the rule ``structure_write_fence`` applies)."""
+    state = str(raw.get("identity_state") or "bound")
+    if state != "bound":
+        raise BeaconEvidenceError(
+            f"project identity is {state}, not bound; evidence is only served for a bound "
+            f"identity: {what}"
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
+
+
+def _active_writers_error(
+    reader: Any, raw: dict[str, Any], project_id: str, what: str
+) -> BeaconEvidenceError:
+    """The refusal for an identity with registered writers, naming each writer and its age.
+
+    Only a reader that can describe writers (``describe_active_writers``, backed by
+    ``structure_write_fence.writers_holding_identities``) gets names; others fall back to the raw
+    registrations. No expiry is applied: elapsed time does not prove a writer is dead.
+    """
+    details: list[str] = []
+    describe = getattr(reader, "describe_active_writers", None)
+    if callable(describe) and project_id:
+        try:
+            for writer in describe(project_id):
+                label = f" ({writer['label']})" if writer.get("label") else ""
+                details.append(f"{writer.get('id')}{label} active for {writer.get('age_s')}s")
+        except Exception:  # diagnostics only; the refusal stands without them
+            logger.warning("could not describe active writers for %s", project_id, exc_info=True)
+    if not details:
+        details = [str(item) for item in raw.get("active_writers") or ()]
+    return BeaconEvidenceError(
+        f"project structure is being updated by {len(details)} writer(s) "
+        f"[{'; '.join(details)}]; retry: {what}"
+    )
+
+
+def _git_run(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    """Run one hardened, read-only git query at the root (git_binding's invocation).
+
+    A launch failure or a timeout is raised as :class:`GitStateError`: it is never an empty
+    answer, so it can neither pass for an unborn HEAD nor for an unchanged state.
+    """
+    try:
+        return run_git_strict(repo_root, *args)
+    except subprocess.TimeoutExpired as exc:
+        raise GitStateError(
+            f"git {args[0]} timed out after {_GIT_TIMEOUT_SECONDS}s in {repo_root}"
+        ) from exc
+    except OSError as exc:
+        raise GitStateError(f"git {args[0]} could not run in {repo_root}: {exc}") from exc
+
+
+def _git_text(completed: subprocess.CompletedProcess[bytes]) -> str:
     return completed.stdout.decode("utf-8", errors="replace").strip()
 
 
+def _git_output(repo_root: Path, *args: str) -> str:
+    """Stdout of a git query that must succeed; any failure raises :class:`GitStateError`."""
+    completed = _git_run(repo_root, *args)
+    if completed.returncode != 0:
+        raise GitStateError(f"git {args[0]} failed (exit {completed.returncode}) in {repo_root}")
+    return _git_text(completed)
+
+
+def _read_head(repo_root: Path) -> str:
+    """The HEAD commit, ``""`` only for a genuinely unborn HEAD, otherwise an error.
+
+    Unborn means HEAD names a branch ref that does not exist yet (no commits). Every other
+    ``rev-parse`` failure (corrupt repository, detached HEAD at a missing object, ...) raises.
+    """
+    completed = _git_run(repo_root, "rev-parse", "--verify", "HEAD")
+    if completed.returncode == 0:
+        return _git_text(completed)
+    symbolic = _git_run(repo_root, "symbolic-ref", "-q", "HEAD")
+    if symbolic.returncode == 0:
+        ref = _git_text(symbolic)
+        # `show-ref --verify --quiet` exits 1 for "no such ref"; anything else is a failure.
+        if ref and _git_run(repo_root, "show-ref", "--verify", "--quiet", ref).returncode == 1:
+            return ""
+    raise GitStateError(
+        f"git rev-parse HEAD failed (exit {completed.returncode}) in {repo_root}, "
+        "and HEAD is not an unborn branch"
+    )
+
+
+def _read_origin(repo_root: Path) -> str:
+    """The raw ``origin`` URL; ``""`` only when there is no ``origin`` remote (git exits 2)."""
+    completed = _git_run(repo_root, "remote", "get-url", "origin")
+    if completed.returncode == 0:
+        return _git_text(completed)
+    if completed.returncode == 2:
+        return ""
+    raise GitStateError(
+        f"git remote get-url failed (exit {completed.returncode}) in {repo_root}"
+    )
+
+
 def read_git_state(repo_root: Path) -> RepositoryGitState:
-    """Capture the repository git state Beacon's build will read at *repo_root*."""
+    """Capture the repository git state Beacon's build will read at *repo_root*.
+
+    Raises :class:`GitStateError` when git cannot answer; callers refuse rather than treat that
+    as an unborn HEAD or an unchanged state.
+    """
     dot_git = repo_root / ".git"
     if not (dot_git.is_dir() or dot_git.is_file()):
         return RepositoryGitState(is_repository=False)
-    head = _git_output(repo_root, "rev-parse", "--verify", "HEAD") or ""
-    origin = _git_output(repo_root, "remote", "get-url", "origin") or ""
+    head = _read_head(repo_root)
+    origin = _read_origin(repo_root)
     return RepositoryGitState(
         is_repository=True,
         head=head,
@@ -165,9 +254,15 @@ def _read_guard(
     *git* is the repository state captured alongside it. Graph reads never change it, so two
     guards compare equal only when both the graph fence and the captured git state match.
     """
-    raw = reader.get_beacon_evidence_guard(project)
+    raw = reader.get_beacon_evidence_guard(project, root_path=str(repo_root))
     if not raw.get("project_known"):
         raise BeaconEvidenceError(f"project is not indexed (no root path): {project}")
+    if raw.get("ambiguous"):
+        raise BeaconEvidenceError(
+            f"more than one indexed project is named {project} at {repo_root}; "
+            "name it by project id"
+        )
+    _require_bound(raw, project)
     root = str(raw.get("root_path") or "")
     if not root or Path(root).resolve() != repo_root.resolve():
         raise BeaconEvidenceError(
@@ -191,8 +286,8 @@ def _read_guard(
             f"project has no fenced structure identity; re-ingest first: {project}"
         )
     if raw.get("active_writers"):
-        raise BeaconEvidenceError(
-            f"project structure is being updated; retry generation: {project}"
+        raise _active_writers_error(
+            reader, raw, str(raw.get("project_id") or ""), f"retry generation: {project}"
         )
     return BeaconEvidenceGuard(
         root_path=root,
@@ -268,6 +363,11 @@ def _document_type(raw: object) -> str:
     return value
 
 
+def _primary_language(overview: dict[str, Any]) -> str:
+    """The indexed stack, the one derivation both evidence versions use ("" when unset)."""
+    return str(overview.get("stack") or "").strip()
+
+
 def _document_rank(path: str) -> tuple[int, str]:
     return (0 if path in _PRIORITY_DOCS else 1, path)
 
@@ -276,7 +376,7 @@ def capture_evidence(
     reader: BeaconEvidenceProjectReader, project: str, repo_root: Path
 ) -> tuple[dict[str, Any], BeaconEvidenceGuard]:
     """Build evidence and return the graph/filesystem/git version that fenced its reads."""
-    if reader.get_beacon_evidence_guard(project).get("remote"):
+    if reader.get_beacon_evidence_guard(project, root_path=str(repo_root)).get("remote"):
         # A remote checkout's recorded root is the client's path text: nothing here may read
         # the server's disk for it, so evidence is refused before any scan or git read.
         raise BeaconEvidenceError(
@@ -284,11 +384,16 @@ def capture_evidence(
         )
     guard = _read_guard(reader, project, repo_root, read_git_state(repo_root))
     _require_filesystem_match(guard, project, repo_root)
-    overview = reader.query_overview(project)
+    # Every content read below is keyed by the id the guard resolved, never by display name.
+    overview = reader.query_evidence_overview(guard.project_id)
     description = _grounded_description(overview, project)
 
     documents: list[dict[str, str]] = []
-    for row in reader.query_documents(project):
+    for row in reader.query_evidence_documents(guard.project_id):
+        # An ingest_document node carries an out-of-repo absolute host path and was never
+        # verified against the checkout; v1.0 describes the repository only.
+        if row.get("source") == _DOCUMENT_INGEST_SOURCE:
+            continue
         path = str(row.get("structure_path") or row.get("path") or "")
         if not path:
             continue
@@ -303,7 +408,7 @@ def capture_evidence(
     documents = documents[:_MAX_DOCUMENTS]
 
     files: list[dict[str, str]] = []
-    for row in reader.query_files(project):
+    for row in reader.query_evidence_files(guard.project_id):
         path = str(row.get("path") or "")
         if not path:
             continue
@@ -338,7 +443,7 @@ def capture_evidence(
         "project": {
             "name": project,
             "description": description,
-            "primary_language": str(overview.get("stack") or ""),
+            "primary_language": _primary_language(overview),
             "root": str(repo_root),
             "status": "experimental",
             "scan_fingerprint": guard.scan_fingerprint,
@@ -364,11 +469,11 @@ class ProviderEvidenceReader(Protocol):
 
     def list_indexed_repositories(self) -> list[dict[str, str]]: ...
 
-    def query_structure(self, project: str, query_type: str, **kwargs: Any) -> Any: ...
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]: ...
 
-    def query_documents(
-        self, project: str, path_filter: str = "", document_type: str | None = None
-    ) -> list[dict[str, str]]: ...
+    def query_evidence_files(self, project_id: str) -> list[dict[str, str]]: ...
+
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, str]]: ...
 
 
 # Kept under its old name for existing importers; the rule lives in the domain module.
@@ -396,22 +501,13 @@ def find_projects_by_repository(
     )
 
 
-def _provider_guard(reader: ProviderEvidenceReader, project_id: str) -> dict[str, Any]:
-    raw = reader.get_beacon_evidence_guard_by_id(project_id)
-    if not raw.get("project_known"):
-        raise BeaconEvidenceError(f"no indexed project has id {project_id}")
-    if raw.get("ambiguous"):
-        raise BeaconEvidenceError(f"more than one indexed project has id {project_id}")
-    if raw.get("files_indexed") is None:
-        raise BeaconEvidenceError("project coverage is unknown; re-ingest first")
-    if raw.get("partial_index"):
-        raise BeaconEvidenceError("project index is partial; complete an ingest first")
-    if not raw.get("scan_fingerprint"):
-        raise BeaconEvidenceError("project has no scan fingerprint; re-ingest first")
-    if not raw.get("identity_known"):
-        raise BeaconEvidenceError("project has no fenced structure identity; re-ingest first")
-    if raw.get("active_writers"):
-        raise BeaconEvidenceError("project structure is being updated; retry")
+def _require_repository_binding(raw: dict[str, Any]) -> None:
+    """Require the recorded repository, commit, and clean-checkout binding."""
+    if not str(raw.get("indexed_repository") or "").strip():
+        raise BeaconEvidenceError(
+            "project has no recorded repository origin; evidence cannot be bound to a "
+            "repository. Add an origin remote and re-ingest"
+        )
     if not raw.get("indexed_commit"):
         raise BeaconEvidenceError(
             "project was not indexed from a git checkout, or before commits were recorded; "
@@ -422,6 +518,26 @@ def _provider_guard(reader: ProviderEvidenceReader, project_id: str) -> dict[str
             "project was indexed from a checkout with uncommitted changes; "
             "commit and re-ingest so the evidence describes a commit"
         )
+
+
+def _provider_guard(reader: ProviderEvidenceReader, project_id: str) -> dict[str, Any]:
+    raw = reader.get_beacon_evidence_guard_by_id(project_id)
+    if not raw.get("project_known"):
+        raise BeaconEvidenceError(f"no indexed project has id {project_id}")
+    if raw.get("ambiguous"):
+        raise BeaconEvidenceError(f"more than one indexed project has id {project_id}")
+    _require_bound(raw, project_id)
+    if raw.get("files_indexed") is None:
+        raise BeaconEvidenceError("project coverage is unknown; re-ingest first")
+    if raw.get("partial_index"):
+        raise BeaconEvidenceError("project index is partial; complete an ingest first")
+    if not raw.get("scan_fingerprint"):
+        raise BeaconEvidenceError("project has no scan fingerprint; re-ingest first")
+    if not raw.get("identity_known"):
+        raise BeaconEvidenceError("project has no fenced structure identity; re-ingest first")
+    if raw.get("active_writers"):
+        raise _active_writers_error(reader, raw, project_id, "retry")
+    _require_repository_binding(raw)
     return raw
 
 
@@ -438,11 +554,12 @@ def build_provider_evidence(reader: ProviderEvidenceReader, project_id: str) -> 
         raise BeaconEvidenceError("project_id is required")
     before = _provider_guard(reader, project_id)
     name = before["name"]
-    overview = reader.query_structure(name, "overview")
+    # Content is read by project id: a same-named checkout or fork must never mix in.
+    overview = reader.query_evidence_overview(project_id)
     description = _grounded_description(overview, name)
 
     documents: list[dict[str, str]] = []
-    for row in reader.query_documents(name):
+    for row in reader.query_evidence_documents(project_id):
         # Only documents the bound scan produced: an ingest_document node is written outside
         # any scan, so the indexed commit says nothing about it.
         if row.get("source") == _DOCUMENT_INGEST_SOURCE:
@@ -460,7 +577,7 @@ def build_provider_evidence(reader: ProviderEvidenceReader, project_id: str) -> 
     documents.sort(key=lambda d: _document_rank(d["path"]))
 
     files: list[dict[str, str]] = []
-    for row in reader.query_structure(name, "files"):
+    for row in reader.query_evidence_files(project_id):
         path = str(row.get("path") or "")
         if path:
             files.append(
@@ -473,8 +590,15 @@ def build_provider_evidence(reader: ProviderEvidenceReader, project_id: str) -> 
     files.sort(key=lambda f: (0 if f["role"] == "entrypoint" else 1, f["path"]))
 
     after = _provider_guard(reader, project_id)
-    fence_keys = ("scan_fingerprint", "writer_revision", "indexed_commit", "indexed_repository")
-    if any(before[key] != after[key] for key in fence_keys):
+    fence_keys = (
+        "scan_fingerprint",
+        "writer_revision",
+        "indexed_commit",
+        "indexed_repository",
+        "name",
+        "root_path",
+    )
+    if any(before.get(key) != after.get(key) for key in fence_keys):
         raise BeaconEvidenceError("project was re-indexed while evidence was read; retry")
 
     entities = {str(k): int(v) for k, v in sorted((overview.get("entities") or {}).items()) if v}
@@ -484,7 +608,7 @@ def build_provider_evidence(reader: ProviderEvidenceReader, project_id: str) -> 
         "description": description,
         "scan_fingerprint": before["scan_fingerprint"],
     }
-    stack = str(overview.get("stack") or "")
+    stack = _primary_language(overview)
     if stack:
         project["primary_language"] = stack
     # No project.status: Menhir indexes code, it does not judge maturity (plan A1).
@@ -541,6 +665,15 @@ def write_evidence_document(document: dict[str, Any], directory: Path) -> Path:
     fd, raw_path = tempfile.mkstemp(
         dir=directory, prefix=".beacon-evidence-", suffix=".json"
     )
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(payload)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+    except BaseException:
+        try:
+            os.unlink(raw_path)
+        except OSError as exc:
+            logger.warning(
+                "failed to remove scratch evidence document %s: %s", raw_path, exc
+            )
+        raise
     return Path(raw_path)

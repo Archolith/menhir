@@ -26,6 +26,8 @@ import threading
 
 import pytest
 
+from menhir.infrastructure.finish_in_thread import finish_in_thread
+
 pytestmark = pytest.mark.unit
 
 _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
@@ -36,11 +38,14 @@ _SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "menhir"
 _KNOWN_RAW_THREADS = {
     "services/saga_reconcile_gate.py": "GateHeartbeat._loop -- gate heartbeat, no model calls",
     "services/saga_writer_heartbeat.py": "saga writer heartbeat -- no model calls",
-    "infrastructure/dns_cache.py": "one getaddrinfo per thread, copied context (#409) -- no model calls",
+    "infrastructure/own_thread.py": "one getaddrinfo (#409) or publish settle per thread, copied context -- no model calls",
     "infrastructure/telemetry/async_writer.py": "telemetry SQLite writer (#527) -- no model calls",
     "services/cross_encoder_rerank.py": "pinned rerank model download + local ONNX load -- no LLM calls",
     "cli/turn_capture.py": "capture hook deadline: one :TurnEvidence graph write (#1110) -- no model calls",
 }
+
+#: Executor dispatches that copy the caller's context themselves; a test below executes each one.
+_CONTEXT_COPYING_DISPATCHES = ["infrastructure/finish_in_thread.py:run_in_executor"]
 
 
 def test_the_context_copy_is_what_carries_the_budget() -> None:
@@ -81,6 +86,14 @@ def test_every_raw_thread_site_is_accounted_for() -> None:
     )
 
 
+async def test_finish_in_thread_carries_the_callers_context() -> None:
+    """Why `finish_in_thread` may dispatch to an executor: it copies the context itself."""
+    callback: contextvars.ContextVar[str] = contextvars.ContextVar("usage_callback", default="")
+    callback.set("installed")
+
+    assert await finish_in_thread(callback.get) == ("installed", None)
+
+
 def test_no_executor_dispatch_reintroduces_the_same_escape() -> None:
     """`run_in_executor` and a hand-rolled `ThreadPoolExecutor` lose the context exactly as a bare
     Thread does, so the ratchet above would miss them entirely if either appeared."""
@@ -91,7 +104,7 @@ def test_no_executor_dispatch_reintroduces_the_same_escape() -> None:
             if pattern in text:
                 offenders.append(f"{path.relative_to(_SRC).as_posix()}:{pattern}")
 
-    assert offenders == [], (
+    assert offenders == _CONTEXT_COPYING_DISPATCHES, (
         "executor dispatch does not copy the context, so an LLM call routed through it runs "
         f"unmetered: {offenders}"
     )

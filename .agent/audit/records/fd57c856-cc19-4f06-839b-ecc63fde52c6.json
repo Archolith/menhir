@@ -1,0 +1,317 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "caec0d1210293b69cc9cb7bd5df549b57faaf3ed",
+        "path": "src/menhir/cli/tool_usage.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "55234ab92941399ca946ed04d03a22c97dc7ae85",
+        "path": "src/menhir/infrastructure/telemetry/event_store.py"
+      },
+      {
+        "blob": "976da872744b4ae75cf00782a2c20930f25a0207",
+        "path": "src/menhir/infrastructure/telemetry/event_store_episodes.py"
+      },
+      {
+        "blob": "a57841a4fcbf429d8c9109d90bd663b2a99348c2",
+        "path": "src/menhir/infrastructure/telemetry/event_store_failures.py"
+      },
+      {
+        "blob": "f607102a89d4094f2f9c8ce32aca201342749aeb",
+        "path": "src/menhir/infrastructure/telemetry/event_store_lab_runs.py"
+      },
+      {
+        "blob": "b2fe5da817c38e5b6972d4be052fa2babd770e40",
+        "path": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py"
+      },
+      {
+        "blob": "9beb039ebee29cc7d562bc663ff1e09345a0ae25",
+        "path": "src/menhir/infrastructure/telemetry/llm_usage_store.py"
+      },
+      {
+        "blob": "c68ed0428619dd389f47c2463cba143ea07f398c",
+        "path": "src/menhir/infrastructure/telemetry/recorders.py"
+      },
+      {
+        "blob": "73303658b39f70ce62fec991163f6152f80e7b6a",
+        "path": "src/menhir/infrastructure/telemetry/store.py"
+      },
+      {
+        "blob": "a2d645a105f9fb3df526a6d858e5106f71956498",
+        "path": "src/menhir/infrastructure/telemetry/task_ids.py"
+      },
+      {
+        "blob": "5c94d4a82a2c4caa1f2b61748b7bd182521903bd",
+        "path": "src/menhir/infrastructure/telemetry/tool_usage_query.py"
+      },
+      {
+        "blob": "439026c3e92623e24e61c29d9d6736626ea15f88",
+        "path": "src/menhir/mcp/telemetry/tracker.py"
+      },
+      {
+        "blob": "6a28b78eae54ae231806dd30d3bcf69dc2380d74",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "66094717947f47642f2c973ec8fe225a658b5c01",
+        "path": "tests/test_cf165_persistence_boundary.py"
+      },
+      {
+        "blob": "cfec1f3b2fc9808acc0ca8a86c27a04e931790c1",
+        "path": "tests/test_cli_tool_usage.py"
+      },
+      {
+        "blob": "44e4e3c7873835aa79f25625af3b64647949f945",
+        "path": "tests/test_cli_tool_usage_followups.py"
+      },
+      {
+        "blob": "633e64bdafdf13e29ac8941ae8fdfc73ad47987b",
+        "path": "tests/test_concurrent_schema_add_column.py"
+      },
+      {
+        "blob": "6f07bb59bc98d0271036aeb9f4a58a81f7f694c2",
+        "path": "tests/test_llm_usage_cost_fields.py"
+      },
+      {
+        "blob": "8c393f76354cb988de38800efb43581aa2039495",
+        "path": "tests/test_mcp_telemetry.py"
+      },
+      {
+        "blob": "54dd46a1e440e533a2a23edd22f8dc1943c8bf64",
+        "path": "tests/test_recall_lab.py"
+      },
+      {
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6",
+        "path": "tests/test_services_pipeline.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/tool_usage.py",
+      "src/menhir/infrastructure/telemetry/__init__.py",
+      "src/menhir/infrastructure/telemetry/store.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cli_tool_usage.py tests/test_cli_tool_usage_followups.py tests/test_llm_usage_cost_fields.py tests/test_concurrent_schema_add_column.py tests/test_recall_lab.py tests/test_services_pipeline.py tests/test_mcp_telemetry.py tests/test_cf165_persistence_boundary.py [178 passed, 1 skipped, 2 warnings in 23.98s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "d1d0986ca3865840a1f46e778f179ee260e1b1c7947af452a57c95292a8b4967"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F01",
+      "status": "open",
+      "summary": "event_store_lab_runs.py:176-180 unscoped extraction lab run stamps `__extraction_lab_unscoped__` explicitly, so trigger trg_cf165_extraction_missing_lineage (src/menhir/infrastructure/telemetry/event_store_lab_runs.py:176-180) [P2]; related #895"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F02",
+      "status": "open",
+      "summary": "lab history reads unfenced by namespace (src/menhir/infrastructure/telemetry/event_store_lab_runs.py:92-139, 207-250) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F03",
+      "status": "open",
+      "summary": "tool_usage_query.py:38-73 unbounded fetchall, no since_hours validation (src/menhir/infrastructure/telemetry/tool_usage_query.py:38-73) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F04",
+      "status": "open",
+      "summary": "no upper bound on started_at (src/menhir/infrastructure/telemetry/tool_usage_query.py:70) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F05",
+      "status": "open",
+      "summary": "failure dedup ignores details/worker (src/menhir/infrastructure/telemetry/event_store_failures.py:40-65; src/menhir/infrastructure/telemetry/recorders.py:232) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F06",
+      "status": "open",
+      "summary": "fetch_episode_task_events_map dead code, unbounded IN (src/menhir/infrastructure/telemetry/event_store_episodes.py:75-110) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F07",
+      "status": "open",
+      "summary": "fetch_recent ORDER BY started_at DESC no id tiebreak (src/menhir/infrastructure/telemetry/event_store.py:106-115) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F08",
+      "status": "open",
+      "summary": "corrupt lab JSON raises (src/menhir/infrastructure/telemetry/event_store_lab_runs.py:48-59, 113-114, 137-138, 225, 248-249) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F09",
+      "status": "open",
+      "summary": "private `_percentile` import, function-level imports (src/menhir/infrastructure/telemetry/tool_usage_query.py:10, 56, 104) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F10",
+      "status": "open",
+      "summary": "task_ids.py normalization collision (src/menhir/infrastructure/telemetry/task_ids.py:9-12) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F11",
+      "status": "open",
+      "summary": "llm_usage_store.py:93-96 malformed error_code/service_tier silently nulled (src/menhir/infrastructure/telemetry/llm_usage_store.py:93-96) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "fd57c856-cc19-4f06-839b-ecc63fde52c6/F12",
+      "status": "open",
+      "summary": "lab tables NAMESPACE_KEYED only, subject erasure cannot reach reveal-mode lab copies (src/menhir/infrastructure/telemetry/event_store_lab_runs.py:36-40, 82-83; src/menhir/infrastructure/telemetry/erasure_inventory.py:178-213) [P2]; duplicate of #895"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "fd57c856-cc19-4f06-839b-ecc63fde52c6",
+  "reviewed_at": "2026-12-16T14:55:08Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.3.2 at c49df407. Lanes (S7.3.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.3.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F07, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "lab saves return None on sqlite3.Error with a warning (event_store_lab_runs.py:88-90, 203-205); failure dedup check+insert is one IMMEDIATE transaction No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F05, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "SQLite-only layer; tool_usage_query documents and raises OperationalError on pre-migration DBs (tool_usage_query.py:52-53), CLI maps it to a hint No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "CLI tool-usage and explorer lab routes reach these stores; covered by test_cli_tool_usage.py No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "this unit persists telemetry/lab records, not memory evidence claims",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}

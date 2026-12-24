@@ -11,13 +11,21 @@ import asyncio
 from typing import Any
 
 from menhir.domain.models import FreshnessState, NodeScope
-from menhir.domain.namespace import stamped_namespace
+from menhir.domain.namespace import (
+    DEFAULT_NAMESPACE,
+    effective_memory_namespace,
+    optional_recall_namespace,
+)
+from menhir.domain.temporal import iso8601_sort_key
 from menhir.domain.recall_secret_guard import scrub_read_result
 from menhir.domain.recall import (
+    RECALL_HISTORY_EMPTY_NOTE,
     RecallHistoryResult,
     ScalarAuthorityVerdict,
     SourceMemory,
 )
+
+from menhir.domain.temporal import search_valid_at_allows
 
 from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
@@ -31,14 +39,33 @@ from menhir.services.recall_policies import (
 
 #: recall_history drill-down: full content up to this many chars, then a trailing ellipsis.
 _RECALL_HISTORY_MAX_CHARS = 4000
+# Preserve the pipeline facade's original import spelling.
+_RECALL_HISTORY_EMPTY_NOTE = RECALL_HISTORY_EMPTY_NOTE
 
-#: recall_history empty-result note: the lane only reads embeddings, so an empty
-#: result means no embedded memory matched -- not that no memory exists.
-_RECALL_HISTORY_EMPTY_NOTE = (
-    "No embedded memories matched. Memories are embedded when "
-    "source-memory embedding is on; run scripts/backfill_episode_embeddings.py "
-    "for older memories."
-)
+
+def _derived_view_admitted(
+    meta: dict[str, object], *, state_enabled: bool, history_enabled: bool,
+) -> bool:
+    view_kind = meta.get("view_kind")
+    legacy_counter = bool(meta.get("is_quantstate"))
+    if not (meta.get("is_view") or legacy_counter or view_kind is not None):
+        return True
+    # The metadata reader's positive provenance bit is computed only for explicitly
+    # stamped Views. A legacy marker alone is not equivalent to a lifecycle receipt.
+    if (
+        meta.get("is_view") is not True
+        or meta.get("view_class") != "FACT"
+        or meta.get("view_audience") != "RECALL"
+        or meta.get("view_current") is not True
+        or bool(meta.get("retired"))
+        or meta.get("view_provenance_live") is not True
+    ):
+        return False
+    if (view_kind == "scalar_state" or (legacy_counter and view_kind is None)) and not state_enabled:
+        return False
+    if view_kind == "scalar_history" and not history_enabled:
+        return False
+    return True
 
 
 def _memory_admitted(
@@ -60,6 +87,10 @@ def _memory_admitted(
     # the source-memory lane now returns, and was never retired when the episode later succeeded.
     if meta.get("raw_capture") is True:
         return False
+    if meta.get("rederive_pending") or meta.get("activation_pending"):
+        return False
+    if not search_valid_at_allows(meta.get("valid_at")):
+        return False
     scope = str(meta.get("scope") or NodeScope.SESSION)
     freshness = str(meta.get("freshness") or FreshnessState.ACTIVE)
     # CANDIDATE is the human-review tier: never recalled until approved
@@ -69,31 +100,14 @@ def _memory_admitted(
         return False
     if freshness == FreshnessState.GONE:
         return False
-    # Operator-retired memory (retire_memory) is hidden from ranked recall; Views never carry it.
-    if not bool(meta.get("is_view")) and bool(meta.get("memory_retired")):
+    if meta.get("memory_retired") or not _derived_view_admitted(
+        meta, state_enabled=bool(getattr(service, "scalar_view_authority_enabled", False)),
+        history_enabled=bool(getattr(service, "scalar_history_enabled", False)),
+    ):
         return False
     if not service._session_scope_admitted(
         scope, meta.get("session_id"), include_session=include_session, session_id=session_id,
     ):
-        return False
-    # Materialized Views have a fail-closed context contract. Historical/debug inspection uses
-    # direct getters and operator listings; ``include_superseded`` must not turn ordinary recall
-    # into an inspection API. Missing lifecycle stamps, OPERATOR audience, retirement, or a
-    # receipt/MENTIONS mismatch therefore excludes the View unconditionally. Ordinary memories
-    # have ``is_view`` unset/false and pass through untouched.
-    if bool(meta.get("is_view")) and (
-        meta.get("view_class") != "FACT"
-        or meta.get("view_audience") != "RECALL"
-        or meta.get("view_current") is not True
-        or bool(meta.get("retired"))
-        or not bool(meta.get("view_provenance_live"))
-    ):
-        return False
-    # scalar_history exclusion: when the feature flag is OFF, stored scalar_history
-    # Entities must be excluded from generic recall — not merely omitted from the
-    # dedicated lane. This makes rollback real and prevents an old View from leaking
-    # through vector/entity retrieval.
-    if meta.get("view_kind") == "scalar_history" and not service.scalar_history_enabled:
         return False
     # Counted scalar_state Views, and history Views listing occurrences, are hidden when
     # counting is OFF (read-side kill switch).
@@ -102,18 +116,17 @@ def _memory_admitted(
         or (meta.get("view_kind") == "scalar_history" and _scalar_history_has_occurrences(meta))
     ):
         return False
-    # Defense-in-depth: if namespace is explicitly set, filter candidates by namespace.
-    # The candidate's metadata namespace property (or "default" if missing/None)
-    # must match the target namespace.
+    # Defense-in-depth: a stamped namespace takes precedence over the legacy group.
+    # An explicit scope must not infer ownership for an unverified row.
+    candidate_namespace = effective_memory_namespace(meta.get("namespace"), meta.get("group_id"))
     if namespace is not None:
-        candidate_namespace = meta.get("namespace") or stamped_namespace(None)
-        if candidate_namespace != stamped_namespace(namespace):
+        if candidate_namespace != optional_recall_namespace(namespace):
             return False
     elif (
         meta.get("view_kind") in ("scalar_state", "scalar_history")
         and (getattr(service, "scalar_view_authority_enabled", False)
              or getattr(service, "scalar_history_enabled", False))
-        and (meta.get("namespace") or stamped_namespace(None)) != stamped_namespace(None)
+        and (candidate_namespace or DEFAULT_NAMESPACE) != DEFAULT_NAMESPACE
     ):
         # #1183: with no namespace the scalar lanes answer from the default silo, so another
         # silo's scalar View would sit beside that verdict as a second, conflicting total.
@@ -167,6 +180,7 @@ async def run_recall_history(
     ``last_accessed`` touches, no access updates. Works whether or not
     the source-memory lane is on for the request: it only reads embeddings.
     """
+    namespace = optional_recall_namespace(namespace)
     stripped = (query or "").strip()
     if not stripped:
         raise ValueError("recall_history requires a non-empty query")
@@ -179,7 +193,9 @@ async def run_recall_history(
         )
         if note is None:
             raise
-        return RecallHistoryResult(query=stripped, memories=(), note=note)
+        return await asyncio.to_thread(
+            scrub_read_result, RecallHistoryResult(query=stripped, memories=(), note=note)
+        )
     rows = await asyncio.to_thread(
         service.graph_adapter.search_episode_embeddings,
         query_vector,
@@ -206,7 +222,7 @@ async def run_recall_history(
             source=row.get("source") or None,
             retired=bool(row.get("memory_retired")),
         ))
-    memories.sort(key=lambda sm: (sm.reference_time or "", sm.content, sm.uuid))  # #1161
+    memories.sort(key=lambda sm: (iso8601_sort_key(sm.reference_time), sm.content, sm.uuid))  # #1161
     return await asyncio.to_thread(scrub_read_result, RecallHistoryResult(
         query=stripped,
         memories=tuple(memories),

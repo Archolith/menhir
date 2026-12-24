@@ -66,7 +66,7 @@ from menhir.services.counting_consolidation_decide import (
     _cosine, _DecideContext, _key_vectors, _decide_and_rebuild,
 )
 from menhir.services.counting_consolidation_rebuild import (
-    _rebuild_incomplete, _rebuild_subject, _overlaps, reversion_carried, _rebuild_subjects, _rebuild_page, sweep_counting_flag_state,
+    _rebuild_incomplete, _rebuild_subject, _overlaps, reversion_carried, _rebuild_subjects, _rebuild_page, _rebuild_owed_namespaces, sweep_counting_flag_state,
 )
 
 __all__ = [
@@ -94,6 +94,7 @@ __all__ = [
     'reversion_carried',
     '_rebuild_subjects',
     '_rebuild_page',
+    '_rebuild_owed_namespaces',
     'sweep_counting_flag_state',
     'annotations',
     'json',

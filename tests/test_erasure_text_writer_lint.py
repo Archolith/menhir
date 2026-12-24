@@ -12,6 +12,10 @@ Run ``python -m tests.test_erasure_text_writer_lint`` to print the census as mar
 Known blind spots (the scanner is static): Cypher assembled from runtime data (``str.join`` over
 variables, dict-driven clause lists), queries read from files, and writers reached only through
 ``getattr``. Writers whose variable cannot be bound to a label are reported with label ``?``.
+
+No ``menhir.*`` entry may be UNFENCED: every module writer is gated or an argued EXEMPT. The
+remaining UNFENCED entries are owner-accepted operator scripts and their note must start with
+``owner-accepted:``. ``UNFENCED_ALLOWLIST_MAX`` is a ratchet; it never rises.
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = (REPO / "src" / "menhir", REPO / "scripts")
 
 #: Recorded ceiling for UNFENCED registry entries (ratchet: lower it when R2 closes entries).
-UNFENCED_ALLOWLIST_MAX = 11  # seeded at 15 by the R1 census; R2 closed CF-332, CF-327, CF-338
+UNFENCED_ALLOWLIST_MAX = 2  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge, undo, assertions
 
 _PH = "__X__"
 
@@ -576,7 +580,53 @@ def _units(stmts: list[ast.stmt], mod: _Mod, res: _Resolver, cls: str) -> list[t
     return units
 
 
-def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
+_STMT_FENCE_PARTS = ("__CALL_fence_idle_cypher__", "erasure_epoch", "$read_epoch")
+_STMT_FENCE_LOCK = "MERGE (f:EvidenceNamespaceFence"
+# Statements of a G_STMT writer that write no memory text, matched whole (whitespace collapsed).
+_TOUCH = "MATCH (n:__X__ {uuid:$u}) SET n.last_accessed=__X__, n += $refresh"
+_STMT_FENCE_EXEMPT: dict[str, frozenset[str]] = {
+    "ViewWriteVersionMixin._write_version": frozenset({
+        _TOUCH,  # FalkorDB; the unchanged-value METRIC touch: lifecycle stamps and a receipt id
+        _TOUCH + " RETURN n.uuid",  # Neo4j; the same touch
+        # A clause of the checked create statement, resolved again as its own unit. It stores an id.
+        "FOREACH (_ IN CASE WHEN turn_ref_live THEN [1] ELSE [] END | "
+        "SET n.turn_evidence_uuid = $guarded_turn)",
+    }),
+}
+
+
+def _text_writes(
+    text: str, func_bind: dict[str, set[str]],
+) -> list[tuple[str, str, int]]:
+    """``(label, prop, char_offset)`` for every write of inventoried text in one statement."""
+    local = _bindings(text)
+    return [
+        (lab, prop, off)
+        for var, label, prop, off in _writes(text)
+        for lab in sorted({label} if label else (local.get(var) or func_bind.get(var) or {"?"}))
+        if _is_text(lab, prop)
+    ]
+
+
+def _stmt_fenced(
+    qualname: str, units: list[tuple[str, int]], func_bind: dict[str, set[str]],
+) -> bool:
+    """Every statement that writes text locks the fence and checks it before its first text write."""
+    exempt = _STMT_FENCE_EXEMPT.get(qualname, frozenset())
+    checked = False
+    for text, _line in units:
+        writes = _text_writes(text, func_bind)
+        if not writes or " ".join(text.split()) in exempt:
+            continue
+        before = _blank_strings(text)[:min(off for _lab, _prop, off in writes)]
+        lock = before.find(_STMT_FENCE_LOCK)
+        if lock < 0 or not all(part in before[lock:] for part in _STMT_FENCE_PARTS):
+            return False
+        checked = True
+    return checked
+
+
+def _evidence(stmts: list[ast.stmt], text: str, *, stmt_fenced: bool = False) -> tuple[str, ...]:
     # Python identifiers plus resolved query units. Raw source includes comments
     # and docstrings, which can describe a missing gate as easily as a real one.
     names = set()
@@ -603,6 +653,8 @@ def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
         ev.append("g_q")
     if ("fence_lock_cypher" in both or "EvidenceNamespaceFence" in both) and "created_epoch" in both:
         ev.append("g_create")
+    if stmt_fenced:  # per statement, not pooled: a checked one must not cover an unchecked one
+        ev.append("stmt_fence")
     return tuple(ev)
 
 
@@ -616,22 +668,18 @@ def _scan_unit_set(
         for var, labs in _bindings(text).items():
             func_bind[var] |= labs
     all_text = "\n".join(t for t, _ in units)
-    evidence = _evidence(stmts, all_text)
+    evidence = _evidence(
+        stmts, all_text, stmt_fenced=_stmt_fenced(qualname, units, func_bind))
     sites: list[Site] = []
     seen: set[tuple[str, str, int]] = set()
     for text, line in units:
-        local = _bindings(text)
-        for var, label, prop, off in _writes(text):
-            labels = {label} if label else (local.get(var) or func_bind.get(var) or {"?"})
-            for lab in sorted(labels):
-                if not _is_text(lab, prop):
-                    continue
-                ln = line + text.count("\n", 0, off)
-                key = (lab, prop, ln)
-                if key in seen:
-                    continue
-                seen.add(key)
-                sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
+        for lab, prop, off in _text_writes(text, func_bind):
+            ln = line + text.count("\n", 0, off)
+            key = (lab, prop, ln)
+            if key in seen:
+                continue
+            seen.add(key)
+            sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
     return sites
 
 
@@ -724,6 +772,26 @@ def test_unfenced_entries_are_tagged() -> None:
     assert not bad, "UNFENCED entries without an R2/P5/owner-accepted/UNTRIAGED tag: " + "; ".join(bad)
 
 
+def test_no_menhir_entry_is_unfenced() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and c.module.startswith("menhir.")
+    ]
+    assert not bad, "a menhir.* writer must be gated, not UNFENCED: " + "; ".join(bad)
+
+
+def test_unfenced_entries_are_owner_accepted() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}: {c.note!r}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and not c.note.startswith("owner-accepted:")
+    ]
+    assert not bad, "UNFENCED entries are owner-accepted and must say so: " + "; ".join(bad)
+
+
 def test_exempt_entries_carry_a_reason() -> None:
     copiers, _entry, gate = _registry()
     bad = [f"{c.module}:{c.function}" for c in copiers if c.gate is gate.EXEMPT and len(c.note) < 12]
@@ -741,6 +809,7 @@ def test_unfenced_allowlist_only_shrinks() -> None:
 
 _EVIDENCE_FOR_GATE = {
     "G_COPY": {"copy_fenced"},
+    "G_STMT": {"stmt_fence"},
     "G_FENCED": {"run_fenced", "check_fence", "copy_fenced"},
     "G_Q": {"g_q"},
     "G_CREATE": {"g_create"},
@@ -755,9 +824,61 @@ def test_claimed_gates_have_evidence() -> None:
     bad = []
     for c in copiers:
         need = _EVIDENCE_FOR_GATE.get(c.gate.name)
-        if need and not (by_key.get((c.module, c.function), set()) & need):
+        have = _function_evidence(*c.gate_at) if c.gate_at else by_key.get((c.module, c.function), set())
+        if need and not (have & need):
             bad.append(f"{c.module}:{c.function} claims {c.gate.name} but shows none of {sorted(need)}")
     assert not bad, "registry gate claims without evidence in the function: " + "; ".join(bad)
+
+
+def _function_evidence(module: str, qualname: str) -> set[str]:
+    """Gate evidence of a function that writes no text itself (``CopierEntry.gate_at``)."""
+    mod = _build_index(DEFAULT_ROOTS)[module]
+    return {
+        item
+        for scope in _scopes(mod)
+        if scope.node is not None and scope.qualname == qualname
+        for item in _evidence(scope.stmts, "")
+    }
+
+
+_RECORD_TEXT_NAMES = frozenset({"_record_cypher", "_RECORD_CYPHER"})
+
+
+def _record_text_uses(roots) -> list[tuple[str, str, int]]:
+    """(module, enclosing qualname, line) of every use of the record statement's builder or constant.
+
+    Imports and ``__all__`` strings are not uses."""
+    uses: list[tuple[str, str, int]] = []
+
+    def walk(node: ast.AST, module: str, qualname: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = qualname
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = f"{qualname}.{child.name}" if qualname else child.name
+            name = (
+                child.id if isinstance(child, ast.Name)
+                else child.attr if isinstance(child, ast.Attribute) else None
+            )
+            if name in _RECORD_TEXT_NAMES:
+                uses.append((module, qualname or "<module>", child.lineno))
+            walk(child, module, inner)
+
+    for name, mod in _build_index(roots).items():
+        walk(mod.tree, name, "")
+    return uses
+
+
+def test_record_statement_runs_only_in_its_gate() -> None:
+    """``gate_at`` points the lint at one caller; a second caller would be unprotected."""
+    copiers, _entry, _gate = _registry()
+    entry = next(c for c in copiers if c.function == "_record_cypher")
+    assert entry.gate_at is not None
+    stray = [
+        f"{module}:{function}:{line}"
+        for module, function, line in _record_text_uses(DEFAULT_ROOTS)
+        if module != entry.module and (module, function) != entry.gate_at
+    ]
+    assert not stray, "the typed-assertion record statement is used outside its gate: " + "; ".join(stray)
 
 
 # --------------------------------------------------------------------------- T14 extras
@@ -982,3 +1103,32 @@ def guarded(neo):
     assert {site.function: site.gate_evidence for site in sites} == {
         "w": (), "guarded": ("run_fenced",),
     }
+
+
+@pytest.mark.parametrize(
+    "missing", ["", "idle", "epoch", "param", "second", "unlocked", "late"])
+def test_statement_fence_evidence_needs_every_part_in_every_text_statement(
+    tmp_path, missing,
+) -> None:
+    where = " AND ".join(part for name, part in (
+        ("idle", "{fence_idle_cypher('f')}"),
+        ("epoch", "coalesce(f.erasure_epoch, 0) = 0"),
+        ("param", "$read_epoch IS NULL"),
+    ) if name != missing)
+    lock = "MERGE (f:EvidenceNamespaceFence {{namespace_key: $k}}) WITH f "
+    write = "MATCH (n:Entity) SET n.content = $c "
+    if missing == "late":  # the check follows the write it should guard
+        statement = f'f"{lock}{write}WITH f WHERE {where} RETURN f"'
+    else:
+        statement = f'f"{lock}WHERE {where} {write}"'
+    body = f"def w(neo):\n    neo.execute({statement})\n"
+    if missing == "second":
+        body += (
+            "    neo.execute('MERGE (f:EvidenceNamespaceFence {namespace_key: $k}) "
+            "WITH f MATCH (n:Entity) SET n.content = $c')\n"
+        )
+    if missing == "unlocked":
+        body += "    neo.execute('MATCH (n:Entity) SET n.content = $c')\n"
+    sites = collect_text_writers([_write_tree(tmp_path, body)])
+    assert sites
+    assert all(("stmt_fence" in s.gate_evidence) is (missing == "") for s in sites)

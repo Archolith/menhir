@@ -408,8 +408,8 @@ Run from a source checkout it uses that checkout; otherwise `MENHIR_STATE_DIR`. 
 extraction or embedding row is a MISS, `menhir up` stops instead of serving a server that cannot
 enrich anything: paste your `OPENAI_API_KEY` (or point `LOCAL_LLM_*` at your model server or a
 hosted gateway such as OpenRouter) and run it again. `--allow-degraded` serves anyway, with new
-memories queued until the model is reachable. `menhir up --check` does everything except start
-Neo4j or the server. `menhir up` ends in
+memories queued until the model is reachable. `menhir up --check` prints the same report,
+including the `.env` changes it would make; it writes nothing and leaves nothing running. `menhir up` ends in
 `menhir serve`, which runs in the foreground until interrupted -- background it yourself when
 scripting (`nohup menhir up --compose-neo4j > up.log 2>&1 &`).
 
@@ -448,7 +448,7 @@ Keep `menhir up` (or `menhir serve`) running, then configure a local MCP client 
 the stdio bridge with the same Python installation as Menhir. The bridge connects to the
 running backend; it does not start one. A fresh loopback install needs no key. With no key, an
 agent gets the `core` and `curate` tools: recall, context, memories, todos, conflicts, artifacts
-and ingest. It does not get `add_candidate` or `review_candidate`, the scheduler, lease and enrichment controls, or
+and ingest. It does not get `add_candidate`, `review_candidate`, `review_merge` or `review_split`, the scheduler, lease and enrichment controls, or
 client and namespace administration. To give a keyless agent every tool, set
 `MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI and the
 explorer are not affected by this setting. With an agent key, described below, the key's tier
@@ -806,7 +806,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 70 tools. These are the main entry points; clients can discover the full
+Menhir registers 77 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
@@ -819,6 +819,8 @@ set through the MCP gateway.
 | `add_candidate` | Stage low-trust context for human review without making it recallable. Keyless agents don't get this tool by default |
 | `list_candidates` | List staged candidates awaiting review (read-only) |
 | `review_candidate` | Approve a candidate (it becomes an ordinary, contradiction-checked memory) or reject it (deleted). Operator tier |
+| `review_merge` | Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision. A merge is reversible with `scripts/unmerge.py`. Operator tier |
+| `review_split` | Answer a split suggestion: record that the person is one, clear that record, split the entity into two people, or undo a split. Split and undo preview unless execute=true. Operator tier |
 | `flag_memory` | Protect a memory from normal lifecycle decay |
 | `promote_memory` | Mark persistent memory as operator-designated authority |
 | `delete_memory` | Delete a memory under operator control (entities and facts only that memory supports are deleted, shared ones are blanked and re-derived; see [known limitations](#known-limitations)) |

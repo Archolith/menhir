@@ -6,18 +6,20 @@ Part of BaseWorkArtifactRepository; composed by menhir.infrastructure.base.work_
 from __future__ import annotations
 
 from abc import ABC
+from collections.abc import Callable
 from datetime import (
     datetime,
     timezone,
 )
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
-from menhir.domain.namespace import normalize_namespace
 from menhir.domain.artifact_reconciliation import (
     SourceObservation,
     locator_key,
 )
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.work_artifact import (
     ARTIFACT_MEDIA,
     ArtifactSourceSpec,
@@ -25,6 +27,12 @@ from menhir.domain.work_artifact import (
     can_transition,
     legal_next_statuses,
 )
+from menhir.infrastructure.base.work_artifact_base_write import PreparedArtifactCreate
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+
+_T = TypeVar("_T")
 
 
 class RegisterMixin(ABC):
@@ -57,8 +65,78 @@ class RegisterMixin(ABC):
         register a document, so a reason lost at this hop is a reason that never
         reaches the graph, and every read surface is gated on it being stored.
         """
+        key = locator_key(repository, medium, path)
+        fence_key = normalize_namespace(namespace)
+        # Minted and prepared before admission: the admitted body may run again after a
+        # rollback, so it must not mint a fresh source identity or timestamp on each run.
+        props: dict[str, Any] | None = None
+        prepared: PreparedArtifactCreate | None = None
+        preparation_error: Exception | None = None
+        try:
+            props = self._source_write_props(observation)
+            props["current_locator_key"] = key
+            props["source_uuid"] = str(uuid4())
+            prepared = self._prepare_artifact_create(
+                artifact_type=artifact_type,
+                title=title,
+                source=ArtifactSourceSpec(
+                    medium=medium,
+                    locator={"repository": repository, "path": path},
+                    version=observation.version,
+                    integrity=observation.integrity,
+                ),
+                code_refs=None,
+                namespace=namespace,
+                status=status,
+                status_raw=status_raw,
+                status_unresolved_reason=status_unresolved_reason,
+                document=None,
+                structure_project=structure_project,
+                artifact_uuid=artifact_uuid,
+            )
+        except Exception as exc:
+            preparation_error = exc
+
+        def work(tx: FenceExecutor) -> dict[str, Any]:
+            return self._register_body(
+                tx,
+                artifact_uuid=artifact_uuid,
+                key=key,
+                medium=medium,
+                path=path,
+                props=props,
+                prepared=prepared,
+                preparation_error=preparation_error,
+            )
+
+        # ADR 0028: one erase write admission for both idempotency lookups, the artifact and
+        # its embodiment/locations, and the source observation write. The fence key is the
+        # artifact's normalized namespace. The create body, not the public create_artifact,
+        # runs inside: a nested admission would re-enter the non-reentrant Falkor fence lock.
+        with refusing_erased_writes():
+            return execute_copy_fenced(
+                self.neo4j,
+                fence_key,
+                NEW_TEXT,
+                (),
+                work,
+            )
+
+    def _register_body(
+        self,
+        tx: FenceExecutor,
+        *,
+        artifact_uuid: str | None,
+        key: str,
+        medium: str,
+        path: str,
+        props: dict[str, Any] | None,
+        prepared: PreparedArtifactCreate | None,
+        preparation_error: Exception | None,
+    ) -> dict[str, Any]:
+        """The admitted body of ``register_work_artifact``: lookups, create and source write."""
         if artifact_uuid:
-            existing = self.neo4j.execute(
+            existing = tx.execute(
                 "MATCH (a:WorkArtifact {artifact_uuid: $uuid}) RETURN a.artifact_uuid AS uuid",
                 {"uuid": artifact_uuid},
             )
@@ -69,8 +147,7 @@ class RegisterMixin(ABC):
                     "artifact_uuid": artifact_uuid,
                 }
 
-        key = locator_key(repository, medium, path)
-        claimed = self.neo4j.execute(
+        claimed = tx.execute(
             """
             MATCH (s:ArtifactSource)
             WHERE coalesce(s.current_locator_key,
@@ -93,26 +170,12 @@ class RegisterMixin(ABC):
                 }
             return {"applied": False, "reason": "destination_already_claimed"}
 
-        created = self.create_artifact(
-            artifact_type=artifact_type,
-            title=title,
-            source=ArtifactSourceSpec(
-                medium=medium,
-                locator={"repository": repository, "path": path},
-                version=observation.version,
-                integrity=observation.integrity,
-            ),
-            namespace=namespace,
-            status=status,
-            status_raw=status_raw,
-            status_unresolved_reason=status_unresolved_reason,
-            structure_project=structure_project,
-            artifact_uuid=artifact_uuid,
-        )
-        props = self._source_write_props(observation)
-        props["current_locator_key"] = key
-        props["source_uuid"] = str(uuid4())
-        self.neo4j.execute(
+        if preparation_error is not None:
+            raise preparation_error
+        if prepared is None or props is None:
+            raise RuntimeError("register_work_artifact was not prepared")
+        created = self._create_artifact_body(tx, prepared)
+        tx.execute(
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:EMBODIED_IN]->(s:ArtifactSource)
             WHERE s.locator_path = $path
@@ -123,6 +186,26 @@ class RegisterMixin(ABC):
         created["applied"] = True
         created["source_uuid"] = props["source_uuid"]
         return created
+
+    def _admit_artifact_write(
+        self, artifact_uuid: str, work: Callable[[FenceExecutor], _T]
+    ) -> tuple[bool, _T | None]:
+        """Run ``work`` under the ADR 0028 write admission for the artifact's own silo.
+
+        The fence key is the artifact's stored namespace, read before the admission and
+        normalized (null or blank is the default): these writers name an artifact, never a
+        namespace, so the caller has no silo to hand in. Returns ``(False, None)``, writing
+        nothing, when the artifact does not exist -- none of them creates one.
+        """
+        found = self.neo4j.execute(
+            "MATCH (a:WorkArtifact {artifact_uuid: $uuid}) RETURN a.namespace AS namespace",
+            {"uuid": artifact_uuid},
+        )
+        if not found:
+            return False, None
+        key = normalize_namespace(found[0].get("namespace"))
+        with refusing_erased_writes():
+            return True, execute_copy_fenced(self.neo4j, key, NEW_TEXT, (), work)
 
     def attach_artifact_source(
         self,
@@ -157,8 +240,9 @@ class RegisterMixin(ABC):
                 "first_seen_at": observed_at,
             }
         )
-        try:
-            rows = self.neo4j.execute(
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return tx.execute(
                 """
                 MATCH (a:WorkArtifact {artifact_uuid: $artifact_uuid})
                 SET a._reconcile_attach_lock = $lock_token
@@ -206,14 +290,30 @@ class RegisterMixin(ABC):
                     "props": props,
                 },
             )
-        except self._CONSTRAINT_ERRORS:
+
+        # ADR 0028: the attach is one admission for the artifact's own silo. The
+        # uniqueness-constraint catch stays outside it, and an erase refusal is re-raised
+        # before that check so it can never be mistaken for a constraint race.
+        try:
+            found, rows = self._admit_artifact_write(artifact_uuid, work)
+        except ErasedWriteRefusedError:
+            raise
+        except Exception as exc:
+            if not self._is_constraint_error(exc):
+                raise
             # The locator uniqueness constraint is the final race fence when a
             # different artifact claims the destination concurrently.
             return {"applied": False, "reason": "destination_already_claimed"}
 
-        if not rows:
+        if not found or not rows:
             return {"applied": False, "reason": "artifact_not_found"}
-        row = rows[0]
+        return self._attach_outcome(artifact_uuid, source_uuid, rows[0])
+
+    @staticmethod
+    def _attach_outcome(
+        artifact_uuid: str, source_uuid: str, row: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The result of ``attach_artifact_source`` for the row its admitted write returned."""
         if not row.get("type_matches"):
             return {
                 "applied": False,

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from menhir.domain.recall import InvalidQueryPresetError
-from menhir.domain.bootstrap_scope import bootstrap_selection
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.structural_memory import is_structural_memory_row
 from menhir.mcp.formatters import (
     _compact_memory_item,
     _normalize_reader_id,
     session_start_warning_lines,
 )
-from menhir.mcp.lifecycle import _has_recent_flagged_bootstrap_read
+from menhir.mcp.lifecycle import _has_recent_flagged_bootstrap_read, bootstrap_selection_key
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.namespace_note import namespace_note
@@ -82,7 +82,6 @@ class RecallContextMemoriesTool(BaseJsonTool):
     ) -> str:
         """Read non-flagged startup context memories (recent + relevant)."""
         normalized_reader_id = _normalize_reader_id(reader_id)
-        backend = self.get_backend()
         # CF-238: this folded the namespace into the workspace and then computed the version
         # with NO namespace, while `read_flagged_memories` keys on the raw workspace and
         # versions WITH the namespace. Both halves of the comparison diverged, so a pinned
@@ -90,7 +89,8 @@ class RecallContextMemoriesTool(BaseJsonTool):
         # values are kept separate and passed identically on both sides.
         ws = workspace.strip() or None
         ns = namespace.strip() or None
-        selection_key, _ = bootstrap_selection(ws)
+        selection_key = bootstrap_selection_key(ws)
+        backend = self.get_backend()
         flagged_version = await backend.fetch_flagged_memory_bootstrap_version(
             workspace=ws, namespace=ns
         )
@@ -129,18 +129,26 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     **({"include_warden_status": True} if include_warden_status else {}),
                     namespace=ns,
                 )
-            except InvalidQueryPresetError as exc:
+            except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
                 raise McpToolRefusal(str(exc)) from exc
             for scored in relevant.get("results", []):
                 raw_row = await backend.fetch_memory_by_uuid(
                     str(scored.get("uuid") or ""), namespace=ns
                 )
-                if raw_row is not None and bool(raw_row.get("user_flagged", False)):
+                # A scoped hit must still resolve; don't reintroduce a missing row
+                # from the earlier search or repeat an already-shown startup pin. A row withheld
+                # because of an erase must not show the text the search returned.
+                if (
+                    ns is not None
+                    if raw_row is None
+                    else bool(raw_row.get("user_flagged") or raw_row.get("withheld"))
+                ):
                     continue
                 relevant_rows.append(
                     {
                         "uuid": scored.get("uuid"),
                         "name": scored.get("name"),
+                        "changed_values": scored.get("changed_values"),
                         "scope": scored.get("scope"),
                         "type": scored.get("memory_type"),
                         "content": scored.get("content"),
@@ -211,5 +219,5 @@ class RecallContextMemoriesTool(BaseJsonTool):
                 **({"operator_warnings": operator_warnings} if operator_warnings else {}),
                 **({"namespace_note": ns_note} if ns_note else {}),
             },
-            log_context={"namespace": ns, "limit": limit},
+            log_context={"namespace": ns, "limit": 5 if limit is None else limit},
         )

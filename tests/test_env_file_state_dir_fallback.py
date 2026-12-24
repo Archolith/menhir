@@ -7,6 +7,7 @@ without ENV_FILE ignored it and ran on code defaults.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -120,3 +121,79 @@ def test_load_menhir_env_does_not_override_existing_process_env(
 
     assert env_file.load_menhir_env() == state / ".env"
     assert os.environ[GATE] == "true"
+
+
+def _env_file_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "menhir.env_file" and record.levelno == logging.WARNING
+    ]
+
+
+def test_missing_ENV_FILE_warns_with_path_once_and_returns_none(
+    monkeypatch: pytest.MonkeyPatch, isolated: dict[str, Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    missing = isolated["root"] / "missing.env"
+    monkeypatch.setenv("ENV_FILE", str(missing))
+
+    with caplog.at_level(logging.WARNING, logger="menhir.env_file"):
+        assert env_file.load_menhir_env() is None
+
+    warnings = _env_file_warnings(caplog)
+    assert len(warnings) == 1
+    assert str(missing) in warnings[0]
+    assert "missing or not a file" in warnings[0]
+    assert "continues with the process environment and defaults" in warnings[0]
+
+
+def test_ENV_FILE_pointing_at_a_directory_warns_and_returns_none(
+    monkeypatch: pytest.MonkeyPatch, isolated: dict[str, Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    target = isolated["root"] / "env_dir"
+    target.mkdir()
+    monkeypatch.setenv("ENV_FILE", str(target))
+
+    with caplog.at_level(logging.WARNING, logger="menhir.env_file"):
+        assert env_file.load_menhir_env() is None
+
+    warnings = _env_file_warnings(caplog)
+    assert len(warnings) == 1
+    assert str(target) in warnings[0]
+
+
+def test_no_ENV_FILE_and_no_dotenv_gives_no_warning(
+    isolated: dict[str, Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="menhir.env_file"):
+        assert env_file.load_menhir_env() is None
+
+    assert _env_file_warnings(caplog) == []
+
+
+def test_existing_ENV_FILE_gives_no_warning(
+    monkeypatch: pytest.MonkeyPatch, isolated: dict[str, Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    explicit = isolated["root"] / "explicit.env"
+    explicit.write_text(f"{GATE}=false\n", encoding="utf-8")
+    monkeypatch.setenv("ENV_FILE", str(explicit))
+
+    with caplog.at_level(logging.WARNING, logger="menhir.env_file"):
+        assert env_file.load_menhir_env() == explicit
+
+    assert _env_file_warnings(caplog) == []
+
+
+def test_missing_ENV_FILE_writes_nothing_to_stdout(
+    monkeypatch: pytest.MonkeyPatch,
+    isolated: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("ENV_FILE", str(isolated["root"] / "missing.env"))
+
+    with caplog.at_level(logging.WARNING, logger="menhir.env_file"):
+        assert env_file.load_menhir_env() is None
+
+    assert capsys.readouterr().out == ""
+    assert len(_env_file_warnings(caplog)) == 1

@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from menhir.explorer.recall_lab import (
-    DEFAULT_ARMS, RecallLabRequest, redact_recall_lab_history_row, redact_recall_lab_request, run_recall_lab,
+    DEFAULT_ARMS, RecallLabRequest, redact_recall_lab_history_row, run_recall_lab,
 )
 from menhir.explorer.recall_packet_prototype import (
     QUERY_FILTERED_PACKET_VERSION, build_query_filtered_recall_packet,
@@ -30,6 +30,8 @@ from menhir.explorer.explorer_app_core import (
 from menhir.explorer.explorer_app_helpers import (
     _recent_episodes, _queued_episodes, _failed_episodes, _recovered_episodes, _successful_episodes, _recent_sessions, _flagged_nodes, _candidates, _search_entities, _node_detail, _session_detail, _graph_elements, _session_graph_elements, _feature_report, _reveal, _redact_detail, _redact_session, _redact_graph_elements, _runtime_recall_service, _runtime_llm, _recall_lab_store, _extraction_lab_store, _require_explorer_readonly, _require_explorer_agent, _request_graph_backend,
 )
+from menhir.mcp.withheld import withheld_fields
+
 
 def create_explorer_router() -> Any:
     """Create an APIRouter with all explorer routes for mounting onto an app.
@@ -86,7 +88,7 @@ def create_explorer_router() -> Any:
         return TEMPLATES.TemplateResponse(
             request,
             "features.html",
-            {"report": _feature_report(window)},
+            {"report": await asyncio.to_thread(_feature_report, window)},
         )
 
     @router.get("/explorer/recall-lab", response_class=HTMLResponse)
@@ -102,8 +104,8 @@ def create_explorer_router() -> Any:
 
     @router.post("/explorer/api/recall-lab/run", response_class=JSONResponse)
     async def recall_lab_api(request: Request, body: RecallLabRequest) -> JSONResponse:
-        # Above the router-level readonly floor: runs a real recall against the graph and writes
-        # a recall_lab_runs row, spending LLM/embedder budget on demand. Not a read.
+        # Above the router-level readonly floor: runs live recall and can spend
+        # LLM/embedder budget even when the run is not saved.
         _require_explorer_agent()
         recall_service = _runtime_recall_service(request)
         if recall_service is None:
@@ -118,14 +120,11 @@ def create_explorer_router() -> Any:
             reveal=reveal,
             judge_llm=_runtime_llm(request),
         )
-        store = _recall_lab_store(request)
-        run_id = await asyncio.to_thread(
-            store.record_recall_lab_run,
-            request_payload=redact_recall_lab_request(body.model_dump(mode="json"), reveal=reveal),
-            result_payload=payload,
-        )
-        payload["saved"] = run_id is not None
-        payload["saved_run_id"] = run_id
+        # Request scope cannot prove the ownership of every contribution to a run.
+        # Do not offer this payload to a history store, including an injected store.
+        payload["saved"] = False
+        payload["saved_run_id"] = None
+        payload["save_reason"] = "unverified_scope"
         return JSONResponse(payload)
 
     @router.get("/explorer/api/recall-lab/history", response_class=JSONResponse)
@@ -197,7 +196,7 @@ def create_explorer_router() -> Any:
     ) -> JSONResponse:
         if window not in FEATURE_WINDOWS:
             window = "all"
-        return JSONResponse(_feature_report(window))
+        return JSONResponse(await asyncio.to_thread(_feature_report, window))
 
     @router.get("/explorer/partials/queue", response_class=HTMLResponse)
     async def queue_partial(request: Request) -> HTMLResponse:
@@ -298,6 +297,8 @@ def create_explorer_router() -> Any:
         if detail is None:
             raise HTTPException(status_code=404, detail="Node not found")
         detail = _redact_detail(detail, reveal=_reveal(request))
+        if detail.get("withheld"):
+            detail = {**detail, **withheld_fields(detail["withheld"])}
         return TEMPLATES.TemplateResponse(request, "_detail.html", {"detail": detail})
 
     @router.get("/explorer/partials/session/{session_id}", response_class=HTMLResponse)
@@ -310,10 +311,14 @@ def create_explorer_router() -> Any:
 
     @router.get("/explorer/api/graph/{uuid}", response_class=JSONResponse)
     async def graph_api(request: Request, uuid: str, depth: int = Query(default=1, ge=1, le=2)) -> JSONResponse:
-        if await asyncio.to_thread(_node_detail, _request_graph_backend(request), uuid) is None:
+        detail = await asyncio.to_thread(_node_detail, _request_graph_backend(request), uuid)
+        if detail is None:
             raise HTTPException(status_code=404, detail="Node not found")
         elements = await asyncio.to_thread(_graph_elements, _request_graph_backend(request), uuid, depth)
-        return JSONResponse({"elements": _redact_graph_elements(elements, reveal=_reveal(request))})
+        payload: dict[str, Any] = {"elements": _redact_graph_elements(elements, reveal=_reveal(request))}
+        if detail.get("withheld"):
+            payload |= withheld_fields(detail["withheld"])
+        return JSONResponse(payload)
 
     @router.get("/explorer/api/session/{session_id}", response_class=JSONResponse)
     async def session_graph_api(request: Request, session_id: str) -> JSONResponse:

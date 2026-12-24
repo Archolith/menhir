@@ -237,7 +237,7 @@ async def test_results_identical_to_sequential_lane_behavior(
     # Oldest first by reference_time, then uuid -- the sequential contract.
     assert [sm.uuid for sm in section] == ["ep-old", "ep-new"]
     assert section[0].content == "old memory"
-    assert section[1].content.endswith("…") and len(section[1].content) == 601
+    assert section[1].content.endswith("…") and len(section[1].content) == 600
 
     baseline = await svc.recall("query", tuning=_tuning())
     assert _identity(on) == _identity(baseline)

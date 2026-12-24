@@ -11,14 +11,19 @@ is retried on later passes.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Protocol
 
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 logger = logging.getLogger(__name__)
+
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_REBUILD_FAILED_TEXT = "rebuild failed"
 
 
 class RepairStore(Protocol):
@@ -53,7 +58,11 @@ class ScalarProjectionRebuilder(Protocol):
 
 
 class ViewProjectionRepairService:
-    """Claim, dispatch, and conditionally finalize one bounded queue pass."""
+    """Claim, dispatch, and conditionally finalize one bounded queue pass.
+
+    Receipts record no View text: a failure detail is only an exception type name, an
+    identifier-shaped rebuild field, or a fixed text.
+    """
 
     _TERMINAL_KINDS = frozenset({"admission_audit"})
 
@@ -88,6 +97,9 @@ class ViewProjectionRepairService:
         (#1254): the current and all undispatched claims are first released back to
         pending (claim-time attempt increment undone, no failure recorded), so the
         abort neither burns retry budget nor leaves the batch leased until expiry.
+
+        A rebuild the erase fence refuses (``CopyFenced``, ADR 0028) releases its claim the same
+        way and the pass goes on; the summary then counts it under ``refused``.
         """
         claim_kwargs: dict[str, Any] = {
             "owner_id": owner_id, "limit": limit, "lease_seconds": lease_seconds,
@@ -115,6 +127,16 @@ class ViewProjectionRepairService:
                 # undispatched one still leased by this pass, then surface the error.
                 self._release_claims(claims[index:])
                 raise
+            except CopyFenced as fenced:
+                self._release_claims([claim])
+                summary["refused"] = summary.get("refused", 0) + 1
+                summary["results"].append({
+                    "repair_key": claim.repair_key, "view_kind": claim.view_kind,
+                    "outcome": "refused", "detail": fenced.reason,
+                })
+                logger.info("view_projection_repair: refused %s (namespace=%s): %s; released",
+                            claim.repair_key, claim.namespace, fenced.reason)
+                continue
             if transitioned:
                 summary[outcome] += 1
             else:
@@ -196,8 +218,10 @@ class ViewProjectionRepairService:
             # the broad catch so the claim is neither failed (no retry budget burned) nor
             # completed. The claim stays leased until expiry, then is reclaimable.
             raise
+        except CopyFenced:
+            raise  # not a dispatch failure: run_pending releases the claim
         except Exception as exc:  # noqa: BLE001 - durable queue must record dispatch failures
-            return "failed", f"dispatch failed: {type(exc).__name__}: {exc}"
+            return "failed", type(exc).__name__
 
     def _transition(
         self,
@@ -217,15 +241,24 @@ class ViewProjectionRepairService:
             return "complete", "deterministic rebuild completed"
         reason = result.get("reason")
         if reason:
-            return "failed", str(reason)
+            return "failed", ViewProjectionRepairService._sanitize_rebuild_text(str(reason))
         for field in ("failed_slots", "stale_skipped", "abstained"):
-            value = result.get(field)
-            if value:
-                return "failed", f"{field}: {value}"
+            if result.get(field):
+                return "failed", field
         error = result.get("error")
         if error not in (None, False, True, ""):
-            return "failed", str(error)
+            if isinstance(error, BaseException):
+                return "failed", type(error).__name__
+            return "failed", ViewProjectionRepairService._sanitize_rebuild_text(str(error))
         return "failed", "rebuild returned complete=false"
+
+    @staticmethod
+    def _sanitize_rebuild_text(text: str) -> str:
+        """Keep only a leading identifier; free text and anything after it is dropped."""
+        head = text.split(":", 1)[0]
+        if _IDENTIFIER.fullmatch(head):
+            return head
+        return _REBUILD_FAILED_TEXT
 
     @staticmethod
     def _missing(claim: ViewProjectionRepairClaim, *fields: str) -> list[str]:

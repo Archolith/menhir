@@ -56,7 +56,7 @@ def test_a_state_flip_refuses_a_rederive_pending_node(engine_repo) -> None:
     uid = _seed_compressed(engine_repo, rederive_pending=True)
 
     assert MemoryGraphAdapter(neo4j=engine_repo).complete_rehydration(
-        uid, read_summary="gist", read_base="the body") is False
+        uid, read_summary="gist", read_base="the body", read_epoch=0) is False
     assert _freshness(engine_repo, uid) == "COMPRESSED"
 
 

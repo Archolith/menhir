@@ -1,0 +1,257 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "b8cca8d00c0b11ada4dcc2b992a8f47a728fe8ce",
+        "path": "src/menhir/infrastructure/consolidation_audit.py"
+      },
+      {
+        "blob": "260da4963b71c140de0db484bc5afffbf204cf2e",
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py"
+      },
+      {
+        "blob": "753dde5ea9b61d4f410cf31a215ce8fff268a21c",
+        "path": "src/menhir/infrastructure/reversion_repository.py"
+      },
+      {
+        "blob": "9a7a802f5b2995fc30928c449b6e84b88ccbc3b3",
+        "path": "src/menhir/services/counting_consolidation_rebuild.py"
+      },
+      {
+        "blob": "38f6ce4aa7c1aebe42b5b80174b034e49b73c158",
+        "path": "src/menhir/services/lane_outcomes.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "f3e90175596edb25bbebfa7254627ace88b40d10",
+        "path": "src/menhir/services/scalar_consolidation.py"
+      },
+      {
+        "blob": "6f7f23d6b2ae224d277c3014eb8234cbd1c350cc",
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py"
+      },
+      {
+        "blob": "9a6884ad7a2ba13ec517e0fa5d13fe2f814787e5",
+        "path": "tests/test_lane_outcomes.py"
+      },
+      {
+        "blob": "2ad91edc3d0cc711f517af16ec702069ca5e8f93",
+        "path": "tests/test_phase3_run_lane_failure.py"
+      },
+      {
+        "blob": "0e348497df0d52afca1eec6b509bd9d0c22d78b2",
+        "path": "tests/test_prior_version_retire.py"
+      },
+      {
+        "blob": "a09788d121afa28bb9127019eee98f917076df09",
+        "path": "tests/test_retire_scalar_proof_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/services/counting_consolidation.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/scheduler_tasks.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_lane_outcomes.py tests/test_phase3_run_lane_failure.py tests/test_prior_version_retire.py tests/test_retire_scalar_proof_live.py [23 passed, 13 skipped, 2 warnings in 2.88s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1cdb0c67592da55e4ce0db99756cb84739b540cd94a66720a24e04f8d632c8e4"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F01",
+      "status": "open",
+      "summary": "select_scalar_targets calls blocking evidence_exists() on the event loop every pass (scalar_consolidation.py:18-34,137) (src/menhir/services/scalar_consolidation.py:18-34, 137) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F02",
+      "status": "open",
+      "summary": "cursor-held namespace still increments scalar_processed (scalar_consolidation.py:287-306,357-358) (src/menhir/services/scalar_consolidation.py:287-306, 357-358) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F03",
+      "status": "open",
+      "summary": "reversion_repository.py:20-21 docstring says a downgrade retires nothing, gates check only rank<=0 (lines 72,110,130) (src/menhir/infrastructure/reversion_repository.py:20-21) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F04",
+      "status": "open",
+      "summary": "scalar lane imports counting lane private _rebuild_page (scalar_consolidation.py:496,516) (src/menhir/services/scalar_consolidation.py:496, 516) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F05",
+      "status": "open",
+      "summary": "audit \"complete\" record keeps only scalar values, dropping lane_outcomes/view_repairs dicts (scheduler_tasks_consolidate.py:254-256) (src/menhir/services/scheduler_tasks_consolidate.py:254-256) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F06",
+      "status": "open",
+      "summary": "no tests for processed-count on cursor hold, evidence_exists thread, garbled counters (tests/test_lane_outcomes.py:30-112) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9373798e-24d4-4e54-9ac5-ca870e592b95/F07",
+      "status": "open",
+      "summary": "only the two activation errors are caught per namespace; any other exception aborts the pass (scalar_consolidation.py:194-214,216-411) (src/menhir/services/scalar_consolidation.py:194-214, 216-411); duplicate of #928"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9373798e-24d4-4e54-9ac5-ca870e592b95",
+  "reviewed_at": "2026-12-16T06:37:38Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.4 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Scheduler job (`maintenance_scheduler_jobs.py:80-102`) and POST /api/phase3/run (`routes_handlers.py:100-127`) both reach `consolidate_personal_memory` with settings wired through. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Counting gated on scalar (`scheduler_tasks_consolidate.py:80`); rank-0 retire gate and marker raise prevent lower-version resurrection (`reversion_repository.py:72,110,130,152-163`). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Receipt stamping, dedup and cursor rules match I11/I14 as written (`scalar_consolidation.py:299-344`). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Logs in owned files carry namespace names and counts only, no turn text or secrets (`scalar_consolidation.py:28-32,292-294`; `scheduler_tasks_consolidate.py:228,250`). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Repository methods return empty results on empty ids/rank 0 uniformly (`reversion_repository.py:71-73,90-92,109-111,129-131`); adapter presence pinned by `test_prior_version_retire.py:35-40`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Settings flow scheduler/route → `ScalarConsolidationConfig`/`CountingConsolidationConfig` (`scheduler_tasks_consolidate.py:160-172,202-215`). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Receipts require clean turns whose perceived text ends with the whole turn body (`scalar_consolidation.py:311-334,470-474`); carried readings honoured via `keep_ids`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F02, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Erasure fencing of `load_next_scalar_batch` rows lives outside owned files; within this lane the view-repair path is correctly non-fatal (I4).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.4/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Effective-time bounding of perceived rows is in the perception service outside this lane; `activate_due_assertions(as_of=now)` at `scalar_consolidation.py:372-376` is the only in-lane bound.",
+      "verdict": "not_run"
+    }
+  ]
+}

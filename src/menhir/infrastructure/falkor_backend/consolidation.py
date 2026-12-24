@@ -38,7 +38,7 @@ from menhir.infrastructure.falkor_backend._consolidation_cypher import (
     set_demote_ttl_falkor,
     update_sharpness_falkor,
 )
-from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.publish_fence import ClaimFence, CopyFenced, GateFence
 
 MAX_BRIDGE_NEIGHBOURS = 20
 
@@ -88,13 +88,19 @@ class FalkorConsolidationRepository:
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return increment_edge_weight_falkor(self._repo, edge_uuid)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         if not edge_uuids:
             return 0
-        return increment_edge_weights_falkor(self._repo, edge_uuids)
+        return increment_edge_weights_falkor(self._repo, edge_uuids, namespace=namespace)
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
-        return write_edge_facts(self._repo.execute, updates)
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int:
+        return write_edge_facts(self._repo, updates, claim=claim, gate=gate)
 
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]:
         if not node_uuids:
@@ -177,7 +183,7 @@ class FalkorConsolidationRepository:
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool:
         try:
@@ -196,8 +202,10 @@ class FalkorConsolidationRepository:
             return False
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
-        return fetch_rehydration_state_falkor(self._repo, node_uuid)
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
+        return fetch_rehydration_state_falkor(self._repo, node_uuid, namespace=namespace)
 
     def complete_rehydration(
         self,
@@ -207,7 +215,8 @@ class FalkorConsolidationRepository:
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
+        namespace: str | None = None,
     ) -> bool:
         try:
             rows = complete_rehydration_falkor(
@@ -218,6 +227,7 @@ class FalkorConsolidationRepository:
                 read_base=read_base,
                 source_uuids=source_uuids,
                 read_epoch=read_epoch,
+                namespace=namespace,
             )
         except CopyFenced:
             return False
@@ -237,10 +247,17 @@ class FalkorConsolidationRepository:
         return update_sharpness_falkor(self._repo, node_uuid, sharpness)
 
     def fetch_session_entities(
-        self, session_id: str | None = None, max_age_hours: float = 0
+        self,
+        session_id: str | None = None,
+        max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         return fetch_session_entities_falkor(
-            self._repo, session_id=session_id, max_age_hours=max_age_hours
+            self._repo,
+            session_id=session_id,
+            max_age_hours=max_age_hours,
+            leave_out_erasing=leave_out_erasing,
         )
 
     def promote_to_persistent(self, node_uuids: list[str]) -> list[str]:
@@ -362,6 +379,7 @@ class FalkorConsolidationRepository:
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]:
         return list_conflict_groups_falkor(
             self._repo,
@@ -371,6 +389,7 @@ class FalkorConsolidationRepository:
             created_before=created_before,
             oldest_first=oldest_first,
             include_all_members=include_all_members,
+            group_id=group_id,
         )
 
     def bridge_edges_for_nodes_detailed(

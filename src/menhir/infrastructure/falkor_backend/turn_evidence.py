@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
@@ -28,10 +31,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
-from menhir.infrastructure.episode_lifecycle import (
-    QUEUE_SOURCE_CAPTURE_VERSION,
-    source_embedding_population_cypher,
-)
+from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     advance_counting_cursor_falkor,
     build_report_integrity_falkor,
@@ -77,6 +77,7 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -103,6 +104,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE __IN_KEYS__
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
         WITH t, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -230,7 +232,7 @@ class FalkorTurnEvidenceRepository:
                 "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
-        row = rows[0] if rows else {}
+        row = rows[0]
         return {
             "turn_id": str(row.get("turn_id") or ""),
             "created": bool(row.get("created")),
@@ -402,8 +404,10 @@ class FalkorTurnEvidenceRepository:
         )
         return int(rows[0]["c"]) if rows else 0
 
-    def purge_namespace(self, namespace: str) -> int:
-        return purge_namespace_falkor(self._repo, namespace)
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
+        if attempt is None:
+            return purge_namespace_falkor(self._repo, namespace)
+        return purge_namespace_falkor(self._repo, namespace, attempt=attempt)
 
     def evidence_exists(self) -> bool:
         rows = self._repo.execute(
@@ -417,6 +421,7 @@ class FalkorTurnEvidenceRepository:
             MATCH (t:TurnEvidence)
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
+                  AND coalesce(t.origin, '') <> 'candidate_approval'
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})
@@ -491,6 +496,19 @@ class FalkorTurnEvidenceRepository:
                 "limit": int(limit),
                 **_silo_params(),
             },
+        )
+        return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
+
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]:
+        rows = self._repo.execute(
+            """
+            MATCH (w:CountingConsolidationWatermark)
+            WHERE size([s IN coalesce(w.rebuild_subjects, []) WHERE s <> '']) > 0
+            RETURN w.group_id AS namespace
+            ORDER BY w.last_claim_attempt_at, w.group_id
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
         )
         return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
 
@@ -769,5 +787,4 @@ def read_snapshot_receipts_falkor(
         max_embedding_failures=max_embedding_failures,
         embedding_model=embedding_model,
         source_capture_version=QUEUE_SOURCE_CAPTURE_VERSION,
-        source_embedding_population_clauses=list(source_embedding_population_cypher()),
     )

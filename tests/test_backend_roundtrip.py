@@ -24,9 +24,12 @@ from menhir.core.backend_impl import (
     _push_client_warning,
     drain_client_warnings,
 )
-from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
+from menhir.domain.recall import InvalidQueryPresetError, RecallResult, WardenExecutionStatus
 from menhir.domain.session import new_session
 from menhir.mcp import service_access
+from menhir.services.context_builder import ContextBuilderService
 from menhir.services.lifecycle_models import ConsolidationResult
 from menhir.services.ingest_intake import IngestIntakeMixin
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
@@ -591,6 +594,26 @@ class TestBackendRoundTrip:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("with_source_status", [False, True])
+    async def test_episode_processing_transport_preserves_display_without_internal_owner(
+        self, backend_client_like_uvicorn, with_source_status,
+    ):
+        bc, ctx = backend_client_like_uvicorn
+        status = {"uuid": "ep-status", "processing_state": "PENDING", "namespace": "default"}
+        snapshot = {**status, EPISODE_RECALL_NAMESPACE_FIELD: "", EPISODE_RECALL_VISIBLE_FIELD: False}
+        if with_source_status:
+            snapshot.update(
+                source_search_eligible=False, source_embedding_size=None, source_embedding_model=None,
+            )
+            status["source_search_status"] = "UNAVAILABLE"
+        ctx.built.graph_adapter.fetch_episode_processing.return_value = snapshot
+
+        assert await bc.fetch_episode_processing("ep-status") == status
+        assert EPISODE_RECALL_NAMESPACE_FIELD in snapshot
+        assert EPISODE_RECALL_VISIBLE_FIELD in snapshot
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_list_episode_processing_empty(self, backend_client_like_uvicorn):
         bc, ctx = backend_client_like_uvicorn
         result = await bc.list_episode_processing(states=["PENDING"], limit=10)
@@ -731,3 +754,47 @@ async def test_warden_visibility_option_survives_remote_boundary(backend_client,
     assert ctx.built.recall_service.recall.call_args.kwargs.get("include_warden_status", False) is show
     await bc.build_context("config", include_warden_status=show)
     assert ctx.built.context_builder.build_context.call_args.kwargs.get("include_warden_status", False) is show
+
+
+@pytest.mark.parametrize("show", [False, True])
+def test_rest_context_returns_warden_fields_from_real_builder(server_app, show):
+    """POST /api/context through the real builder and runtime serialisation; only recall is stubbed."""
+    app, ctx = server_app
+    recalled = RecallResult(
+        query="config",
+        preset="knowledge",
+        results=[],
+        candidates_evaluated=0,
+        nodes_touched=0,
+        warden_status=WardenExecutionStatus(state="failed", evaluated=3, refused=1),
+        warden_notice="Warden checks failed; ranked results are unchecked.",
+    )
+    ctx.built.context_builder = ContextBuilderService(
+        recall_service=SimpleNamespace(recall=AsyncMock(return_value=recalled))
+    )
+
+    response = TestClient(app).post("/api/context", json={"query": "config", "include_warden_status": show})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body.get("warden_notice") == "Warden checks failed; ranked results are unchecked."
+    assert ("warden_status" in body) is show
+    if show:
+        status = body["warden_status"]
+        assert (status["state"], status["evaluated"], status["refused"]) == ("failed", 3, 1)
+
+
+@pytest.mark.asyncio
+async def test_build_context_payload_omits_unset_warden_fields(backend_client):
+    bc, ctx = backend_client
+    recalled = RecallResult(
+        query="config", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0
+    )
+    ctx.built.context_builder = ContextBuilderService(
+        recall_service=SimpleNamespace(recall=AsyncMock(return_value=recalled))
+    )
+
+    result = await bc.build_context("config", include_warden_status=True)
+
+    assert result["query"] == "config"
+    assert not {"warden_status", "warden_notice"} & set(result)

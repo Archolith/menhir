@@ -154,17 +154,30 @@ def _lab_rows(db_path, table: str) -> str:
         return repr(conn.execute(f"SELECT * FROM {table}").fetchall())  # noqa: S608 - fixed names
 
 
-def test_recall_lab_run_is_stored_redacted_even_when_revealed(tmp_path) -> None:
+def test_unverified_recall_lab_run_never_opens_storage_even_when_revealed(tmp_path, monkeypatch) -> None:
+    from menhir.infrastructure.telemetry import event_store_lab_runs
     from menhir.infrastructure.telemetry.store import McpTelemetryStore
 
     db = tmp_path / "t.db"
-    run_id = McpTelemetryStore(db_path=db).record_recall_lab_run(
-        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True},
-        result_payload={"query": f"find {AWS}", "arms": [{"id": "a", "results": [{"c": GITHUB}]}]},
+    store = McpTelemetryStore(db_path=db)
+
+    def storage_not_allowed() -> None:
+        pytest.fail("Unverified Recall Lab run touched storage")
+
+    def scrub_not_allowed(*_args) -> None:
+        pytest.fail("Unverified Recall Lab run inspected payloads for storage")
+
+    monkeypatch.setattr(event_store_lab_runs, "_scrub_lab_payloads", scrub_not_allowed)
+    monkeypatch.setattr(store, "_ensure_ready", storage_not_allowed)
+    monkeypatch.setattr(store, "_connect", storage_not_allowed)
+    run_id = store.record_recall_lab_run(
+        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True, "namespace": "FixtureTeam"},
+        result_payload={
+            "query": f"find {AWS}", "namespace": "FixtureTeam", "arms": [{"id": "a", "results": [{"c": GITHUB}]}],
+        },
     )
-    assert run_id is not None
-    stored = _lab_rows(db, "recall_lab_runs")
-    assert AWS not in stored and GITHUB not in stored
+    assert run_id is None
+    assert not db.exists()
 
 
 def test_extraction_lab_run_is_stored_redacted(tmp_path) -> None:

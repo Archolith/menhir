@@ -462,6 +462,16 @@ plus the shared bucket — so a client pinned via `MENHIR_CLIENT_NAMESPACES` see
 rather than nothing. `get_todo` is a direct uuid lookup, so it enforces the filter only when one
 is given and always reports the TODO's namespace.
 
+Writes are exact (#941). Closing, deleting, superseding, resolving or reopening a todo under a
+namespace requires the todo to be in exactly that namespace, as `close_stale_todos`
+already required, so a pinned client can read shared todos but not change them. Artifact writes
+(`supersede_artifact`, `link_artifacts` source, `relocate_artifact_source`) follow the same rule,
+as `transition_artifact_status` already did. A record the write only points at (a link's
+target or todo, a supersession's replacement) may still be shared. The rule is enforced where a
+caller is scoped: the MCP tools and the backend methods. The repository's own pairwise rule
+(`namespaces_are_compatible`) is looser, and document-declared supersession
+(`declare_from_frontmatter`, reached today only from tests and a dev smoke script) follows it.
+
 `group_id` is empty string on pre-2026-08-02 nodes and is vestigial — not written, not read.
 
 **Hook injection**: open TODOs (up to 5, sorted by priority then age) are injected into every hook bootstrap output under `### TODOs (N open)`. Agents see them automatically without calling `list_todos`.
@@ -536,10 +546,15 @@ version-local audit receipt, while `(:Episodic|:TurnEvidence)-[:MENTIONS]->(:Ent
 is the live retention link. A current FACT View with declared contributors is writable and
 recallable only when every UUID resolves to one of those evidence labels. Derived Views are excluded
 from ordinary memory compression/deletion. Explicit memory, TurnEvidence, or namespace erasure
-atomically retires dependent current Views (`retired_reason=contributing_evidence_erased`), removes
-the erased identifiers from all retained View receipts, and clears the affected counter/scalar/event
-watermarks so surviving evidence may rebuild the projection. Direct UUID inspection may still show
-retired history; generic recent/bootstrap/scored recall does not. Explicit memory erasure also
+(and the turn-evidence purge on both engines) retires dependent current Views
+(`retired_reason=contributing_evidence_erased`), removes the erased identifiers from all retained
+View receipts, clears the affected counter/scalar/event watermarks, and leaves every dependent
+View as an empty node: text, values and subject names are removed from every version (current,
+superseded, retired), including text that came from other memories. `scalar_state` and
+`scalar_history` Views are rebuilt from what is left when consolidation runs with scalar state
+enabled; timelines, counters and admission records are not rebuilt. Direct UUID inspection may
+show the retired empty node; generic recent/bootstrap/scored recall does not. Views retired by
+erases done before this change are not yet cleaned. Explicit memory erasure also
 removes Graphiti `RELATES_TO` facts and `:Entity` nodes derived only from the erased episodes; shared
 ones have their `fact` / `summary` / `content` blanked and get
 `rederive_pending/rederive_reason/rederive_flagged_at` plus a
@@ -676,7 +691,7 @@ Concept id: `model.scalar_projection_repair`
 | Field | Type | Notes |
 |-------|------|-------|
 | `repair_key` | string | Unique idempotency key for one operation/subject/namespace repair |
-| `operation_id` | string | Correlates all partitions affected by one destructive or activation operation |
+| `operation_id` | string | Correlates all partitions affected by one destructive or activation operation; an erase writes `<erase op id>:<suffix>` |
 | `subject_uuid` | string | Scalar subject whose projection must be rebuilt |
 | `namespace` | string | Authority partition; repairs never cross namespaces |
 | `operation_kind` | string | `MEMORY_DELETE`, `NAMESPACE_DELETE`, or `TIME_ACTIVATION` |
@@ -684,8 +699,10 @@ Concept id: `model.scalar_projection_repair`
 | `started_at`, `completed_at` | datetime | Receipt lifecycle timestamps |
 
 Memory/episode/namespace deletion creates the receipt in the same Neo4j transaction as assertion
-removal. The scheduler rebuilds the affected projection at one concrete `as_of` time and only then
-marks the receipt complete. A process crash therefore leaves pending repair work instead of a
+removal. The scheduler rebuilds the affected projection and only then marks the receipt complete. If
+the subject's assertions changed during the rebuild, it rebuilds again. An erase rebuilds its own
+receipts after it opens its fence, and `erasure_fence_orphans` repeats any left pending, skipping
+namespaces that list an erase. A process crash therefore leaves pending repair work instead of a
 silently stale view.
 
 The internal Falkor backend uses `fn1:` repair identities: operation id, operation kind,
@@ -784,9 +801,10 @@ auto-resolve skips any group that still holds a pending member. Conflicts are qu
 
 Concept id: `model.recall_lab_runs`
 
-Recall Lab persists each completed query to the telemetry sidecar's `recall_lab_runs` table. The
-stored `result_json` is the same privacy-filtered payload displayed to the operator; unredacted text
-used only inside a blinded judge prompt is not persisted when the Explorer is in hidden mode.
+Previously saved experiments remain readable in the telemetry sidecar's `recall_lab_runs` table.
+New runs still display results, but the Lab saves neither a payload nor a summary row: the
+requested namespace does not establish the scope of every contribution. The table below describes
+the existing history format, not a contract for new writes.
 
 | Column | Notes |
 |--------|-------|
@@ -849,11 +867,14 @@ the source of truth for "done". `op_id` and `request_json` are immutable once PR
 | `owner_token` | The claim that may move a `PREPARED` row: `label:host:pid:nonce-<32hex>`, minted per claim (`operation_owner.new_claim_token`). The `-<32hex>` suffix makes two claims by one process distinct, so a stale writer cannot match a row this process re-claimed (#404 F-3). Every mark requires it. |
 | `resolved_by_token` | The claim (or `operator:<name>`) that made the last transition (#406 FR-3). |
 | `commit_graph_work` | `1` when the committer itself mutated the graph, `0` when it only observed the after-state, `NULL` for rows committed by an older binary. Decides whether a refused writer commit is one application or a possible double apply (#404). |
+| `erasure_attempt_ended_token` | `EXPLICIT_ERASURE` only. The owner token that reported its attempt ended (`record_erasure_attempt_ended`); `NULL` = the current owner has not reported that (it is also `NULL` after a retry claim, a takeover or a reopen, when earlier attempts may already be counted). Only a mark equal to the current `owner_token` lets `claim_ended_erasure` take the row, and a token with a mark cannot renew its lease. Cleared by a retry claim, a takeover and a reopen. |
+| `erasure_retry_count` | Ended attempts of this erase: one per owner's mark, plus one per takeover (`claim_abandoned_operation`) of an owner that did not mark (a crashed attempt; a marked one is not counted twice). Kept by a retry claim; cleared by an operator reopen. An unreadable stored value (text, blob, invalid UTF-8, infinity, negative) counts as 0. |
+| `erasure_next_retry_at` | ISO time before which no retry claim is taken: mark time plus 60 s doubling per failure, capped at 3600 s. `NULL`, unreadable, or later than now + 7200 s (a clock that was ahead) reads as due. A takeover ignores it. |
 
 ### Table: `graph_operation_claims`
 
 Every token that has held a claim on an op: `(op_id, claim_token, claim_kind, claimed_at)`, primary
-key `(op_id, claim_token)`, `claim_kind` `prepare` or `takeover`. A writer whose commit was refused
+key `(op_id, claim_token)`, `claim_kind` `prepare`, `takeover`, `retry`, `recorded_owner` (the outgoing owner, or the token that quarantined the row, written when a retry claim, an erase takeover or a reopen installs a new one, so an owner from before this table counts as held) or `operator:<name>`. A writer whose commit was refused
 may escalate its row back to `NEEDS_REVIEW` only if its token is listed here for that op.
 
 ### Lossless snapshot envelope (`domain/merge_snapshot.py`)

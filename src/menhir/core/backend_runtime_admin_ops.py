@@ -5,11 +5,12 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.config import redact_uri_credentials
 from menhir.core.tenancy import pinned_namespace, require_own_object
-from menhir.domain.namespace import namespace_spellings
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
+from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD, namespace_spellings
 from menhir.infrastructure.providers import ProviderConfig
 from menhir.services.embedding_identity import (
     LEGACY_EMBEDDING_MODELS,
@@ -18,6 +19,11 @@ from menhir.services.embedding_identity import (
 )
 
 from .backend_shared import _to_jsonable
+
+if TYPE_CHECKING:
+    from menhir.infrastructure import MemoryGraphAdapter
+    from menhir.services.merge_coordinator import MergeCoordinator
+    from menhir.services.split_coordinator import SplitCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +70,15 @@ class RuntimeProviderAdminOpsMixin:
 
     async def list_conflict_groups(
         self, *, status: str | None = None, limit: int = 25,
-        namespace: str | None = None,
+        namespace: str | None = None, group_id: str | None = None,
     ) -> list[dict[str, Any]]:
+        kwargs: dict[str, Any] = {"status": status, "limit": limit, "namespace": namespace}
+        if group_id is not None:
+            kwargs["group_id"] = group_id
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.list_conflict_groups,
-                status=status,
-                limit=limit,
-                namespace=namespace,
+                **kwargs,
             )
         )
 
@@ -169,13 +176,20 @@ class RuntimeProviderAdminOpsMixin:
         row = await self._off_loop(
             self.built.graph_adapter.fetch_episode_processing, episode_uuid
         )
-        if row is None or "source_search_eligible" not in row:
+        if row is None:
+            return None
+        row = dict(row)
+        row.pop(EPISODE_RECALL_NAMESPACE_FIELD, None)
+        row.pop(EPISODE_RECALL_VISIBLE_FIELD, None)
+        # Internal fields for candidate approval (spec E3c-2); not part of this admin shape.
+        for internal in ("retry_parked_reason", "retry_parked_for", "failed_at", "erased_or_marked"):
+            row.pop(internal, None)
+        if "source_search_eligible" not in row:
             return _to_jsonable(row)
         from menhir.infrastructure.embedding_dimensions import (
             expected_graphiti_embedding_dimension,
         )
 
-        row = dict(row)
         status, reason = source_search_status(
             eligible=bool(row.pop("source_search_eligible")),
             size=row.pop("source_embedding_size"),
@@ -280,6 +294,7 @@ class RuntimeProviderAdminOpsMixin:
                 self.built.graph_adapter.fetch_session_entities,
                 session_id=session_id or self._effective_session_id(),
                 max_age_hours=max_age_hours,
+                leave_out_erasing=True,
             )
         )
 
@@ -666,16 +681,45 @@ class RuntimeProviderAdminOpsMixin:
             )
         )
 
-    async def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
+    async def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
+        kwargs = {"namespace": namespace} if namespace is not None else {}
         return _to_jsonable(
             await self._off_loop(
-                self.built.graph_adapter.get_artifact_relationships, artifact_uuid
+                self.built.graph_adapter.get_artifact_relationships, artifact_uuid, **kwargs
             )
+        )
+
+    async def _require_own_artifact(self, artifact_uuid: str, *, exact: bool = True) -> None:
+        """Refuse a pinned caller that named an artifact it may not change (#941).
+
+        The MCP tools check first, and `/api/internal/backend` refuses a pinned caller these
+        namespace-less operations outright. This is the check that does not depend on either:
+        it holds if that route rule is ever relaxed, and its lookup is a direct call that no
+        route can re-pin to the caller's widened read, which a remote-mode tool lookup can be.
+        The same layering as `_require_own_todo`, and the same cost: in-process, a pinned call
+        looks each artifact up in the tool and again here. That is accepted as defense in depth;
+        an unpinned call does neither lookup.
+
+        ``exact`` is the write rule: the artifact must be in the pinned namespace itself, not the
+        shared default silo that `get_artifact` widens a scoped read to. ``exact=False`` is the
+        read rule, for an artifact the write only reaches (a link's target).
+        """
+        await require_own_object(
+            uuid=artifact_uuid,
+            lookup=lambda uuid, **kw: self.get_artifact(uuid, **kw),
+            label="artifact",
+            exact=exact,
         )
 
     async def link_artifacts(
         self, source_uuid: str, target_uuid: str, relation: str
     ) -> dict[str, Any]:
+        # The declaration is written on the source, so it is the caller's exactly; the target is
+        # only reached, and may be shared (`namespaces_are_compatible`, CF-48).
+        await self._require_own_artifact(source_uuid)
+        await self._require_own_artifact(target_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.link_artifacts, source_uuid, target_uuid, relation
@@ -683,6 +727,9 @@ class RuntimeProviderAdminOpsMixin:
         )
 
     async def supersede_artifact(self, new_uuid: str, old_uuid: str) -> dict[str, Any]:
+        # Both are written: the old one's status moves, the new one's revision bumps.
+        await self._require_own_artifact(new_uuid)
+        await self._require_own_artifact(old_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_artifact, new_uuid, old_uuid
@@ -741,6 +788,7 @@ class RuntimeProviderAdminOpsMixin:
         expected_old_integrity: str = "",
         observed_integrity: str = "",
     ) -> dict[str, Any]:
+        await self._require_own_artifact(artifact_uuid)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.relocate_artifact_source,
@@ -758,7 +806,7 @@ class RuntimeProviderAdminOpsMixin:
         await self._require_own_todo(uuid)
         return bool(await self._off_loop(self.built.graph_adapter.close_todo, uuid))
 
-    async def _require_own_todo(self, todo_uuid: str) -> None:
+    async def _require_own_todo(self, todo_uuid: str, *, exact: bool = True) -> None:
         """Refuse a pinned caller that named another silo's todo.
 
         Here rather than only in the MCP tools for the reason `_require_own_memory`
@@ -771,16 +819,23 @@ class RuntimeProviderAdminOpsMixin:
         The in-query namespace rule is not a substitute: it is RELATIVE (it stops
         linking ACROSS silos) and is equally satisfied by two todos that both belong
         to someone else.
+
+        ``exact`` is the write rule (#941), for a todo the call changes: a shared default-silo
+        todo is refused too, because `get_todo` widens a scoped read to the shared silo and
+        closing a shared todo closes it for every client. ``exact=False`` is the read rule,
+        for a todo the call only points at (a supersession's replacement, a memory link's todo).
         """
         await require_own_object(
             uuid=todo_uuid,
             lookup=lambda uuid, **kw: self.get_todo(uuid, **kw),
             label="todo",
+            exact=exact,
         )
 
     async def supersede_todo(self, old_uuid: str, new_uuid: str) -> dict[str, Any]:
         await self._require_own_todo(old_uuid)
-        await self._require_own_todo(new_uuid)
+        # Only pointed at; the domain lets the replacement be shared.
+        await self._require_own_todo(new_uuid, exact=False)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.supersede_todo, old_uuid, new_uuid
@@ -808,7 +863,8 @@ class RuntimeProviderAdminOpsMixin:
     async def link_memory_to_todo(
         self, memory_uuid: str, todo_uuid: str, relation: str
     ) -> dict[str, Any]:
-        await self._require_own_todo(todo_uuid)
+        # The edge runs from the memory and sets nothing on the todo, which may be shared.
+        await self._require_own_todo(todo_uuid, exact=False)
         await self._require_own_memory(memory_uuid)
         return _to_jsonable(
             await self._off_loop(
@@ -904,7 +960,11 @@ class RuntimeProviderAdminOpsMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: object = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.create_candidate,
@@ -922,6 +982,7 @@ class RuntimeProviderAdminOpsMixin:
                 notes=notes,
                 source_confidence=source_confidence,
                 namespace=namespace,
+                structured=parsed,
             )
         )
 
@@ -1015,15 +1076,205 @@ class RuntimeProviderAdminOpsMixin:
             await self._off_loop(self.built.graph_adapter.promote_candidate, uuid, **scope)
         )
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        # Routed through the service so a mention-form candidate's evidence episodes are erased
+        # before the candidate is deleted (S5); returns the service's status dict.
         scope = {"namespace": namespace} if namespace else {}
-        return bool(
-            await self._off_loop(self.built.graph_adapter.reject_candidate, uuid, **scope)
-        )
+        return _to_jsonable(await self.built.candidate_service.reject(uuid, **scope))
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         # Service-level approval: name embedding + promote + synchronous contradiction check.
+        # The evidence tier is computed here, at the trusted boundary, never from a payload.
+        from menhir.core.request_context import get_request_tier
+
+        tier = "user" if get_request_tier() == "operator" else "agent"
         scope = {"namespace": namespace} if namespace else {}
-        return _to_jsonable(await self.built.candidate_service.approve(uuid, **scope))
+        return _to_jsonable(
+            await self.built.candidate_service.approve(uuid, evidence_tier=tier, **scope)
+        )
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the proposal service, which owns the visibility/kind gate and the decision table.
+        # The coordinator is the correlation service's own merge_coordinator property -- the one
+        # every confirmed merge already goes through -- never a second MergeCoordinator built here.
+        # Resolve the namespace exactly as list_merge_proposals does; the client pin is forced
+        # upstream (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.merge_proposal_service import decide_merge_proposal
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("merge proposal decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._merge_coordinator_for(adapter)
+        # The decision store write, journal reads and the merge saga are blocking; run them off
+        # the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_merge_proposal,
+                adapter,
+                coordinator,
+                keep_uuid=keep_uuid,
+                merge_uuid=merge_uuid,
+                decision=decision,
+                namespace=namespace,
+            )
+        )
+
+    def _merge_coordinator_for(self, adapter: MemoryGraphAdapter) -> MergeCoordinator:
+        """The correlation service's own ``merge_coordinator`` property for this graph adapter.
+
+        The coordinator is never built here directly: it is read off a ``CorrelationService`` (the
+        one the pipeline already uses for pair classification), so its ``merge_coordinator``
+        property is the single owner of the decision store, snapshot ceiling and journal vetoes.
+        The service is built the same way ``LifecycleService._build_correlation_service`` builds it
+        and cached on this provider, so two decisions in one runtime share one coordinator. The
+        Graphiti client and LLM come from the built artifacts when present; a test or a read-only
+        runtime that lacks them still resolves a coordinator over the adapter.
+        """
+        from menhir.services.correlation_service import CorrelationService
+
+        service = getattr(self, "_merge_correlation_service", None)
+        if service is None:
+            built = self.built
+            service = getattr(built, "correlation_service", None)
+            if service is None:
+                service = CorrelationService(
+                    adapter,
+                    getattr(built, "graphiti_client", None),
+                    llm=getattr(built, "llm", None),
+                )
+            self._merge_correlation_service = service
+        return service.merge_coordinator
+
+    def _split_coordinator_for(self, adapter: MemoryGraphAdapter) -> SplitCoordinator:
+        """One cached split coordinator over ``adapter`` and a fresh SQLite journal.
+
+        Its scalar service uses the scheduler's history setting so a split or undo reports
+        scalar repair through the same mode the scheduled pass would.
+        """
+        coordinator = getattr(self, "_split_coordinator", None)
+        if coordinator is None:
+            from menhir.infrastructure.graph_operations import GraphOperationsJournal
+            from menhir.services.split_coordinator import SplitCoordinator
+
+            settings = getattr(self.built, "settings", None)
+            coordinator = SplitCoordinator(
+                graph_adapter=adapter,
+                journal=GraphOperationsJournal(),
+                scalar_state=adapter.scalar_state_service(
+                    scalar_history_enabled=getattr(
+                        settings, "personal_memory_scalar_history_enabled", False
+                    )
+                ),
+            )
+            self._split_coordinator = coordinator
+        return coordinator
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the split suggestion service, which owns the visibility gate and the
+        # decision store. There is no coordinator here: a split suggestion is answered by a
+        # recorded decision, never by a merge. Resolve the namespace exactly as
+        # list_split_suggestions does; the client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.split_suggestion_service import decide_split_suggestion
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("split suggestion decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        # The decision store write is blocking; run it off the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_split_suggestion,
+                adapter,
+                entity_uuid=entity_uuid,
+                conflict_key=conflict_key,
+                decision=decision,
+                namespace=namespace,
+            )
+        )
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # REST bodies are untyped: only a real bool may reach the service, and "false"/1
+        # must not execute a write.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_split
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await request_split(
+                coordinator,
+                getattr(self.built, "graphiti_client", None),
+                entity_uuid=entity_uuid,
+                episode_uuids=episode_uuids,
+                new_name=new_name,
+                namespace=namespace,
+                execute=execute,
+                off_loop=self._off_loop,
+            )
+        )
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # See request_entity_split: a non-bool execute must not undo anything.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_undo
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split undo unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await self._off_loop(
+                request_undo,
+                coordinator,
+                coordinator.journal,
+                split_op_id=split_op_id,
+                entity_uuid=entity_uuid,
+                namespace=namespace,
+                execute=execute,
+            )
+        )

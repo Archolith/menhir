@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 
 from tests._temp_cleanup import close_test_log_handlers, remove_test_dir
 from menhir.domain.models import FreshnessState, NodeScope, ProcessingState
+from menhir.domain.namespace import namespace_spellings
+from menhir.services.embedding_identity import LEGACY_EMBEDDING_MODELS
 from menhir.infrastructure import LLMAdapter, PhaseOneSchemaResult, PolicyStampResult
 from menhir.infrastructure import operation_owner as _operation_owner
 from menhir.infrastructure.memory_graph_adapter import is_context_window_error_text
@@ -576,6 +579,10 @@ class StubMemoryGraphAdapter:
         # default). Tests that exercise the leads path override this attribute with a lambda.
         return False
 
+    def verify_scalar_observation_sources(self, observations, *, namespace):
+        # These fixture observations are ordinary same-silo assertions.
+        return {row["assertion_id"] for row in observations}
+
     def newer_subject_assertions(self, **kwargs) -> list[dict]:
         # Stale-lead demotion is on by default (#168 freeze): no newer related assertion by default.
         return []
@@ -596,7 +603,7 @@ class StubMemoryGraphAdapter:
         return {"contributors": rows[offset:offset + limit], "total": len(rows),
                 "next_offset": None}
 
-    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8):
+    def fetch_assertion_contributors(self, *, assertion_ids, relations=None, limit=8, namespace=None):
         rows = [{
             "assertion_id": assertion_id,
             "relation": (relations or {}).get(assertion_id, "CONTRIBUTOR"),
@@ -605,7 +612,7 @@ class StubMemoryGraphAdapter:
             "episode_uuid": "ep-current",
         } for assertion_id in assertion_ids[:limit]]
         return {"contributors": rows, "total": len(assertion_ids),
-                "next_offset": len(rows) if len(rows) < len(assertion_ids) else None}
+                "truncated": len(rows) < len(assertion_ids), "next_offset": None}
 
     def flag_memory(self, node_uuid: str) -> bool:
         self.flagged_nodes.append(node_uuid)
@@ -634,7 +641,7 @@ class StubMemoryGraphAdapter:
         self.weighted_edges.append(edge_uuid)
         return True
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         # CF-75 batched the recall path onto this. Recorded into the same `weighted_edges` list
         # the singular form uses, so the existing assertions keep testing what they always did:
         # which edges got reinforced, not how many round trips it took.
@@ -666,12 +673,40 @@ class StubMemoryGraphAdapter:
         *,
         limit: int = 10,
         namespace: str | None = None,
+        model: str | None = None,
+        subject_uuid: str | None = None,
+        resolved_only: bool = False,
+        sources: Sequence[str] | None = None,
         include_retired: bool = False,
     ) -> list[dict[str, object]]:
-        self.episode_embedding_calls.append(
-            {"query_vector": query_vector, "limit": limit, "namespace": namespace}
-        )
-        return self.episode_embedding_results
+        self.episode_embedding_calls.append({
+            "query_vector": query_vector,
+            "limit": limit,
+            "namespace": namespace,
+            "model": model,
+            "subject_uuid": subject_uuid,
+            "resolved_only": resolved_only,
+            "sources": sources,
+            "include_retired": include_retired,
+        })
+        scope = namespace_spellings(namespace)
+        allowed_models = (model, *LEGACY_EMBEDDING_MODELS)
+        # Fixture rows start in graph relevance order. Model only the declared
+        # result filters, not the backend's graph joins or erasure guarantees.
+        rows = [
+            row for row in self.episode_embedding_results
+            if (scope is None or (
+                row.get("namespace") if row.get("namespace") is not None else row.get("group_id")
+            ) in scope)
+            and (include_retired or not row.get("memory_retired"))
+            and (model is None or row.get("content_embedding_model") in allowed_models)
+            and (sources is None or row.get("source") in sources)
+            and (not resolved_only or bool(row.get("resolved_episode_uuid")))
+            and (subject_uuid is None or (
+                bool(row.get("resolved_episode_uuid")) and row.get("subject_uuid") == subject_uuid
+            ))
+        ]
+        return rows[:max(1, min(limit, 50))]
 
     def episode_has_content_embedding(self, episode_uuid: str) -> bool:
         return episode_uuid in self.episode_embeddings_written
@@ -697,7 +732,9 @@ class StubMemoryGraphAdapter:
     ) -> list[dict[str, object]]:
         return self.temporal_fact_rows
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         return self.candidate_provenance_rows
 
     def fetch_result_provenance(self, uuids: list[str], namespace=None) -> list[dict[str, object]]:
@@ -737,7 +774,9 @@ class StubMemoryGraphAdapter:
                 freshness_map[node_uuid] = metadata_by_uuid[node_uuid]
         return freshness_map
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
         for row in self.candidate_metadata:
             if str(row.get("uuid")) == node_uuid:
                 return {
@@ -1689,9 +1728,12 @@ class StubMemoryGraphAdapter:
         created_before: object | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, object]]:
         results = []
         for group in self.conflict_groups.values():
+            if group_id is not None and group["group_id"] != group_id:
+                continue
             if include_all_members:
                 if not group.get("members"):
                     continue
@@ -1844,19 +1886,17 @@ class StubMemoryGraphAdapter:
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
         self.adjacency_calls.append(
             {
                 "candidate_uuids": list(candidate_uuids),
-                "context_uuids": list(context_uuids or []),
                 "namespace": namespace,
             }
         )
         return self.adjacency_pairs
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         self.touch_count += len(node_uuids)
         return len(node_uuids)
 

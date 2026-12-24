@@ -1,4 +1,4 @@
-"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1220, #1158).
+"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1216, #1158).
 
 Write a query once and render each construct below through the dialect of the repository that
 runs it (``dialect_for(repo)``). Every renderer here returns an expression or a label list, except
@@ -7,7 +7,7 @@ copier registry); a write stays inside the function the registry names.
 
 Each construct is checked on both engines by ``tests/infrastructure/test_cypher_dialect_live.py``
 (FalkorDB 4.22.1 via FalkorDBLite 0.11.0; Neo4j 5.26). The upstream FalkorDB reports for each gap
-are tracked in #1221.
+are tracked in #1217.
 
 Constructs with a renderer:
 
@@ -16,6 +16,8 @@ construct               Neo4j                           FalkorDB 4.22
 ======================  ==============================  ======================================
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
+bound instant           ``datetime($<param>)``          ``$<param>`` bound to the encoded instant
+stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string (validate shape separately)
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
@@ -126,6 +128,21 @@ class CypherDialect:
     def now_params(self, param: str = "now") -> dict[str, Any]:
         """The parameters ``now(param)`` needs: empty on Neo4j, the encoded instant on FalkorDB."""
         return {_param(param): _falkor_now()} if self.native else {}
+
+    def instant_parameter(self, param: str) -> str:
+        """Read a caller-bound UTC ISO timestamp as the engine's stored instant type."""
+        placeholder = f"${_param(param)}"
+        return placeholder if self.native else f"datetime({placeholder})"
+
+    def instant_expression(self, expr: str) -> str:
+        """Read an already-bound UTC ISO timestamp expression (e.g. ``row.valid_at``) as the stored instant."""
+        return expr if self.native else f"datetime({expr})"
+
+    def is_stored_instant_type(self, expr: str) -> str:
+        """Test the storage type, not the format of an ISO string on FalkorDB."""
+        if self.native:
+            return self.is_string_not_null(expr)
+        return f"{expr} IS :: ZONED DATETIME NOT NULL"
 
     def is_string_not_null(self, expr: str) -> str:
         """True when ``expr`` is a non-null string. Both forms are false for NULL."""

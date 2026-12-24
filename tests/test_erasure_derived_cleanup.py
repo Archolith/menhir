@@ -29,6 +29,7 @@ from menhir.services.erasure_coordinator import (
     PREPARE_FAILED,
     ErasureCoordinator,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 SECRET = "The derived-cleanup probe's favourite colour is teal-9921"
 US = "\x1f"  # repair_key separator
@@ -399,6 +400,7 @@ def test_counterexample_merge_holding_the_entity_fails_prepare_and_deletes_nothi
             ),
             target_uuid=ids["entity"],
             target_key=f"{bystander}|{ids['entity']}",
+            erasure_watermark=journal.read_erasure_watermark(),
             op_id=uuidlib.uuid4().hex,
         )
 
@@ -510,6 +512,7 @@ def test_replay_flags_instead_of_deleting_an_entity_that_became_shared(
             params={**ids, "m": f"{tag}-mention2"},
         )
 
+        claim_for_retry(coord.journal)
         outcome, _diag = coord.replay_prepared_row(
             {"op_id": op_id, "request_json": request_json},
             owner_token=coord.journal.get(op_id)["owner_token"],

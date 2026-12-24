@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from menhir.infrastructure.namespace_rebuild_erase import NamespaceEraseResult
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 from typing import Any
 
@@ -166,8 +167,14 @@ class EpisodeResetMixin:
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         return self._consolidation.increment_edge_weight(edge_uuid)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
-        return self._consolidation.increment_edge_weights(edge_uuids)
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
+        return self._consolidation.increment_edge_weights(edge_uuids, namespace=namespace)
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
-        return self._consolidation.update_edge_facts(updates)
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int:
+        return self._consolidation.update_edge_facts(updates, claim=claim, gate=gate)

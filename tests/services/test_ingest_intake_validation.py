@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.domain import IngestResult, IngestStatus, MemorySession
+from menhir.domain.erased_write import erased_write_refusal
 from menhir.domain.ingest import (
     IDEMPOTENCY_KEY_MAX_CHARS,
     episode_ingest_key,
@@ -125,10 +126,9 @@ async def test_whitespace_key_and_clean_key_share_ingest_key_and_replay() -> Non
     key = "k"
     digest = _digest()
     adapter = _adapter()
-    adapter.find_episode_by_ingest_key.side_effect = [
-        None,
-        {"uuid": "ep-old", "processing_state": "READY", "ingest_request_sha256": digest},
-    ]
+    stored = {"uuid": "ep-old", "processing_state": "READY", "ingest_request_sha256": digest}
+    # The second submit's hit is read again under the write admission before it is replayed.
+    adapter.find_episode_by_ingest_key.side_effect = [None, stored, stored]
     intake = _Intake(adapter)
     first = await intake.queue_episode_for_enrichment(
         episode=CONTENT, session=_session(), source="claude-code",
@@ -138,7 +138,7 @@ async def test_whitespace_key_and_clean_key_share_ingest_key_and_replay() -> Non
         episode=CONTENT, session=_session(), source="claude-code",
         idempotency_key="k",
     )
-    assert adapter.find_episode_by_ingest_key.call_count == 2
+    assert adapter.find_episode_by_ingest_key.call_count == 3
     assert adapter.create_pending_episode.call_count == 1
     create_kwargs = adapter.create_pending_episode.call_args.kwargs
     assert create_kwargs["ingest_key"] == episode_ingest_key(key, normalize_namespace(None))
@@ -211,11 +211,11 @@ async def test_user_statement_at_limit_is_accepted() -> None:
 
 @pytest.mark.asyncio
 async def test_refused_agent_quoted_evidence_warns_without_text_and_memory_proceeds(caplog) -> None:
-    """Catches an empty turn id (erase in flight) being dropped silently, or the text being logged."""
+    """Catches a refusal failing the memory, being dropped silently, or logging text or a traceback."""
     import logging
 
     adapter = _adapter()
-    adapter.record_turn_evidence.return_value = {"turn_id": ""}
+    adapter.record_turn_evidence.side_effect = erased_write_refusal("erasing_ops")
     secret = "my private statement"
     with caplog.at_level(logging.WARNING, logger="menhir.services.ingest_intake"):
         result = await _Intake(adapter).queue_episode_for_enrichment(
@@ -223,7 +223,9 @@ async def test_refused_agent_quoted_evidence_warns_without_text_and_memory_proce
         )
     assert result.status == IngestStatus.QUEUED
     adapter.create_pending_episode.assert_called_once()
-    assert "was not recorded" in caplog.text
+    [warning] = [r for r in caplog.records if "agent_quoted" in r.getMessage()]
+    assert "reason=erasing_ops" in warning.getMessage()
+    assert warning.levelno == logging.WARNING and warning.exc_info is None
     assert secret not in caplog.text
 
 

@@ -1,0 +1,131 @@
+"""Offline contract of ``falkor_atomic.FalkorCommandPlan`` (#1483): what it composes and refuses."""
+
+from __future__ import annotations
+
+import pytest
+
+from menhir.infrastructure.falkor_atomic import (
+    POSTCONDITION_ABORT_TEXT,
+    CommandLimits,
+    FalkorAtomicWriteRolledBack,
+    FalkorAtomicWriteUnsupported,
+    FalkorCommandAborted,
+    FalkorCommandPlan,
+    FalkorCommandTooLarge,
+    command_body,
+    is_postcondition_abort,
+)
+
+_GUARD = "OPTIONAL MATCH (q:Q {uuid: $q}) RETURN CASE WHEN q IS NULL THEN 'missing' ELSE null END AS veto"
+
+
+def test_command_body_drops_a_final_plain_projection_only() -> None:
+    assert command_body("MATCH (n {uuid: $u}) SET n.x = 1 RETURN count(n) AS c") == "MATCH (n {uuid: $u}) SET n.x = 1 "
+    assert command_body("CREATE (:A {name: 'RETURN me'})") == "CREATE (:A {name: 'RETURN me'})"
+    # A RETURN inside a string literal or a comment is not the statement's projection.
+    assert command_body("MERGE (a:A) SET a.t = 'x RETURN y' // RETURN z\n RETURN a.t AS t").endswith("RETURN z\n ")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "MATCH (n) RETURN n",  # a read
+        "MATCH (n) SET n.x = 1 RETURN DISTINCT n.x AS x",
+        "MATCH (n) SET n.x = 1 RETURN n.x AS x ORDER BY x",
+        "MATCH (n) SET n.x = 1 RETURN n.x AS x LIMIT 1",
+        "MATCH (n) SET n.x = 1 RETURN n AS n UNION MATCH (m) RETURN m AS n",
+        "CALL { CREATE (:A) } RETURN 1 AS x",
+        "CREATE (:A); CREATE (:B)",
+        "MATCH (n) SET n.x = 1 RETURN n AS n WITH n RETURN n AS m",
+    ],
+)
+def test_command_body_refuses_what_cannot_nest(query: str) -> None:
+    with pytest.raises(FalkorAtomicWriteUnsupported):
+        command_body(query)
+
+
+def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
+    plan = FalkorCommandPlan()
+    plan.guard(_GUARD, {"q": "q-1"})
+    plan.guard(_GUARD.replace("'missing'", "'second'"), {"q": "q-1"})
+    plan.write("MERGE (t:T {uuid: $u}) RETURN t.uuid AS uuid", {"u": "t-1"}, label="twin")
+    plan.write(
+        "MATCH (q:Q {uuid: $q}) SET q.t = $u", {"q": "q-1", "u": "t-1"},
+        label="commit", at_least=1, failure="link_target_missing", outputs={"seen": "1"},
+    )
+    query, params = plan.compose()
+
+    assert params == {
+        "mx_g0": {"q": "q-1"}, "mx_g1": {"q": "q-1"},
+        "mx_p0": {"u": "t-1"}, "mx_p1": {"q": "q-1", "u": "t-1"},
+    }
+    assert "$mx_p0.u" in query and "$mx_p1.q" in query and "$u" not in query
+    assert "WITH coalesce(mx_c0, mx_c1) AS mx_veto" in query
+    assert query.count("WHERE mx_veto IS NULL") == 2
+    assert "mx_veto IS NOT NULL OR (mx_s1 >= 1)" in query
+    assert "sum(mx_i1_seen) AS mx_o1_seen" in query
+    # A guard that yields other than one row fails closed instead of letting writes through.
+    assert "ELSE 'guard_cardinality'" in query
+
+
+def test_interpret_reads_the_veto_counts_and_outputs() -> None:
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", outputs={"n": "1"})
+    plan.write("CREATE (:B)", label="b")
+    outcome = plan.interpret([{"veto": None, "mx_s0": 2, "mx_o0_n": 2, "mx_s1": 1, "mx_ok": 1}])
+    assert outcome.committed and outcome.counts == {"a": 2, "b": 1}
+    assert outcome.outputs == {"a": {"n": 2}, "b": {}}
+    vetoed = plan.interpret([{"veto": "epoch_moved", "mx_s0": 0, "mx_o0_n": 0, "mx_s1": 0, "mx_ok": 1}])
+    assert vetoed.veto == "epoch_moved" and not vetoed.committed
+    with pytest.raises(FalkorAtomicWriteRolledBack):
+        plan.interpret([])
+
+
+def test_plan_refuses_bad_steps_and_guards() -> None:
+    plan = FalkorCommandPlan()
+    with pytest.raises(FalkorAtomicWriteUnsupported):
+        plan.guard("MATCH (q) SET q.x = 1 RETURN null AS veto")
+    with pytest.raises(FalkorAtomicWriteUnsupported):
+        plan.guard("MATCH (q) RETURN q.reason AS reason")
+    with pytest.raises(ValueError, match="failure"):
+        plan.write("CREATE (:A)", label="a", at_least=1)
+    plan.write("CREATE (:A)", label="a")
+    with pytest.raises(ValueError, match="unique"):
+        plan.write("CREATE (:B)", label="a")
+    with pytest.raises(ValueError, match="missing atomic write parameter"):
+        plan.write("CREATE (:C {u: $missing})", label="c")
+        plan.compose()
+    with pytest.raises(ValueError, match="at least one"):
+        FalkorCommandPlan().compose()
+
+
+def test_limits_refuse_before_anything_is_sent() -> None:
+    plan = FalkorCommandPlan(CommandLimits(max_steps=2))
+    plan.write("CREATE (:A)", label="a")
+    plan.write("CREATE (:B)", label="b")
+    with pytest.raises(FalkorCommandTooLarge) as refused:
+        plan.write("CREATE (:C)", label="c")
+    # The failure classifier greps persisted text, where digits can read as an HTTP 429 or 503.
+    assert not any(ch.isdigit() for ch in str(refused.value))
+
+    big = FalkorCommandPlan(CommandLimits(max_bytes=2048))
+    big.write("UNWIND $rows AS row CREATE (:A {v: row})", {"rows": ["x" * 100] * 30}, label="a")
+    with pytest.raises(FalkorCommandTooLarge) as refused:
+        big.compose()
+    assert not any(ch.isdigit() for ch in str(refused.value))
+
+
+def test_postcondition_abort_is_recognised_only_from_the_server_error() -> None:
+    class ResponseError(Exception):
+        pass
+
+    assert is_postcondition_abort(ResponseError(f"ArgumentError: {POSTCONDITION_ABORT_TEXT}"))
+    assert not is_postcondition_abort(ResponseError("Division by zero"))
+    assert not is_postcondition_abort(RuntimeError(POSTCONDITION_ABORT_TEXT))
+
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+    plan.write("CREATE (:B)", label="b", exactly=1, failure="link_target_missing")
+    aborted = plan.aborted()
+    assert isinstance(aborted, FalkorCommandAborted)
+    assert aborted.failures == frozenset({"link_target_missing"})

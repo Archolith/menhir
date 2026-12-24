@@ -42,11 +42,11 @@
     },
     {
       "id": "I5",
-      "text": "Possible-issue #1286, label_stale_anchors has no production caller and recall inlines the label: the only callers are tests (test_recall_stale_labels.py:14, test_issue_923_922_recall_degradation.py:19) and a docs-reference list (tests/test_docs_tool_references.py:29); the recall pipeline builds the same stale_anchor_info dict inline, with the reason as a string literal 'file_changed_after_anchor' (recall_pipeline_run.py:1752-1762), so the helper's matching rules (uuid first, name fallback) are not the rules production uses, which keys by uuid only (:1745-1749, :1752)."
+      "text": "Recall labels through this helper and has no second copy of it: the pipeline builds one {\"uuid\": ...} dict per result, calls label_stale_anchors once with the stale rows, and attaches each dict without its uuid key as ScoredMemory.stale_anchor_info (recall_pipeline_run.py:1959-1964). Every result carries a uuid, so recall never reaches the name fallback. If the stale-row read or the labeling raises, recall logs and leaves stale_anchor_info None."
     },
     {
       "id": "I6",
-      "text": "Possible-issue #1304, duplicated outcome tuple and hard-coded reason: ALLOWED_VERIFICATION_OUTCOMES here (stale_labeling.py:30-35) duplicates ToolEventRepository.ALLOWED_VERIFICATION_OUTCOMES (tool_event_repository.py:255), which is the one validation reads (:301), and nothing in src reads this copy; the recall pipeline hard-codes the stale_reason literal instead of importing STALE_REASON (recall_pipeline_run.py:1756), so the two can drift."
+      "text": "Possible-issue #1304, duplicated outcome tuple: ALLOWED_VERIFICATION_OUTCOMES here (stale_labeling.py:30-35) duplicates ToolEventRepository.ALLOWED_VERIFICATION_OUTCOMES (tool_event_repository.py:255), which is the one validation reads (:301), and nothing in src reads this copy, so the two can drift. Recall takes its stale_reason from this helper (#1286)."
     }
   ],
   "audits": [

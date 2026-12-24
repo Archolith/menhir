@@ -15,7 +15,7 @@ from menhir.core import runtime_preflight
 from menhir.core.runtime import start_runtime, stop_runtime
 from menhir.infrastructure.falkor import FalkorStoreBusy
 from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
-from menhir.infrastructure.publish_fence import MenhirPublishFence, PublishFenced
+from menhir.infrastructure.publish_fence import PublishFenced
 
 NAMES = ("Ada North", "Juniper Atlas")
 FACT = "Ada North maintains Juniper Atlas."
@@ -274,28 +274,30 @@ async def test_native_publication(
     )
     ns = "native-" + uuid4().hex[:10]
     calls = _install_providers(monkeypatch)
-    before = MenhirPublishFence.before_write
+    from menhir.infrastructure import falkor_publish
+
+    real_dispatch = falkor_publish.dispatch_publish
     observed: list[tuple[str, str, str]] = []
 
-    async def observe(self: MenhirPublishFence, tx: Any, **kwargs: Any) -> None:
-        claim = self.claim
-        twin = kwargs["episode_uuid"]
-        assert twin == claim.reserved_twin_uuid
+    async def observe(capture: Any, dispatch: Any) -> Any:
+        # #1483: the publish is composed first and runs as one command, whose guard re-checks the
+        # claim. Change the persisted owner at the last possible moment, after composition and
+        # before the command runs, from another connection. The real fence decides.
         if revoke:
-            # Change the persisted owner at the last possible moment. The real fence decides.
-            await tx.run(
-                "MATCH (q:Episodic {uuid:$q, processing_owner:$owner}) SET q.processing_owner = 'replacement'",
-                q=claim.q_uuid,
-                owner=claim.worker_id,
+            capture._falkor_repo.execute(
+                "MATCH (q:Episodic {uuid:$q}) WHERE q.processing_owner IS NOT NULL "
+                "SET q.processing_owner = 'replacement'",
+                {"q": dispatch.q_uuid},
             )
         try:
-            await before(self, tx, **kwargs)
+            outcome = await real_dispatch(capture, dispatch)
         except PublishFenced as exc:
-            observed.append((claim.q_uuid, twin, exc.reason))
+            observed.append((dispatch.q_uuid, dispatch.episode_uuid, exc.reason))
             raise
-        observed.append((claim.q_uuid, twin, "accepted"))
+        observed.append((dispatch.q_uuid, dispatch.episode_uuid, "accepted"))
+        return outcome
 
-    monkeypatch.setattr(MenhirPublishFence, "before_write", observe)
+    monkeypatch.setattr(falkor_publish, "dispatch_publish", observe)
     ctx = await start_runtime(settings)
     try:
         assert build_graph_backend(ctx.built.neo4j).name == "falkor"

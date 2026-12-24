@@ -7,21 +7,37 @@ MCP tool's TEMPORAL branch. No live Neo4j: a stub captures the Cypher/params.
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.namespace import tenant_scope_cypher
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.temporal_repository import TemporalRepository
+from tests._erasure_fence_fakes import admit_copies
+
+
+def _admit_on_arrival(store: Any) -> Any:
+    """Give a fresh stub the admission its engine needs; ``dialect_for`` reads the class marker."""
+    store.cypher_engine = getattr(type(store), "cypher_engine", None) or store.cypher_engine
+    return admit_copies(store)
+
 
 @dataclass
 class _EchoNeo4j:
-    """Stub Neo4j that records calls."""
+    """Stub Neo4j that records calls and admits the fenced write."""
 
     cypher_engine: str | None = None
     calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        _admit_on_arrival(self)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
         self.calls.append({"query": query, "params": params or {}})
@@ -34,6 +50,42 @@ class _EchoFalkor(_EchoNeo4j):
     cypher_engine = "falkor"
 
 
+@dataclass
+class _ErasingNeo4j:
+    """Stub whose G-copy recheck reports an open erase or a marked cited source."""
+
+    erasing_ops: int = 0
+    marked: list[str] = field(default_factory=list)
+    calls: list[dict[str, object]] = field(default_factory=list)
+
+    def execute(
+        self, query: str, params: dict[str, object] | None = None, **_kw: Any
+    ) -> list[dict[str, object]]:
+        self.calls.append({"query": query, "params": params or {}})
+        if "AS erasing_ops" in query and "AS marked" in query:
+            cited = list((params or {}).get("sources") or [])
+            return [{
+                "epoch": 0,
+                "erasing_ops": self.erasing_ops,
+                "marked": [uuid for uuid in cited if uuid in self.marked],
+            }]
+        return []
+
+    def execute_write(self, work: Any, **_kw: Any) -> Any:
+        return work(self)
+
+
+class _ErasingFalkor(_ErasingNeo4j):
+    """The same recheck answers on the Falkor dialect, with its fence lock."""
+
+    cypher_engine = "falkor"
+    fence_locks = SimpleNamespace(hold=lambda keys: nullcontext())
+
+
+def _merges(calls: list[dict[str, object]]) -> list[dict[str, object]]:
+    """The calls that ran the TEMPORAL MERGE statement."""
+    return [call for call in calls if "MERGE (n:Entity" in str(call["query"])]
+
 
 @pytest.mark.unit
 def test_create_temporal_defaults_to_shared_default_group() -> None:
@@ -45,7 +97,6 @@ def test_create_temporal_defaults_to_shared_default_group() -> None:
     params = neo4j.calls[0]["params"]
     assert params["group_id"] == ""
     assert params["namespace"] == "default"
-
 
 @pytest.mark.unit
 def test_create_temporal_stamps_explicit_namespace() -> None:
@@ -225,6 +276,37 @@ def test_complete_temporal_encodes_now_on_falkor() -> None:
     assert neo4j.calls[0]["params"]["now"] == "encoded-now"
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("dialect_class", [_ErasingNeo4j, _ErasingFalkor], ids=["neo4j", "falkor"])
+def test_create_temporal_refused_while_an_erase_is_listed(dialect_class) -> None:
+    neo4j = dialect_class(erasing_ops=1)
+    repo = TemporalRepository(neo4j)
+
+    with pytest.raises(ErasedWriteRefusedError) as raised:
+        repo.create_temporal(content="renew passport", target_date="2027-02-16")
+
+    assert raised.value.code == "erase_in_progress"
+    assert _merges(neo4j.calls) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dialect_class", [_ErasingNeo4j, _ErasingFalkor], ids=["neo4j", "falkor"])
+def test_create_temporal_refused_when_the_cited_turn_evidence_is_marked(dialect_class) -> None:
+    neo4j = dialect_class(marked=["turn-1"])
+    repo = TemporalRepository(neo4j)
+
+    with pytest.raises(ErasedWriteRefusedError) as raised:
+        repo.create_temporal(
+            content="renew passport",
+            target_date="2027-02-16",
+            turn_evidence_uuid="turn-1",
+        )
+
+    assert raised.value.code == "erased"
+    assert raised.value.reason == "source_marked"
+    assert _merges(neo4j.calls) == []
+
+
 # ---------------------------------------------------------------------------
 # list_in_window tenancy predicate (CF-106)
 # ---------------------------------------------------------------------------
@@ -242,8 +324,8 @@ def test_list_in_window_unscoped_has_no_namespace_predicate() -> None:
 
     query = neo4j.calls[0]["query"]
     params = neo4j.calls[0]["params"]
-    assert "coalesce(n.namespace" not in query
-    assert params["namespace"] is None
+    assert "n.namespace" not in query
+    assert params["tenant_namespaces"] is None
 
 
 @pytest.mark.unit
@@ -255,8 +337,19 @@ def test_list_in_window_scoped_injects_namespace_predicate() -> None:
 
     query = neo4j.calls[0]["query"]
     params = neo4j.calls[0]["params"]
-    assert "coalesce(n.namespace, 'default') = $namespace" in query
-    assert params["namespace"] == "tenantA"
+    assert tenant_scope_cypher("n") in query
+    assert params["tenant_namespaces"] == ["tenantA"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("namespace", ["", "  ", "default"])
+def test_list_in_window_reads_a_blank_scope_as_the_default_silo(namespace: str) -> None:
+    neo4j = _EchoNeo4j()
+
+    TemporalRepository(neo4j).list_in_window(window_days=30, namespace=namespace)
+
+    assert tenant_scope_cypher("n") in neo4j.calls[0]["query"]
+    assert neo4j.calls[0]["params"]["tenant_namespaces"] == ["default", ""]
 
 
 @pytest.mark.unit
@@ -267,7 +360,7 @@ def test_list_in_window_scoped_query_is_still_valid_shape() -> None:
     repo.list_in_window(window_days=30, namespace="tenantA")
 
     query = neo4j.calls[0]["query"]
-    assert query.index("coalesce(n.namespace") < query.index("RETURN")
+    assert query.index(tenant_scope_cypher("n")) < query.index("RETURN")
 @pytest.mark.online
 @pytest.mark.asyncio
 async def test_lifecycle_transitions_survive_real_graph_generic_reads(test_neo4j_repo, stub_graphiti_client):

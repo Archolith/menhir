@@ -5,59 +5,51 @@ Part of TurnEvidenceRepository; composed by menhir.infrastructure.turn_evidence_
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
+
 from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked, run_checked_members
+from menhir.infrastructure.namespace_erase_members import (
+    MembersGateClosed,
+    NamespaceMembers,
+    build_members,
+    check_rows,
+    expected_params,
+    gate_cypher,
+    member_rows_cypher,
+    reset_namespaces_cypher,
+    split_member_rows,
+)
+from menhir.infrastructure.view_erase_blank import (
+    blank_view_text,
+    scalar_view_kind_predicate,
+    view_anchored_on_erased_assertion,
+)
 
-class TurnEvidencePurgeMixin:
-    """Namespace counting, purge, and evidence stats."""
+if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_fence_attempts import FenceExecutor, FenceStore
 
-    def count_namespace(self, namespace: str) -> int:
-        """Count `:TurnEvidence` nodes captured for a namespace (throwaway-eval observability)."""
-        rows = self._neo4j.execute(
-            "MATCH (t:TurnEvidence {namespace: $ns}) RETURN count(t) AS c",
-            params={"ns": namespace},
-        )
-        return int(rows[0]["c"]) if rows else 0
-
-    def purge_namespace(self, namespace: str) -> int:
-        """Delete a namespace's evidence and atomically invalidate dependent Views.
-
-        `:TurnEvidence` is keyed by `t.namespace` (not `group_id`), so the graph-partition
-        teardown (`delete_namespace`, which matches `group_id`) does NOT remove it. Throwaway
-        Phase 3 eval resets must call this to leave zero residue and stay re-runnable. Contributor
-        UUIDs on retained historical Views are scrubbed, current dependent Views are retired, and
-        fold cursors are reset in the same transaction so no caller can leave a recallable ghost.
-        """
-        namespace_key = normalize_namespace(namespace)
-        operation_id = uuid4().hex
-        # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
-        purge_query = """
-            MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
-            ON CREATE SET f.generation = 0, f.created_at = datetime()
-            SET f.lock_nonce = $operation_id,
-                f.locked_at = datetime(),
-                f.generation = coalesce(f.generation, 0) + 1,
-                f.last_reset_operation_id = $operation_id,
-                f.last_reset_at = datetime()
-            WITH f
-            OPTIONAL MATCH (t:TurnEvidence)
+#: The turn purge's selection, shared with the member list. ``__CARRY__`` is ``f, `` in the purge
+#: (the fence node is carried) and empty in the listing; ``__NSKEY__`` is ``f.namespace_key`` or
+#: ``$namespace_key``. Reads only.
+_PURGE_SELECTION = """OPTIONAL MATCH (t:TurnEvidence)
             WHERE __TURN_SCOPE__
-            WITH f, collect(DISTINCT t) AS doomed
-            WITH f, doomed, [t IN doomed WHERE t.turn_id IS NOT NULL | t.turn_id] AS doomed_ids
+            WITH __CARRY__collect(DISTINCT t) AS doomed
+            WITH __CARRY__doomed, [t IN doomed WHERE t.turn_id IS NOT NULL | t.turn_id] AS doomed_ids
             OPTIONAL MATCH (a:TypedAssertion)
             WHERE __ASSERTION_SCOPE__
                OR a.episode_uuid IN doomed_ids
                OR EXISTS { MATCH (source:TurnEvidence)-[:FOUNDS]->(a) WHERE source IN doomed }
-            WITH f, doomed, doomed_ids, collect(DISTINCT a) AS scalar_assertions
-            WITH f, doomed, doomed_ids, scalar_assertions,
+            WITH __CARRY__doomed, doomed_ids, collect(DISTINCT a) AS scalar_assertions
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions,
                  [a IN scalar_assertions | a.assertion_id] AS scalar_assertion_ids
             OPTIONAL MATCH (event:TypedEventAssertion)
             WHERE __EVENT_SCOPE__
                OR event.episode_uuid IN doomed_ids
                OR event.turn_evidence_uuid IN doomed_ids
                OR EXISTS { MATCH (source:TurnEvidence)-[:FOUNDS]->(event) WHERE source IN doomed }
-            WITH f, doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
                  collect(DISTINCT event) AS event_assertions
             OPTIONAL MATCH (scalar_head:TypedAssertionHead)-[:HAS_VERSION]->(head_assertion:TypedAssertion)
             WHERE head_assertion IN scalar_assertions
@@ -65,7 +57,7 @@ class TurnEvidencePurgeMixin:
                   MATCH (scalar_head)-[:HAS_VERSION]->(outside:TypedAssertion)
                   WHERE NOT outside IN scalar_assertions
               }
-            WITH f, doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
                  event_assertions, collect(DISTINCT scalar_head) AS scalar_heads
             OPTIONAL MATCH (event_head:TypedEventAssertionHead)
                   -[:HAS_VERSION]->(head_event:TypedEventAssertion)
@@ -74,7 +66,7 @@ class TurnEvidencePurgeMixin:
                   MATCH (event_head)-[:HAS_VERSION]->(outside:TypedEventAssertion)
                   WHERE NOT outside IN event_assertions
               }
-            WITH f, doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, scalar_assertion_ids,
                  event_assertions, scalar_heads,
                  collect(DISTINCT event_head) AS event_heads
             OPTIONAL MATCH (stale_repair)
@@ -83,7 +75,7 @@ class TurnEvidencePurgeMixin:
                    AND __REPAIR_SCOPE__)
                OR (stale_repair:AssertionRebind
                    AND stale_repair.assertion_id IN scalar_assertion_ids)
-            WITH f, doomed, doomed_ids, scalar_assertions, event_assertions,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, event_assertions,
                  scalar_heads, event_heads, collect(DISTINCT stale_repair) AS stale_repairs
             OPTIONAL MATCH (v:Entity)
             WHERE (coalesce(v.is_view, false)
@@ -96,18 +88,98 @@ class TurnEvidencePurgeMixin:
                       MATCH (source:TurnEvidence)-[:MENTIONS]->(v)
                       WHERE source IN doomed
                   }
+                  OR __ANCHORED_VIEW__
               )
-            WITH f, doomed, doomed_ids, scalar_assertions, event_assertions,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, event_assertions,
                  scalar_heads, event_heads, stale_repairs,
                  collect(DISTINCT v) AS dependent_views
-            WITH f, doomed, doomed_ids, scalar_assertions, event_assertions,
+            WITH __CARRY__doomed, doomed_ids, scalar_assertions, event_assertions,
                  scalar_heads, event_heads, stale_repairs, dependent_views,
                  [v IN dependent_views
                   WHERE coalesce(v.view_current, v.qs_current, true)
                     AND NOT coalesce(v.retired, false)] AS current_views,
-                 [f.namespace_key] + [v IN dependent_views |
+                 [__NSKEY__] + [v IN dependent_views |
                      coalesce(v.namespace, v.group_id, 'default')] AS namespaces
-            FOREACH (v IN dependent_views |
+"""
+
+#: Every node kind the Neo4j purge deletes in one statement (read markers follow from the turns).
+_PURGE_DOOMED_IMPORTS = "doomed, scalar_assertions, event_assertions, scalar_heads, event_heads, stale_repairs"
+_PURGE_DOOMED_NODES = "doomed + scalar_assertions + event_assertions + scalar_heads + event_heads + stale_repairs"
+
+
+def purge_selection_cypher(carry: str = "f, ", ns_key: str = "f.namespace_key") -> str:
+    """The Neo4j turn purge's selection (shared by the purge and the member list)."""
+    anchored_view = view_anchored_on_erased_assertion(
+        "anchor IN scalar_assertions OR anchor IN event_assertions", events=True)
+    return (
+        _PURGE_SELECTION
+        .replace("__CARRY__", carry)
+        .replace("__NSKEY__", ns_key)
+        .replace("__ANCHORED_VIEW__", anchored_view)
+        .replace("__TURN_SCOPE__", tenant_scope_cypher("t"))
+        .replace("__ASSERTION_SCOPE__", tenant_scope_cypher("a"))
+        .replace("__EVENT_SCOPE__", tenant_scope_cypher("event"))
+        .replace("__REPAIR_SCOPE__", tenant_scope_cypher("stale_repair"))
+    )
+
+
+def purge_members_select_cypher() -> str:
+    """Read-only: identity rows of everything the turn purge would delete, plus the namespaces it resets."""
+    return (
+        purge_selection_cypher("", "$namespace_key")
+        + member_rows_cypher(_PURGE_DOOMED_IMPORTS, _PURGE_DOOMED_NODES)
+        + "\n            "
+        + reset_namespaces_cypher("namespaces", "namespaces")
+        + "\n            RETURN member_rows, reset_namespaces AS namespaces, doomed_ids"
+    )
+
+
+def list_turn_purge_members(store: FenceStore, logical_namespace: str) -> NamespaceMembers:
+    """The turn purge's part of the member list (Neo4j); reads only."""
+    namespace_key = normalize_namespace(logical_namespace)
+    params = {"namespace_key": namespace_key, **tenant_scope_params(logical_namespace)}
+    rows = store.execute(purge_members_select_cypher(), params=params)
+    member_rows, namespaces = split_member_rows(rows)
+    turn_ids = [str(i) for i in (rows[0].get("doomed_ids") or [])] if rows else []
+    return build_members(member_rows, namespaces, turn_ids, extra_namespaces=[namespace_key])
+
+
+class TurnEvidencePurgeMixin:
+    """Namespace counting, purge, and evidence stats."""
+
+    def count_namespace(self, namespace: str) -> int:
+        """Count `:TurnEvidence` nodes captured for a namespace (throwaway-eval observability)."""
+        rows = self._neo4j.execute(
+            "MATCH (t:TurnEvidence {namespace: $ns}) RETURN count(t) AS c",
+            params={"ns": namespace},
+        )
+        return int(rows[0]["c"]) if rows else 0
+
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
+        """Delete a namespace's evidence and atomically invalidate dependent Views.
+
+        `:TurnEvidence` is keyed by `t.namespace` (not `group_id`), so the graph-partition
+        teardown (`delete_namespace`, which matches `group_id`) does NOT remove it. Throwaway
+        Phase 3 eval resets must call this to leave zero residue and stay re-runnable. Contributor
+        UUIDs on retained historical Views are scrubbed, current dependent Views are retired, and
+        fold cursors are reset in the same transaction so no caller can leave a recallable ghost.
+        """
+        namespace_key = normalize_namespace(namespace)
+        # With an attempt the id carries the attempt's op_id, so the guard can tell this erase's own
+        # repair rows from another operation's.
+        operation_id = uuid4().hex if attempt is None else f"{attempt.op_id}:{uuid4().hex}"
+        members = attempt is not None and attempt.members is not None
+        # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
+        purge_query = """
+            MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
+            ON CREATE SET f.generation = 0, f.created_at = datetime()
+            SET f.lock_nonce = $operation_id,
+                f.locked_at = datetime(),
+                f.generation = coalesce(f.generation, 0) + 1,
+                f.last_reset_operation_id = $operation_id,
+                f.last_reset_at = datetime()
+            WITH f
+            __SELECTION__            FOREACH (v IN dependent_views |
                 SET v.episode_uuids = [eid IN coalesce(v.episode_uuids, [])
                                        WHERE NOT eid IN doomed_ids],
                     v.supporting_event_count = size([eid IN coalesce(v.episode_uuids, [])
@@ -172,7 +244,9 @@ class TurnEvidencePurgeMixin:
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'TURN_EVIDENCE_NAMESPACE_PURGE',
                               rr.view_uuid = repair.view.uuid,
-                              rr.view_key = coalesce(repair.view.view_key, repair.view.qs_key),
+                              rr.view_key = CASE WHEN __SCALAR_KIND__
+                                  THEN coalesce(repair.view.view_key, repair.view.qs_key)
+                                  ELSE null END,
                               rr.view_kind = repair.view.view_kind,
                               rr.namespace = coalesce(
                                   repair.view.namespace, repair.view.group_id, 'default'),
@@ -180,8 +254,10 @@ class TurnEvidencePurgeMixin:
                               rr.fence_generation = f.generation,
                               rr.view_subtype = repair.view.view_subtype,
                               rr.subject_uuid = repair.view.view_subject_uuid,
-                              rr.predicate = repair.view.view_predicate,
-                              rr.domain = coalesce(repair.view.view_domain, ''),
+                              rr.predicate = CASE WHEN __SCALAR_KIND__
+                                  THEN repair.view.view_predicate ELSE null END,
+                              rr.domain = CASE WHEN __SCALAR_KIND__
+                                  THEN coalesce(repair.view.view_domain, '') ELSE null END,
                               rr.source_family = repair.source_family,
                               rr.reconstructible = repair.reconstructible,
                               rr.remaining_evidence_count = size(
@@ -197,6 +273,7 @@ class TurnEvidencePurgeMixin:
                               END,
                               rr.started_at = datetime()
             )
+            FOREACH (blanked IN dependent_views | __BLANK_VIEW__)
             WITH f, doomed, scalar_assertions, event_assertions, scalar_heads, event_heads,
                  stale_repairs, dependent_views, current_views, namespaces, view_repairs
             CALL {
@@ -225,21 +302,56 @@ class TurnEvidencePurgeMixin:
                    size(stale_repairs) AS stale_repairs_deleted,
                    watermarks_reset
             """
+        selection = purge_selection_cypher()
+        if members:
+            # The gate sits after the doomed set is known and before the first write other than the
+            # fence bump; the ScalarProjectionRepair-free statement has no earlier writes.
+            selection += gate_cypher(
+                _PURGE_DOOMED_IMPORTS,
+                _PURGE_DOOMED_NODES,
+                "namespaces",
+                "namespaces",
+                "f, doomed, doomed_ids, scalar_assertions, event_assertions, scalar_heads, "
+                "event_heads, stale_repairs, dependent_views, current_views, namespaces",
+            ) + "\n"
         purge_query = (
-            purge_query
-            .replace("__TURN_SCOPE__", tenant_scope_cypher("t"))
-            .replace("__ASSERTION_SCOPE__", tenant_scope_cypher("a"))
-            .replace("__EVENT_SCOPE__", tenant_scope_cypher("event"))
-            .replace("__REPAIR_SCOPE__", tenant_scope_cypher("stale_repair"))
+            purge_query.replace("__SELECTION__", selection)
+            .replace("__SCALAR_KIND__", scalar_view_kind_predicate("repair.view.view_kind"))
+            .replace("__BLANK_VIEW__", blank_view_text("blanked"))
         )
-        rows = self._neo4j.execute(
-            purge_query,
-            params={
-                "namespace_key": namespace_key,
-                "operation_id": operation_id,
-                **tenant_scope_params(namespace),
-            },
-        )
+        purge_params = {
+            "namespace_key": namespace_key,
+            "operation_id": operation_id,
+            **tenant_scope_params(namespace),
+        }
+        if members:
+            select_query = purge_members_select_cypher()
+            select_params = {"namespace_key": namespace_key, **tenant_scope_params(namespace)}
+
+            def work(store: FenceExecutor) -> list[dict[str, Any]]:
+                found = store.execute(select_query, params=select_params)
+                member_rows, namespaces = split_member_rows(found)
+                check_rows(attempt.members, member_rows, namespaces, attempt.op_id)
+                rows_ = store.execute(
+                    purge_query, params={**purge_params, **expected_params(member_rows, namespaces)}
+                )
+                if not rows_:
+                    raise MembersGateClosed()
+                return rows_
+
+            rows = run_checked_members(
+                self._neo4j, attempt, work, extra_keys=[namespace_key], require_listed=True
+            )
+        elif attempt is None:
+            rows = self._neo4j.execute(purge_query, params=purge_params)
+        else:
+            rows = run_checked(
+                self._neo4j,
+                attempt,
+                lambda store: store.execute(purge_query, params=purge_params),
+                extra_keys=[namespace_key],
+                require_listed=True,
+            )
         return int(rows[0]["c"]) if rows else 0
 
     def evidence_stats(self) -> dict[str, Any]:

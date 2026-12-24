@@ -20,8 +20,11 @@ workflow did not consult CI and shipped both. Both were yanked; v0.2.3 carried t
 
        gh workflow run tests.yml --repo Archolith/menhir --ref main
 
-2. Open the version bump and get it merged. The gate requires HEAD == `origin/main`.
+2. Fold pending changelog fragments, then open the version bump and get it merged. The gate
+   requires HEAD == `origin/main`, and its `changelog` check refuses any fragment left in
+   `changelog.d/`.
 
+       python scripts/changelog_fold.py      # commit the folded CHANGELOG.md in its own PR first
        python scripts/bump.py version X.Y.Z --summary "what this release does" --pr
 
    This updates `pyproject.toml`, `uv.lock`, `sbom.json`, the docs that state the current
@@ -30,8 +33,9 @@ workflow did not consult CI and shipped both. Both were yanked; v0.2.3 carried t
    The branch is `release/X.Y.Z`, so `stdio-e2e` runs on the PR (about 13 minutes); on any other
    branch name it is skipped and the required check still passes.
    If a fix lands after the branch is cut, update the release branch by merging `main` into it.
-   Do not rebase or force-push. In the CHANGELOG conflict, keep the version entry on top, put the
-   fix's own entry below it, and add a one-line pointer to it in the version entry.
+   Do not rebase or force-push. The fix brings its `changelog.d/` fragment with it: run
+   `python scripts/changelog_fold.py` on the release branch, keep the version entry on top (move
+   the folded entry below it), and add a one-line pointer to it in the version entry.
 3. Start the release image dry run on that commit, unless last night's run already covers it:
 
        gh workflow run release-image-dryrun.yml --repo Archolith/menhir --ref main
@@ -97,7 +101,7 @@ Each release:
 
 1. Bump the version in `client/pyproject.toml` and `__version__` in
    `client/src/menhir_client/__init__.py` (the workflow refuses a tag that differs from either),
-   add a CHANGELOG entry, merge, and wait for `tests.yml` to go green on that `main` commit.
+   add a `changelog.d/` fragment, merge, and wait for `tests.yml` to go green on that `main` commit.
    That run includes `client/tests` and `tests/test_menhir_client_contract.py`, which checks the
    client against the server at that commit.
 2. Tag that commit and push the tag:
@@ -120,7 +124,7 @@ A version PyPI already has is not uploaded again, and the GitHub release carries
 
 Publish the fork release first, then, from a clean `main`:
 
-    python scripts/bump.py fork 0.31.2.postN --commit <full fork commit> --summary "what changed" --pr
+    python scripts/bump.py fork X.Y.Z.postN --commit <full fork commit> --summary "what changed" --pr
 
 The script reads the file URLs, hashes and sizes from PyPI and updates the pin, `uv.lock`, and every
 file that names the fork version. The `--commit` value isn't checked against the fork repository, so

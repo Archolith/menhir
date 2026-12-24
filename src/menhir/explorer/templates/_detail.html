@@ -1,25 +1,36 @@
 ﻿<div class="stack">
+  {% if detail.withheld %}
+  <div class="detail-box">
+    <strong>Withheld</strong>
+    <div style="font-size: 0.9rem; line-height: 1.6; margin-top: 0.5rem; color: var(--text-muted)">{{ detail.withheld_message }}</div>
+  </div>
+  {% endif %}
   <div class="detail-grid">
+    {% if not detail.withheld %}
     <div class="detail-box"><strong>Name</strong>
       <div>{{ detail.name }}</div>
     </div>
+    {% endif %}
     <div class="detail-box"><strong>Labels</strong>
       <div>{{ detail.labels|join(", ") }}</div>
     </div>
     <div class="detail-box"><strong>Scope</strong>
       <div>{{ detail.scope or "unknown" }}</div>
     </div>
+    {% if not detail.withheld %}
     <div class="detail-box"><strong>Session</strong>
       <div>{{ detail.session_id or "none" }}</div>
     </div>
     <div class="detail-box"><strong>Source</strong>
       <div>{{ detail.source or "unknown" }}</div>
     </div>
+    {% endif %}
     <div class="detail-box"><strong>Created</strong>
       <div class="meta"><span class="utc-time" data-utc="{{ detail.created_at }}">{{ detail.created_at }}</span></div>
     </div>
   </div>
 
+  {% if not detail.withheld %}
   {% if "Entity" in detail.labels %}
   <div class="detail-box" style="border-top: 1px solid var(--border); padding-top: 1rem;">
     <strong>Entity Summary</strong>
@@ -86,4 +97,5 @@
     <p class="muted-empty">No linked episodes found.</p>
     {% endif %}
   </div>
+  {% endif %}
 </div>

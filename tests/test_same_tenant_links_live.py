@@ -230,6 +230,7 @@ def test_merge_does_not_bridge_survivor_to_a_foreign_tenant_neighbour(live_repo,
 
     result = CorrelationRepository(live_repo).merge_entity(
         ids["surv"], ids["abs"], similarity=0.97,
+        read_epoch=CorrelationRepository(live_repo).read_merge_copy_epoch(ids["surv"]) or 0,
     )
 
     assert result["merged"] == 1, result  # the merge really ran; otherwise nothing below proves much
@@ -340,12 +341,13 @@ def test_adjacency_pairs_match_group_id_only_nodes(live_repo, tag) -> None:
         "a": {"group_id": "archolith"},
         "b": {"group_id": "archolith"},
     })
-    _link(live_repo, ids["a"], ids["b"], weight=0.5)
+    _link(live_repo, ids["a"], ids["b"], weight=0.5, group_id="archolith")
 
     rows = MemoryQueryRepository(live_repo).fetch_adjacency_pairs(
         [ids["a"], ids["b"]], namespace="archolith",
     )
 
+    assert len(rows) == 1
     assert _pair_sets(rows) == {frozenset((ids["a"], ids["b"]))}
 
 
@@ -362,8 +364,8 @@ def test_adjacency_pairs_default_silo_matches_every_spelling_and_excludes_other_
         "ns_default": {"namespace": "default"},
         "ns_empty": {"namespace": ""},
     })
-    _link(live_repo, ids["grp_empty"], ids["ns_default"], weight=0.5)
-    _link(live_repo, ids["grp_empty"], ids["ns_empty"], weight=0.5)
+    _link(live_repo, ids["grp_empty"], ids["ns_default"], weight=0.5, group_id="")
+    _link(live_repo, ids["grp_empty"], ids["ns_empty"], weight=0.5, namespace="default")
     uuids = list(ids.values())
     repo = MemoryQueryRepository(live_repo)
 
@@ -374,3 +376,22 @@ def test_adjacency_pairs_default_silo_matches_every_spelling_and_excludes_other_
     }
 
     assert repo.fetch_adjacency_pairs(uuids, namespace="archolith") == []
+
+
+@pytest.mark.online
+def test_adjacency_pairs_keep_unstamped_legacy_links_between_same_silo_nodes(live_repo, tag) -> None:
+    """Older correlation and bridge writers left RELATES_TO edges with no namespace or group_id.
+    A scoped read keeps such an edge when both ends are in the requested silo, and still drops an
+    edge stamped for another silo. Fails if the relationship must carry its own stamp."""
+    ids = _seed(live_repo, tag, {
+        "a": {"namespace": "archolith"},
+        "b": {"group_id": "archolith"},
+        "c": {"namespace": "archolith"},
+    })
+    _link(live_repo, ids["a"], ids["b"], weight=0.5)
+    _link(live_repo, ids["a"], ids["c"], weight=0.5, namespace="other-silo")
+    repo = MemoryQueryRepository(live_repo)
+
+    rows = repo.fetch_adjacency_pairs(list(ids.values()), namespace="archolith")
+
+    assert _pair_sets(rows) == {frozenset((ids["a"], ids["b"]))}

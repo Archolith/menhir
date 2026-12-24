@@ -50,3 +50,11 @@ def test_oracle_protocol_is_structural() -> None:
             return OracleResult(oracle="stub", probability=0.5)
 
     assert isinstance(_Stub(), RetrievalOracle)
+
+
+@pytest.mark.parametrize("field_name", ["probability", "confidence", "directness", "scope_match"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -0.01, 1.01, "0.5"])
+def test_oracle_result_rejects_invalid_unit_interval_values(field_name, value):
+    kwargs = {"probability": 0.5, field_name: value}
+    with pytest.raises(ValueError, match=field_name):
+        OracleResult("probe", **kwargs)

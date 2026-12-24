@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 from collections.abc import (
     Callable,
+    Collection,
     Mapping,
 )
 from typing import Any
@@ -26,6 +27,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -122,9 +124,12 @@ class TimelineReplayMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher_dialect import NEO4J
         from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
+        return secret_scan_page(
+            self._store.execute, namespace, after=after, limit=limit, dialect=NEO4J
+        )
 
     def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
         from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
@@ -189,7 +194,7 @@ class TimelineReplayMixin:
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            WHERE {tenant_scope_cypher("n")}
+            WHERE {tenant_scope_cypher("n")} AND NOT n:{ERASED_RETRY_KEY_LABEL}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,
@@ -198,6 +203,11 @@ class TimelineReplayMixin:
             tenant_scope_params(namespace or None),
         )
         return [dict(row) for row in node_rows]
+
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        from menhir.infrastructure.withheld_memory import fetch_erasure_fence_states
+
+        return fetch_erasure_fence_states(self._store)
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
@@ -263,10 +273,10 @@ class TimelineReplayMixin:
             raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        return Neo4jFacetGraphReader(self._store)
+        return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
@@ -279,9 +289,21 @@ class TimelineReplayMixin:
             namespace=namespace, candidate_uuids=candidate_uuids
         )
 
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+        return TypedAssertionRepository(self._store).changed_values(
+            namespace=namespace, episode_uuids=episode_uuids, memory_uuids=memory_uuids,
+            assertion_ids=assertion_ids,
+        )
+
     def find_conflict_scan_candidates(
         self, *, limit: int, cursor: str | None, namespace: str
     ) -> list[dict[str, Any]]:
+        from menhir.domain.retention import canonical_tenant_cypher
         from menhir.infrastructure.cypher import Cypher
 
         query = (
@@ -292,7 +314,7 @@ class TimelineReplayMixin:
             .where(tenant_scope_cypher("n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
-                "coalesce(n.namespace, 'default') AS namespace"
+                f"{canonical_tenant_cypher('n')} AS namespace"
             )
             .order_by("n.uuid")
             .limit()
@@ -396,7 +418,7 @@ class TimelineReplayMixin:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         rows = self._store.execute(
-            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} AND NOT n:{ERASED_RETRY_KEY_LABEL} "
             "RETURN labels(n) AS labels, properties(n) AS node",
             params=tenant_scope_params(namespace),
         )

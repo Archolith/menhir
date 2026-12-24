@@ -17,19 +17,29 @@ lifecycle auto-promote shortcut, which skips the contradiction check we require 
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.domain.erased_keys import CANDIDATE_KEY, candidate_stored_key
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.structured_candidate import StructuredCandidate
 from menhir.domain.namespace import (
     namespace_to_group_id,
+    normalize_namespace,
     stamped_namespace,
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from typing import Any
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
 
 # A candidate's stored notes are capped to keep the node compact and the review
 # surface readable; painscan clusters can accrue dozens of evidence rows.
@@ -53,6 +63,24 @@ def _cap_notes(notes: list[str] | None) -> list[str]:
         if text:
             out.append(text[:_MAX_NOTE_LEN])
     return out
+
+
+def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the parsed ``structured`` payload and ``approval_state`` to a fetched candidate row.
+
+    The store keeps the payload as its canonical JSON string; reads expose it parsed as a dict
+    (or None). An unreadable payload reads as None, so one bad row cannot fail a whole list; the
+    promote and approve statements check the stored property themselves.
+    """
+    raw = row.pop("structured_json", None)
+    row["structured"] = None
+    if raw:
+        try:
+            row["structured"] = json.loads(raw)
+        except ValueError:
+            logger.warning("Candidate %s has an unreadable structured payload", row.get("uuid"))
+    row.setdefault("approval_state", None)
+    return row
 
 
 #: Node name is the (scrubbed) label, falling back to content, truncated for storage.
@@ -108,7 +136,12 @@ def normalize_candidate_inputs(
     """
     resolved_now = now or datetime.now(timezone.utc).isoformat()
     content = ensure_scrubbed(content)
+    source = str(ensure_scrubbed(source) or "")
     label = ensure_scrubbed(label) if label else label
+    kind = str(ensure_scrubbed(kind) or "memory")
+    candidate_type = str(ensure_scrubbed(candidate_type) or "other")
+    type = str(ensure_scrubbed(type) or "SEMANTIC")
+    evidence_strength = str(ensure_scrubbed(str(evidence_strength)) or "REPEATED")
     name = (label or content)[:_MAX_NAME_LEN]
 
     if isinstance(notes, str):
@@ -168,6 +201,7 @@ class CandidateRepository:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: StructuredCandidate | None = None,
     ) -> dict[str, Any]:
         """Create or refresh a CANDIDATE :Entity node (idempotent on source+cluster_id).
 
@@ -186,6 +220,8 @@ class CandidateRepository:
             source_confidence: Prior confidence; candidates stay low-trust until approved.
             namespace:         Silo for the candidate. Opt-in: omitted keeps the historical
                                unscoped behavior exactly, including the '' group_id.
+            structured:        Optional structured payload (subject + typed rows). Stored immutable
+                               as ``candidate_structured`` JSON with ``approval_state='pending'``.
 
         The namespace joins the MERGE KEY, not just the properties, and that is the point.
         The key was (source, cluster_id) alone, so two silos emitting the same cluster id from
@@ -201,7 +237,8 @@ class CandidateRepository:
 
         Returns:
             Dict with uuid, scope, cluster_id, evidence_strength, distinct_sessions,
-            created_at, last_seen, and created (True if a new node was written).
+            created_at, last_seen, created (True if a new node was written), and
+            structured_conflict (True when an existing node's stored payload differs).
         """
         node_uuid = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
@@ -226,12 +263,12 @@ class CandidateRepository:
         node_name = normalized.name
         capped_notes = normalized.notes
         ns = normalized.namespace
+        structured_json = structured.to_json() if structured is not None else None
         # Always keyed on the stamped namespace: an absent key would match every silo's node.
         merge_key = (
             "{source: $source, candidate_cluster_id: $cluster_id, namespace: $stamped_namespace}"
         )
-        rows = self.neo4j.execute(
-            f"""
+        query = f"""
             MERGE (n:Entity {merge_key})
             ON CREATE SET
                 n.uuid = $uuid,
@@ -242,6 +279,7 @@ class CandidateRepository:
                 n.namespace = $stamped_namespace,
                 n.type = $type,
                 n.scope = 'CANDIDATE',
+                n.candidate_source = $source,
                 n.candidate_kind = $kind,
                 n.candidate_type = $candidate_type,
                 n.candidate_label = $label,
@@ -250,6 +288,8 @@ class CandidateRepository:
                 n.candidate_first_seen = $first_seen,
                 n.candidate_last_seen = $last_seen,
                 n.candidate_notes = $notes,
+                n.candidate_structured = $structured_json,
+                n.approval_state = CASE WHEN $structured_json IS NULL THEN null ELSE 'pending' END,
                 n.source_confidence = $source_confidence,
                 n.user_flagged = false,
                 n.created_at = datetime($now),
@@ -258,11 +298,21 @@ class CandidateRepository:
                 n.edge_count = 0,
                 n.sharpness = 0.0
             ON MATCH SET
-                n.candidate_evidence_strength = $evidence_strength,
-                n.candidate_distinct_sessions = $distinct_sessions,
-                n.candidate_last_seen = $last_seen,
-                n.candidate_notes = $notes,
-                n.last_accessed = datetime($now)
+                n.candidate_source = coalesce(n.candidate_source, $source),
+                n.candidate_evidence_strength =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
+                         ELSE n.candidate_evidence_strength END,
+                n.candidate_distinct_sessions =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
+                         ELSE n.candidate_distinct_sessions END,
+                n.candidate_last_seen =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
+                         ELSE n.candidate_last_seen END,
+                n.candidate_notes =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
+                n.last_accessed =
+                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN datetime($now)
+                         ELSE n.last_accessed END
             RETURN
                 n.uuid AS uuid,
                 n.scope AS scope,
@@ -270,32 +320,54 @@ class CandidateRepository:
                 n.candidate_evidence_strength AS evidence_strength,
                 n.candidate_distinct_sessions AS distinct_sessions,
                 n.created_at AS created_at,
-                n.candidate_last_seen AS last_seen
-            """,
-            {
-                "source": source,
-                "cluster_id": cluster_id,
-                "namespace": ns,
-                "group_id": normalized.group_id,
-                "stamped_namespace": normalized.stamped_namespace,
-                "uuid": node_uuid,
-                "name": node_name,
-                "content": normalized.content,
-                "type": normalized.type,
-                "kind": normalized.kind,
-                "candidate_type": normalized.candidate_type,
-                "label": normalized.label,
-                "evidence_strength": normalized.evidence_strength,
-                "distinct_sessions": normalized.distinct_sessions,
-                "first_seen": normalized.first_seen,
-                "last_seen": normalized.last_seen,
-                "notes": capped_notes,
-                "source_confidence": normalized.source_confidence,
-                "now": now,
-            },
+                n.candidate_last_seen AS last_seen,
+                n.candidate_structured AS stored_structured,
+                n.approval_state AS approval_state
+            """
+        write_params = {
+            "source": normalized.source,
+            "cluster_id": cluster_id,
+            "namespace": ns,
+            "group_id": normalized.group_id,
+            "stamped_namespace": normalized.stamped_namespace,
+            "uuid": node_uuid,
+            "name": node_name,
+            "content": normalized.content,
+            "type": normalized.type,
+            "kind": normalized.kind,
+            "candidate_type": normalized.candidate_type,
+            "label": normalized.label,
+            "evidence_strength": normalized.evidence_strength,
+            "distinct_sessions": normalized.distinct_sessions,
+            "first_seen": normalized.first_seen,
+            "last_seen": normalized.last_seen,
+            "notes": capped_notes,
+            "structured_json": structured_json,
+            "source_confidence": normalized.source_confidence,
+            "now": now,
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=write_params))
+
+        retry_key = candidate_stored_key(
+            normalized.stamped_namespace, normalized.source, normalized.cluster_id
         )
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self.neo4j,
+                normalize_namespace(normalized.stamped_namespace),
+                NEW_TEXT,
+                (),
+                work,
+                retry_keys=[(CANDIDATE_KEY, retry_key)],
+            )
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
+        stored_structured = row.pop("stored_structured", None)
+        row["structured_conflict"] = bool(
+            not row["created"] and stored_structured != structured_json
+        )
         return row
 
     # ------------------------------------------------------------------
@@ -311,10 +383,12 @@ class CandidateRepository:
     ) -> bool:
         """Approve: flip a CANDIDATE node to PERSISTENT scope (now recallable).
 
-        Guarded on scope='CANDIDATE' so this never touches SESSION/PERSISTENT nodes.
-        Candidate provenance (source, cluster_id, evidence_strength, ...) is retained
-        for traceability. The caller is responsible for running the contradiction
-        check first - this method only performs the scope transition.
+        Guarded on scope='CANDIDATE' so this never touches SESSION/PERSISTENT nodes, and on
+        ``candidate_structured IS NULL`` so a structured candidate cannot be promoted by this
+        plain path at all (``services/candidate_approval.py`` approves those). Candidate provenance (source,
+        cluster_id, evidence_strength, ...) is retained for traceability. The caller is
+        responsible for running the contradiction check first - this method only performs the
+        scope transition.
 
         ``namespace`` (opt-in) is checked in the same statement as the write, so a scoped caller
         cannot promote another silo's candidate. ``name_embedding`` is written with the scope flip:
@@ -328,6 +402,7 @@ class CandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND n.candidate_structured IS NULL
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
             SET n.scope = 'PERSISTENT',
@@ -344,25 +419,47 @@ class CandidateRepository:
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool:
         """Reject: DETACH DELETE a CANDIDATE node. Returns True if one was removed.
 
         Guarded on scope='CANDIDATE' so only review-tier nodes can be deleted here, and on the
-        caller's silo when ``namespace`` is supplied. Suppression bookkeeping (so a rejected
-        signal does not silently reappear) is the caller's responsibility.
+        caller's silo when ``namespace`` is supplied. A non-structured candidate is always
+        rejectable. A structured one is rejectable only while it owns no evidence episode
+        (``approval_episode_uuid`` null and ``approval_episode_uuids`` empty) and its
+        ``approval_state`` is 'pending'/'failed' (or unset), or while it is 'rejecting' under the
+        ``reject_token`` this caller began the reject with - so a candidate mid-approval, or one
+        whose episode another reject is erasing, is never deleted out from under it. Suppression
+        bookkeeping (so a rejected signal does not silently reappear) is the caller's
+        responsibility.
         """
         ns = str(namespace).strip() if namespace is not None else ""
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND (n.candidate_structured IS NULL
+                   OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
+                       AND n.approval_episode_uuid IS NULL
+                       AND size(coalesce(n.approval_episode_uuids, [])) = 0)
+                   OR (n.approval_state = 'rejecting'
+                       AND $reject_token IS NOT NULL
+                       AND n.approval_reject_token = $reject_token))
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
+              AND (n.candidate_structured IS NULL
+                   OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
+                       AND n.approval_episode_uuid IS NULL
+                       AND size(coalesce(n.approval_episode_uuids, [])) = 0)
+                   OR (n.approval_state = 'rejecting'
+                       AND $reject_token IS NOT NULL
+                       AND n.approval_reject_token = $reject_token))
             WITH n, n.uuid AS removed
             DETACH DELETE n
             RETURN count(removed) AS rejected
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {"uuid": uuid, "reject_token": reject_token, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("rejected", 0)) > 0)
 
@@ -382,11 +479,12 @@ class CandidateRepository:
         """
         safe_limit = max(1, min(int(limit), 500))
         ns = str(namespace).strip() if namespace is not None else ""
-        return self.neo4j.execute(
+        rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity)
             WHERE n.scope = 'CANDIDATE'
               AND ($source IS NULL OR n.source = $source)
+              AND coalesce(n.approval_state, '') <> 'done'
               AND {tenant_scope_cypher("n")}
             RETURN
                 n.uuid AS uuid,
@@ -404,12 +502,16 @@ class CandidateRepository:
                 n.candidate_first_seen AS first_seen,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
+                n.candidate_structured AS structured_json,
+                n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             ORDER BY coalesce(n.candidate_last_seen, n.created_at) DESC
             LIMIT $limit
             """,
             {"source": source, "limit": safe_limit, **tenant_scope_params(ns or None)},
         )
+        return [_with_structured(row) for row in rows]
 
     def fetch_candidate(self, uuid: str, *, namespace: str | None = None) -> dict[str, Any] | None:
         """Return a single CANDIDATE node by uuid, or None if not a candidate.
@@ -431,14 +533,18 @@ class CandidateRepository:
                 n.candidate_cluster_id AS cluster_id,
                 n.candidate_kind AS kind,
                 n.candidate_type AS type,
+                n.type AS memory_type,
                 n.candidate_label AS label,
                 n.candidate_evidence_strength AS evidence_strength,
                 n.candidate_distinct_sessions AS distinct_sessions,
                 n.candidate_first_seen AS first_seen,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
+                n.candidate_structured AS structured_json,
+                n.approval_state AS approval_state,
+                n.approval_error AS approval_error,
                 n.created_at AS created_at
             """,
             {"uuid": uuid, **tenant_scope_params(ns or None)},
         )
-        return dict(rows[0]) if rows else None
+        return _with_structured(dict(rows[0])) if rows else None

@@ -1,0 +1,354 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "62d1315d12a98a8aea89f79a748282594039e553",
+        "path": "src/menhir/api/route_tools.py"
+      },
+      {
+        "blob": "d8e846238c8a88236addb4fa1d781dd51fb3615e",
+        "path": "src/menhir/api/routes_support.py"
+      },
+      {
+        "blob": "b3c999b3ba0b1d2d364a12e24df81428445cf565",
+        "path": "src/menhir/domain/verbatim_skip_status.py"
+      },
+      {
+        "blob": "794c13fa1a0ddfc3c966b11cccbb4ebd624832fa",
+        "path": "src/menhir/explorer/__init__.py"
+      },
+      {
+        "blob": "c45a6add7107f2ff440f77ee6a35269237f6924d",
+        "path": "src/menhir/explorer/app.py"
+      },
+      {
+        "blob": "24748e07b6df6a2c37cf38c832349752bd9c8a77",
+        "path": "src/menhir/explorer/bench_runs.py"
+      },
+      {
+        "blob": "0a1c080ebc86da39575c55c9c9b69b93298b0050",
+        "path": "src/menhir/explorer/explorer_app_core.py"
+      },
+      {
+        "blob": "ce2ac067e2aa40519002cdca85a6c0d801139a7d",
+        "path": "src/menhir/explorer/explorer_app_helpers.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "5246d2afe3669aed4d4740ecbd92a306f1590af0",
+        "path": "src/menhir/explorer/extraction_lab.py"
+      },
+      {
+        "blob": "b4f058a41d615fe342f56c1c696aa2e362f0749d",
+        "path": "src/menhir/explorer/feature_taxonomy.py"
+      },
+      {
+        "blob": "24423fe0c6b38f7310b05e823004fed937d9c553",
+        "path": "src/menhir/explorer/integration.py"
+      },
+      {
+        "blob": "7d562a33467935016256cbe79ae3a701c2ed4c85",
+        "path": "src/menhir/explorer/recall_lab.py"
+      },
+      {
+        "blob": "cebe1859c8f3015f7ddddccd51e47b9ec47a2a9e",
+        "path": "src/menhir/infrastructure/falkor_backend/explorer.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "6d7a01b8ca24f3189e55283abcb1ea6215a6f139",
+        "path": "src/menhir/infrastructure/graph_telemetry.py"
+      },
+      {
+        "blob": "32efe65e84133b8f25728893a2a011ae2869bd2e",
+        "path": "src/menhir/infrastructure/neo4j_backend/explorer.py"
+      },
+      {
+        "blob": "b4132e87bb01f00c9ef8d821d26c202c6498a7da",
+        "path": "src/menhir/infrastructure/pending_actions.py"
+      },
+      {
+        "blob": "55767179c09ee59667f9fb1571f39275a7b79af9",
+        "path": "src/menhir/mcp/telemetry/__init__.py"
+      },
+      {
+        "blob": "80553cb55c96d3553319ed35ea70d6a1f2d9d1fb",
+        "path": "src/menhir/mcp/tools/__init__.py"
+      },
+      {
+        "blob": "febbf983743034b71ac4de3d587713f6d4ac7aba",
+        "path": "src/menhir/privacy.py"
+      },
+      {
+        "blob": "6fba9d83587391fd6e46060d70a78e6d36f0625f",
+        "path": "src/menhir/services/candidate_service.py"
+      },
+      {
+        "blob": "d9577bcb4f715846e706a66ab1a4ec299b557dcd",
+        "path": "src/menhir/services/lifecycle_service.py"
+      },
+      {
+        "blob": "6388f6c5a0812ff6913b80cd10f1ab3f4560370c",
+        "path": "tests/test_api_auth.py"
+      },
+      {
+        "blob": "7241068ece665b5c4f344f86413bee7f054a8e93",
+        "path": "tests/test_explorer_app.py"
+      },
+      {
+        "blob": "9327f1b83136141677dab71c9c4c71bc049f904e",
+        "path": "tests/test_feature_taxonomy.py"
+      },
+      {
+        "blob": "fef3cddb5246b7d6fb5a7cc9bf642bb8f2b9b892",
+        "path": "tests/test_high_wave5_explorer_domain.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/server_support.py",
+      "src/menhir/explorer/bench_runs.py",
+      "src/menhir/explorer/bench_runs_audit.py",
+      "src/menhir/explorer/bench_runs_catalog.py",
+      "src/menhir/explorer/bench_runs_checkpoint.py",
+      "src/menhir/explorer/bench_runs_helpers.py",
+      "src/menhir/explorer/bench_runs_identity.py",
+      "src/menhir/explorer/bench_runs_outcomes.py",
+      "src/menhir/explorer/bench_runs_reader.py",
+      "src/menhir/explorer/extraction_lab.py",
+      "src/menhir/explorer/extraction_lab_context_ablation.py",
+      "src/menhir/explorer/extraction_lab_corruption_matrix.py",
+      "src/menhir/explorer/extraction_lab_eligibility_fixtures.py",
+      "src/menhir/explorer/extraction_lab_fixtures.py",
+      "src/menhir/explorer/extraction_lab_fixtures_expanded.py",
+      "src/menhir/explorer/extraction_lab_genuine_tie_suite.py",
+      "src/menhir/explorer/extraction_lab_metadata_production.py",
+      "src/menhir/explorer/extraction_lab_prompts.py",
+      "src/menhir/explorer/extraction_lab_scoring.py",
+      "src/menhir/explorer/recall_packet_prototype.py",
+      "src/menhir/explorer/recall_packet_prototype_query.py",
+      "src/menhir/explorer/shadow_contrastive_judge_lab.py",
+      "src/menhir/explorer/shadow_llm_judge_lab.py",
+      "src/menhir/explorer/shadow_semantic_similarity_lab.py",
+      "src/menhir/infrastructure/falkor_backend/timeline.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_explorer_app.py tests/test_high_wave5_explorer_domain.py tests/test_feature_taxonomy.py tests/test_api_auth.py [134 passed, 2 warnings in 4.41s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "67139decb8452ac61d0e7b4b167d6823fc17ee243c2552a790a35d251b92956d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F01",
+      "status": "open",
+      "summary": "explorer_app_router.py:160-175 extraction lab live response/stored request not redacted (src/menhir/explorer/explorer_app_router.py:160-175 (contrast 103-129)) [P2]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F02",
+      "status": "open",
+      "summary": "no namespace pin on explorer reads or bench packet (src/menhir/explorer/explorer_app_router.py:51-77, 287-324, 520-605; src/menhir/explorer/explorer_app_helpers.py:42-100, 267-282) [P2]; related #753"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F03",
+      "status": "open",
+      "summary": "integration.py:18-20 docstring says app.state.repo, code uses graph_backend (src/menhir/explorer/integration.py:18-20; src/menhir/explorer/explorer_app_router.py:37; src/menhir/explorer/explorer_app_helpers.py:296-297) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F04",
+      "status": "open",
+      "summary": "\"six routes\" docstring (five callers) and `__all__` pollution (src/menhir/explorer/explorer_app_helpers.py:285-290; src/menhir/explorer/app.py:58-149) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F05",
+      "status": "open",
+      "summary": "unclamped limit (src/menhir/infrastructure/neo4j_backend/explorer.py:97, 122, 155, 177, 202, 227, 243, 278, 372-398; src/menhir/infrastructure/falkor_backend/explorer.py:127, 150, 188, 211, 238, 266, 282, 317, 416-448) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F06",
+      "status": "open",
+      "summary": "candidates returns full content/notes (limit 50) (src/menhir/infrastructure/neo4j_backend/explorer.py:260-276; src/menhir/infrastructure/falkor_backend/explorer.py:299-315) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F07",
+      "status": "open",
+      "summary": "duplicated helpers and stale Falkor docstring (src/menhir/infrastructure/falkor_backend/explorer.py:23-48, 51-64, 73-102, 480-512; src/menhir/infrastructure/neo4j_backend/explorer.py:23-36, 58-87, 401-423, 452-474) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F08",
+      "status": "open",
+      "summary": "non-snapshot nodes/edges and fallback edge id collisions (src/menhir/infrastructure/neo4j_backend/explorer.py:399-423, 426-474; src/menhir/infrastructure/falkor_backend/explorer.py:418-449, 452-478) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F09",
+      "status": "open",
+      "summary": "no tests reference either repository class (src/menhir/infrastructure/neo4j_backend/explorer.py:90-474; src/menhir/infrastructure/falkor_backend/explorer.py:120-512) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F10",
+      "status": "open",
+      "summary": "unordered neighbor slice (src/menhir/infrastructure/neo4j_backend/explorer.py:301-347; src/menhir/infrastructure/falkor_backend/explorer.py:342-391) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "3c507720-deda-48b0-9120-a77ed36b8533/F11",
+      "status": "open",
+      "summary": "explorer_app_helpers.py:267-293 / routes_support_core.py:24-30 tier floor passes when no tier bound (src/menhir/explorer/explorer_app_helpers.py:267-293; src/menhir/api/routes_support_core.py:24-30; src/menhir/explorer/app.py:209-218) [P3]; duplicate of #1079"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3c507720-deda-48b0-9120-a77ed36b8533",
+  "reviewed_at": "2026-12-16T14:23:17Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.6 at c49df407. Lanes (S6.3.6-L1, S6.3.6-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.6-L1] `create_app`/`mount_explorer` wired via `server_support.py:386` gated on `explorer_enabled`; router registered in both paths [S6.3.6-L2] Both repositories are reachable via `explorer()` factories in `neo4j_backend/timeline_replay.py:89-92` and `falkor_backend/timeline.py:125-128`, matching `ExplorerRepositoryContract` at `graph_repository_contracts.py:931-948`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F05, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "[S6.3.6-L1] Lifespan finally closes owned store only (`app.py:205-207`); no durable steps in this lane beyond candidate service delegation [S6.3.6-L2] Both classes are read-only (`self._repo.execute` only, no writes), so there are no durable steps to interrupt or retry. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F06, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03, F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.3.6-L1] No memory-value/confidence logic in lane files; taxonomy only [S6.3.6-L2] These repositories only report stored rows/timestamps; they make no subject/time/confidence judgment to audit.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.6-L1] Scrub failure surfaces as explicit 500/WITHHELD (`explorer_app_core.py:35-36`), distinguishable from absence [S6.3.6-L2] Missing seed/session and legitimately empty graph both return empty element lists, indistinguishable to an operator; see finding #8.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.6-L2] No `erased_at`/`deleted_by_user`/`erasing_ops`/marker filter on any content-bearing read; see finding #1.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.3.6-L2] No value is used as \"current\" for recall or decisions; methods only project stored timestamps/status for display. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

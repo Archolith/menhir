@@ -2,20 +2,21 @@
   "schema": 1,
   "id": "S7.2.6",
   "title": "Graphiti LLM adapter, request ceiling and retry policy",
-  "responsibility": "Menhir's policy layer over the fork's OpenAI-compatible generic client: the request-ceiling derivation from a loopback llama.cpp /props, the RequestGuard seam (lifecycle, failure listener, correlation), the provider-extras client proxy, strict-schema structured output, and the concise retry and truncation-escalation loop. Owns src/menhir/infrastructure/graphiti_llm_adapter.py.",
+  "responsibility": "Menhir's policy layer over the fork's OpenAI-compatible generic client: the request-ceiling derivation from a loopback llama.cpp /props, the RequestGuard seam (lifecycle, failure listener, correlation), the provider-extras client proxy, strict-schema structured output, and the concise retry and truncation-escalation loop. Owns src/menhir/infrastructure/graphiti_llm_adapter.py. It also owns src/menhir/infrastructure/graphiti_helpers.py.",
   "parent": "S7.2",
   "risk": "high",
   "owns": [
-    "src/menhir/infrastructure/graphiti_llm_adapter.py"
+    "src/menhir/infrastructure/graphiti_helpers.py",
+    "src/menhir/infrastructure/graphiti_llm_adapter.py",
+    "src/menhir/infrastructure/graphiti_request_log.py"
   ],
   "watches": [
     "src/menhir/infrastructure/openai_calls.py",
-    "src/menhir/infrastructure/graphiti_helpers.py",
-    "src/menhir/infrastructure/graphiti_request_log.py",
     "src/menhir/infrastructure/model_profiles.py",
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/infrastructure/graphiti_extraction_policy.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/graphiti_replay_serving.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/graphiti_llm_adapter.py#MenhirOpenAIGenericClient",

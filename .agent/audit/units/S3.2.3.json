@@ -6,6 +6,7 @@
   "parent": "S3.2",
   "risk": "medium",
   "owns": [
+    "src/menhir/infrastructure/consolidation_queries_maintenance.py",
     "src/menhir/services/recall_support_adjacency.py"
   ],
   "watches": [
@@ -14,9 +15,10 @@
     "src/menhir/domain/recall.py",
     "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
-    "src/menhir/infrastructure/consolidation_queries_maintenance.py",
     "src/menhir/domain/namespace.py",
-    "src/menhir/services/recall_policies.py"
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/domain/query_privacy.py",
+    "src/menhir/services/recall_support_core.py"
   ],
   "entry_points": [
     "src/menhir/services/recall_support_adjacency.py#RecallAdjacencyMixin._compute_adjacency",
@@ -30,11 +32,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, context_node_ids, namespace) in a worker thread. If the read raises, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
+      "text": "_compute_adjacency reads graph_adapter.fetch_adjacency_pairs(eligible_uuids, namespace=namespace) in a worker thread. If the read raises, it logs, returns ({}, {}), and appends 'Graph adjacency unavailable; results were ranked without adjacency scores.' to degradation_notes when one is given (#923), so ranking without adjacency is not reported as a normal recall."
     },
     {
       "id": "I2",
-      "text": "A malformed row is skipped and logged without losing the rest: a blank source or target, or a non-finite weight, raises inside the per-row try before that row changes any total. The weight is float(row weight or 1.0), so a missing, None or 0 weight counts as 1.0. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it (a context node) gets no score."
+      "text": "A malformed row is skipped and logged without losing the rest: a blank source or target, or a non-finite weight, raises inside the per-row try before that row changes any total. The weight is float(row weight or 1.0), so a missing, None or 0 weight counts as 1.0. Each endpoint that is in eligible_uuids gets the weight added; an endpoint outside it gets no score."
     },
     {
       "id": "I3",
@@ -42,15 +44,15 @@
     },
     {
       "id": "I4",
-      "text": "_post_recall_updates ignores EPISODIC_PENDING results. It calls touch_retrieved_nodes with the remaining uuids and returns its count. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. The ratchet itself, in the watched consolidation_queries_maintenance, adds 0.1 per call to a directed edge weight capped at 5.0."
+      "text": "_post_recall_updates ignores EPISODIC_PENDING results. It calls touch_retrieved_nodes with the remaining uuids and returns its count. It collects the edge uuids of the edge_index pairs whose two endpoints are both in the result set, de-duplicated in first-seen order, and ratchets them with a single increment_edge_weights call (CF-75), skipping the call when there are none. The ratchet itself, in the watched consolidation_queries_maintenance, adds 0.1 per call to a directed edge weight capped at 5.0. All three writes (touch, edge ratchet, rehydration) are scoped by the recall's namespace: with a namespace, only nodes in it are touched or rehydrated, and only edges with both endpoints in it that are either in it or unstamped legacy edges joining one silo are ratcheted; with None no namespace filter applies."
     },
     {
       "id": "I5",
-      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate (plus context) uuid list, which the caller built from namespace-scoped candidates. KNOWN GAP (#1286): context_node_ids is accepted and forwarded, but no caller in src supplies it (recall_service default None, recall_pipeline_run default None), so the context-node branch is never exercised."
+      "text": "The adjacency read is unscoped when the namespace is None: the tenant predicate in the watched fetch_adjacency_pairs is a no-op for None. This is bounded because both endpoints of a returned edge must already be in the candidate uuid list, which the caller built from namespace-scoped candidates; the read takes no other node ids."
     },
     {
       "id": "I6",
-      "text": "For results that are not EPISODIC_PENDING, when a lifecycle_service is present and the metadata freshness is COMPRESSED, _post_recall_updates calls _schedule_rehydration(uuid); the scheduler itself belongs to S1.3.1, and _run_assertion_shadow, the observe-only oracle/warden shadow pass that also lives in this module, belongs to S3.4. _run_assertion_shadow builds an AssertionShadowTrace from the pipeline outcome and neither writes the graph nor changes the results it is given."
+      "text": "For results that are not EPISODIC_PENDING, when a lifecycle_service is present and the metadata freshness is COMPRESSED, _post_recall_updates calls _schedule_rehydration with the uuid and, when the recall has one, its namespace, which reaches LifecycleService.rehydrate_node; a node outside that namespace is left alone, pending actions included. The scheduler itself belongs to S1.3.1, and _run_assertion_shadow, the observe-only oracle/warden shadow pass that also lives in this module, belongs to S3.4. _run_assertion_shadow builds an AssertionShadowTrace from the pipeline outcome and neither writes the graph nor changes the results it is given."
     }
   ],
   "audits": [

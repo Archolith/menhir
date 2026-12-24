@@ -1,0 +1,123 @@
+[
+  {
+    "path": "view_write_repository_fact_provenance.py",
+    "scope": "ViewWriteFactProvenanceMixin._diagnose_fact_provenance_refusal",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "parameter namespace_key",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self._execute arg 1; map sha256:988b397e7785f209c0dc5374b791d1fe1824336f19e5f46505fa0bad36e05810",
+    "occurrences": 1,
+    "removal_gate": "Read-only refusal diagnostic reuses the same key it received from the paired legacy fence operation; rebind both sides together."
+  },
+  {
+    "path": "view_write_repository_fact_provenance.py",
+    "scope": "ViewWriteFactProvenanceMixin._refresh_fact_provenance",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self._execute arg 1; map sha256:3fe5690726b9e637cebb643bb3d4dc8f6fa19d74d785542fc154121fa61ecb47",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_fact_provenance.py",
+    "scope": "ViewWriteFactProvenanceMixin._replace_fact_provenance",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self._execute arg 1; map sha256:7f6af38937ffe69e64f2034ff7ea475e79e153ffe64d911750b1b16fa0613be8",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_provenance.py",
+    "scope": "ViewWriteProvenanceMixin._diagnose_refusal",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "parameter namespace_key",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self._execute_view_mutation arg 1; map sha256:6e7f19cd4c3699d6053237edb399e08a752be36ef097aadb381f61955a319f7a",
+    "occurrences": 1,
+    "removal_gate": "Read-only refusal diagnostic reuses the same key it received from the paired legacy fence operation; rebind both sides together."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['guard_fence_keys']",
+    "expression": "sorted(set(turn_keys) | {namespace_key})",
+    "origin": "sorted(set(turn_keys) | {namespace_key})",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "assign guard_params; map sha256:5765f2a2e8c003333ab715f82bffb3856ef7d420261c96dd86400419c9e54727",
+    "occurrences": 1,
+    "removal_gate": "Preserve the combined contributor/own View fence set until the coordinated key cutover."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self.neo4j.add_step arg 1; map sha256:30c12d49302b5d1bfbddcb33884e5174bbe5304e581f04360dfc515a8769140b",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call self._execute_view_mutation arg 1; map sha256:879236afc896198a5abf22b2ed42b4d14d51c7376c487a52a1d315b27b8aee5d",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "assign plan_params; map sha256:6fb032d272f3660e8e761bf03af4792989c180f3d9cbcdd3838b68bdd9e2a54d",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['namespace_key']",
+    "expression": "namespace_key",
+    "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "assign params; map sha256:b5dd31dd7512d43a07c507ba4c70f1f7ff985f146e7437cfb8ec25d1dd5d1bd2",
+    "occurrences": 1,
+    "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['ns']",
+    "expression": "namespace or ''",
+    "origin": "namespace or ''",
+    "expected": "namespace_to_group_id",
+    "context": "assign plan_params; map sha256:6fb032d272f3660e8e761bf03af4792989c180f3d9cbcdd3838b68bdd9e2a54d",
+    "occurrences": 1,
+    "removal_gate": "Legacy View partition binding; keep until the existing View keys and references are reconciled in the drained writer switch."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "map['ns']",
+    "expression": "namespace or ''",
+    "origin": "namespace or ''",
+    "expected": "namespace_to_group_id",
+    "context": "assign params; map sha256:b5dd31dd7512d43a07c507ba4c70f1f7ff985f146e7437cfb8ec25d1dd5d1bd2",
+    "occurrences": 1,
+    "removal_gate": "Legacy View partition binding; keep until the existing View keys and references are reconciled in the drained writer switch."
+  }
+]

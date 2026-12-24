@@ -16,12 +16,14 @@ from menhir.domain.projection_lifecycle import (
 )
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked, revocation_scope
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.telemetry import record_failure_event, record_mcp_event
 from menhir.services.projection_reconciliation import ProjectionReconciler
 from menhir.services.scheduler_lease import _utc_now_iso
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
 from menhir.services.scheduler_tasks import (
-    derived_rederive, erasure_fence_orphans, erasure_twin_compensation, sidecar_compaction,
+    advance_candidate_approvals, derived_rederive, erasure_fence_orphans, erasure_retry,
+    erasure_twin_compensation, sidecar_compaction,
 )
 from typing import TYPE_CHECKING
 
@@ -30,6 +32,19 @@ if TYPE_CHECKING:
 from menhir.services.maintenance_scheduler_core import (
     logger, _PROJECTION_BATCH_SIZE, _RETAINED_SLICE_S, _LeaseLostDuringJob, _JobState,
 )
+
+def _commit_projection(worker: ProjectionReconciler, token: ProjectionWorkToken, operation: str) -> str:
+    """Commit one token and name what happened to it."""
+    try:
+        worker.commit_tokens((token,), operation_id=operation)
+    except (ProjectionWorkAlreadyCompletedError, StaleProjectionWorkError):
+        return "superseded"
+    except CopyFenced:
+        # An erase in this token's namespace. The token stays pending for a later run; stopping the
+        # batch here would hold back every namespace after it.
+        return "refused"
+    return "applied"
+
 
 class MaintenanceRunLoopMixin:
     """Job loop, lease supervision, and job execution."""
@@ -149,6 +164,12 @@ class MaintenanceRunLoopMixin:
                     "scheduler_erasure_fence_orphans",
                     erasure_fence_orphans(self.graph_adapter),
                 )
+            elif name == "erasure_retry":
+                await self._run_job(
+                    job,
+                    "scheduler_erasure_retry",
+                    erasure_retry(self.graph_adapter, should_stop=self._should_stop_between_items),
+                )
             elif name == "derived_rederive":
                 await self._run_job(
                     job,
@@ -165,6 +186,12 @@ class MaintenanceRunLoopMixin:
                 await self._run_job(
                     job, "scheduler_prune_telemetry_revisions", self._make_prune_telemetry_revisions()
                 )
+            elif name == "advance_candidate_approvals":
+                await self._run_job(
+                    job,
+                    "scheduler_advance_candidate_approvals",
+                    advance_candidate_approvals(self.candidate_service, self.graph_adapter),
+                )
             elif name in self._retained_jobs:
                 resolver = self._retained_jobs[name]
                 await self._run_job(job, f"scheduler_{name}", self._resolve_retained(resolver, f"scheduler_{name}"))
@@ -175,19 +202,24 @@ class MaintenanceRunLoopMixin:
                     job, operation, self._reconcile_projection(self._projection_jobs[name], operation)
                 )
 
+    def _should_stop_between_items(self) -> bool:
+        """Whether a threaded job must start no further item: shutdown or lease loss."""
+        return self._stop_event.is_set() or (
+            self._lease_supervision_active() and not self._lease_is_provable()
+        )
+
     async def _resolve_retained(self, resolver: RetainedWorkResolver, operation: str) -> dict[str, object]:
         """One slice of the retained-work pass; it stops between items on shutdown or lease loss."""
         if resolver.done:
             return resolver.report.as_dict()
 
-        def should_stop() -> bool:
-            return self._stop_event.is_set() or (
-                self._lease_supervision_active() and not self._lease_is_provable()
-            )
-
         with revocation_scope(self._lease_is_provable):
             try:
-                report = await asyncio.to_thread(resolver.run, should_stop=should_stop, budget_s=_RETAINED_SLICE_S)
+                report = await asyncio.to_thread(
+                    resolver.run,
+                    should_stop=self._should_stop_between_items,
+                    budget_s=_RETAINED_SLICE_S,
+                )
             except SagaOwnershipRevoked as exc:
                 raise _LeaseLostDuringJob(operation) from exc
         return report.as_dict()
@@ -204,27 +236,23 @@ class MaintenanceRunLoopMixin:
             require_lease()
             return worker.pending_tokens(limit=_PROJECTION_BATCH_SIZE)
 
-        def commit(token: ProjectionWorkToken) -> None:
+        def commit(token: ProjectionWorkToken) -> str:
             require_lease()
-            worker.commit_tokens((token,), operation_id=operation)
+            return _commit_projection(worker, token, operation)
 
-        applied = superseded = 0
+        counts = {"applied": 0, "superseded": 0}
         # to_thread propagates this predicate to the repository, including its retry loop.
         with revocation_scope(self._lease_is_provable):
             try:
                 for token in await asyncio.to_thread(pending):
                     if self._stop_event.is_set():
                         break
-                    try:
-                        # Send one transaction at a time so cancellation cannot leave a batch running.
-                        await asyncio.to_thread(commit, token)
-                    except (ProjectionWorkAlreadyCompletedError, StaleProjectionWorkError):
-                        superseded += 1
-                    else:
-                        applied += 1
+                    # Send one transaction at a time so cancellation cannot leave a batch running.
+                    outcome = await asyncio.to_thread(commit, token)
+                    counts[outcome] = counts.get(outcome, 0) + 1
             except SagaOwnershipRevoked as exc:
                 raise _LeaseLostDuringJob(operation) from exc
-        return {"applied": applied, "superseded": superseded}
+        return dict(counts)
 
     def _lease_supervision_active(self) -> bool:
         """Whether lease ownership governs this job run at all.

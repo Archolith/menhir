@@ -17,7 +17,8 @@
     "src/menhir/infrastructure/telemetry/store.py",
     "src/menhir/infrastructure/telemetry/helpers.py",
     "src/menhir/infrastructure/memory_queries_overview.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/migration_batches.py"
   ],
   "entry_points": [
     "src/menhir/mcp/tools/ops/acknowledge_warning.py#AcknowledgeWarningTool",

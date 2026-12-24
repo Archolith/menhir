@@ -8,7 +8,10 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.publish_fence import GateFence
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,8 @@ class ScalarConsolidationGraph(Protocol):
     ) -> list[str]: ...
 
     def scalar_state_service(self, *, scalar_history_enabled: bool = False) -> Any: ...
+
+    def read_gate_fence(self, namespace: str) -> GateFence: ...
 
     def load_next_scalar_batch(
         self,
@@ -134,7 +139,7 @@ async def select_scalar_targets(
 ) -> list[str]:
     """Snapshot scalar-dirty namespaces before the blocking consolidation worker starts."""
 
-    _warn_once_if_no_scalar_evidence(graph_adapter)
+    await asyncio.to_thread(_warn_once_if_no_scalar_evidence, graph_adapter)
     if namespaces is not None:
         return list(namespaces)
     return await asyncio.to_thread(
@@ -160,6 +165,7 @@ def run_scalar_consolidation(
     """Run the typed-scalar backfill and repair phases with the shared LLM budget."""
 
     from menhir.domain.typed_assertion import perceiver_rank
+    from menhir.infrastructure.publish_fence import CopyFenced
     from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
     from menhir.services.typed_scalar_perception import (
         ScalarStateNotActivatedError,
@@ -189,6 +195,10 @@ def run_scalar_consolidation(
     scalar_service = None
     scalar_state_service = None
     scalar_namespaces_failed = 0
+    scalar_namespaces_erase_refused = 0
+    #: (namespace, subject) whose latest page or pending-repair rebuild did not complete. The
+    #: deletion, merge and orphan repairs below report their own counts.
+    rebuilds_failed: set[tuple[str, str]] = set()
     inputs_sha256 = evaluation_inputs_sha256(config, k=k, threshold=threshold)
 
     try:
@@ -218,10 +228,17 @@ def run_scalar_consolidation(
             if call_budget is not None and counting_llm.calls >= call_budget:
                 break
             namespace_touched = False
+            erase_refused: str | None = None
             # Truncation-safe pagination advances only through processed episodes. The shared
             # invocation counter keeps counter + scalar work under one scheduler-run budget.
             while True:
                 if call_budget is not None and counting_llm.calls >= call_budget:
+                    break
+                # ADR 0028: the epoch is read before the page, so an erase that starts after this
+                # line refuses every assertion perceived from these rows.
+                gate = graph_adapter.read_gate_fence(namespace)
+                if gate.erasing_ops > 0:
+                    erase_refused = "erasing_ops"
                     break
                 rows = graph_adapter.load_next_scalar_batch(
                     namespace,
@@ -250,23 +267,28 @@ def run_scalar_consolidation(
                         namespace, turn_ids, perceiver_rank=rank) if rank > 0 else [])
                     owed = (set(graph_adapter.scalar_owed_subjects(
                         namespace, turn_ids, perceiver_rank=rank)) if rank > 0 else set())
-                    perception = scalar_service.perceive_and_persist(
-                        episodes,
-                        counting_llm,
-                        k=k,
-                        threshold=threshold,
-                        namespace=namespace,
-                        episode_reference_time=reference_by_uuid.get,
-                        reconcile_attribute=config.reconcile_attribute,
-                        reconcile_scope=config.reconcile_scope,
-                        reconcile_subject=config.reconcile_subject,
-                        canonical_self=config.canonical_self,
-                        approximate=config.approximate_enabled,
-                        # Rebuild once after the retire, so no View holds old and new together.
-                        **({"defer_rebuild": True} if prior else {}),
-                        **({"report_clean_turns": True}
-                           if config.evaluation_receipts_enabled else {}),
-                    )
+                    try:
+                        perception = scalar_service.perceive_and_persist(
+                            episodes,
+                            counting_llm,
+                            read_epoch=gate.epoch,
+                            k=k,
+                            threshold=threshold,
+                            namespace=namespace,
+                            episode_reference_time=reference_by_uuid.get,
+                            reconcile_attribute=config.reconcile_attribute,
+                            reconcile_scope=config.reconcile_scope,
+                            reconcile_subject=config.reconcile_subject,
+                            canonical_self=config.canonical_self,
+                            approximate=config.approximate_enabled,
+                            # Rebuild once after the retire, so no View holds old and new together.
+                            **({"defer_rebuild": True} if prior else {}),
+                            **({"report_clean_turns": True}
+                               if config.evaluation_receipts_enabled else {}),
+                        )
+                    except CopyFenced as exc:
+                        erase_refused = exc.reason
+                        break
                     clean_turns = set(perception.get("clean_turns") or ())
                     scalar_states_written += int(perception.get("bound", 0))
                     scalar_advisory += int(perception.get("advisory", 0))
@@ -275,11 +297,13 @@ def run_scalar_consolidation(
                     scalar_persisted += int(perception.get("persisted", 0) or 0)
                     scalar_mismatched += int(perception.get("mismatched", 0) or 0)
                     scalar_views_rebuilt += int(perception.get("rebuilt", 0) or 0)
+                    _note_rebuilds(rebuilds_failed, perception.get("results"), namespace)
                     if rank > 0:
                         reversion = _retire_prior_scalar_version(
                             graph_adapter, scalar_state_service, namespace, turn_ids,
                             rank=rank, config=config, prior=prior, owed=owed,
-                            perception=perception if prior else None)
+                            perception=perception if prior else None,
+                            failed=rebuilds_failed)
                         scalar_carried += reversion["carried"]
                         scalar_retired += reversion["retired"]
                         scalar_views_rebuilt += reversion["rebuilt"]
@@ -343,6 +367,16 @@ def run_scalar_consolidation(
                 if len(rows) < config.batch_size:
                     break
 
+            if erase_refused is not None:
+                # The cursor stays behind the refused page, so a later run reads it again. No
+                # prior-version retire, receipt or counter retirement happens for this namespace.
+                scalar_namespaces_erase_refused += 1
+                logger.info("scalar: namespace %s refused by an erase (%s); cursor left as last "
+                            "advanced", namespace, erase_refused)
+                if namespace_touched:
+                    scalar_processed += 1
+                continue
+
             # Typed scalar follows the counter pass, so duplicate counter Views are retired only
             # after the authoritative scalar surface exists. Reconciliation stays non-fatal.
             try:
@@ -367,6 +401,8 @@ def run_scalar_consolidation(
         )
         scalar_repaired = int(binding_repair.get("repaired", 0))
         scalar_repair_pending = int(binding_repair.get("still_pending", 0))
+        # The repair may have just rebuilt a subject that failed on its page.
+        _note_rebuilds(rebuilds_failed, binding_repair.get("results"))
 
         # Finish durable deletion receipts only after an as-of-now rebuild/retirement succeeds.
         projection_repair = scalar_state_service.activate_due_assertions(
@@ -377,6 +413,9 @@ def run_scalar_consolidation(
         scalar_due_claimed = int(projection_repair.get("claimed", 0))
         scalar_delete_repaired = len(projection_repair.get("repaired", []))
         scalar_delete_repair_failed = len(projection_repair.get("failed", []))
+        # Rows the erase fence refused; they stay pending.
+        scalar_repair_refused = (int(binding_repair.get("refused", 0))
+                                 + len(projection_repair.get("refused", [])))
 
         scalar_recon_repaired = 0
         scalar_orphans_repaired = 0
@@ -387,10 +426,12 @@ def run_scalar_consolidation(
             journal = GraphOperationsJournal()
             lineage = journal.list_committed_merges(page_size=config.lineage_limit)
             unmerges = journal.list_committed_unmerges(page_size=config.lineage_limit)
+            splits = journal.list_committed_splits(page_size=config.lineage_limit)
+            split_undos = journal.list_committed_split_undos(page_size=config.lineage_limit)
             journal_ok = True
         except Exception:  # noqa: BLE001 - journal failure must not fail the scheduler job
             logger.exception(
-                "scalar repair: could not read merge lineage from the journal; skipping "
+                "scalar repair: could not read lineage from the journal; skipping "
                 "reconciliation + orphan passes this run"
             )
             journal_ok = False
@@ -399,6 +440,8 @@ def run_scalar_consolidation(
             reconciliation = scalar_state_service.repair_incomplete_reconciliations(
                 committed_merges=lineage,
                 committed_unmerges=unmerges,
+                committed_splits=splits,
+                committed_split_undos=split_undos,
                 allowed_namespaces=allow_set,
             )
             scalar_recon_repaired = int(reconciliation.get("repaired", 0))
@@ -418,11 +461,16 @@ def run_scalar_consolidation(
         scalar_delete_repaired = 0
         scalar_delete_repair_failed = 0
         scalar_due_claimed = 0
+        scalar_repair_refused = 0
 
     return {
+        # Key only when there were any, like the other optional keys.
+        **({"scalar_repair_refused": scalar_repair_refused} if scalar_repair_refused else {}),
         "scalar_namespaces_dirty": len(scalar_targets),
         "scalar_namespaces_processed": scalar_processed,
         "scalar_namespaces_failed": scalar_namespaces_failed,
+        "scalar_namespaces_erase_refused": scalar_namespaces_erase_refused,
+        "scalar_rebuilds_failed": len(rebuilds_failed),
         "scalar_batches": scalar_batches,
         "scalar_states_written": scalar_states_written,
         "scalar_advisory": scalar_advisory,
@@ -444,6 +492,27 @@ def run_scalar_consolidation(
         "scalar_orphans_repaired": scalar_orphans_repaired,
         "scalar_orphans_unresolved": scalar_orphans_unresolved,
     }
+
+
+def _note_rebuilds(
+    failed: set[tuple[str, str]], results: list[dict[str, Any]] | None, namespace: str = "",
+) -> None:
+    """Update `failed` from result entries that attempted a rebuild; the latest attempt decides.
+    A deferred rebuild is no attempt: the retire step that runs it reports the outcome. Logs an
+    incomplete rebuild; one that raised (None) was logged where it was caught."""
+    from menhir.services.typed_scalar_persistence import _rebuild_succeeded
+
+    for entry in results or []:
+        if "rebuild" not in entry or (entry["rebuild"] or {}).get("deferred"):
+            continue
+        key = (str(entry.get("namespace") or namespace), str(entry.get("subject_uuid") or ""))
+        if _rebuild_succeeded(entry["rebuild"]):
+            failed.discard(key)
+        else:
+            failed.add(key)
+            if entry["rebuild"] is not None:
+                logger.warning("scalar: rebuild incomplete for %s in %s; "
+                               "left for a later pass", key[1], key[0])
 
 
 def _turn_key(row: dict[str, Any]) -> tuple[str, str]:
@@ -485,6 +554,7 @@ def _retire_prior_scalar_version(
     prior: list[dict[str, Any]],
     owed: set[str],
     perception: dict[str, Any] | None,
+    failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """#170 D1, counting's rule B for the scalar lane, after a page is stored at this version.
 
@@ -492,7 +562,8 @@ def _retire_prior_scalar_version(
     gate veto, or a sample that could not read the turn); retires the rest, and every lower-rank
     reading written on these turns since `prior` was read. Then rebuilds each touched subject once.
     `perception` is the deferred persist result (None when nothing was deferred). Returns
-    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed."""
+    {carried, retired, rebuilt, owed}; `owed` is the retired subjects whose rebuild failed.
+    `failed` also holds the subjects with new rows only, which do not hold the cursor."""
     from menhir.services.counting_consolidation import _rebuild_page, reversion_carried
 
     page_rows: list[dict[str, Any]] = []
@@ -514,7 +585,7 @@ def _retire_prior_scalar_version(
         keep_ids=carry)
     due = set(retired.get("subjects") or []) | set(owed)
     rebuilt = _rebuild_page(graph_adapter, state_service, namespace, due, page_rows,
-                            history=config.scalar_history_enabled)
+                            history=config.scalar_history_enabled, failed=failed)
     return {"carried": len(carry), "retired": int(retired.get("retired") or 0),
             "rebuilt": len(rebuilt), "owed": due - rebuilt - {""}}
 

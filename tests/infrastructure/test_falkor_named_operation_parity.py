@@ -216,8 +216,8 @@ def test_facet_reads_keep_unanchored_inputs_and_deduplicate_symbols(
         """
         CREATE (anchored:Entity {uuid: $id + 'anchored', content: 'body', summary: 'fallback',
                                  namespace: 'named', conflict_status: 'SuPeRsEdEd',
-                                 created_at: $instant})
-        CREATE (:Entity {uuid: $id + 'unanchored', summary: 'fallback', name: 'unused'})
+                                 created_at: $instant, valid_at: $instant})
+        CREATE (:Entity {uuid: $id + 'unanchored', summary: 'fallback', name: 'unused', group_id: ''})
         CREATE (first:Entity {structure_path: 'src/a.py', structure_project: $id})
         CREATE (second:Entity {structure_path: 'src/b.py', structure_project: $id})
         CREATE (function:Entity {name: 'run', symbol_kind: 'function'})

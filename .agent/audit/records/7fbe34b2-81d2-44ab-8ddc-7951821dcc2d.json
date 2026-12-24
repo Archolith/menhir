@@ -1,0 +1,302 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "131f5a9e23d3228134ca9f2d81419dbcff5713bc",
+        "path": "src/menhir/domain/artifact_reconciliation.py"
+      },
+      {
+        "blob": "438e2023621fca88dc853d4e2f5d655e93675bd4",
+        "path": "src/menhir/domain/artifact_reconciliation_metadata.py"
+      },
+      {
+        "blob": "50dfad8108c3491252e79cbad243e890f95806fe",
+        "path": "src/menhir/domain/artifact_reconciliation_model.py"
+      },
+      {
+        "blob": "a3e5d310261058b1f9f3cfadbae49dce1d07f59d",
+        "path": "src/menhir/domain/artifact_reconciliation_plan_passes.py"
+      },
+      {
+        "blob": "af5bd81734c1e1eed923720e1bb00384f4bb3d05",
+        "path": "src/menhir/domain/artifact_reconciliation_plan_renames.py"
+      },
+      {
+        "blob": "583a9d0a71a52db507f50586563fbdb1412e8da3",
+        "path": "src/menhir/domain/artifact_reconciliation_plan_state.py"
+      },
+      {
+        "blob": "29a5db85569cc7ec48e50e05c4d49a8a013ae291",
+        "path": "src/menhir/domain/artifact_reconciliation_plan_uuid.py"
+      },
+      {
+        "blob": "e89bee904f1d443f87644d2a6c145829acf69e48",
+        "path": "src/menhir/domain/artifact_reconciliation_planner.py"
+      },
+      {
+        "blob": "a2f2b2f26223c9b2d3ccebb5390048fed12de2c2",
+        "path": "src/menhir/domain/artifact_reconciliation_routing.py"
+      },
+      {
+        "blob": "30ceeedf012f914c3ea206b6a222371da719319f",
+        "path": "src/menhir/domain/work_artifact.py"
+      },
+      {
+        "blob": "0ee041489ab36568fb1c757721cf936f92d57ce9",
+        "path": "src/menhir/infrastructure/artifact_corpus_scanner.py"
+      },
+      {
+        "blob": "96355cd7446ad03de869591949f8baa69846bb7f",
+        "path": "src/menhir/infrastructure/schema.py"
+      },
+      {
+        "blob": "4a85dbd1b1e68b51a44a3ff8de6b839196a5584d",
+        "path": "src/menhir/infrastructure/work_artifact_repository.py"
+      },
+      {
+        "blob": "59947b320660df17c3efaa31bab8dc6ee0d2806a",
+        "path": "src/menhir/mcp/tools/ops/audit_artifact_corpus.py"
+      },
+      {
+        "blob": "fbd8494b4c74ed45f6f5fd2e17d87c54501bda8a",
+        "path": "src/menhir/services/artifact_reconciliation_service.py"
+      },
+      {
+        "blob": "9a8a67395cedeb351e7346fd932e633b9ba7029b",
+        "path": "tests/test_artifact_reconciliation.py"
+      },
+      {
+        "blob": "6f354719d10a5f86d0f6a14398c5ac79bec11575",
+        "path": "tests/test_artifact_reconciliation_live.py"
+      },
+      {
+        "blob": "513cfbbdd77aa6708818339d694f1798ff133df3",
+        "path": "tests/test_artifact_source_reconciliation_io.py"
+      },
+      {
+        "blob": "2041a282c77fe7d30bae37dd690e69aab9976ff1",
+        "path": "tests/test_cf134_duplicate_frontmatter_key.py"
+      },
+      {
+        "blob": "bbd8d58dcb400ccfda3f779f05062dc77bd8d6d9",
+        "path": "tests/test_u14_delta_audit_fixes.py"
+      },
+      {
+        "blob": "a4212caca300231682bf4e09885b42c5b8de0553",
+        "path": "tests/test_work_artifact.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/artifact_corpus_scanner.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_snapshots.py",
+      "src/menhir/infrastructure/base/work_artifact_base_sources.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
+      "src/menhir/infrastructure/work_artifact_repository.py",
+      "src/menhir/services/artifact_reconciliation_service.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_artifact_reconciliation.py tests/test_artifact_reconciliation_live.py tests/test_artifact_source_reconciliation_io.py tests/test_cf134_duplicate_frontmatter_key.py tests/test_u14_delta_audit_fixes.py tests/test_work_artifact.py [244 passed, 16 skipped, 1 warning in 4.97s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "8d36aea7c4e002277e4cb1bc9f15e99bae753744a5a65c8a61dca96024a848fa"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F01",
+      "status": "open",
+      "summary": "list-valued artifact_type/status/schema silently takes first element (metadata.py:211-255) (src/menhir/domain/artifact_reconciliation_metadata.py:211,221,231,251-255) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F02",
+      "status": "open",
+      "summary": "has_frontmatter False for an empty block (src/menhir/domain/artifact_reconciliation_metadata.py:246) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F03",
+      "status": "open",
+      "summary": "metadata_errors not consulted outside registration (src/menhir/domain/artifact_reconciliation_plan_passes.py:80-95,98-156; src/menhir/domain/artifact_reconciliation_plan_renames.py:38-166 | src/menhir/domain/artifact_reconciliation_plan_uuid.py:50-52) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F04",
+      "status": "open",
+      "summary": "ambiguous unscoped renames conflict-block a new file with no snapshot implicated (src/menhir/domain/artifact_reconciliation_plan_renames.py:31,38-66,74-92) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F05",
+      "status": "open",
+      "summary": "frontmatter with '----' first line is silently treated as absent (src/menhir/domain/artifact_reconciliation_metadata.py:95-100,139-141) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F06",
+      "status": "open",
+      "summary": "declared-uuid `occupant` and `destination_occupants` do not filter claimed sources (plan_uuid.py:64-68,133-137) (src/menhir/domain/artifact_reconciliation_plan_uuid.py:64-68, 133-137) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F07",
+      "status": "open",
+      "summary": "digest omits snapshot status/type/lane and the renames; contradictions not covered (planner.py:88-99,209-286) (src/menhir/domain/artifact_reconciliation_planner.py:88-99, 209-286) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F08",
+      "status": "open",
+      "summary": "route-table comment says longest-directory-first but is not sorted (routing.py:38-52) (src/menhir/domain/artifact_reconciliation_routing.py:38-41) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d/F09",
+      "status": "open",
+      "summary": "no tests for L1-L5 edge cases (tests/test_artifact_reconciliation.py:145-310, 670-768, 814-855) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "7fbe34b2-81d2-44ab-8ddc-7951821dcc2d",
+  "reviewed_at": "2026-12-16T07:52:51Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.3.3 at c49df407. Lanes (S4.3.3-L1, S4.3.3-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.3.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 16 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S4.3.3-L1] Pure planner/facade in these files; no entry-point registration here, re-exports only (artifact_reconciliation.py:34-111). [S4.3.3-L2] `plan_reconciliation`/`compute_plan_digest` are the documented entry points and are exercised by the listed tests; no registration/config surface in these files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F04, F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S4.3.3-L1] Finding 7 (digest/optimistic-lock projection incomplete). [S4.3.3-L2] Pure function; claim sets make a single run deterministic and later passes see only unclaimed records (planner.py:75-83, plan_state claim logic read for context).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "[S4.3.3-L1] No durable steps in these pure files; unresolved handling is a planned action, not a write. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "[S4.3.3-L1] No logging/I/O in these files; errors are fixed strings without values (metadata.py:202,215,228). [S4.3.3-L2] No logging or secret handling in these files; actions carry paths/titles/UUIDs by design, no raw document text. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "[S4.3.3-L1] No backend adapter code in these files; locator_key contract matches I7 (model.py:372-380). [S4.3.3-L2] No backend adapter code in these files; planner consumes snapshot values only. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S4.3.3-L1] No settings/construction wiring in these files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "[S4.3.3-L1] Bounded scans: 40-line header scan (metadata.py:183), hash grouping (plan_passes.py:114-119); no unbounded loop found. [S4.3.3-L2] All passes are linear scans/groupings over in-memory sequences; no repeated I/O (planner is pure, planner.py:52). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "[S4.3.3-L1] No duplicated policy beyond facade re-export, which is documented (artifact_reconciliation.py:29-32). [S4.3.3-L2] Pass responsibilities are split by file with a shared state object; no duplicated policy found beyond finding 6's comment. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F02, F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S4.3.3-L1] No memory-evidence selection in these files; planner is deterministic over supplied snapshots. [S4.3.3-L2] Lane contradictions are report-only and status is taken from graph snapshots, not inferred (planner.py:113-114, 131-154); subject ambiguity is finding 4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "[S4.3.3-L1] Conflicts carry reason/detail strings (plan_passes.py:137-143); no sensitive raw values in errors. [S4.3.3-L2] Conflicts/contradictions carry reason/detail strings distinguishing failure from absence (e.g. plan_uuid.py:43-44, planner.py:140,152). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S4.3.3-L1] No text-copy/recall/export path in these files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S4.3.3-L1] No namespace reads/writes in these files; locator_key has no namespace leg per I7 (model.py:380). [S4.3.3-L2] Scoped entries/snapshots are fenced to `repository` (planner.py:60-66); unscoped adoption is by declared UUID+medium only (plan_uuid.py:59-63, 131-222). No namespace field exists on these values. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S4.3.3-L1] No current-time/future-dated value use in these files. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

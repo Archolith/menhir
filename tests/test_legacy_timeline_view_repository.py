@@ -10,6 +10,7 @@ import pytest
 
 from menhir.infrastructure.view_models import _normalize_entries
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 class FakeNeo4j:
@@ -45,7 +46,7 @@ def test_legacy_record_timeline_and_fetch_timeline_unchanged():
     repo = _CaptureRepo(FakeNeo4j())
     res = repo.record_timeline(subject="The User", namespace="ns",
                                entries=[{"when": "2026-01-01", "what": "b", "extra": "x"},
-                                        {"when": "2026-01-02", "what": "a"}])
+                                        {"when": "2026-01-02", "what": "a"}], read_epoch=NEW_TEXT)
     (kind, kwargs), = repo.record_calls
     assert kind == "timeline"
     # legacy path passes NO subject_uuid and never sets authoritative / predicate / domain.

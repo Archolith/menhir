@@ -74,3 +74,113 @@ def test_evidence_structural_flag() -> None:
     assert Evidence(kind="git", ref="e8da67d").is_structural is True
     assert Evidence(kind="test", ref="t::x").is_structural is True
     assert Evidence(kind="agent_inference", ref="foo.py").is_structural is False
+
+
+@pytest.mark.unit
+def test_unknown_and_uppercase_evidence_kinds_are_not_promotable() -> None:
+    """S4.3.7 F02: only known promotable kinds (git/test/user/log) justify trust."""
+    assert has_promotable_evidence(["AGENT_INFERENCE"]) is False
+    assert has_promotable_evidence(["bogus_kind"]) is False
+    assert has_promotable_evidence([" GIT "]) is True
+    assert Evidence(kind="AGENT_INFERENCE", ref="r").is_promotable is False
+    assert Evidence(kind="unknown", ref="r").is_promotable is False
+    assert Evidence(kind="GIT", ref="r").is_structural is True
+
+
+@pytest.mark.unit
+def test_artifact_create_params_guards_status_bounds_and_scrubbing() -> None:
+    """S4.3.7 F02/F03/F04/F07: reject bogus status, clamp floats, scrub type/source."""
+    from menhir.infrastructure.base.artifact_create import artifact_create_params
+
+    params = artifact_create_params(
+        artifact_id="art-1",
+        artifact_type="decision",
+        summary="summary",
+        source="human",
+        status="not-a-status",
+        body="body",
+        evidence=[{"kind": "AGENT_INFERENCE", "ref": "r1", "directness": 5.0}],
+        anchors=[],
+        source_confidence=float("nan"),
+        now="2026-12-22T00:00:00Z",
+    )
+    assert params["status"] == "candidate"
+    assert params["scope"] == "CANDIDATE"
+    assert params["source_confidence"] == 0.5
+    assert params["evidence"][0]["directness"] == 1.0
+    assert params["evidence"][0]["is_structural"] is False
+
+    # Unknown evidence kind never promotes a human artifact to TRUSTED
+    untrusted = artifact_create_params(
+        artifact_id="art-2",
+        artifact_type="decision",
+        summary="summary",
+        source="human",
+        status="trusted",
+        body="body",
+        evidence=[{"kind": "mystery", "ref": "r2", "directness": -3.0}],
+        anchors=[],
+        source_confidence=2.5,
+        now="2026-12-22T00:00:00Z",
+    )
+    assert untrusted["status"] == "candidate"
+    assert untrusted["scope"] == "CANDIDATE"
+    assert untrusted["source_confidence"] == 1.0
+    assert untrusted["evidence"][0]["directness"] == 0.0
+
+
+@pytest.mark.unit
+def test_evidence_directness_missing_key_defaults_to_one() -> None:
+    """A MISSING directness key is trusted-by-default (1.0)."""
+    from menhir.infrastructure.base.artifact_create import artifact_evidence_rows
+
+    rows = artifact_evidence_rows([{"kind": "git", "ref": "e8da67d"}])
+    assert rows[0]["directness"] == 1.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "present_value",
+    [None, "not-a-number", float("nan"), float("inf"), float("-inf")],
+)
+def test_evidence_directness_present_but_invalid_is_zero(present_value: object) -> None:
+    """A PRESENT but invalid directness (None, non-numeric, NaN, infinite) is not trusted:
+    it degrades to 0.0, never the missing-key default of 1.0."""
+    from menhir.infrastructure.base.artifact_create import artifact_evidence_rows
+
+    rows = artifact_evidence_rows([{"kind": "git", "ref": "e8da67d", "directness": present_value}])
+    assert rows[0]["directness"] == 0.0
+
+
+@pytest.mark.unit
+def test_evidence_directness_finite_values_clamp_to_unit_range() -> None:
+    """Finite values still clamp into 0..1."""
+    from menhir.infrastructure.base.artifact_create import artifact_evidence_rows
+
+    rows = artifact_evidence_rows([
+        {"kind": "git", "ref": "high", "directness": 5.0},
+        {"kind": "git", "ref": "neg", "directness": -3.0},
+        {"kind": "git", "ref": "mid", "directness": 0.75},
+    ])
+    assert [r["directness"] for r in rows] == [1.0, 0.0, 0.75]
+
+
+@pytest.mark.unit
+def test_evidence_source_confidence_default_is_unchanged() -> None:
+    """source_confidence behaviour is unchanged: a missing/invalid value falls back to 0.5
+    (distinct from evidence directness, which degrades to 0.0)."""
+    from menhir.infrastructure.base.artifact_create import artifact_create_params
+
+    params = artifact_create_params(
+        artifact_id="art-sc",
+        artifact_type="decision",
+        summary="s",
+        source="human",
+        status="candidate",
+        body="b",
+        evidence=[],
+        anchors=[],
+        source_confidence=float("nan"),
+        now="2026-12-22T00:00:00Z",
+    )
+    assert params["source_confidence"] == 0.5

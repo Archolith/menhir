@@ -96,28 +96,32 @@ class TimelineMixin:
     ) -> list[dict[str, Any]]:
         from menhir.domain.namespace import (
             namespace_spellings,
-            tenant_scope_cypher,
             tenant_scope_params,
             tenant_scope_prefilter_cypher,
+            verified_memory_scope_cypher,
         )
         from menhir.infrastructure.cypher import non_derived_view_cypher
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         where = [
             "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
             non_derived_view_cypher("n"),
-            "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'",
-            "coalesce(n.freshness, 'ACTIVE') <> 'GONE'",
+            timeline_node_visible_cypher("n"),
         ]
         params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
         params.update(tenant_scope_params(namespace))
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         query = f"""
             MATCH (n:Entity)
             WHERE {" AND ".join(where)}
-            RETURN n.uuid AS uuid, n.name AS name
-            ORDER BY n.uuid
+            {timeline_read_fence_cypher("n", "n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name
+            ORDER BY uuid
             LIMIT $limit
         """
         return self._store.execute(query, params=params)

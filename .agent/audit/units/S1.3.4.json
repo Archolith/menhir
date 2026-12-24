@@ -6,6 +6,7 @@
   "parent": "S1.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/base/graph_reads.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_fence_cypher.py",
     "src/menhir/infrastructure/erasure_subjects.py",

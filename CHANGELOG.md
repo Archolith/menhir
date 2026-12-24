@@ -1,3 +1,184 @@
+## 2026-12-17 - Stabilize the Windows recall-query ownership check
+
+- Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
+## 2026-12-17 - Test: rehearse independent SQLite sidecar restores
+
+- Added offline coverage for restoring committed WAL data and excluding uncommitted changes in the synthetic telemetry/pending-action database and the separate paid-run journal.
+- Checks verify two fresh restores per file without schema initialization or replay, and reject incomplete or damaged fixture evidence. This is not a coordinated migration backup.
+## 2026-12-17 - Check consolidation discovery scope without running workers
+
+- Verify Neo4j and Falkor TurnEvidence discovery and scoped read bindings in offline CI. Document the separate cursor, erasure-fence and counting lease contracts without changing scheduling or storage.
+## 2026-12-17 - Prepare a read-only scalar View identity preflight
+
+- Added an internal, uncalled check that reports zero, one, multiple or unverified current scalar-state Views across server-provided exact historical keys. It returns no View identities or payloads and never chooses a winner or changes a writer.
+
+
+## 2026-12-17 - Fix: keep timeline follow-up reads in their memory silo
+
+- Global timeline pages remain global, but episode facts and typed-history pages now use each result's verified silo. Both default spellings work; unknown scope isn't treated as default.
+- Typed-history counts and pages use the same silo rules for the View and its assertions. Evidence lookups retain matching legacy spellings without taking facts from another silo.
+- Timeline cursors, View identities, authority selection and writers are unchanged. This is a read-only step toward the default-silo migration.
+
+## 2026-12-17 - Rehearse a Neo4j Community offline graph restore
+
+- A fixture-only check uses the pinned Community base to dump a stopped synthetic graph, confirm restart and overwrite refusal, and verify rollback into a fresh store. Runtime recovery controls are unchanged.
+## 2026-12-17 - Trace episode stamp parameters on both graph engines
+
+- Exercise the existing Neo4j and embedded FalkorDBLite node stamps with a default alias, explicit internal empty, named namespace and omitted scope. Verify selected IDs, persisted stamps and unchanged partition keys without changing the writer.
+
+## 2026-12-17 - Fix: verify bounded search results before recall (S3 R1)
+
+- An empty search scope yields no hits. Entity search checks returned IDs against their namespace, deletion and activation state before exposing names, while retaining their existing rank and scores. Cosine counting treats an incomplete saturated probe as unavailable.
+- File-linked discovery respects explicit namespace scope. Protected candidate hydration and facet reads share marker and namespace-fence checks. Candidate facets use world validity, not text dates or creation time.
+- Typed assertion embedding search applies the same activity, scope, and erasure gates in the indexed, scan, and mixed-dimension paths.
+- Future-dated facts are kept at search and labelled `future` downstream by the recall warden; only an unparseable `valid_at` is dropped.
+
+## 2026-12-17 - Document client namespace compatibility
+
+- Record how the released Python client, CLI hooks, representative MCP and REST clients, and integrations send missing, null and empty namespace values. Add offline wire checks without changing the request contract.
+## 2026-12-17 - Test: check descriptions of registered MCP tools
+
+- Verify tool descriptions from the actual registration list, with snapshot receive on and off. Unregistered test doubles no longer affect the check.
+## 2026-12-17 - Guard selected namespace bindings in offline CI
+
+- Check episode stamping and View repository Python assignments against the canonical namespace helpers. Record exact legacy bindings without changing runtime behavior or storage.
+
+## 2026-12-16 - Fix: hook recall no longer reinforces memory access (S3 audit C16)
+
+- Both direct and backend-routed CLI hook context recall skip access updates; ordinary agent recall still updates access.
+- Scalar-history recall follows both settings: turning off scalar-state hides existing history Views as well. Both settings remain on by default; history can still be turned off on its own.
+- The recall facade rejects nonpositive result and candidate limits, drains cancelled lane tasks, prevents new rehydration tasks during shutdown, and surfaces adapter wiring errors instead of reporting them as search outages. Backend search failures still return a degraded result.
+## 2026-12-16 - Fix: recall sorts stored timestamps by instant (S3 audit F2)
+
+- Source-memory and history output use chronological order even when timestamp strings use different offsets, fractional seconds, or a Neo4j zone suffix. The episode-search mixed-dimension fallback and temporal-fact recency cap use the same parsed order without changing relevance or rewriting timestamps.
+- Unparseable timestamps sort with missing timestamps. This does not change as-of cutoff interpretation.
+## 2026-12-17 - Bound oracle execution and validate retrieval evidence (S3 C8)
+
+- Built-in local scorers run inline; extension workers share a 16-slot per-loop limit, keep their slot until exit, and return missing evidence if the caller's deadline expires. Batch oracles share the per-recall concurrency bound.
+- Oracle evidence is validated before ranking. Failed or inapplicable evidence no longer dilutes valid evidence or counts as a contradiction. Only applicable calibrated relevance enters the rerank channel; valid historic uplift observes the family cap and excludes facts not yet valid or known.
+- Extension oracles receive detached nested metadata without changing public container types. Explicit conflicts and mandatory admission checks still apply.
+## 2026-12-17 - Fix: verify pending recall ownership before and after waiting
+
+- An explicit pending recall accepts both stored default spellings and a verified legacy graph group, but no longer counts an unstamped, unpartitioned row toward its limit.
+- Pending fallback and READY candidates recheck ownership after reading processing status. Global and session behavior, ordering, writers and stored data are unchanged.
+
+## 2026-12-17 - Fix: preserve verified default scope in ranked recall (S3 F1 compatible reads)
+
+- Ranked entity recall searches both persisted default partitions. Hydration uses the namespace stamp first, then the legacy graph group. Scoped ranked recall and its scope checks skip unverified rows without dropping independent verified results.
+- Internal pending, history, timeline and scalar drill-down reads use the same explicit default aliases without changing omission, guards, paging keys, or scalar authority winner preference.
+- This is the read compatibility slice only. Existing writer, lock, cursor, and public endpoint contracts are unchanged. Additive lane ownership, View identity reconciliation, assignment provenance checks, and data migration remain separate rollout gates.
+## 2026-12-17 - Check namespace parameter-map custody in offline CI
+
+- Extend the stamping and View repository checks to known query parameter maps, canonical scope-map expansions and View namespace keywords. Keep existing bindings and runtime behavior unchanged.
+
+## 2026-12-17 - Guard episode embedding namespace bindings in offline CI
+
+- Check the episode embedding query maps and Falkor handoffs, keeping the caller's backfill scope and re-embed fence list separate. The owner has no exemptions. Runtime behavior and storage are unchanged.
+## 2026-12-17 - Test: characterize SQLite Recall Lab lineage before migration
+
+- Synthetic fixtures distinguish the existing startup and INSERT rewrites from a query-only projection using test-supplied lineage. No runtime rules, schema, or stored data changed.
+## 2026-12-17 - Prepare default-silo transport compatibility
+
+- Separate an inactive client pin from the configured namespace inside the pin resolver. Existing pin strings, REST/MCP request behavior, authorization, and storage mappings are unchanged.
+- Record and test how omitted, null, empty, and literal default namespace requests reach scoped reads and Python clients before any namespace contract changes.
+
+## 2026-12-16 - Fix: section audit sees callers that belong to another unit
+
+- `section_audit report` listed every caller owned by any audit unit as "caller removed", which marked about 1,200 checks stale for no reason. `impact` and the report also missed new callers of that kind. Both now leave out only a unit's own files, as the recorded snapshot does.
+
+## 2026-12-16 - Fix: cross-encoder rerank degrades instead of failing recall (S3 audit C6)
+
+- When rerank scores no candidate with a finite logit (or `rerank_top_n <= 0`), recall falls back to the oracle-only ranking instead of capping results with a false "reranked" note. NaN or infinite scores are treated as unscored in both rerank orderings.
+- Text building and score casting now sit inside rerank's degradation boundary, so odd metadata or a short score list degrades to the RRF floor. Queries longer than 512 tokens are truncated (`longest_first`) instead of failing the rerank.
+- The scoring slot is taken on the event loop before a worker thread is used, and server startup preloads the model in a worker thread, not on the loop.
+- The reported rerank device is the provider ONNX Runtime actually activated; an explicit `cuda` request that ends up on CPU is reported as rerank unavailable (cuda never falls back, nothing is cached) and recall keeps the RRF floor.
+- A blank `MENHIR_RECALL_RERANK_MODEL_DIR` is treated as unset everywhere. Invalid `recall_rerank_device` or `recall_rerank_threads` values fail at settings load, before any download.
+- A transient boot-time model download failure is retried from recall (60 s backoff per attempt, 3 attempts in all); a digest mismatch is not retried. The ready log names the resolved device.
+- In the `oracle_combined` ordering, `final_score` no longer rises down the list, so context dedup keeps the higher-ranked duplicate.
+- The CLI hook gives rerank a 4 s budget, so a cold CPU rerank keeps unreranked context instead of losing all of it. The worker thread still runs to completion before the hook exits.
+- `candidate_text` no longer repeats the text when name and content are the same.
+- `recall_ranking_strategy` is now registered in `feature_flags.py` (the registry test treats `_strategy` as a mode suffix). Not changed: the six path/number knobs (model_dir, cache_dir, device, top_n, max_results, threads) stay out by the registry's design, which lists booleans and modes only.
+
+## 2026-12-17 - Verify startup pin scope across graph backends
+
+- Cover both stored default spellings, named and omitted scope, workspace selection, pin limits and the full-set receipt version on Neo4j and FalkorDB. The startup read contract is unchanged.
+
+## 2026-12-17 - Use one temporal cutoff throughout recall (S3 F3)
+
+- Recall snapshots one UTC clock. An explicit date includes its entire UTC calendar day; an explicit timestamp keeps its offset. Impossible dates in an explicit `as_of`/cutoff parameter return a validation error instead of defaulting to now; a date-shaped token in natural-language query text that does not parse (for example "2026-02-30") is ignored and the query recalls with no cutoff.
+- Historical belief uses knowledge time separately from world validity, so a later correction does not erase what Menhir knew earlier. Invalid temporal rows cannot become current or push valid supporting rows out of the fact budget.
+- The opt-in, client-visible `future` warden label and fact role identify future-dated facts, on ordinary recall as well as with an explicit future cutoff; they are returned and labeled, never refused or dropped, and never presented as current authority. A fact that starts after an explicit earlier cutoff is still excluded.
+- World-ended memories (`invalid_at` in the past) on ordinary recall are returned flagged `historical` instead of refused, and their fact rows stay in `temporal_facts` (`ended` / `expired_world`). An explicit world-time cutoff still excludes them.
+
+## 2026-12-17 - Rehearse restoring a frozen embedded graph
+
+- Verify an isolated FalkorDBLite backup, restart and rollback against synthetic mixed-scope data and pending ingest state. No runtime behavior or production recovery controls changed.
+
+## 2026-12-16 - Fix: shutdown no longer deletes a committed replay observation
+
+- With `MENHIR_GRAPHITI_REPLAY_CAPTURE` on, a worker cancelled while its READY write was finishing deleted the staged observation even though the write committed, so that episode could not be replayed. The thread that writes READY now settles the row itself and deletes it only when the write was refused. After any other error the row is kept.
+- This was the intermittent `test_worker_replay_backend_parity` CI failure. `test_billing_breakers` no longer depends on a 5 s real-time limit, which a loaded Windows runner exceeded.
+
+## 2026-12-17 - Test: verify synthetic Stage 3 namespace preimages
+
+- Compare frozen cohort counts, raw spellings, ordinals and hashes without deriving production ownership or executing a migration.
+
+## 2026-12-16 - Fix: S3 C21 feedback input validation
+
+- Recall ratings refuse invalid scores and explicitly blank receipt IDs before writing. Padded tokens are normalized without falling back to implicit rating.
+- Usefulness windows reject invalid durations and compare offset-aware receipt timestamps.
+- Focused tests cover both input boundaries and preserve valid rating behavior.
+- The receipt store requires the issuing session for ratings; shared client IDs and unbound receipts no longer authorize ratings. Transport verification remains separate.
+- Stateless Streamable HTTP does not advertise or accept recall ratings, and its recall responses omit rating receipts without changing query logging.
+- Rating waits for the telemetry drain off the request loop. Receipt failures log a sanitized warning, and callers without rating access no longer get unusable rating hints.
+- Remote-backed stdio still keeps its opted-in query telemetry local; remote feedback support and broader rating allowlists are deferred. Implicit ratings still use the issuing session's latest successful unrated receipt.
+- Opt-in query telemetry now records the actual recall history/timeline results, context similarity and effective limit, packed build-context memory IDs, and server-bound identity on REST recall. Explorer feature reports read SQLite off the request event loop.
+
+## 2026-12-16 - Fix: episode `source` labels no longer make a recalled memory look anchored (S3 audit S3.3.7 F01-F08)
+
+- Recall's evidence kinds come from `episode_source_evidence_kind`: only `user` and `manual` (the labels the write-path user-tier check gates) count as anchors. Any other caller label (`git`, `test`, `project-scan`, `log`, harness names) maps to `agent_inference`; blank labels and Graphiti placeholder types (`message`, `text`, `json`) map to no kind. The check runs at read time, so rows already in the graph are covered.
+- `:Evidence` node kinds are trimmed and lower-cased before use.
+- `has_external_anchor` and `is_synthetic_only` live in the evidence-kind registry, are exact complements, normalise their elements and raise `TypeError` on a bare string. `self_reinforcement` delegates to them, so `["graphiti", "agent_inference"]` is now synthetic-only.
+- `EvidenceOracle` has two tiers (anchored, not anchored); the 0.7 middle tier is gone.
+- `resolve_touch` treats blank and non-string outcomes as pending and ignores case and padding. `within_meta_depth_budget` rejects non-int, bool and negative values.
+- The `self_reinforcement` docstring now says guards 1, 2, 3 and 5 are not enforced in production yet, and the stale `EvidenceAnchorWarden` references are reworded.
+
+## 2026-12-16 - Fix: an `agent_quoted` turn's evidence projection is no longer stamped `source='user'` (PR 1385)
+
+- `create_evidence_projection` computes one boolean from the turn's `source_kind` (trimmed, lower-cased, `-` as `_`) before the `MERGE`, and on create stamps `source='agent_quoted'` with `source_confidence_for("agent_quoted")` for such a turn. Every other turn keeps `source='user'` and the user tier. The label is decided inside the statement, so a caller cannot pick it, and the `ADMITTED_ON` link is unchanged.
+- The new projections preserve `agent_quoted`, and recall checks existing projections and their Graphiti twins against the original turn.
+
+## 2026-12-17 - Separate WorkArtifact storage stamp from logical scope
+
+- WorkArtifact creation uses the shared namespace stamp helper on Neo4j and Falkor. Today's stored value, return value, artifact and source identities, and locator handling are unchanged. No partition key was added.
+- Before switching the default stamp, verify scoped and unscoped list, lookup, snapshot, question and declaration reads, retaining their existing policies. Check lifecycle status transitions separately: the mutation uses exact scoped matching in both reads and writes, plus a compare-and-set on the observed status, type and namespace. The current recheck coalesces NULL and empty; distinguish unknown ownership from verified default before an empty stamp becomes canonical. Do not substitute the wider shared-artifact read rule.
+
+## 2026-12-16 - Fix: Beacon evidence keyed by project id, bound-only, honest about git (S3 audit C19)
+
+- Evidence reads (overview, documents, files) are keyed by `structure_project_id`, so two checkouts or forks with one display name never mix. The by-name guard matches the exact root and reports `ambiguous` instead of taking `LIMIT 1`, and reads every same-named row: the old `LIMIT 50` could hide the real match or a duplicate.
+- Evidence and the repository lookup are served only for a bound identity; superseded or conflicted identities are refused (or left out of the lookup) instead of causing "ambiguous repository". The repository lookup now requires the identity, so a project without one is not listed and cannot make a real repository look ambiguous.
+- `capture_evidence` and the entity counts leave out `document-ingest` nodes. The provider fence also covers `name` and `root_path`, and an active-writer refusal names each writer and its age. Writers are not expired or reaped.
+- `read_git_state` runs git through `git_binding`'s hardened invocation. A git failure or timeout raises `GitStateError` and refuses, and only a real unborn HEAD reads as empty.
+- `normalize_repository` handles `git@host:/org/repo`. Both evidence versions derive `primary_language` the same way, and an empty `indexed_repository` is refused.
+- `BaseTool.execute` puts buffered `[background-error]` warnings under a `background_errors` key when the result is a JSON object, so it still parses. `dump_evidence` leaves `__all__`, and `docs/agent-usage.md` cites scanner schema 14.
+- Not covered: `get_beacon_evidence` still returns 403 to namespace-pinned clients over the backend client (F03).
+
+## 2026-12-16 - Fix: Beacon subprocess, publication, generation and CLI (S3 audit C20)
+
+- The Beacon child environment uses an explicit `LC_*` allowlist, so variables such as `LC_API_KEY` no longer reach the child. Every `OSError` from the child is wrapped, output is capped before decoding, invalid UTF-8 is refused instead of replaced, and URL credentials are redacted from errors. Failure diagnostics are capped before decoding too: an oversized stderr (or fallback stdout) is withheld whole, so no partial credential can survive a truncation.
+- `generate_beacon` raises only `BeaconGenerationError`. It refuses an empty or malformed `expected_sha256` before running anything, and resolves `--beacon-python` to an absolute path once.
+- Followups from the PR review: scan errors are wrapped, an explicit empty digest is refused, and a relative `PATH` entry is converted to an absolute path.
+- Publication cleanup covers every step, not just `FileNotFoundError`. A failed stage write no longer leaves temp files, and a failed evidence write no longer leaves `.beacon-evidence-*.json` files. New manifests are published as `0o644`, and a refresh keeps the existing file's mode.
+- `menhir beacon` no longer resolves `--repo` symlinks, so the publish root guard applies. It also configures logging, refuses an empty `--repo`, and reports reader and driver errors on one line.
+- New tests cover a refresh with a changed payload and the CLI's `--refresh`/`--expected-sha256` paths.
+## 2026-12-16 - Fix: recall query text stays out of logs and can always be erased (S3 audit C1)
+
+- Recall logs and the opt-in recall audit trail show `sha256:<12 hex> len=<n>` instead of the query. Search, oracle and recall-lane failures that could echo the query log the exception type and stack, not its message.
+- `recall_query_log` redacts credentials before storing, and every row names its namespace (`default` when none was given). `recall_history` queries were logged with no namespace even when one was passed. Session erasure now reaches the query text too.
+- On upgrade, old rows without a namespace become `default`; old `recall_history` ones lose their query text, because their namespace was never recorded. Old recall-audit rows lose their raw query slice.
+- A `recall_history` refused by the embedding provider scrubs the query it returns. A search lane that is cancelled no longer leaves its sibling running. Recall receipts are written off the event loop.
+- Legacy padded or blank namespaces in `recall_query_log` are canonicalized on upgrade, so an exact-match erase reaches them.
+
 ## 2026-12-15 - Episode twin pins and flag_memory guards
 
 - A flagged ingest now flags the Graphiti twin too, and `flag_memory`/`unflag_memory` act on both twins of an episode.

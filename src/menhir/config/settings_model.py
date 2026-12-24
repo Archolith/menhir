@@ -203,6 +203,29 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # passed as entity_types where the installed Graphiti accepts them.
     entity_types_mode: str = "off"
 
+    # Mention surfaces (E2a): off | on. Default off; with it on, record the names
+    # each entity was called by on the episode's MENTIONS edge as a surfaces property.
+    entity_mention_surfaces_mode: str = "off"
+
+    # Identity match (off | on). Default off. Effective only when typed entities AND mention
+    # surfaces are both on; otherwise behaviour is identical to today (no graph reads).
+    identity_match_mode: str = "off"
+
+    # Entity profile recall: carry the stored entity kind into candidate metadata and results.
+    # Default off; requires MENHIR_ENTITY_TYPES=on, which is what writes the kind. Off leaves
+    # recall output byte-identical.
+    entity_profile_recall_enabled: bool = False
+
+    # Fact ended-by (E2c): off | on. Default off; with it on, record which stored fact ended a
+    # fact (ended_by_reason / ended_by_episode / ended_by_edge) on the ended RELATES_TO edge.
+    fact_ended_by_mode: str = "off"
+
+    # Subject relation binding (E2d part 3): off | on. Default off; with it on, a typed-scalar
+    # subject that is a relation said ("my brother") binds to the entity an episode called by that
+    # relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES),
+    # which is what stores the relation on the surface.
+    subject_relation_binding_mode: str = "off"
+
     # Anchored-time switch: one extra LLM call per user turn with a temporal cue, overlaying
     # valid_at on extracted edges. It also runs the blind attach check on each resolver time and
     # records world-end expiry (#168 freeze: folded in, one switch). Default on; set false to opt out.
@@ -295,11 +318,9 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     personal_memory_scalar_state_perceiver_version: str = "v2"
     # Step 7 current-state-only authority canary. Always on (#168 freeze) while
     # personal_memory_scalar_state_enabled is on (config/authority_gates). While the scalar lane
-    # is off, a current scalar_state View is context only and NEVER suppresses an overlapping
-    # graph fact in recall. With the lane on, a View may suppress an older overlapping fact ONLY if all six
-    # authority gates pass (current-state query + resolved subject + exact slot + grounded evidence +
-    # unambiguous current View + complete overlap proof); every other case stays advisory. The
-    # decision is computed by menhir.domain.scalar_view_authority.decide_view_authority.
+    # is off, stored scalar_state Views (and legacy counters) are hidden from ranked recall, so a
+    # frozen View cannot appear. With the lane on, a View can lead or advise, but it hides no older
+    # fact: HIDE_REPLACED_MEMORIES in menhir.domain.scalar_view_suppression is off (#1672).
     # Default on since 2026-10-28 (#399 bucket 3: no item worse across six o500 shard-1 runs; recall only).
     personal_memory_observation_dedup_enabled: bool = True
     # 0 = off; else min (1+cos)/2 per verdict slot. 0.675 (raw cosine 0.35): on o500 the gate-off
@@ -326,9 +347,9 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # toggling it changes only what is recorded, never what consolidation does. Read it back with the
     # get_consolidation_audit ops tool or menhir.infrastructure.consolidation_audit helpers.
     personal_memory_consolidation_audit_enabled: bool = False
-    # Recall audit trail. OFF by default and behavior-neutral: when on, the recall path emits a
-    # structured, replayable event at each Step 7 View-authority suppression decision (query intent,
-    # candidate set, suppressible-provenance rows, per-gate advisory reason, final suppressed set) to
+    # Recall audit trail. OFF by default and behavior-neutral: when on, the recall path emits
+    # structured, replayable events for the authority verdicts it adds to a result. The Step 7
+    # suppression events are not emitted while HIDE_REPLACED_MEMORIES is off (#1672). Events go to
     # the telemetry lifecycle_events store under component='recall_audit'. Emission is best-effort and
     # can never raise into recall, so toggling it changes only what is recorded, never what recall
     # returns. Read it back with menhir.infrastructure.audit_trail.RECALL or the inspect script.
@@ -336,6 +357,7 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # ScalarHistory projection: advisory, slot-keyed, ordered assertion history Views. When on, the projection coordinator also builds scalar_history Views alongside
     # scalar_state, and the recall path includes a dedicated advisory history lane. When off,
     # stored scalar_history Views are excluded from generic recall (real rollback, not leakage).
+    # Disabling scalar-state also hides stored scalar_history Views at recall time.
     # See `.agent/archive/plans/menhir-scalar-history-projection-plan.md`.
     # Default on since 2026-10-28 (#399 bucket 3: o500 A/B neutral to slightly positive, no LLM cost).
     personal_memory_scalar_history_enabled: bool = True
@@ -371,6 +393,8 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # in place of the RRF rank floor. The model comes from recall_rerank_model_dir or, when that is
     # unset, a pinned download into the Hugging Face cache (recall_rerank_auto_download).
     recall_rerank_enabled: bool = True
+    # Label returned text whose stated value changed since, and show what still holds first (#1672).
+    recall_change_labels_enabled: bool = True
     recall_rerank_model_dir: str = ""
     recall_rerank_auto_download: bool = True
     # Download cache for the pinned model; "" = huggingface_hub's default (HF_HOME / HF_HUB_CACHE).
@@ -550,6 +574,7 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
             source_memory_neighbor_max_chars=self.frontier_source_memory_neighbor_max_chars,
             enable_anchored_time_expiry=self.anchored_time_resolver_enabled,
             enable_observation_dedup=self.personal_memory_observation_dedup_enabled,
+            enable_change_labels=self.recall_change_labels_enabled,
             enable_cross_encoder_rerank=self.recall_rerank_enabled,
             rerank_top_n=self.recall_rerank_top_n,
             rerank_max_results=self.recall_rerank_max_results,

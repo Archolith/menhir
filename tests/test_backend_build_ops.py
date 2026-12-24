@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from menhir.api import routes_handlers
 from menhir.api.routes_handlers import PINNED_GLOBAL_OPERATIONS, backend_invoke_impl
@@ -105,13 +106,13 @@ def _provider(adapter: _Adapter) -> RuntimeProvider:
     provider = RuntimeProvider(SimpleNamespace(graph_adapter=adapter), process_session=None)
 
     async def _delete(namespace: str, **k: Any) -> dict[str, Any]:
-        # The real delete_namespace (erasure coordinator, default refusal) is covered elsewhere.
+        # The real namespace delete (erasure coordinator, default refusal) is covered elsewhere.
         if namespace.strip() == "default":
             raise ValueError("refusing to delete the default/shared namespace")
         adapter.delete_namespace(namespace, force=k.get("force", False))
         return {"deleted": 5}
 
-    provider.delete_namespace = _delete  # type: ignore[method-assign]
+    provider._delete_namespace = _delete  # type: ignore[method-assign]
     return provider
 
 
@@ -296,12 +297,24 @@ def pinned(monkeypatch):
     return _bind
 
 
-def test_pinned_client_namespace_is_forced_on_promote(pinned) -> None:
+def test_pinned_client_cannot_promote_another_namespace(pinned) -> None:
+    """#1642: the namespace is the promote's target, so a foreign value is refused rather than
+    rewritten to the caller's own silo."""
     pinned("silo-a")
     a = _Adapter()
     recorded: list[str] = []
-    _invoke("promote_namespace_scope", wrap_backend(_provider(a)),
-            {"namespace": "silo-b"}, recorded=recorded)
+    with pytest.raises(HTTPException) as caught:
+        _invoke("promote_namespace_scope", wrap_backend(_provider(a)),
+                {"namespace": "silo-b"}, recorded=recorded)
+    assert caught.value.status_code == 403
+    assert a.calls == []
+
+
+def test_pinned_client_promote_without_a_namespace_gets_its_own(pinned) -> None:
+    pinned("silo-a")
+    a = _Adapter()
+    recorded: list[str] = []
+    _invoke("promote_namespace_scope", wrap_backend(_provider(a)), {}, recorded=recorded)
     assert a.calls == [("promote", ("silo-a",), {})]
 
 

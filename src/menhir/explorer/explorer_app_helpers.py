@@ -273,13 +273,16 @@ def _require_explorer_readonly() -> None:
     `_require_tier` so the two surfaces cannot drift apart in how they rank tiers or shape the
     403.
     """
-    from menhir.api.route_tools import refuse_restricted_client
+    from menhir.api.route_tools import refuse_pinned_client, refuse_restricted_client
     from menhir.api.routes_support import _require_tier
 
     _require_tier("readonly")
     # Explorer routes map to no single tool, so a client with a tool allowlist is refused
     # the whole explorer (fail closed, as for unmapped /api routes).
     refuse_restricted_client("explorer")
+    # Explorer reads take no namespace, so a pinned client is refused rather than scoped (#1562).
+    # A direct loopback request has no bound session (auth_dispatch), so no pin applies to it.
+    refuse_pinned_client("explorer")
 
 
 def _require_explorer_agent() -> None:

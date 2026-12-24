@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -181,6 +182,28 @@ def test_replay_reports_a_seed_interruption_without_running_the_worker(
     ))
     assert (result.outcome, result.reason) == (svc.UNAVAILABLE, "finalize_interrupted: ENRICHING")
     assert worker.processed == [] and worker.released == []
+
+
+@pytest.mark.parametrize("migrate", [False, True])
+def test_the_seed_runs_off_the_event_loop(
+    migrate: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The seed writes an episode, so it waits on the sync namespace fence lock."""
+    threads: list[int] = []
+
+    def seed(_target: Any, _source: Any) -> None:
+        threads.append(threading.get_ident())
+        raise svc.ReplayInterrupted("ENRICHING")
+
+    if migrate:
+        _migrate(tmp_path, monkeypatch, lambda ctx: None, link="ENRICHING", seed=seed)
+    else:
+        _prepare(monkeypatch, migrate=False)
+        asyncio.run(svc.replay_episode(
+            _source(), worker=_Worker(), target_graph=_Target("ENRICHING"),
+            source_sidecar="s.db", seed=seed,
+        ))
+    assert threads and threads != [threading.get_ident()]
 
 
 def test_the_interruption_reason_names_the_state() -> None:

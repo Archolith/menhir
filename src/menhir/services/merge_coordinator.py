@@ -25,14 +25,17 @@ import hashlib
 import json
 import logging
 import uuid as uuidlib
-from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
 from typing import Any, Protocol
 
 from menhir.domain import merge_eligibility as me
 from menhir.domain import merge_snapshot as ms
+from menhir.domain.merge_identity import pair_key as _pair_key
+from menhir.infrastructure import merge_pair_decisions as mpd
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.correlation_queries_merge import MERGE_REFUSED_BY_FENCE
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services import auto_mutation_policy as amp
@@ -44,18 +47,27 @@ from menhir.services.saga_writer_outcomes import (
     quarantine_after_graph_work,
 )
 from menhir.services.saga_reconcile_outcomes import (
+    CLOSED_UNAPPLIED,
     DRIFTED,
     FAILED,
     REPLAYED,
     SKIP,
     SKIPPED,
     STALE,
+    WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
     summarize_outcomes,
 )
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.services.saga_erasure_epoch import (
+    EPOCH_KEY,
+    ERASED_SINCE_PREPARE,
+    REFUSED_BY_FENCE,
+    epoch_moved,
+    stored_epoch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +75,20 @@ logger = logging.getLogger(__name__)
 #: Stable abstention reason code (invariant 15). Surfaced so observe-mode reporting can count
 #: high-degree hubs that would become unmergeable BEFORE the limit is enforced in anger.
 MERGE_SNAPSHOT_TOO_LARGE = "MERGE_SNAPSHOT_TOO_LARGE"
+#: A replayed merge closed unapplied because an erase may have run since PREPARE.
+MERGE_ERASED_SINCE_PREPARE = "MERGE_ERASED_SINCE_PREPARE"
+
+#: An operator's approved merge was superseded by a later decision (or its decision_id is stale)
+#: before the saga could apply it. The request is closed FAILED with nothing mutated.
+APPROVAL_SUPERSEDED = "APPROVAL_SUPERSEDED"
+
+#: Invariant I4: the durable pair-decision store could not be read, so no merge may proceed.
+#: Fails closed -- the switch is never bypassed on a store error, and gate 2 closes the op FAILED.
+DECISION_STORE_UNAVAILABLE = "DECISION_STORE_UNAVAILABLE"
+
+#: The operator-decision enum stored in ``merge_pair_decisions``.
+_APPROVED = mpd.APPROVED
+_KEEP_SEPARATE = mpd.KEEP_SEPARATE
 
 
 class MergeDrift(RuntimeError):
@@ -77,9 +103,14 @@ class MergeGraphAdapter(Protocol):
         self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float | None = ...
     ) -> dict[str, Any]: ...
     def fetch_merge_state(self, survivor_uuid: str, absorbed_uuid: str) -> dict[str, Any]: ...
+    def read_merge_copy_epoch(self, survivor_uuid: str) -> int | None: ...
+    def merge_copy_refusal(
+        self, survivor_uuid: str, absorbed_uuid: str, *, read_epoch: int
+    ) -> str | None: ...
     def merge_entity(
-        self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float,
+        self, survivor_uuid: str, absorbed_uuid: str, *, similarity: float, read_epoch: int,
         operation_id: str | None = ..., expected_fact_uuids: list[str] | None = ...,
+        expected_mention_surfaces: list[str] | None = ...,
     ) -> dict[str, Any]: ...
 
 
@@ -100,14 +131,44 @@ def _snapshot_fact_uuids(snapshot_json: str | None, survivor_uuid: str) -> list[
         return None
 
 
+def _snapshot_mention_surface_tokens(snapshot_json: str | None) -> list[str] | None:
+    """MENTIONS surface tokens from a PREPARE snapshot; None when it cannot be loaded.
+
+    Computed at apply time from the journal row, never stored in ``request_json`` (not erasable).
+    """
+    if not snapshot_json:
+        return None
+    try:
+        body = ms.load_snapshot(ms.loads(snapshot_json))
+        return ms.mention_surface_tokens(
+            ms.decode_node(body["survivor"]), ms.decode_node(body["absorbed"])
+        )
+    except (TypeError, ValueError, KeyError, ms.SnapshotSchemaError):
+        return None
+
+
 def _canonical(payload: Any) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def _lineage_union(lineage: Sequence[str] | None, own_uuid: str) -> tuple[str, ...]:
+    """A node's lineage with its OWN uuid always present.
+
+    The eligibility result fills the lineages on ALLOWED results only, and a minimal adapter may
+    leave them empty. Adding the pair's own two uuids here means the direct pair is still checked
+    at gate 1 and gate 2 even when the lineage fields came back empty.
+    """
+    return (own_uuid, *(str(u) for u in (lineage or ())))
+
+
 def pair_key(survivor_uuid: str, absorbed_uuid: str) -> str:
     """Order-independent pair identity, so a reversed-direction merge of the same two nodes is
-    fenced by the same journal key."""
-    return "::".join(sorted([str(survivor_uuid), str(absorbed_uuid)]))
+    fenced by the same journal key.
+
+    Thin re-export of :func:`menhir.domain.merge_identity.pair_key`, kept here so existing importers
+    (``from menhir.services.merge_coordinator import pair_key``) are unaffected.
+    """
+    return _pair_key(survivor_uuid, absorbed_uuid)
 
 
 def merge_state_fingerprint(state: dict[str, Any], *, op_id: str) -> str:
@@ -143,9 +204,11 @@ class MergeCoordinator:
 
     graph_adapter: MergeGraphAdapter
     journal: GraphOperationsJournal
+    decisions: mpd.MergePairDecisionStore = field(default_factory=mpd.MergePairDecisionStore)
 
     def __post_init__(self) -> None:
         self.journal._ensure_ready()
+        self.decisions.ensure_ready()
 
     # ------------------------------------------------------------------ public API
     def merge(
@@ -171,13 +234,326 @@ class MergeCoordinator:
             return {"merged": 0, "reason": me.PREVIOUSLY_UNMERGED,
                     "diagnostics": {"source": "journal", "op_ids": list(unmerge_ops)}}
 
+        # (1c) GATE 1 -- the durable keep-separate decision (invariant I3). BEFORE the mode
+        # check, so no mode can bypass it: a pair an operator kept apart is never merged
+        # automatically. Nothing is journaled and no proposal is recorded. The direct pair's own
+        # keep_separate row is caught here (its own uuids are in the lineages).
+        veto = self._lineage_veto(eligibility, survivor_uuid, absorbed_uuid)
+        if veto is not None:
+            return veto
+
         mode = amp.auto_merge_mode()
         if mode != "on":
             return self._declined(mode, survivor_uuid, absorbed_uuid, similarity)
 
+        return self._run_saga(
+            survivor_uuid=survivor_uuid, absorbed_uuid=absorbed_uuid, similarity=similarity
+        )
+
+    def approve_merge(
+        self, *, survivor_uuid: str, absorbed_uuid: str, similarity: float | None = None
+    ) -> dict[str, Any]:
+        """Operator-approved merge. Bypasses the automatic-merge switch for THIS pair only.
+
+        Everything else still applies (invariant I2): eligibility, PREVIOUSLY_UNMERGED, the snapshot
+        ceiling, the pair fence and the mutation-time predicates. Order is load-bearing:
+
+        1. eligibility and the journal half of PREVIOUSLY_UNMERGED run FIRST, so an ineligible pair
+           is refused before anything is written and any stored decision is left untouched;
+        2. a lineage-crossing keep_separate OTHER than the direct pair's own row refuses the merge
+           (KEPT_SEPARATE) with the blocking pair's uuids in diagnostics;
+        3. the approval is recorded durably, then the shared saga runs carrying
+           ``operator_approval={"decision_id": ...}``.
+
+        An explicit approval supersedes the direct pair's own earlier keep_separate. ``similarity``
+        is an audit number: with none supplied it is recorded as 0.0, never invented.
+        """
+        # (1) Eligibility first: an ineligible pair must not disturb a stored decision.
+        eligibility = self.graph_adapter.evaluate_merge_eligibility(survivor_uuid, absorbed_uuid)
+        if not eligibility.allowed:
+            return {"merged": 0, "reason": eligibility.reason_code,
+                    "diagnostics": eligibility.diagnostics}
+        unmerge_ops = self.journal.pair_unmerge_op_ids(pair_key(survivor_uuid, absorbed_uuid))
+        if unmerge_ops:
+            return {"merged": 0, "reason": me.PREVIOUSLY_UNMERGED,
+                    "diagnostics": {"source": "journal", "op_ids": list(unmerge_ops)}}
+
+        # (2) A keep_separate row crossing the two lineages -- but NOT the direct pair's own row --
+        # refuses: an approval supersedes this pair's own decision, never a decision about a
+        # sub-identity it has absorbed.
+        veto = self._lineage_veto(
+            eligibility, survivor_uuid, absorbed_uuid, exclude_direct_pair=True
+        )
+        if veto is not None:
+            return veto
+
+        # (3) Record the approval durably, then run the shared saga carrying its decision id.
+        try:
+            decision_id = self.decisions.record(survivor_uuid, absorbed_uuid, _APPROVED)
+        except Exception as exc:  # noqa: BLE001 -- I4: fail closed if the decision store is down
+            logger.warning("approve_merge %s <- %s: decision store unavailable: %s",
+                           survivor_uuid, absorbed_uuid, exc)
+            return {"merged": 0, "reason": DECISION_STORE_UNAVAILABLE,
+                    "diagnostics": {"error": str(exc)}}
+
+        return self._run_saga(
+            survivor_uuid=survivor_uuid, absorbed_uuid=absorbed_uuid,
+            similarity=0.0 if similarity is None else float(similarity),
+            operator_approval={"decision_id": decision_id},
+        )
+
+    def keep_separate(self, uuid_a: str, uuid_b: str) -> dict[str, Any]:
+        """Record an operator decision to keep a pair apart. Durable FIRST, then report.
+
+        The decision is written before the journal is read, so the operator's intent survives even if
+        the honest reporting below fails. The reads that follow are bounded, per-pair and newest-first
+        (``merge_rows_for_pair``): an older merge of THIS pair is found even behind a large backlog of
+        unrelated merged pairs, and no listing can hide it behind a 1000-row page.
+
+        * ``in_flight_op_id`` -- the newest PREPARED/NEEDS_REVIEW merge op for the pair, if any.
+        * ``already_merged_op_id`` -- the newest COMMITTED merge op, reported ONLY when the pair has
+          not been unmerged (``pair_unmerge_op_ids`` empty). A committed merge whose unmerge already
+          committed is a pair that was split again and will never be merged automatically, so it is
+          NOT reported as "already merged".
+
+        On success the pair's ``merge_proposal`` row is dropped ONLY if its stored survivor/absorbed
+        are still this pair: the row is keyed per absorbed node, so it may by now name a different
+        survivor.
+        """
+        decision_id = self.decisions.record(uuid_a, uuid_b, _KEEP_SEPARATE)
+
+        key = pair_key(uuid_a, uuid_b)
+        result: dict[str, Any] = {"decision_id": decision_id, "pair_key": key}
+        in_flight_rows = self.journal.merge_rows_for_pair(
+            key, states=("PREPARED", "NEEDS_REVIEW"), limit=1000
+        )
+        if in_flight_rows:
+            result["in_flight_op_id"] = str(in_flight_rows[0]["op_id"])
+        # A pair that was unmerged can never merge again, so its earlier committed merge does not
+        # make the pair "already merged" now.
+        if not self.journal.pair_unmerge_op_ids(key):
+            committed_rows = self.journal.merge_rows_for_pair(key, states=("COMMITTED",), limit=1000)
+            if committed_rows:
+                result["already_merged_op_id"] = str(committed_rows[0]["op_id"])
+
+        # Drop the proposal row only if it still names THIS pair's survivor/absorbed (survivor is
+        # the row's source_uuid). A row that now names a different survivor is left alone.
+        try:
+            from menhir.infrastructure.pending_actions import PendingActionStore
+
+            store = PendingActionStore()
+            store.complete_if_source(uuid_a, amp.MERGE_PROPOSAL, uuid_b)
+            store.complete_if_source(uuid_b, amp.MERGE_PROPOSAL, uuid_a)
+        except Exception:
+            logger.warning("keep_separate %s / %s: could not drop proposal", uuid_a, uuid_b,
+                           exc_info=True)
+        return result
+
+    def clear_decision(self, uuid_a: str, uuid_b: str) -> bool:
+        """Remove the direct pair's stored decision. Returns True if a row was deleted."""
+        return self.decisions.clear(uuid_a, uuid_b)
+
+    # ------------------------------------------------------------------ lineage gate
+    def _lineage_veto(
+        self,
+        eligibility: me.MergeEligibility,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        *,
+        exclude_direct_pair: bool = False,
+    ) -> dict[str, Any] | None:
+        """The keep-separate lineage gate against a just-read eligibility result.
+
+        Returns a ``KEPT_SEPARATE`` abstention dict when an operator decision forbids joining these
+        two merged trees, else None. A store read failure fails closed (I4).
+
+        The two uuids are passed explicitly and always added to the lineages, so the direct pair is
+        checked even when the eligibility result carries empty lineage fields (an allowed result
+        from a minimal adapter, or the gate-2 fallback).
+
+        ``exclude_direct_pair`` drops ONLY the direct pair's own row -- the one whose ``pair_key``
+        equals ``pair_key(survivor_uuid, absorbed_uuid)`` -- which an explicit approval is allowed
+        to supersede. Every other row the lineage read returns crosses the two trees and stays a
+        veto: "one uuid in each lineage" is true of every row that read returns, so it cannot be
+        what identifies the direct pair.
+        """
+        direct_key = pair_key(survivor_uuid, absorbed_uuid)
+        try:
+            rows = self.decisions.kept_separate_between(
+                _lineage_union(eligibility.survivor_lineage, survivor_uuid),
+                _lineage_union(eligibility.absorbed_lineage, absorbed_uuid),
+            )
+        except Exception as exc:  # noqa: BLE001 -- I4: fail closed
+            logger.warning("merge lineage veto: decision store unavailable: %s", exc)
+            return {"merged": 0, "reason": DECISION_STORE_UNAVAILABLE,
+                    "diagnostics": {"error": str(exc)}}
+        if exclude_direct_pair:
+            rows = [r for r in rows if str(r.get("pair_key")) != direct_key]
+        if not rows:
+            return None
+        blocking = sorted({r["pair_key"] for r in rows})
+        return {"merged": 0, "reason": me.KEPT_SEPARATE, "diagnostics": {"blocking_pairs": blocking}}
+
+    def _gate2_decision(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        """Gate 2: re-check the durable pair decision against CURRENT state before mutating.
+
+        Returns an abstention dict to close the op FAILED, or None to proceed.
+
+        * A request carrying ``operator_approval`` (I1): the switch is bypassed only if the direct
+          pair's row is still ``approved`` with the SAME ``decision_id``. A superseded approval, or
+          one whose row was replaced, is ``APPROVAL_SUPERSEDED``. A lineage-crossing keep_separate
+          other than this pair's own row is ``KEPT_SEPARATE``.
+        * A request with NO ``operator_approval`` -- an automatic merge, including a row PREPARED by
+          an older version -- keeps the automatic lineage check: any keep_separate crossing the two
+          lineages (the direct pair's own row included) is ``KEPT_SEPARATE``.
+
+        The eligibility read RAISES through (I4): nothing has been mutated at this point, so a read
+        failure leaves the row PREPARED for the reconciler, exactly as a ``fetch_merge_state``
+        failure does in ``_classify_replay``. There is deliberately NO fallback eligibility object;
+        substituting empty lineages for the real ones would run the lineage check against the direct
+        pair only and fail OPEN.
+
+        An eligibility that is no longer allowed is reported to the caller rather than returned as a
+        final abstention, so the caller proves the graph state first: the pair could become allowed
+        in between with the lineage unchecked, and a stalled earlier owner of this SAME op may
+        already have applied the merge.
+        """
+        survivor_uuid = str(request["survivor_uuid"])
+        absorbed_uuid = str(request["absorbed_uuid"])
+        approval = request.get("operator_approval")
+        # Re-read eligibility for CURRENT lineages. This read is trusted and RAISES through (I4);
+        # nothing is mutated yet, so the row simply stays PREPARED for the reconciler.
+        eligibility = self.graph_adapter.evaluate_merge_eligibility(survivor_uuid, absorbed_uuid)
+        if not eligibility.allowed:
+            # Report it: the caller (``_gate2_and_mode_abstention``) proves the graph state via
+            # ``_adjudicate_abstention`` before closing the op -- never a direct FAILED, and never a
+            # call to ``merge_entity``.
+            return {
+                "merged": 0,
+                "reason": eligibility.reason_code,
+                "eligibility_not_allowed": True,
+            }
+
+        if approval is not None:
+            try:
+                row = self.decisions.get(survivor_uuid, absorbed_uuid)
+            except Exception as exc:  # noqa: BLE001 -- I4
+                logger.warning("gate 2 %s <- %s: decision store unavailable: %s",
+                               survivor_uuid, absorbed_uuid, exc)
+                return {"merged": 0, "reason": DECISION_STORE_UNAVAILABLE,
+                        "diagnostics": {"error": str(exc)}}
+            current = str((row or {}).get("decision_id") or "")
+            expected = str(approval.get("decision_id") or "")
+            if not row or row.get("decision") != _APPROVED or current != expected:
+                return {"merged": 0, "reason": APPROVAL_SUPERSEDED,
+                        "diagnostics": {"approved_decision_id": expected}}
+            veto = self._lineage_veto(
+                eligibility, survivor_uuid, absorbed_uuid, exclude_direct_pair=True
+            )
+            return veto
+
+        return self._lineage_veto(eligibility, survivor_uuid, absorbed_uuid)
+
+    def _gate2_and_mode_abstention(
+        self,
+        request: dict[str, Any],
+        *,
+        owner_token: str,
+        expected_before: str | None,
+        expected_after: str | None,
+    ) -> dict[str, Any] | None:
+        """Gate 2 plus the automatic-merge switch, re-read immediately before the mutation.
+
+        Returns the abstention dict to hand back to the caller (the op already closed FAILED, so
+        the pair fence is released), or None to proceed with the mutation. Both refusals journal
+        exactly as they did inline: gate 2 closes the op FAILED with its own reason, and a switch
+        that is no longer ``on`` closes it FAILED with the declined reason.
+
+        The one exception is an eligibility that is no longer allowed: that is routed through
+        ``_adjudicate_abstention`` (which proves the graph state first) rather than closed FAILED
+        directly. A stalled earlier owner of THIS op may already have applied it, and the pair could
+        become allowed in between -- so neither ``merge_entity`` nor a bare ``mark_failed`` is safe
+        on an unchecked claim.
+        """
+        op_id = str(request["op_id"])
+        survivor_uuid = str(request["survivor_uuid"])
+        absorbed_uuid = str(request["absorbed_uuid"])
+
+        gate2 = self._gate2_decision(request)
+        if gate2 is not None:
+            if gate2.pop("eligibility_not_allowed", False):
+                # Not eligible any more: prove the graph state before deciding anything. Nothing was
+                # mutated by this writer, so this either closes FAILED (still at before-state) or
+                # commits (already at THIS op's after-state).
+                return self._adjudicate_abstention(
+                    request, gate2,
+                    expected_before=expected_before, expected_after=expected_after,
+                    owner_token=owner_token,
+                )
+            self.journal.mark_failed(
+                op_id, reason=str(gate2.get("reason") or "GATE2_ABSTAINED"),
+                owner_token=owner_token,
+            )
+            gate2["op_id"] = op_id
+            return gate2
+
+        # The switch is re-read here, immediately before the mutation, so a flip after PREPARE (or a
+        # crash replay under a stricter mode) cannot merge. The graph is still at expected_before,
+        # so close the op unapplied: FAILED is terminal and releases the pair fence.
+        # A current operator approval (validated by gate 2 above) bypasses ONLY this switch (I1/I2).
+        if request.get("operator_approval") is not None:
+            return None
+        mode = amp.auto_merge_mode()
+        if mode != "on":
+            declined = self._declined(
+                mode, survivor_uuid, absorbed_uuid, float(request["similarity"])
+            )
+            self.journal.mark_failed(
+                op_id, reason=f"automatic merge not enabled: {declined['reason']}",
+                owner_token=owner_token,
+            )
+            declined["op_id"] = op_id
+            return declined
+        return None
+
+    @staticmethod
+    def _declined(
+        mode: str, survivor_uuid: str, absorbed_uuid: str, similarity: float
+    ) -> dict[str, Any]:
+        """Result for a merge the automatic-merge switch did not allow. Mutates nothing."""
+        if mode == "propose":
+            amp.record_proposals(amp.MERGE_PROPOSAL, [(
+                absorbed_uuid, survivor_uuid,
+                amp.proposal_context(
+                    amp.AUTO_MERGE_PROPOSED, "merge", similarity=float(similarity)
+                ),
+            )])
+            return {"merged": 0, "reason": amp.AUTO_MERGE_PROPOSED}
+        return {"merged": 0, "reason": amp.AUTO_MERGE_OFF}
+
+    # ------------------------------------------------------------------ the saga driver
+    def _run_saga(
+        self,
+        *,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        similarity: float,
+        operator_approval: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """The shared snapshot -> PREPARE -> apply body, used by ``merge`` and ``approve_merge``.
+
+        The ONLY difference between an automatic merge and an approved one is the optional
+        ``operator_approval`` carried into the request; everything else is identical, which is why
+        the two entries share this body rather than each maintaining a copy.
+        """
         op_id = uuidlib.uuid4().hex
 
-        # (2) Complete recovery snapshot BEFORE anything destructive. If it cannot be built or
+        # Both are read BEFORE any text of the pair (ADR 0028): the epoch admits the graph
+        # write, the watermark admits the journal row that stores the snapshot.
+        read_epoch = self.graph_adapter.read_merge_copy_epoch(survivor_uuid)
+        watermark = self.journal.read_erasure_watermark()
+
+        # Complete recovery snapshot BEFORE anything destructive. If it cannot be built or
         # serialized, abstain -- never truncate, never merge without a durable inverse.
         try:
             snapshot = self.graph_adapter.capture_merge_snapshot(
@@ -203,17 +579,22 @@ class MergeCoordinator:
             return {"merged": 0, "reason": "SNAPSHOT_FAILED", "diagnostics": {"error": str(exc)}}
 
         before = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
-        request = {
+        request: dict[str, Any] = {
             "op_id": op_id,
             "survivor_uuid": survivor_uuid,
             "absorbed_uuid": absorbed_uuid,
             "similarity": float(similarity),
             "requested_at": _utc_now_iso(),
+            EPOCH_KEY: read_epoch,
             "expected_before_sha256": merge_state_fingerprint(before, op_id=op_id),
             # Durable with the snapshot: the merge moves only these facts, so a crash-replay hours
             # later cannot move facts the unmerge would not move back.
             "expected_fact_uuids": _snapshot_fact_uuids(snapshot_json, survivor_uuid),
         }
+        if operator_approval is not None:
+            # Durable in the journaled request: gate 2 re-reads it and requires the SAME decision_id
+            # to still be current, so a superseded approval cannot merge on replay (I1).
+            request["operator_approval"] = operator_approval
         # The state a successful merge produces: absorbed gone, survivor present, lineage recorded,
         # and stamped with THIS op. Frozen at PREPARE so a replay can recognize its own work.
         expected_after = merge_state_fingerprint(
@@ -228,7 +609,7 @@ class MergeCoordinator:
 
         token = oo.new_claim_token()
 
-        # (3) PREPARED -- the snapshot becomes durable HERE, before any mutation (invariant 3).
+        # PREPARED -- the snapshot becomes durable HERE, before any mutation (invariant 3).
         try:
             self.journal.prepare(
                 operation_kind="ENTITY_MERGE",
@@ -239,6 +620,7 @@ class MergeCoordinator:
                 expected_after_sha256=expected_after,
                 op_id=op_id,
                 owner_token=token,
+                erasure_watermark=watermark,
             )
         except Exception as exc:  # noqa: BLE001 -- includes GraphOperationError (pair fenced)
             logger.warning("merge %s <- %s abstained: PREPARE failed: %s",
@@ -246,21 +628,6 @@ class MergeCoordinator:
             return {"merged": 0, "reason": "PREPARE_FAILED", "diagnostics": {"error": str(exc)}}
 
         return self._apply(request, owner_token=token)
-
-    @staticmethod
-    def _declined(
-        mode: str, survivor_uuid: str, absorbed_uuid: str, similarity: float
-    ) -> dict[str, Any]:
-        """Result for a merge the automatic-merge switch did not allow. Mutates nothing."""
-        if mode == "propose":
-            amp.record_proposals(amp.MERGE_PROPOSAL, [(
-                absorbed_uuid, survivor_uuid,
-                amp.proposal_context(
-                    amp.AUTO_MERGE_PROPOSED, "merge", similarity=float(similarity)
-                ),
-            )])
-            return {"merged": 0, "reason": amp.AUTO_MERGE_PROPOSED}
-        return {"merged": 0, "reason": amp.AUTO_MERGE_OFF}
 
     # ------------------------------------------------------------------ the saga body
     def _classify_replay(self, request: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -278,6 +645,13 @@ class MergeCoordinator:
         expected_after = row.get("expected_after_sha256")
         expected_before = request.get("expected_before_sha256")
 
+        # The refusal is read BEFORE the state: a seal moves the epoch under the same lock as the
+        # write, so a state read after "epoch moved" includes any write that got in first.
+        epoch = stored_epoch(request)
+        refusal = self.graph_adapter.merge_copy_refusal(
+            survivor_uuid, absorbed_uuid,
+            read_epoch=-1 if epoch is None else epoch,
+        )
         observed = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
         observed_fp = merge_state_fingerprint(observed, op_id=op_id)
 
@@ -296,6 +670,18 @@ class MergeCoordinator:
         if expected_after and observed_fp == expected_after:
             return (WOULD_MARK_ALREADY_APPLIED, diag)
 
+        # Not applied, and an erase may have run since PREPARE: the snapshot may hold erased
+        # text, so the row is closed unapplied. Decided before the before-state comparison,
+        # which would quarantine it and keep the erase unfinished.
+        if (
+            observed.get("survivor_present")
+            and not observed.get("lineage_recorded")
+            and refusal == "epoch_moved"
+        ):
+            diag["observed_error"] = ERASED_SINCE_PREPARE
+            diag["fence_reason"] = refusal
+            return (WOULD_FAIL, diag)
+
         # No frozen precondition -> fail closed, matching the sibling coordinators (CF-21). The
         # before-state cannot be verified, so the row is quarantined; this is a missing precondition,
         # not drift -- no competing writer was observed, so do not report one.
@@ -313,6 +699,11 @@ class MergeCoordinator:
                 f"expected_after={expected_after} state={observed}"
             )
             return (WOULD_NEEDS_REVIEW, diag)
+
+        if refusal is not None:
+            diag["observed_error"] = f"{REFUSED_BY_FENCE} ({refusal})"
+            diag["fence_reason"] = refusal
+            return (WOULD_FAIL, diag)
 
         return (WOULD_REPLAY, diag)
 
@@ -360,6 +751,17 @@ class MergeCoordinator:
         ):
             return self._apply_owned(request, owner_token=owner_token)
 
+    def _settle_applied(self, op_id: str, *, owner_token: str) -> dict[str, Any]:
+        """Commit a row whose merge is already in the graph."""
+        settled = commit_or_settle(
+            self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+            observed="merge already applied; survivor carries this op's marker",
+        )
+        done = {"merged": 1, "replayed": True, "op_id": op_id}
+        if settled == COMPLETED_BY_OTHER_OWNER:
+            done["completed_by_other_owner"] = True
+        return done
+
     def _apply_owned(self, request: dict[str, Any], *, owner_token: str) -> dict[str, Any]:
         """Mutate + verify for a PREPARED request. Used by BOTH the first attempt and replay, so a
         replay can never diverge from the original path."""
@@ -374,14 +776,18 @@ class MergeCoordinator:
         # Already applied by an attempt that crashed before COMMITTED: the survivor carries THIS
         # op's marker, so replaying is a no-op.
         if outcome == WOULD_MARK_ALREADY_APPLIED:
-            settled = commit_or_settle(
-                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
-                observed="merge already applied; survivor carries this op's marker",
+            return self._settle_applied(op_id, owner_token=owner_token)
+
+        if outcome == WOULD_FAIL:
+            self.journal.mark_failed(
+                op_id, reason=diag["observed_error"], owner_token=owner_token
             )
-            done = {"merged": 1, "replayed": True, "op_id": op_id}
-            if settled == COMPLETED_BY_OTHER_OWNER:
-                done["completed_by_other_owner"] = True
-            return done
+            erased = diag["observed_error"] == ERASED_SINCE_PREPARE
+            return {
+                "merged": 0,
+                "reason": MERGE_ERASED_SINCE_PREPARE if erased else MERGE_REFUSED_BY_FENCE,
+                "op_id": op_id,
+            }
 
         # Neither expected state -> quarantine. A background replay must never paper over a graph
         # that some other writer changed.
@@ -401,20 +807,15 @@ class MergeCoordinator:
                 f"{diag['observed_error']}; NOT mutating"
             )
 
-        # The switch is re-read here, immediately before the mutation, so a flip after PREPARE (or a
-        # crash replay under a stricter mode) cannot merge. The graph is still at expected_before,
-        # so close the op unapplied: FAILED is terminal and releases the pair fence.
-        mode = amp.auto_merge_mode()
-        if mode != "on":
-            declined = self._declined(
-                mode, survivor_uuid, absorbed_uuid, float(request["similarity"])
-            )
-            self.journal.mark_failed(
-                op_id, reason=f"automatic merge not enabled: {declined['reason']}",
-                owner_token=owner_token,
-            )
-            declined["op_id"] = op_id
-            return declined
+        # GATE 2 and the automatic-merge switch, both re-read against CURRENT state right
+        # before the mutation. Every refusal here closes the op FAILED exactly as the declined
+        # path does (terminal, releases the pair fence).
+        abstained = self._gate2_and_mode_abstention(
+            request, owner_token=owner_token,
+            expected_before=expected_before, expected_after=expected_after,
+        )
+        if abstained is not None:
+            return abstained
 
         # Expected before-state -> mutate. merge_entity re-checks eligibility itself and repeats the
         # material predicates inside the mutation, so a change in this window still fails closed.
@@ -424,10 +825,16 @@ class MergeCoordinator:
             expected_facts = _snapshot_fact_uuids(
                 (self.journal.get(op_id) or {}).get("before_snapshot_json"), survivor_uuid
             )
+        expected_surfaces = _snapshot_mention_surface_tokens(
+            (self.journal.get(op_id) or {}).get("before_snapshot_json")
+        )
         try:
             result = self.graph_adapter.merge_entity(
                 survivor_uuid, absorbed_uuid, similarity=float(request["similarity"]),
+                # -1 matches no epoch: a request without one is never admitted.
+                read_epoch=-1 if (epoch := stored_epoch(request)) is None else epoch,
                 operation_id=op_id, expected_fact_uuids=expected_facts,
+                expected_mention_surfaces=expected_surfaces,
             )
         except Exception as exc:  # noqa: BLE001
             close_after_failed_mutation(
@@ -441,51 +848,9 @@ class MergeCoordinator:
             raise
 
         if not result.get("merged"):
-            # The repository abstained at its own gate -- e.g. a node became COMPRESSED between
-            # PREPARE and MUTATE, so the in-mutation WHERE failed closed. Do NOT take that claim on
-            # trust: re-read the graph and prove it is untouched before declaring the op harmless.
-            reason = str(result.get("reason") or "REPOSITORY_ABSTAINED")
-            post = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
-            post_fp = merge_state_fingerprint(post, op_id=op_id)
-            if post_fp == expected_before:
-                # Graph is exactly as it was: nothing to adjudicate and nothing to replay. FAILED is
-                # terminal and RELEASES the pair fence -- quarantining here would lock the pair out
-                # forever over a benign, non-destructive abstention.
-                self.journal.mark_failed(
-                    op_id,
-                    reason=f"repository abstained: {reason}",
-                    owner_token=owner_token,
-                )
-                return {"merged": 0, "reason": reason, "op_id": op_id}
-            if (
-                expected_after and post_fp == expected_after
-                # The fingerprint ignores the survivor's op stamp, so it cannot tell WHICH merge
-                # absorbed the node. Requiring this op's stamp fails closed: a later merge into the
-                # survivor (possible once another owner committed and released the fence) leaves
-                # a real success quarantined for review, never a foreign absorption reported as ours.
-                and post.get("last_merge_op_id") == op_id
-            ):
-                # Another owner already applied this very op, so this writer did no graph work.
-                settled = commit_or_settle(
-                    self.journal, op_id, owner_token=owner_token, after_graph_work=False,
-                    observed=f"repository abstained ({reason}); graph already at after-state={post_fp}",
-                )
-                if settled == COMPLETED_BY_OTHER_OWNER:
-                    return {"merged": 1, "op_id": op_id, "completed_by_other_owner": True}
-                return {"merged": 1, "replayed": True, "op_id": op_id}
-            # It claimed to abstain but the graph moved: that is exactly the ambiguity NEEDS_REVIEW
-            # exists for.
-            self.journal.mark_needs_review(
-                op_id,
-                observed_error=(
-                    f"repository abstained ({reason}) but the graph is not at the expected "
-                    f"before-state: observed={post_fp} expected_before={expected_before} state={post}"
-                ),
+            return self._adjudicate_abstention(
+                request, result, expected_before=expected_before, expected_after=expected_after,
                 owner_token=owner_token,
-            )
-            raise MergeDrift(
-                f"merge {survivor_uuid} <- {absorbed_uuid} (op {op_id}): repository abstained but "
-                "the graph changed; quarantined"
             )
 
         # VERIFY the complete after-state. Only an exact match may COMMIT (invariant 5).
@@ -507,11 +872,102 @@ class MergeCoordinator:
             observed=f"merge verified after-state={actual}",
         )
         amp.complete_proposals(amp.MERGE_PROPOSAL, [absorbed_uuid])
+        self._drop_reverse_proposal(survivor_uuid, absorbed_uuid)
         out = dict(result)
         out["op_id"] = op_id
         if settled == COMPLETED_BY_OTHER_OWNER:
             out["completed_by_other_owner"] = True
         return out
+
+    @staticmethod
+    def _drop_reverse_proposal(survivor_uuid: str, absorbed_uuid: str) -> None:
+        """Drop a proposal recorded in the REVERSE direction (node_uuid = survivor, source_uuid =
+        absorbed), but only when it still names THIS pair, so a row that has since been re-keyed to
+        a different survivor is left alone. A cleanup failure must never abort a merge."""
+        try:
+            from menhir.infrastructure.pending_actions import PendingActionStore
+
+            PendingActionStore().complete_if_source(
+                survivor_uuid, amp.MERGE_PROPOSAL, absorbed_uuid
+            )
+        except Exception:
+            logger.warning(
+                "merge %s <- %s: could not drop the reverse-direction proposal",
+                survivor_uuid, absorbed_uuid, exc_info=True,
+            )
+
+    def _adjudicate_abstention(
+        self,
+        request: dict[str, Any],
+        result: dict[str, Any],
+        *,
+        expected_before: str | None,
+        expected_after: str | None,
+        owner_token: str,
+    ) -> dict[str, Any]:
+        """Adjudicate a repository abstention: prove the graph is untouched, or quarantine.
+
+        The repository abstained at its own gate -- e.g. a node became COMPRESSED between PREPARE
+        and MUTATE, so the in-mutation WHERE failed closed. Do NOT take that claim on trust: re-read
+        the graph and prove it is untouched before declaring the op harmless.
+        """
+        op_id = str(request["op_id"])
+        survivor_uuid = str(request["survivor_uuid"])
+        absorbed_uuid = str(request["absorbed_uuid"])
+        reason = str(result.get("reason") or "REPOSITORY_ABSTAINED")
+        post = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
+        post_fp = merge_state_fingerprint(post, op_id=op_id)
+        if (
+            expected_after and post_fp == expected_after
+            # The fingerprint ignores the survivor's op stamp, so it cannot tell WHICH merge
+            # absorbed the node. Requiring this op's stamp fails closed: a later merge into the
+            # survivor (possible once another owner committed and released the fence) leaves
+            # a real success quarantined for review, never a foreign absorption reported as ours.
+            and post.get("last_merge_op_id") == op_id
+        ):
+            # Another owner already applied this very op, so this writer did no graph work.
+            settled = commit_or_settle(
+                self.journal, op_id, owner_token=owner_token, after_graph_work=False,
+                observed=f"repository abstained ({reason}); graph already at after-state={post_fp}",
+            )
+            if settled == COMPLETED_BY_OTHER_OWNER:
+                return {"merged": 1, "op_id": op_id, "completed_by_other_owner": True}
+            return {"merged": 1, "replayed": True, "op_id": op_id}
+        fenced = result.get("fence_reason")
+        if (
+            post_fp == expected_before
+            # The write admission refused, or an erase ran and removed what the merge needed:
+            # nothing was written either way.
+            or fenced
+            or (
+                post.get("survivor_present")
+                and not post.get("lineage_recorded")
+                and epoch_moved(self.graph_adapter, request, survivor_uuid)
+            )
+        ):
+            # FAILED is terminal and RELEASES the pair fence -- quarantining here would lock the
+            # pair out forever over a benign, non-destructive abstention, and would keep an
+            # erase of either node unfinished.
+            self.journal.mark_failed(
+                op_id,
+                reason=f"repository abstained: {reason}" + (f" ({fenced})" if fenced else ""),
+                owner_token=owner_token,
+            )
+            return {"merged": 0, "reason": reason, "op_id": op_id}
+        # It claimed to abstain but the graph moved: that is exactly the ambiguity NEEDS_REVIEW
+        # exists for.
+        self.journal.mark_needs_review(
+            op_id,
+            observed_error=(
+                f"repository abstained ({reason}) but the graph is not at the expected "
+                f"before-state: observed={post_fp} expected_before={expected_before} state={post}"
+            ),
+            owner_token=owner_token,
+        )
+        raise MergeDrift(
+            f"merge {survivor_uuid} <- {absorbed_uuid} (op {op_id}): repository abstained but "
+            "the graph changed; quarantined"
+        )
 
     # ------------------------------------------------------------------ reconciliation
     def reconcile(self, *, limit: int = 500, dry_run: bool = True) -> dict[str, Any]:
@@ -590,6 +1046,9 @@ class MergeCoordinator:
             if result.get("completed_by_other_owner"):
                 # The row moved under this claim (#404 F-4): not a clean replay.
                 return STALE, {"observed_error": "completed by another owner during this claim", "stale": True}
+            reason = result.get("reason")
+            if reason in (MERGE_REFUSED_BY_FENCE, MERGE_ERASED_SINCE_PREPARE):
+                return CLOSED_UNAPPLIED, {"observed_error": reason}
             return REPLAYED, {}
         except StaleTransitionError as exc:
             logger.warning("merge saga: op %s moved under the replay (stale): %s", op_id, exc)
@@ -611,6 +1070,7 @@ class MergeCoordinator:
         replayed = 0
         drifted = 0
         failed = 0
+        closed = 0
         scanned = 0
         outcomes: list[dict[str, Any]] = []
         for row in self.journal.list_by_state("PREPARED", limit=limit):
@@ -638,7 +1098,11 @@ class MergeCoordinator:
                 drifted += 1
             elif outcome == FAILED:
                 failed += 1
+            elif outcome == CLOSED_UNAPPLIED:
+                closed += 1
         result: dict[str, Any] = {"replayed": replayed, "drifted": drifted, "failed": failed}
+        if closed:
+            result["closed_unapplied"] = closed
         if dry_run:
             # replayed/drifted/failed stay 0 in dry-run: they count actions PERFORMED, and a
             # dry-run performs none. The forecast lives in counts/outcomes instead.
@@ -662,6 +1126,8 @@ class MergeCoordinator:
 
 
 __all__ = [
+    "APPROVAL_SUPERSEDED",
+    "DECISION_STORE_UNAVAILABLE",
     "MergeCoordinator",
     "MergeDrift",
     "MERGE_SNAPSHOT_TOO_LARGE",

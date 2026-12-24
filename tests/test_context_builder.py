@@ -16,6 +16,7 @@ from menhir.domain.recall import (
     ScalarAuthorityVerdict,
     ScoredMemory,
     TemporalFact,
+    WardenExecutionStatus,
 )
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
 from menhir.services.context_builder import (
@@ -656,18 +657,34 @@ class TestTodoBudgetContract:
 
     @pytest.mark.asyncio
     async def test_todo_lookup_receives_caller_namespace(self):
-        """#401: the todo section must be scoped to the caller's namespace."""
+        """Scoped context always uses the separately verified TODO lookup."""
         mock_adapter = MagicMock()
-        mock_adapter.list_todos_matching_query.return_value = []
+        mock_adapter.list_scoped_context_todos.return_value = []
         mock_recall = AsyncMock()
         mock_recall.recall = AsyncMock(return_value=_recall_result([]))
         svc = ContextBuilderService(recall_service=mock_recall, graph_adapter=mock_adapter)
 
         await svc.build_context("auth middleware", namespace="ns-a")
 
-        mock_adapter.list_todos_matching_query.assert_called_once_with(
+        mock_adapter.list_scoped_context_todos.assert_called_once_with(
             "auth middleware", limit=3, namespace="ns-a"
         )
+        mock_adapter.list_todos_matching_query.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_scoped_todo_lookup_unavailable_does_not_fall_back(self):
+        recall = AsyncMock(return_value=_recall_result([_mem("a", "Fact", "content", 0.9)]))
+        legacy_lookup = MagicMock(return_value=[])
+        svc = ContextBuilderService(
+            recall_service=SimpleNamespace(recall=recall),
+            graph_adapter=SimpleNamespace(list_todos_matching_query=legacy_lookup),
+        )
+
+        result = await svc.build_context("query", namespace="ns-a", max_tokens=500)
+
+        assert "Fact" in result.context
+        assert "Related open TODOs" not in result.context
+        legacy_lookup.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_no_todos_no_section(self):
@@ -726,3 +743,411 @@ def test_context_dedup_preserves_active_and_historical_same_instruction(historic
     assert {m.uuid for m in _deduplicate([old, active])} == {"active", "history"}
     almost_same = replace(active, uuid="similar", content="Submit the report by Friday")
     assert {m.uuid for m in _deduplicate([old, almost_same])} == {"similar", "history"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [0, 1, 25, 100, 180, 350])
+@pytest.mark.parametrize("mode", ["tokenizer", "heuristic"])
+async def test_context_budget_holds_for_todos_abstention_and_notices(monkeypatch, budget, mode):
+    from menhir.services import context_builder as cb
+
+    if mode == "heuristic":
+        monkeypatch.setattr(cb, "_ESTIMATION_MODE", mode)
+        monkeypatch.setattr(cb, "_tiktoken_available", False)
+
+    adapter = MagicMock()
+    adapter.list_todos_matching_query.return_value = [
+        {"uuid": "too-big", "content": "irrelevant", "code_ref": "wrong/" + "行字/" * 500},
+        {"uuid": "bounded", "content": "format\r\n  \r\nrows", "code_ref": "tools/table.py"},
+    ]
+    result = replace(
+        _recall_result([_mem("not-shown", "Ranked candidate", "retained content", 0.9)]),
+        warden_notice="coverage " + "warning " * 800,
+        query_hint="hint " + "extra " * 800,
+        search_error="secret class/message should not surface",
+        note="status " + "details " * 800,
+    )
+    service = _build_service(result)
+    service.graph_adapter = adapter
+    packed = await service.build_context("format rows", max_tokens=budget)
+
+    assert packed.token_estimate == cb.estimate_tokens(packed.context)[0]
+    assert packed.token_estimate <= (budget // 2 if mode == "heuristic" else budget)
+    assert packed.memory_ids == []
+    assert packed.truncated
+    assert "not-shown" not in packed.context and "Ranked candidate" not in packed.context
+    assert "secret class/message" not in packed.context and "wrong/" not in packed.context
+    assert "nothing relevant found" not in packed.context
+    if "Related open TODOs" in packed.context:
+        assert "format\nrows" in packed.context or "format\n rows" in packed.context
+
+
+@pytest.mark.asyncio
+async def test_context_search_unavailable_is_not_zero_match():
+    result = replace(_recall_result([]), search_error="provider context should not surface")
+    packed = await _build_service(result).build_context("query")
+    assert "search unavailable" in packed.context
+    assert "nothing relevant found" not in packed.context
+    assert "provider context" not in packed.context
+
+
+def test_context_dedup_keeps_distinct_lifecycle_and_warning_annotations():
+    normal = _mem("ordinary", "Task", "Submit report by Friday", 0.95)
+    future = replace(normal, uuid="superseded", is_superseded_view=True, final_score=0.8)
+    warning = replace(normal, uuid="review", needs_review=True, review_reason="owner changed", final_score=0.7)
+    stale = replace(normal, uuid="stale", stale_anchor_info={"stale_anchor": True, "path": "src/report.py"})
+    assert [m.uuid for m in _deduplicate([normal, future, warning, stale])] == [
+        "ordinary", "superseded", "review", "stale",
+    ]
+    # The old UUID-keyed normalization overwrote one of these distinct texts.
+    other = replace(normal, content="Trip to the market")
+    assert len(_deduplicate([normal, other])) == 2
+    punctuation = replace(normal, uuid="punctuation", content="?")
+    assert len(_deduplicate([punctuation, replace(punctuation, uuid="other", content="!!!")])) == 2
+
+
+def test_context_dedup_ignores_provenance_details_that_are_not_shown():
+    def said(uuid: str, said_by: str, first_seen: str) -> object:
+        return replace(
+            _mem(uuid, "Task", "Submit report by Friday", 0.9),
+            provenance={"said_by": said_by, "sources": ["chat"], "first_seen_at": first_seen,
+                        "turn_evidence_ids": [f"turn-{uuid}"]},
+        )
+
+    copies = [said("a", "agent", "2024-06-01"), said("b", "agent", "2024-06-02"), said("c", "agent", "2024-06-03")]
+    assert [m.uuid for m in _deduplicate(copies)] == ["a"]
+    # A different visible label still keeps both rows.
+    assert [m.uuid for m in _deduplicate([copies[0], said("d", "mixed", "2024-06-01")])] == ["a", "d"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("max_tokens", [0, 99, 10001, True])
+async def test_public_mcp_budget_is_validated_before_backend(max_tokens):
+    from menhir.mcp.telemetry.tracker import McpToolRefusal
+
+    tool = BuildContextTool()
+    tool.get_backend = MagicMock()
+    with pytest.raises(McpToolRefusal, match="100 and 10000"):
+        await tool.endpoint(query="format rows", max_tokens=max_tokens)
+    tool.get_backend.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_context_mcp_receipt_and_temporal_lookup_keep_session_context_off_loop(monkeypatch):
+    import asyncio
+    import threading
+    from contextvars import ContextVar
+
+    from menhir.mcp import feedback
+
+    owner_thread = threading.get_ident()
+    session = ContextVar("c22_test_session", default="missing")
+    token = session.set("synthetic-session")
+    calls = []
+
+    def lookup(effective_session_id):
+        assert effective_session_id == "synthetic-session"
+        calls.append(("lookup", threading.get_ident(), session.get()))
+        return "_synthetic header_"
+
+    def footer(*args, **kwargs):
+        calls.append(("footer", threading.get_ident(), session.get()))
+        return "synthetic receipt"
+
+    backend = MagicMock()
+    backend.build_context = AsyncMock(return_value={"context": "synthetic context"})
+    tool = BuildContextTool()
+    tool.get_backend = MagicMock(return_value=backend)
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lookup)
+    monkeypatch.setattr(feedback, "recall_receipt_footer", footer)
+    try:
+        output = await tool.endpoint(query="format rows", max_tokens=100, session_id="synthetic-session")
+    finally:
+        session.reset(token)
+    assert asyncio.get_running_loop().is_running()
+    assert [row[0] for row in calls] == ["lookup", "footer"]
+    assert all(thread != owner_thread and name == "synthetic-session" for _, thread, name in calls)
+    assert "synthetic header" in output and "synthetic receipt" in output
+
+
+def test_rest_context_request_keeps_public_allowance():
+    from pydantic import ValidationError
+
+    from menhir.api.routes_support_context import ContextRequest
+
+    assert ContextRequest(query="format rows").max_tokens == 2000
+    for n in (100, 10_000):
+        assert ContextRequest(query="format rows", max_tokens=n).max_tokens == n
+    for n in (99, 10_001):
+        with pytest.raises(ValidationError):
+            ContextRequest(query="format rows", max_tokens=n)
+
+
+@pytest.mark.asyncio
+async def test_mcp_context_tool_advertises_public_bounds_and_argument_docs():
+    from mcp.server.fastmcp import FastMCP
+
+    server = FastMCP("context-schema-test")
+    BuildContextTool().register(server)
+    (tool,) = await server.list_tools()
+    budget = tool.inputSchema["properties"]["max_tokens"]
+    assert (budget["minimum"], budget["maximum"], budget["default"]) == (100, 10_000, 2000)
+    assert "Token budget for the packed context" in tool.description
+
+
+def test_mcp_context_temporal_header_uses_only_active_session_and_tolerates_clock_skew(monkeypatch):
+    from menhir.mcp.telemetry import telemetry_store
+    from menhir.mcp.tools.recall.build_context import _build_temporal_header
+
+    monkeypatch.setattr(
+        "menhir.mcp.tools.recall.build_context.get_request_session",
+        lambda: SimpleNamespace(session_id="active"),
+    )
+    lookup = MagicMock(return_value="2999-01-01T00:00:00")
+    monkeypatch.setattr(telemetry_store, "get_session_last_accessed", lookup)
+    assert _build_temporal_header("other") is None
+    lookup.assert_not_called()
+    assert "0m since last session" in _build_temporal_header("active")
+    lookup.assert_called_once_with("active")
+
+
+def test_ranked_source_pack_skips_large_entries_and_preserves_atomic_display_order():
+    from menhir.domain.recall import SourceMemory
+    from menhir.services.context_builder import _pack_source_memories
+
+    sources = (
+        SourceMemory("old", "old\n\ntext", "2026-12-01", .8, None, rank=3),
+        SourceMemory("large", "large " * 200, "2026-12-02", .9, None, rank=1),
+        SourceMemory("new", "new\r\n\r\ntext", "2026-12-03", .85, None, rank=2),
+    )
+    section, cost, admitted = _pack_source_memories(sources, 130, len)
+    assert admitted == [0, 2] and cost == len(section) <= 130
+    assert "large" not in section and "\n\n" not in section
+    assert section.index("old\ntext") < section.index("new\ntext")
+
+
+# ---------------------------------------------------------------------------
+# Entity profiles (MENHIR_ENTITY_PROFILE_RECALL)
+# ---------------------------------------------------------------------------
+
+
+def _profile(**over) -> dict:
+    base = {
+        "uuid": "ent-1", "name": "Sam", "kind": "person", "names": ["Sammy"],
+        "relations": [], "state": [], "facts": [],
+        "disputed": False, "state_incomplete": False,
+    }
+    base.update(over)
+    return base
+
+
+def _with_profiles(base: RecallResult, profiles: list[dict] | None) -> RecallResult:
+    return replace(base, entity_profiles=profiles)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_no_profiles_is_byte_identical() -> None:
+    """No entity_profiles (flag off / None / empty) -> output unchanged."""
+    mem = _mem("old", "I owned 20", "old observation", 0.9)
+    none_result = _recall_result([mem])
+    empty_result = _with_profiles(_recall_result([mem]), [])
+    on_result = _with_profiles(_recall_result([mem]), None)
+
+    none_ctx = await _build_service(none_result).build_context("how many now", max_tokens=2000)
+    empty_ctx = await _build_service(empty_result).build_context("how many now", max_tokens=2000)
+    on_ctx = await _build_service(on_result).build_context("how many now", max_tokens=2000)
+
+    assert none_ctx.context == empty_ctx.context == on_ctx.context
+    assert "[Profile]" not in none_ctx.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_renders_profiles_after_authority_and_ranked_memories() -> None:
+    base = _recall_result([_mem("old", "I owned 20", "old observation", 0.9)])
+    result = replace(
+        base,
+        authority_layer=(ScalarAuthorityVerdict(
+            kind="current", status="leads", subject_uuid="ent-self", attribute="owned",
+            scope="", value_kind="count", unit="", value=37,
+            valid_at="2026-07-02T00:00:00+00:00", view_uuid="view-37",
+            has_foundation=True,
+            contributors=(ScalarAuthorityContributor(
+                assertion_id="a37", relation="CURRENT_ANCHOR", operation="absolute",
+                value=37, stated_span="I own 37 rare coins",
+                valid_at="2026-07-02T00:00:00+00:00", evidence_tier="user",
+                episode_uuid="ep37"),), contributors_total=1,
+        ),),
+        entity_profiles=[_profile()],
+    )
+
+    context = await _build_service(result).build_context("how many now", max_tokens=2000)
+
+    assert (
+        context.context.index("[Scalar authority:")
+        < context.context.index("[Memory 1]")
+        < context.context.index("[Profile] Sam")
+    )
+    assert "family:" not in context.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profile_line_content_uses_the_renderer() -> None:
+    base = _recall_result([_mem("m", "note", "content", 0.9)])
+    result = _with_profiles(base, [_profile(
+        relations=[{"kind": "works_at", "label": "works_at", "other_name": "Acme",
+                    "to_self": False, "holder_is_self_entity": True}],
+        state=[{"attribute": "status", "value": "contractor", "change_kind": "corrected",
+                "changed_at": None, "previous_value": "electrician"}],
+    )])
+
+    context = await _build_service(result).build_context("where does Sam work", max_tokens=2000)
+
+    assert "[Profile] Sam (person; also \"Sammy\"): works_at Acme; " \
+           "status = contractor (corrected, was electrician)" in context.context
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profile_line_dropped_when_budget_exhausted() -> None:
+    """A profile that does not fit changes nothing else: the packed lines, the
+    ``truncated`` flag and the memory count are those of the profile-off context."""
+    filler = _mem("filler", "Filler", "x" * 400, 0.95)
+    base = _recall_result([filler])
+    result = _with_profiles(base, [_profile()])
+
+    # Very tight budget: the ranked memory cannot even fit, so nothing is packed and the
+    # abstention message's flags survive; the profile line must not appear.
+    tight = await _build_service(result).build_context("q", max_tokens=1)
+    assert "[Profile]" not in tight.context
+    assert tight.token_estimate <= 1
+
+    # A budget that the memory fills: the profile is dropped without touching the context,
+    # the memory count or the truncated flag. 67 tokens is exactly the profile-off context
+    # (the memory line plus its source-time line), so no leftover budget remains for the
+    # profile line.
+    with_profiles = await _build_service(result).build_context("q", max_tokens=67)
+    without_profiles = await _build_service(base).build_context("q", max_tokens=67)
+    assert "[Profile]" not in with_profiles.context
+    assert with_profiles.context == without_profiles.context
+    assert with_profiles.memory_count == without_profiles.memory_count
+    assert with_profiles.truncated == without_profiles.truncated
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_context_profiles_use_only_leftover_budget() -> None:
+    """With source memories filling the budget, profiles change nothing; with room left,
+    the profile-off context is a prefix of the profile-on context."""
+    from menhir.domain.recall import SourceMemory
+
+    source = SourceMemory("ep-1", "s" * 200, "2026-07-01", 0.9, None, rank=1)
+    base = replace(
+        _recall_result([_mem("m", "note", "content", 0.9)]),
+        source_memories=(source,),
+    )
+    result = _with_profiles(base, [_profile()])
+
+    # A budget the memory and the source block fill: the profile is dropped and nothing else
+    # changes. 135 tokens is the smallest budget that still packs the whole profile-off
+    # context (memory line, source-time line and the source block), so no leftover budget
+    # remains for the profile line.
+    full_on = await _build_service(result).build_context("q", max_tokens=135)
+    full_off = await _build_service(base).build_context("q", max_tokens=135)
+    assert "[Profile]" not in full_on.context
+    assert full_on.context == full_off.context
+    assert full_on.memory_count == full_off.memory_count
+    assert full_on.truncated == full_off.truncated
+
+    # With room to spare the profile is appended after everything else.
+    room_on = await _build_service(result).build_context("q", max_tokens=2000)
+    room_off = await _build_service(base).build_context("q", max_tokens=2000)
+    assert room_on.context.startswith(room_off.context)
+    assert room_on.context[len(room_off.context):].lstrip().startswith("[Profile] Sam")
+    assert room_on.memory_count == room_off.memory_count
+    assert room_on.truncated == room_off.truncated
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_recall_omits_entity_profiles_when_absent() -> None:
+    import json
+
+    from menhir.mcp.tools.recall.recall_memories import RecallMemoriesTool
+
+    backend = MagicMock()
+    backend.recall = AsyncMock(return_value={
+        "preset": "knowledge", "results": [], "candidates_evaluated": 0,
+        "entity_profiles": None,
+    })
+    tool = RecallMemoriesTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    payload = json.loads(await tool.execute(query="q"))
+
+    assert "entity_profiles" not in payload
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_recall_includes_entity_profiles_when_present() -> None:
+    import json
+
+    from menhir.mcp.tools.recall.recall_memories import RecallMemoriesTool
+
+    profiles = [_profile()]
+    backend = MagicMock()
+    backend.recall = AsyncMock(return_value={
+        "preset": "knowledge", "results": [], "candidates_evaluated": 0,
+        "entity_profiles": profiles,
+    })
+    tool = RecallMemoriesTool()
+    tool.get_backend = MagicMock(return_value=backend)
+
+    payload = json.loads(await tool.execute(query="q"))
+
+    assert payload["entity_profiles"] == profiles
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("show", [False, True])
+async def test_context_result_carries_warden_status_only_on_request_and_notice_always(show):
+    status = WardenExecutionStatus(state="failed", evaluated=3)
+    result = replace(_recall_result([]), warden_status=status, warden_notice="Warden checks failed.")
+
+    built = await _build_service(result).build_context("config", include_warden_status=show)
+
+    assert built.warden_status == (status if show else None)
+    assert built.warden_notice == "Warden checks failed."
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("show", [False, True])
+async def test_context_result_warden_fields_are_none_when_recall_has_none(show):
+    built = await _build_service(_recall_result([])).build_context("config", include_warden_status=show)
+
+    assert built.warden_status is None
+    assert built.warden_notice is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_mcp_context_text_ignores_warden_keys_in_backend_result(monkeypatch):
+    monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lambda _sid: None)
+    monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
+    monkeypatch.setattr("menhir.mcp.feedback.recall_receipt_footer", lambda *a, **k: "")
+    base = {"context": "packed", "memory_count": 1, "token_estimate": 5, "estimation_mode": "tokenizer",
+            "memory_ids": ["m1"], "truncated": False, "preset": "knowledge"}
+    extra = {"warden_status": {"state": "SENTINEL-STATUS"}, "warden_notice": "SENTINEL-NOTICE"}
+    outputs = []
+    for payload in (base, {**base, **extra}):
+        tool = BuildContextTool()
+        tool.get_backend = MagicMock(return_value=SimpleNamespace(build_context=AsyncMock(return_value=payload)))
+        outputs.append(await tool.endpoint("config", session_id="test", include_warden_status=True))
+
+    assert outputs[0] == outputs[1]
+    assert "packed" in outputs[0]

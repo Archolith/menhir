@@ -1,8 +1,9 @@
 """Operator logic for stranded saga rows (#427 fix B). Plain dicts out, no Typer.
 
 Every function takes the journal, the kind->handler mapping and the reconciliation gate as
-parameters so tests can inject fakes. Writes happen only in ``attest``, ``resolve(apply=True)`` and
-``clear_review``; ``list_operations``, ``show_operation`` and a dry-run ``resolve`` write nothing.
+parameters so tests can inject fakes. Writes happen only in ``attest``, ``resolve(apply=True)``,
+``clear_review`` and ``complete_erasure(apply=True)``; ``list_operations``, ``show_operation`` and a
+dry-run ``resolve`` or ``complete_erasure`` write nothing.
 """
 
 from __future__ import annotations
@@ -10,18 +11,26 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
 from menhir.services.saga_reconcile_outcomes import (
+    REPLAYED,
+    SKIPPED,
+    WOULD_FAIL,
     WOULD_MARK_ALREADY_APPLIED,
     WOULD_NEEDS_REVIEW,
     WOULD_REPLAY,
     WOULD_RESTORE,
 )
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.services.erasure_coordinator import ErasureCoordinator
 
 ERASURE_KIND = "EXPLICIT_ERASURE"
 _DELETE_KINDS = frozenset({"ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE"})
@@ -116,6 +125,12 @@ def _is_before_state(kind: str, row: Mapping[str, Any], outcome: str, diag: Mapp
     return False
 
 
+_RETRY_SCHEDULE = (
+    "(first after about a minute, then less and less often, down to once an hour; after "
+    "8 failures the row moves to NEEDS_REVIEW)"
+)
+
+
 def resolve(
     journal: Any,
     handlers: Mapping[str, Any],
@@ -131,6 +146,15 @@ def resolve(
     if row is None:
         return _refuse(f"no such operation {op_id!r}")
     if row.get("state") != "PREPARED":
+        if (
+            row.get("state") == "NEEDS_REVIEW"
+            and row.get("operation_kind") == ERASURE_KIND
+        ):
+            return _refuse(
+                "a quarantined erasure must be completed, not resolved: use "
+                "`menhir saga complete-erasure`",
+                kind=ERASURE_KIND,
+            )
         return _refuse(f"row is {row.get('state')}, not PREPARED; use clear-review for NEEDS_REVIEW")
     token = row.get("owner_token")
     if not isinstance(token, str) or not token.strip():
@@ -138,8 +162,9 @@ def resolve(
     kind = str(row.get("operation_kind"))
     if kind == ERASURE_KIND:
         return _refuse(
-            "a partial erasure must be completed, not abandoned: use live replay "
-            "(MENHIR_SAGA_RECONCILE_STARTUP_MODE=live) instead of resolve",
+            "a partial erasure must be completed, not abandoned, so resolve does not apply. Menhir "
+            f"retries it automatically {_RETRY_SCHEDULE} once the attempt has ended or its owner "
+            "is proven gone; after a killed process, attest its claim token (`menhir saga attest`)",
             kind=kind,
         )
     handler = handlers.get(kind)
@@ -207,6 +232,8 @@ def _planned_close(
 ) -> dict[str, str]:
     if outcome == WOULD_MARK_ALREADY_APPLIED:
         return {"action": "COMMITTED", "reason": ""}
+    if outcome == WOULD_FAIL:
+        return {"action": "FAILED", "reason": f"operator {by} closed: {diag.get('observed_error')}"}
     if _is_before_state(kind, row, outcome, diag):
         return {"action": "FAILED", "reason": f"operator {by} closed: graph at before-state"}
     return {
@@ -219,7 +246,363 @@ def clear_review(journal: Any, op_id: str, *, to_state: str, by: str) -> dict[st
     if not (by or "").strip():
         return _refuse("--by is required")
     try:
+        # Inside the try: a row with an unreadable column is refused, not a crash.
+        kind = (journal.get(op_id) or {}).get("operation_kind")
         journal.clear_needs_review(op_id, to_state=to_state, operator=by)
     except (GraphOperationError, StaleTransitionError) as exc:
         return _refuse(str(exc), op_id=op_id, to_state=to_state)
-    return {"ok": True, "op_id": op_id, "to_state": to_state, "operator": by}
+    result = {"ok": True, "op_id": op_id, "to_state": to_state, "operator": by}
+    if to_state == "COMMITTED" and kind == ERASURE_KIND:
+        result["warning"] = _CLOSED_UNFINISHED_WARNING
+    return result
+
+
+_CLOSED_UNFINISHED_WARNING = (
+    "this erase was closed without finishing its purge, so some text may remain; writes are open "
+    "again within a few minutes, while the server is running"
+)
+
+
+def _refuse_unquarantined(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Refusal for a row that is not a NEEDS_REVIEW erasure, or None."""
+    kind = str(row.get("operation_kind"))
+    state = row.get("state")
+    if kind != ERASURE_KIND:
+        reason = f"row is kind {kind!r}, not {ERASURE_KIND}; complete-erasure is erasure-only"
+    elif state == "PREPARED":
+        reason = (
+            "row is PREPARED, not quarantined: complete-erasure does not apply. Menhir retries it "
+            f"automatically {_RETRY_SCHEDULE} once the attempt has ended or its owner is proven "
+            "gone; live replay at startup can also finish it. After a killed command, attest the "
+            "claim token once it has exited (`menhir saga attest`); no restart is needed. If a "
+            "retry meets a memory the erase never listed, the row moves to NEEDS_REVIEW"
+        )
+    elif state != "NEEDS_REVIEW":
+        reason = f"row is {state}, not NEEDS_REVIEW; only a quarantined erasure can be completed"
+    else:
+        return None
+    return _refuse(reason, kind=kind)
+
+
+_UNRECORDED_MEMBERS_WARNING = (
+    "{n} memor{y} in the namespace {are} not in this erase's recorded subjects: they were stored "
+    "after the erase ran, so finishing it deletes them too; re-run with --include-newer to do so"
+)
+_UNREADABLE_MEMBERSHIP_REFUSAL = (
+    "namespace membership could not be read, so the erase cannot be finished safely now"
+)
+_UNRECORDED_ERASE_REFUSAL = (
+    "this erase was made by an older version or stopped before its delete was recorded, or "
+    "the record is damaged, so "
+    "finishing it deletes everything now in the namespace, including {n} memories stored since; "
+    "re-run with --include-newer to delete them as well"
+)
+_UNRECORDED_ERASE_REFUSAL_UNKNOWN_N = (
+    "this erase was made by an older version or stopped before its delete was recorded, or "
+    "the record is damaged, so "
+    "finishing it deletes everything now in the namespace, including memories stored since; "
+    "re-run with --include-newer to delete them as well"
+)
+
+
+_DAMAGED_RECORD_WARNING = (
+    "this erase's graph-step record is damaged: --apply repeats the graph delete, unless the purge had "
+    "already finished, and always reports the erase as incomplete"
+)
+
+
+def _count_recorded_subjects(handler: ErasureCoordinator, op_id: str) -> tuple[int, str | None]:
+    """``(count, refusal)`` over every recorded subject, purged or not.
+
+    Replay commits a row with no unpurged subjects, which is right when they were all purged and
+    wrong when none was ever recorded.
+    """
+    try:
+        recorded = handler.subjects.fetch_subjects(op_id)
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"subject inventory unreadable: {type(exc).__name__}"
+    # GRAPH_MEMBER rows are the member list, not something a finish can erase from.
+    recorded = [r for r in recorded if r["subject_type"] != "GRAPH_MEMBER"]
+    if not recorded:
+        return 0, (
+            "subject inventory is missing: the op has no recorded subjects, so there is nothing to "
+            "complete from"
+        )
+    return len(recorded), None
+
+
+def _graph_step_status(
+    handler: ErasureCoordinator, op_id: str
+) -> tuple[bool | None, int | None]:
+    """``(graph_step_finished, unrecorded_members)`` from the coordinator, or ``(None, None)``.
+
+    A handler without the status method (older handler, or a test stand-in) reports no step
+    information rather than failing the command.
+    """
+    status = getattr(handler, "namespace_graph_step_status", None)
+    if not callable(status):
+        return None, None
+    recorded, unrecorded = status(op_id)
+    return recorded, unrecorded
+
+
+def _newer_members(handler: ErasureCoordinator, op_id: str) -> int | None:
+    """Members added by an earlier ``--include-newer`` run; None when it cannot be told."""
+    count = getattr(handler, "namespace_newer_members", None)
+    if not callable(count):
+        return None
+    try:
+        return count(op_id)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _newer_warning(newer_members: int | None) -> str | None:
+    if not newer_members:
+        return None
+    one = newer_members == 1
+    return (
+        f"{newer_members} memor{'y' if one else 'ies'} stored after the erase "
+        f"{'was' if one else 'were'} added to it by an earlier --include-newer run and will be "
+        "deleted too"
+    )
+
+
+def _member_warning(unrecorded_members: int | None, *, namespace_without_record: bool) -> str | None:
+    """The plain warning for a dry run, or None when there is nothing to warn about."""
+    if unrecorded_members is None:
+        return None
+    if unrecorded_members > 0:
+        return _UNRECORDED_MEMBERS_WARNING.format(
+            n=unrecorded_members,
+            y="y" if unrecorded_members == 1 else "ies",
+            are="is" if unrecorded_members == 1 else "are",
+        )
+    if namespace_without_record:
+        return (
+            "this erase's graph step is not recorded: finishing it deletes everything now in the "
+            "namespace; re-run with --include-newer to do so"
+        )
+    return None
+
+
+def _refuse_unsafe_finish(
+    unrecorded_members: int | None, *, namespace_without_record: bool, include_newer: bool
+) -> str | None:
+    """The refusal text for an unsafe ``--apply``, or None when the finish may proceed."""
+    if unrecorded_members is None:
+        return _UNREADABLE_MEMBERSHIP_REFUSAL
+    if namespace_without_record and not include_newer:
+        if unrecorded_members:
+            return _UNRECORDED_ERASE_REFUSAL.format(n=unrecorded_members)
+        return _UNRECORDED_ERASE_REFUSAL_UNKNOWN_N
+    return None
+
+
+def complete_erasure(
+    journal: GraphOperationsJournal,
+    handlers: Mapping[str, Any],
+    op_id: str,
+    *,
+    by: str,
+    apply: bool = False,
+    include_newer: bool = False,
+) -> dict[str, Any]:
+    """Finish a quarantined EXPLICIT_ERASURE by running the live-replay recovery for its row.
+
+    Does not take the reconciliation gate, which would pause every other saga writer for the whole
+    erase; it owns this one row through ``reopen_quarantined_erasure``, as a normal erase does.
+    Failures report the exception type only: the text can quote erased content.
+
+    A namespace erase whose graph step is not durably recorded would, on replay, delete the whole
+    namespace partition including memories stored since. ``include_newer`` acknowledges that and
+    allows the finish; without it such a row is refused.
+    """
+    if not (by or "").strip():
+        return _refuse("--by is required")
+    row = journal.get(op_id)
+    if row is None:
+        return _refuse(f"no such operation {op_id!r}")
+    refusal = _refuse_unquarantined(row)
+    if refusal is not None:
+        return refusal
+    context = {"op_id": op_id, "kind": ERASURE_KIND}
+    handler = handlers.get(ERASURE_KIND)
+    if not hasattr(handler, "replay_prepared_row"):
+        return _refuse(f"no handler with replay_prepared_row for kind {ERASURE_KIND!r}", **context)
+
+    subjects_total, unusable = _count_recorded_subjects(handler, op_id)
+    if unusable is not None:
+        return _refuse(unusable, **context)
+    try:
+        graph_step_finished, unrecorded_members = _graph_step_status(handler, op_id)
+        namespace_without_record = _is_namespace_erase_without_record(handler, op_id)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"graph-step status unreadable: {type(exc).__name__}", **context)
+    if apply:
+        unsafe = _refuse_unsafe_finish(
+            unrecorded_members,
+            namespace_without_record=namespace_without_record,
+            include_newer=include_newer,
+        )
+        if unsafe is not None:
+            return _refuse(unsafe, **context)
+        return _apply_complete_erasure(
+            journal,
+            handler,
+            op_id,
+            by=by,
+            replace_invalid_record=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+            include_newer=include_newer,
+        )
+    try:
+        outcome, diag = handler.classify_prepared_row(row)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"classification failed: {type(exc).__name__}", **context)
+    return _dry_run_result(
+        context,
+        outcome=outcome,
+        diag=diag,
+        subjects_total=subjects_total,
+        graph_step_finished=graph_step_finished,
+        unrecorded_members=unrecorded_members,
+        newer_members=_newer_members(handler, op_id),
+        namespace_without_record=namespace_without_record,
+        record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+    )
+
+
+def _dry_run_result(
+    context: dict[str, Any],
+    *,
+    outcome: str,
+    diag: dict[str, Any],
+    subjects_total: int,
+    graph_step_finished: bool | None,
+    unrecorded_members: int | None,
+    newer_members: int | None,
+    namespace_without_record: bool,
+    record_damaged: bool,
+) -> dict[str, Any]:
+    """The dry-run result dict, with the damaged-record and membership warnings that apply."""
+    result: dict[str, Any] = {
+        "ok": True,
+        **context,
+        "outcome": outcome,
+        "diag": diag,
+        "applied": False,
+        "subjects_total": subjects_total,
+        "graph_step_finished": graph_step_finished,
+        "unrecorded_members": unrecorded_members,
+        "newer_members": newer_members,
+    }
+    warning = _member_warning(
+        unrecorded_members, namespace_without_record=namespace_without_record
+    )
+    if graph_step_finished is not None and unrecorded_members is None:
+        warning = f"{_UNREADABLE_MEMBERSHIP_REFUSAL}; --apply will refuse"
+    damaged = _DAMAGED_RECORD_WARNING if record_damaged else None
+    warnings = [w for w in (damaged, warning, _newer_warning(newer_members)) if w]
+    if warnings:
+        result["warning"] = "; ".join(warnings)
+    return result
+
+
+def _is_namespace_erase_without_record(handler: ErasureCoordinator, op_id: str) -> bool:
+    """True when ``op_id`` is a namespace erase with no recorded graph step, per the handler."""
+    check = getattr(handler, "is_namespace_erase_without_record", None)
+    if not callable(check):
+        return False
+    return bool(check(op_id))
+
+
+def _apply_complete_erasure(
+    journal: GraphOperationsJournal,
+    handler: ErasureCoordinator,
+    op_id: str,
+    *,
+    by: str,
+    replace_invalid_record: bool = False,
+    include_newer: bool = False,
+) -> dict[str, Any]:
+    """Claim the quarantined row, replay it, and quarantine it again if the replay raises."""
+    token = oo.new_claim_token()
+    context = {"op_id": op_id, "kind": ERASURE_KIND}
+    refusal = _apply_guard(journal, op_id, token, by=by, context=context)
+    if refusal is not None:
+        return refusal
+    context["claim_token"] = token
+    options = {"replace_invalid_record": True} if replace_invalid_record else {}
+    if include_newer:
+        options["include_newer"] = True
+    try:
+        outcome, diag = handler.replay_prepared_row(
+            journal.get(op_id) or {}, owner_token=token, **options
+        )
+    except BaseException as exc:  # noqa: BLE001 -- Ctrl-C and the claim must not strand the row
+        return _restore_needs_review(journal, op_id, token, exc, context)
+    report = {**context, "outcome": outcome, "diag": diag, "applied": True}
+    return _report_for_outcome(outcome, diag, report)
+
+
+def _apply_guard(
+    journal: GraphOperationsJournal,
+    op_id: str,
+    token: str,
+    *,
+    by: str,
+    context: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Re-open the quarantined row for this claim, or return the refusal to report."""
+    if journal.reopen_quarantined_erasure(op_id, owner_token=token, operator=by):
+        return None
+    return _refuse(
+        "re-open refused (row no longer NEEDS_REVIEW, or a participant lock is held by another "
+        "op)",
+        **context,
+    )
+
+
+def _restore_needs_review(
+    journal: GraphOperationsJournal,
+    op_id: str,
+    token: str,
+    exc: BaseException,
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    """Quarantine the row again after a failed replay; re-raise a non-Exception (Ctrl-C)."""
+    message = f"completion failed: {type(exc).__name__}"
+    try:
+        journal.mark_needs_review(op_id, owner_token=token, observed_error=message)
+    except Exception:  # noqa: BLE001
+        message += (
+            "; the row could not be moved back to NEEDS_REVIEW. Check `menhir saga show`: if it "
+            "is PREPARED, attest this claim token once this command has exited; Menhir then "
+            "retries it automatically, no restart needed"
+        )
+        if isinstance(exc, Exception):
+            return _refuse(message, quarantined=False, **context)
+        raise exc
+    if isinstance(exc, Exception):
+        return _refuse(message, quarantined=True, **context)
+    raise exc
+
+
+def _report_for_outcome(
+    outcome: str, diag: Mapping[str, Any], report: dict[str, Any]
+) -> dict[str, Any]:
+    """The applied result: complete, closed-but-incomplete, or a refusal for DRIFTED/STALE."""
+    if outcome in (REPLAYED, SKIPPED):
+        incomplete = list(diag.get("incomplete_reasons") or [])
+        if incomplete or diag.get("reason") == "erased_incomplete":
+            return {
+                "ok": False,
+                **report,
+                "row_closed": True,
+                "complete": False,
+                "incomplete_reasons": incomplete,
+                "statement": "the row is closed but some text may remain",
+            }
+        return {"ok": True, "complete": True, **report}
+    # DRIFTED: the coordinator quarantined the row again. STALE: another owner finished it.
+    return _refuse(f"completion outcome {outcome}: {diag.get('observed_error') or diag}", **report)

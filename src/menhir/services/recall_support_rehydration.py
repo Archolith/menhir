@@ -13,7 +13,9 @@ from menhir.services.recall_support_core import logger
 class RecallRehydrationMixin:
     """Rehydration firing and file-context resolution."""
 
-    async def _fire_rehydration(self, node_uuid: str, *, source_node_uuid: str | None = None) -> None:
+    async def _fire_rehydration(
+        self, node_uuid: str, *, source_node_uuid: str | None = None, namespace: str | None = None
+    ) -> None:
         """Supervised background rehydration for a COMPRESSED node."""
         if self.lifecycle_service is None:
             return
@@ -24,6 +26,7 @@ class RecallRehydrationMixin:
                 node_uuid,
                 new_context=None,
                 source_node_uuid=source_node_uuid,
+                **({"namespace": namespace} if namespace is not None else {}),
             )
             duration_ms = int((perf_counter() - started) * 1000)
             record_mcp_event(
@@ -70,28 +73,31 @@ class RecallRehydrationMixin:
         reference = resolve_file_reference(file_path, projects, project)
         return reference[1].removeprefix("./") if reference else ""
 
-    async def _resolve_file_context(
+    async def _resolve_file_context_with_project(
         self,
         file_path: str,
         project: str | None = None,
-    ) -> list[str]:
-        """Resolve file path -> structural neighbors -> cross-linked semantic UUIDs.
+        *, namespace: str | None = None,
+    ) -> tuple[list[str], str | None]:
+        """Resolve file path -> structural neighbors -> (semantic UUIDs, resolved project).
 
         Returns semantic entity UUIDs that are ANCHORED_TO structural entities
-        in the file's neighborhood (the file itself + its imports/importers/tests).
+        in the file's neighborhood alongside the resolved structure project (if any),
+        so downstream scope wardens receive the inferred project even when the caller
+        omitted ``file_context_project`` (S3.4.2 F04).
         """
         from menhir.infrastructure.structural_anchoring import resolve_file_reference
 
         projects = await asyncio.to_thread(self.graph_adapter.list_structure_projects)
         reference = resolve_file_reference(file_path, projects, project)
         if reference is None:
-            return []
+            return [], project
         project, normalized = reference
 
         if not project:
             project_names = [p["name"] for p in projects if p.get("name")]
             if not project_names:
-                return []
+                return [], None
             bulk_result = await asyncio.to_thread(
                 self.graph_adapter._structure.resolve_structural_neighbors_bulk,
                 project_names, normalized,
@@ -99,16 +105,31 @@ class RecallRehydrationMixin:
             if bulk_result:
                 project, structural_neighbors = bulk_result
             else:
-                return []
+                return [], None
         else:
             structural_neighbors = await asyncio.to_thread(
                 self.graph_adapter._structure.resolve_structural_neighbors,
                 project, normalized,
             )
 
+        resolved_project = project or None
         if not structural_neighbors:
-            return []
+            return [], resolved_project
 
-        return await asyncio.to_thread(
+        uuids = await asyncio.to_thread(
             self.graph_adapter.find_cross_linked_semantic_entities, structural_neighbors,
+            **({"namespace": namespace} if namespace is not None else {}),
         )
+        return uuids, resolved_project
+
+    async def _resolve_file_context(
+        self,
+        file_path: str,
+        project: str | None = None,
+        *, namespace: str | None = None,
+    ) -> list[str]:
+        """Resolve file path -> structural neighbors -> cross-linked semantic UUIDs."""
+        uuids, _ = await self._resolve_file_context_with_project(
+            file_path, project, namespace=namespace,
+        )
+        return uuids

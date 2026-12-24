@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure import memory_queries_rederive as rederive_module
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository, NamespaceFenceLocks
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.memory_queries_rederive import MAX_REDERIVE_SOURCES
@@ -67,7 +67,14 @@ class FencedStore(ScriptedStore):
 
 
 class FencedFalkorStore(FencedStore):
+    """Under the FalkorDB dialect the copy fence takes the in-process lock (no lock statement),
+    as a real FalkorLiteRepository does."""
+
     cypher_engine = "falkor"
+
+    def __init__(self, script: list[list[dict[str, Any]]]) -> None:
+        super().__init__(script)
+        self.fence_locks = NamespaceFenceLocks()
 
 
 def item_row(episodes: list[str]) -> dict[str, Any]:
@@ -243,8 +250,9 @@ def test_apply_guard_is_null_safe_on_both_dialects(store_cls, flagged_at, kind, 
     # S1 W4: an entity apply first reads the Entity's own fence key (key_from_uuid) and verifies it
     # against the loaded key; that lookup is not part of the fence sequence asserted below.
     lead = [[{"fence_key": NAMESPACE}]] if kind == "entity" else []
-    store = store_cls(lead + [
-        [],  # the fence lock
+    # The Neo4j copy fence locks with a statement; the native (FalkorDB) one holds fence_locks.
+    lock = [] if store_cls is FencedFalkorStore else [[]]
+    store = store_cls(lead + lock + [
         [{"epoch": EPOCH, "erasing_ops": 0, "marked": []}],  # COPY_RECHECK_CYPHER
         [{"c": 1}],  # the write
     ])
@@ -259,7 +267,7 @@ def test_apply_guard_is_null_safe_on_both_dialects(store_cls, flagged_at, kind, 
 
     assert applied is True
     store.calls = store.calls[len(lead):]
-    write_query = store.calls[2][0]
+    write_query = store.calls[-1][0]
     guard = f"coalesce(toString({var}['rederive_flagged_at']), '') = coalesce($flagged_at, '')"
     assert guard in write_query
     assert f"toString({var}['rederive_flagged_at']) = $flagged_at" not in write_query

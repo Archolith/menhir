@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from menhir.mcp.ownership import foreign_object_refusal
+from menhir.mcp.ownership import foreign_object_refusal, foreign_object_write_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -24,6 +24,11 @@ async def supersede_todo(old_uuid: str, new_uuid: str, namespace: str = "") -> s
         old_uuid: The TODO being replaced. Must be open and not already superseded.
         new_uuid: The replacement TODO. Must be open, and in the old todo's
                   namespace or the shared default bucket.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the TODO being replaced
+                   must be in exactly that namespace; a shared default-namespace
+                   TODO is refused, though you can read it. The replacement may
+                   be your own or shared.
 
     Returns:
         Confirmation, or the reason it was refused.
@@ -50,8 +55,15 @@ class SupersedeTodoTool(BaseTextTool):
         self, old_uuid: str, new_uuid: str, namespace: str = ""
     ) -> str:
         backend = self.get_backend()
-        for uuid in (old_uuid, new_uuid):
-            refusal = await foreign_object_refusal(
+        # #941: the OLD todo is closed, so it must be exactly the caller's -- a scoped read also
+        # admits shared default-silo todos, which this would close for every client. The NEW
+        # todo is only pointed at (nothing on it is set), and the domain lets it be shared, so
+        # it keeps the read rule: the caller's own or shared, never another client's.
+        for uuid, guard in (
+            (old_uuid, foreign_object_write_refusal),
+            (new_uuid, foreign_object_refusal),
+        ):
+            refusal = await guard(
                 uuid=uuid,
                 namespace=namespace,
                 # Resolved lazily so an UNPINNED call touches nothing it did not touch

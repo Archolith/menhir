@@ -233,6 +233,47 @@ def test_new_caller_stales_and_impacts(tmp_path: Path) -> None:
     assert any(f"new caller: {rel}" in reason for reason in cell["reasons"])
 
 
+def test_caller_owned_by_another_unit_is_compared_like_any_other(tmp_path: Path) -> None:
+    """S3.5.1 owns a file importing S1.3.5's: recorded, it stays current; added later, it is new."""
+    root = build_repo(tmp_path)
+    before = head_sha(root)
+    write_record(root, "S1.3.5", ["A01"])
+    source = (root / AUTHORITY).read_text(encoding="utf-8")
+    write_file(root, AUTHORITY, source + "\n\nfrom menhir.services.owned import run_owned  # noqa\n")
+    stage(root, AUTHORITY)
+    commit_all(root, "another unit's file calls the owned module")
+
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert cell["state"] == "stale" and f"new caller: {AUTHORITY}" in cell["reasons"]
+    impact = build_impact(root, before, head_sha(root))
+    assert {"unit": "S1.3.5", "owned_path": OWNED, "caller": AUTHORITY} in impact["new_callers"]
+
+    root = build_repo(tmp_path / "recorded")
+    write_file(root, AUTHORITY, source + "\n\nfrom menhir.services.owned import run_owned  # noqa\n")
+    stage(root, AUTHORITY)
+    commit_all(root, "the caller exists before the review")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    assert AUTHORITY in record["evidence"]["observed_callers"]
+    cell = cell_for(coverage_for(root), "S1.3.5", "A01")
+    assert (cell["state"], cell["reasons"]) == ("current", [])
+
+
+def test_files_of_one_unit_are_not_its_own_callers(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    rel = ".agent/audit/units/S1.3.5.json"
+    unit = load_json(root, rel)
+    unit["owns"] = sorted([OWNED, OTHER])
+    unit["watches"] = []
+    save_json(root, rel, unit)
+    stage(root, rel)
+    commit_all(root, "one unit owns both the module and its caller")
+    inv = build_inventory(root, ref=head_sha(root))
+    record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01"])
+    assert record["evidence"]["observed_callers"] == []
+    impact = build_impact(root, f"{head_sha(root)}~1", head_sha(root))
+    assert [c for c in impact["new_callers"] if c["unit"] == "S1.3.5"] == []
+
+
 def test_missing_reviewed_commit_is_unknown(tmp_path: Path) -> None:
     root = build_repo(tmp_path)
     record_uuid, _ = write_record(root, "S1.3.5", ["A01"])
@@ -545,7 +586,7 @@ class TestRealEvidenceLive:
         filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
         assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
-        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.1.1", "S2.1.2", "S2.1.3", "S2.1.4", "S2.1.5", "S2.1.6", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.1.1", "S3.1.2", "S3.1.4", "S3.1.5", "S3.2.1", "S3.2.2", "S3.2.3", "S3.2.4", "S3.3.1", "S3.3.2", "S3.3.3", "S3.3.4", "S3.3.5", "S3.3.6", "S3.3.7", "S3.4.1", "S3.4.2", "S3.4.3", "S3.5.2", "S3.5.3", "S3.5.4", "S3.5.5", "S3.5.6", "S3.5.7", "S3.5.8", "S3.5.9", "S3.5.10", "S3.6.1", "S3.6.2", "S3.6.3", "S4.1.1", "S4.1.2", "S4.1.3", "S4.1.4", "S4.1.5", "S4.1.6", "S4.1.7", "S4.2.1", "S4.2.2", "S4.2.3", "S4.2.4", "S4.2.5", "S4.2.6", "S4.3.1", "S4.3.2", "S4.3.3", "S4.3.4", "S4.3.5", "S4.3.6", "S4.3.7", "S5.1.1", "S5.1.2", "S5.1.3", "S5.1.4", "S5.1.5", "S5.2.1", "S5.2.2", "S5.2.3", "S5.3.1", "S5.3.2", "S5.3.3", "S5.3.4", "S6.1.1", "S6.1.10", "S6.1.2", "S6.1.3", "S6.1.4", "S6.1.5", "S6.1.6", "S6.1.7", "S6.1.8", "S6.1.9", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5", "S6.3.1", "S6.3.10", "S6.3.2", "S6.3.3", "S6.3.4", "S6.3.5", "S6.3.6", "S6.3.7", "S6.3.8", "S6.3.9", "S6.4.1", "S6.4.2", "S6.4.3", "S6.4.4", "S6.4.5", "S6.4.6", "S6.4.7", "S6.4.8", "S7.1.1", "S7.1.2", "S7.1.3", "S7.1.4", "S7.1.5", "S7.1.6", "S7.1.7", "S7.1.8", "S7.2.1", "S7.2.2", "S7.2.3", "S7.2.4", "S7.2.5", "S7.2.6", "S7.2.7", "S7.2.8", "S7.2.9", "S7.3.1", "S7.3.2", "S7.3.3", "S7.3.4", "S7.3.5", "S7.3.6"}
+        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.1.1", "S2.1.2", "S2.1.3", "S2.1.4", "S2.1.5", "S2.1.6", "S2.1.7", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.1.1", "S3.1.2", "S3.1.4", "S3.1.5", "S3.2.1", "S3.2.2", "S3.2.3", "S3.2.4", "S3.3.1", "S3.3.2", "S3.3.3", "S3.3.4", "S3.3.5", "S3.3.6", "S3.3.7", "S3.4.1", "S3.4.2", "S3.4.3", "S3.5.2", "S3.5.3", "S3.5.4", "S3.5.5", "S3.5.6", "S3.5.7", "S3.5.8", "S3.5.9", "S3.5.10", "S3.6.1", "S3.6.2", "S3.6.3", "S4.1.1", "S4.1.2", "S4.1.3", "S4.1.4", "S4.1.5", "S4.1.6", "S4.1.7", "S4.2.1", "S4.2.2", "S4.2.3", "S4.2.4", "S4.2.5", "S4.2.6", "S4.3.1", "S4.3.2", "S4.3.3", "S4.3.4", "S4.3.5", "S4.3.6", "S4.3.7", "S5.1.1", "S5.1.2", "S5.1.3", "S5.1.4", "S5.1.5", "S5.2.1", "S5.2.2", "S5.2.3", "S5.3.1", "S5.3.2", "S5.3.3", "S5.3.4", "S6.1.1", "S6.1.10", "S6.1.2", "S6.1.3", "S6.1.4", "S6.1.5", "S6.1.6", "S6.1.7", "S6.1.8", "S6.1.9", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5", "S6.3.1", "S6.3.10", "S6.3.2", "S6.3.3", "S6.3.4", "S6.3.5", "S6.3.6", "S6.3.7", "S6.3.8", "S6.3.9", "S6.4.1", "S6.4.2", "S6.4.3", "S6.4.4", "S6.4.5", "S6.4.6", "S6.4.7", "S6.4.8", "S7.1.1", "S7.1.2", "S7.1.3", "S7.1.4", "S7.1.5", "S7.1.6", "S7.1.7", "S7.1.8", "S7.2.1", "S7.2.2", "S7.2.3", "S7.2.4", "S7.2.5", "S7.2.6", "S7.2.7", "S7.2.8", "S7.2.9", "S7.3.1", "S7.3.2", "S7.3.3", "S7.3.4", "S7.3.5", "S7.3.6", "S3.5.11", "S6.1.11", "S7.1.9", "S7.1.10", "S7.1.11"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"

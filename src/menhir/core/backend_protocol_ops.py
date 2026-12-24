@@ -12,7 +12,9 @@ from typing import Any, Protocol, runtime_checkable
 class OperationsBackend(Protocol):
     """Enrichment operations, lifecycle, and scheduler control."""
 
-    async def fetch_node_receipts(self, node_uuid: str) -> dict[str, Any] | None:
+    async def fetch_node_receipts(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
         """Fetch a node's provenance receipts: the source episodes that MENTIONS it, its
         first-class SUPPORTED_BY evidence, and its ANCHORED_TO structural paths. Returns None
         when no node has that uuid."""

@@ -5,8 +5,15 @@ Part of ConsolidationRepository; composed by menhir.infrastructure.consolidation
 
 from __future__ import annotations
 
+from menhir.domain.namespace import (
+    adjacency_write_scope_cypher,
+    same_memory_scope_params,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.base.graph_writes import write_edge_facts
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.publish_fence import ClaimFence, GateFence
 
 
 class MaintenanceMixin:
@@ -71,8 +78,11 @@ class MaintenanceMixin:
         )
         return bool(rows and int(rows[0].get("edges_updated", 0)) > 0)
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         """Ratchet many edges in ONE round trip. Returns the number of edges updated.
+
+        With a ``namespace``, only edges that scope could have read are updated
+        (``adjacency_write_scope_cypher``); ``None`` updates every listed edge.
 
         CF-75's recall path called `increment_edge_weight` once per traversed edge, serially, and
         each of those calls is an all-relationship scan. The cost was therefore N scans of the
@@ -82,10 +92,17 @@ class MaintenanceMixin:
         """
         if not edge_uuids:
             return 0
+        start = end = scope = ""
+        params: dict[str, object] = {"edge_uuids": list(dict.fromkeys(edge_uuids))}
+        if namespace is not None:
+            start, end = "a", "b"
+            scope = f"AND {adjacency_write_scope_cypher(dialect=dialect_for(self.neo4j))}"
+            params.update(tenant_scope_params(namespace))
+            params.update(same_memory_scope_params())
         rows = self.neo4j.execute(
             f"""
-            MATCH ()-[r:{adjacency_edge_pattern()}]->()
-            WHERE r.uuid IN $edge_uuids
+            MATCH ({start})-[r:{adjacency_edge_pattern()}]->({end})
+            WHERE r.uuid IN $edge_uuids {scope}
             SET r.weight = CASE
                     WHEN coalesce(toFloat(r.weight), 1.0) + 0.1 < 5.0
                     THEN coalesce(toFloat(r.weight), 1.0) + 0.1
@@ -94,11 +111,17 @@ class MaintenanceMixin:
                 r.last_traversed = datetime()
             RETURN count(r) AS edges_updated
             """,
-            params={"edge_uuids": list(dict.fromkeys(edge_uuids))},
+            params=params,
         )
         return int(rows[0].get("edges_updated", 0)) if rows else 0
 
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int:
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int:
         """Bulk-update edge facts and provenance. Returns count updated.
 
         DIRECTED, for the same reason `increment_edge_weight` above is (CF-75). An anonymous
@@ -113,4 +136,4 @@ class MaintenanceMixin:
         do NOT have this problem -- one endpoint is bound, so each incident relationship is
         yielded once -- which is why every other undirected match in the codebase is fine.
         """
-        return write_edge_facts(self.neo4j.execute, updates)
+        return write_edge_facts(self.neo4j, updates, claim=claim, gate=gate)

@@ -153,6 +153,7 @@ class RecallSupportMixin(
     async def shutdown(self) -> None:
         """Cancel and await all pending background rehydration tasks."""
 
+        self._rehydration_closed = True
         tasks = list(self._rehydration_tasks)
         for task in tasks:
             task.cancel()
@@ -165,9 +166,17 @@ class RecallSupportMixin(
         self._rehydration_tasks.add(task)
         task.add_done_callback(self._rehydration_tasks.discard)
 
-    def _schedule_rehydration(self, node_uuid: str, *, source_node_uuid: str | None = None) -> None:
-        """Start supervised fire-and-forget rehydration."""
+    def _schedule_rehydration(
+        self, node_uuid: str, *, source_node_uuid: str | None = None, namespace: str | None = None
+    ) -> None:
+        """Start supervised fire-and-forget rehydration unless shutting down."""
+        if self._rehydration_closed:
+            return
         task = asyncio.create_task(
-            self._fire_rehydration(node_uuid, source_node_uuid=source_node_uuid)
+            self._fire_rehydration(
+                node_uuid,
+                source_node_uuid=source_node_uuid,
+                **({"namespace": namespace} if namespace is not None else {}),
+            )
         )
         self._track_rehydration_task(task)

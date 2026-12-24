@@ -33,6 +33,7 @@ from menhir.infrastructure.candidate_repository import CandidateRepository
 from menhir.mcp.tools.ingest.list_candidates import ListCandidatesTool
 from menhir.mcp.tools.ingest.review_candidate import ReviewCandidateTool
 from menhir.services.candidate_service import CandidateService
+from tests._erasure_fence_fakes import admit_copies
 
 _OPS = ("fetch_candidate", "promote_candidate", "reject_candidate", "approve_candidate")
 
@@ -190,6 +191,9 @@ class _Adapter:
         self.calls.append(("fetch", (uuid,), kwargs))
         return self.candidate
 
+    def read_candidate_approval(self, *, uuid: str, namespace: str | None) -> None:
+        return None
+
     def promote_candidate(self, uuid: str, **kwargs: Any) -> bool:
         self.calls.append(("promote", (uuid,), kwargs))
         return True
@@ -300,7 +304,7 @@ def _review_backend(
     backend.approve_candidate = AsyncMock(
         return_value={"status": "approved", "conflicts_detected": 2, "name_embedded": False}
     )
-    backend.reject_candidate = AsyncMock(return_value=True)
+    backend.reject_candidate = AsyncMock(return_value={"status": "rejected"})
     return backend
 
 
@@ -321,7 +325,7 @@ async def test_review_reports_a_missing_candidate_as_not_found() -> None:
     backend.fetch_memory_by_uuid = AsyncMock(return_value=None)
     # The scoped write finds nothing, as the real one does for a missing uuid.
     backend.approve_candidate = AsyncMock(return_value={"status": "not_found"})
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     for decision in ("approve", "reject"):
         out = await _review(backend).execute(uuid="nope", decision=decision, namespace="tenant-a")
         error_of(out, code="not_found")
@@ -362,7 +366,7 @@ async def test_dispatch_pins_fetch_candidate(monkeypatch) -> None:
 
 @pytest.mark.unit
 def test_create_candidate_scrubs_the_label_it_stores_as_the_name() -> None:
-    neo4j = _RecordingNeo4j(rows=[{"uuid": "c-1", "created": True}])
+    neo4j = admit_copies(_RecordingNeo4j(rows=[{"uuid": "c-1", "created": True}]))
     secret = "AKIA" + "ABCDEFGHIJKLMNOP"
     CandidateRepository(neo4j).create_candidate(
         content="c", source="s", cluster_id="k", label=f"key {secret}"
@@ -595,9 +599,10 @@ async def test_approval_merged_away_is_reported_not_claimed_persistent() -> None
 async def test_a_retry_after_a_committed_approval_says_already_approved(decision: str) -> None:
     backend = _review_backend(scoped={"uuid": "c-a"}, unscoped={"uuid": "c-a"})
     backend.approve_candidate = AsyncMock(return_value={"status": "not_found", "uuid": "c-a"})
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     out = await _review(backend).execute(uuid="c-a", decision=decision)
-    error_of(out, code="not_found")
+    # A refused reject of an approved candidate now carries its own code (was not_found).
+    error_of(out, code="not_found" if decision == "approve" else "already_approved")
     assert "already approved" in text_of(out)
 
 
@@ -638,6 +643,15 @@ async def test_list_shows_the_memory_type_the_approval_keeps() -> None:
                            "memory_type": "SEMANTIC"}])
     out = await tool.endpoint()
     assert "candidate_type=friction" in out and "memory_type=SEMANTIC" in out
+
+
+@pytest.mark.asyncio
+async def test_list_shows_the_approval_error_of_a_failed_candidate() -> None:
+    # B7 / F9b: an operator who sees a failed candidate can see why.
+    tool, _ = _list_tool([{"uuid": "c-1", "namespace": "a", "structured": {"rows": []},
+                           "approval_state": "failed", "approval_error": "subject_ambiguous"}])
+    out = await tool.endpoint()
+    assert "approval_state=failed" in out and "approval_error=subject_ambiguous" in out
 
 
 @pytest.mark.unit

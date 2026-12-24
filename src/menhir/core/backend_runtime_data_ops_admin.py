@@ -61,9 +61,12 @@ class NamespaceMemoryAdminMixin:
 
     async def reset_namespace(self, namespace: str, *, force: bool = False) -> dict[str, Any]:
         ns = self._require_build_namespace(namespace, "reset_namespace")
-        # Mirrors phase3_reset_impl: delete_namespace (default refusal, pin check, max_nodes gate
-        # unless force), then the :TurnEvidence purge it does not cover.
-        deleted = await self.delete_namespace(namespace=ns, force=force)
+        # The namespace delete (default refusal, pin check, max_nodes gate unless force), journaled
+        # as a reset, then the :TurnEvidence purge it does not cover. ``_delete_namespace`` lives on
+        # NamespaceDeleteMixin (same composed provider).
+        deleted = await self._delete_namespace(  # type: ignore[attr-defined]
+            ns, force=force, reset=True
+        )
         turn_evidence_deleted = await self._off_loop(
             self.built.graph_adapter.purge_turn_evidence, ns
         )
@@ -172,10 +175,14 @@ class NamespaceMemoryAdminMixin:
         cannot see which -- recorded as a known gap rather than smuggled through this signature.
         """
         from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
+        from menhir.services.erasure_resend import NAMESPACE_ERASE_UNFINISHED, raise_if_refused
 
         # No guard here: this delegates to erase_memory, which carries it. A second call would
         # double the lookups and, worse, invite the two to drift apart.
         outcome = await self.erase_memory(node_uuid)
+        # False reads as "not found" to callers, and this memory may well exist.
+        if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
+            raise_if_refused(outcome)
         # Allowlist, not "anything except nothing_to_erase". That predicate answered True for
         # every reason it did not know about, so a failed PREPARE and a quarantined
         # residual-content outcome both reported the memory as deleted, and each reason added
@@ -203,7 +210,10 @@ class NamespaceMemoryAdminMixin:
             return {"reason": INVALID_TARGET, "purged": {}}
         await self._require_own_memory(target)
         scope = pinned_namespace() or (normalize_namespace(namespace) if namespace is not None else None)
-        outcome = await self._off_loop(
-            self._erasure().erase_memory, target, caller_namespace=scope
-        )
+        from menhir.services.erasure_ended_mark import reporting_unfinished
+
+        with reporting_unfinished():
+            outcome = await self._off_loop(
+                self._erasure().erase_memory, target, caller_namespace=scope
+            )
         return dict(outcome or {})

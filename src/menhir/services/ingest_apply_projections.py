@@ -10,7 +10,9 @@ subject), keyed by the manifest SHA, claimed under a token lease and completed o
 namespace fence generation is unchanged. The run claims only its own receipts. It is APPLIED only
 when every approved receipt is complete.
 
-Not fenced: the scalar View writer does not check the erasure fence, so a rebuild racing an
+Receipt creation is fenced: a batch whose target namespace lists an erase creates nothing and the
+run is refused (re-run the same command after the erase). The rest is not fenced: the scalar View
+writer does not check the erasure fence, so a rebuild racing an
 erasure of the same subject could write a View from assertions being erased. Scope is re-read
 before every pass and the command requires ``--offline-snapshot``; that attestation (no runtime,
 so no erasure) is what closes the race, not this code.
@@ -24,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure.ingest_apply_runs import IngestApplyRunStore, LeaseLost
+from menhir.infrastructure.view_projection_repair import ScalarReceiptsFenced
 from menhir.services.ingest_apply import (
     ApplyRefused,
     _digest,
@@ -153,6 +156,7 @@ class ProjectionReport:
     failed: int = 0
     terminal: int = 0
     lost_claim: int = 0
+    refused: int = 0
     excluded_namespaces: list[str] = field(default_factory=list)
     receipt_status: dict[str, int] = field(default_factory=dict)
     remaining: int | None = None
@@ -231,8 +235,20 @@ def apply(
                     "graph (erased or purged since it started); re-run the dry run and approve "
                     "its SHA"
                 )
-        # Idempotent: a resume finds its receipts already present and creates none.
-        parsed = [parse_target(t) for t in targets]
+            pending: list[str] = []  # all receipts exist, so there is nothing to create
+        else:
+            # A resume of a run that stopped before its receipts were done (an erase, a crash):
+            # an erase may have removed approved subjects since, and a receipt must not bring
+            # their ids back. Subjects that appeared since are not part of this run.
+            gone = set(targets) - set(list_targets(repairs, namespaces, settings))
+            if gone:
+                raise ApplyRefused(
+                    f"{len(gone)} approved target(s) of run {approval_sha256[:12]} are gone from "
+                    "the graph (erased or merged since the dry run); re-run the dry run and approve its SHA"
+                )
+            pending = targets
+        # Idempotent: receipts already written by an earlier attempt are found, not duplicated.
+        parsed = [parse_target(t) for t in pending]
         try:
             for start in range(0, len(parsed), RECEIPT_BATCH):
                 beat()
@@ -243,6 +259,14 @@ def apply(
         except LeaseLost:
             report.stopped, report.state = "lease_lost", "LEASE_LOST"
             return report
+        except ScalarReceiptsFenced:
+            # Not marked receipts_produced; the outer handler releases the lease, so the same
+            # command resumes. Batches already written are found again and create nothing.
+            raise ApplyRefused(
+                "an erase is in progress in a namespace of this run; some receipts may already "
+                "have been created. Once the erase has finished, run the same command again; if the "
+                "erase removed a subject of this run, that asks for a new dry run"
+            ) from None
         excluded: set[str] = set()
         idle = 0
         try:
@@ -273,11 +297,15 @@ def apply(
                 report.failed += int(summary["failed"])
                 report.terminal += int(summary["terminal_not_rebuildable"])
                 report.lost_claim += int(summary["lost_claim"])
+                # Claims the erase fence refused (released, so they stay claimable). The key is
+                # present only when there were any; a pass with nothing complete counts as idle.
+                refused = int(summary.get("refused", 0))
+                report.refused += refused
                 store.record_batch(
                     approval_sha256, owner_token, calls=claimed,
                     written=int(summary["complete"]), failed=int(summary["failed"]),
                     empty=int(summary["terminal_not_rebuildable"]),
-                    refused=int(summary["lost_claim"]),
+                    refused=int(summary["lost_claim"]) + refused,
                 )
                 if progress is not None:
                     progress(report)

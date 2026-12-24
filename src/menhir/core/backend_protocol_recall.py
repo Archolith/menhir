@@ -80,6 +80,55 @@ class RecallBackend(Protocol):
         TimelineResult-shaped dict."""
         ...
 
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        """What is currently known about one entity (uuid or name) and what each
+        current item replaced. Returns EntityProfile-shaped dict."""
+        ...
+
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """The ordinary entities in one namespace, optionally of one kind, in name
+        order. Returns ``{"entities": [...], "next_cursor": str | None}``."""
+        ...
+
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """The identity proposals Menhir recorded for a merge pair, one row per pair, read-only.
+
+        Returns ``{"proposals": [...], "truncated": bool, "sampled": bool, "total": int | None}``.
+        ``truncated``/``sampled`` are True when a fixed scan cap was reached, and ``total`` is
+        exact only when neither was, so a truncated read is never reported as an exact total."""
+        ...
+
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """The split suggestions Menhir recorded for an entity, read-only.
+
+        Returns ``{"suggestions": [...], "sampled": bool, "total": int | None}``. ``sampled`` is
+        True when a fixed scan cap was reached, and ``total`` is exact only when it was not, so a
+        sampled read is never reported as an exact total."""
+        ...
+
     async def build_context(
         self,
         query: str,
@@ -91,8 +140,9 @@ class RecallBackend(Protocol):
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
-        """Build token-budgeted context pack. Returns ContextResult-shaped dict."""
+        """Build a context pack; hooks pass update_access=False to avoid reinforcing results."""
         ...
 
     async def view_entropy(

@@ -7,7 +7,8 @@
   "risk": "high",
   "owns": [
     "src/menhir/services/context_builder.py",
-    "src/menhir/mcp/tools/recall/build_context.py"
+    "src/menhir/mcp/tools/recall/build_context.py",
+    "src/menhir/domain/context_packing.py"
   ],
   "watches": [
     "src/menhir/api/routes_support_context.py",
@@ -16,7 +17,8 @@
     "src/menhir/mcp/formatters_warnings.py",
     "src/menhir/mcp/contracts_tool.py",
     "src/menhir/mcp/service_access.py",
-    "src/menhir/cli/output.py"
+    "src/menhir/cli/output.py",
+    "src/menhir/domain/retrieval_tuning.py"
   ],
   "entry_points": [
     "src/menhir/services/context_builder.py#ContextBuilderService.build_context",
@@ -47,7 +49,7 @@
     },
     {
       "id": "I5",
-      "text": "Empty and degraded results: when no line was packed, the context reads 'Memory: nothing relevant found for this query.' even if ranked memories existed and none fit the budget, and truncated may be true at the same time (:641-647). A warden notice that does not fit empties the ranked memories and sets truncated (:399-407, :416-417) while authority blocks still pack."
+      "text": "Empty and degraded results: when no line was packed, the context reads 'Memory: nothing relevant found for this query.' even if ranked memories existed and none fit the budget, and truncated may be true at the same time (:641-647). A warden notice that does not fit empties the ranked memories and sets truncated (:399-407, :416-417) while authority blocks still pack. ContextResult.warden_status is set only with include_warden_status and ContextResult.warden_notice whenever the recall has one, whether or not either text fit the budget (:232-233, :687-688)."
     },
     {
       "id": "I6",

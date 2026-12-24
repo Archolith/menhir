@@ -68,7 +68,11 @@ class BackendTemporalCandidateMixin:
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: object = None,
     ) -> dict[str, Any]:
+        from menhir.domain.structured_candidate import coerce_structured_candidate
+
+        parsed = coerce_structured_candidate(structured)
         return await self._request(
             "create_candidate",
             {
@@ -86,6 +90,7 @@ class BackendTemporalCandidateMixin:
                 "notes": notes,
                 "source_confidence": source_confidence,
                 "namespace": namespace,
+                "structured": parsed.to_json() if parsed is not None else None,
             },
         )
 
@@ -160,12 +165,90 @@ class BackendTemporalCandidateMixin:
             await self._request("promote_candidate", self._candidate_payload(uuid, namespace))
         )
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
-        return bool(
-            await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
-        )
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        result = await self._request("reject_candidate", self._candidate_payload(uuid, namespace))
+        if isinstance(result, bool):  # a server older than the status dict
+            return {"status": "rejected" if result else "not_found", "uuid": uuid}
+        return result
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         return await self._request("approve_candidate", self._candidate_payload(uuid, namespace))
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Namespace sent only when set, like the candidate ops: an older server still answers an
+        # unscoped call. A pinned client has its silo forced onto the operation server-side.
+        payload: dict[str, Any] = {
+            "keep_uuid": keep_uuid,
+            "merge_uuid": merge_uuid,
+            "decision": decision,
+        }
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("decide_merge_proposal", payload)
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Namespace sent only when set, like the candidate ops: an older server still answers an
+        # unscoped call. A pinned client has its silo forced onto the operation server-side.
+        payload: dict[str, Any] = {
+            "entity_uuid": entity_uuid,
+            "conflict_key": conflict_key,
+            "decision": decision,
+        }
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("decide_split_suggestion", payload)
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # Namespace sent only when set, like the candidate ops: an older server still answers an
+        # unscoped call. A pinned client has its silo forced onto the operation server-side.
+        payload: dict[str, Any] = {
+            "entity_uuid": entity_uuid,
+            "episode_uuids": episode_uuids,
+            "new_name": new_name,
+            "execute": execute,
+        }
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("request_entity_split", payload)
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # Namespace and entity_uuid sent only when set, matching the candidate ops' convention.
+        payload: dict[str, Any] = {"split_op_id": split_op_id, "execute": execute}
+        if entity_uuid:
+            payload["entity_uuid"] = entity_uuid
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("request_entity_split_undo", payload)

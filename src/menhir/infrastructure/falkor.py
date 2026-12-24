@@ -8,12 +8,13 @@ This backend is not yet selectable by production configuration.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 import os
 import re
 import shutil
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -24,7 +25,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
-from menhir.domain.temporal import parse_iso8601
+from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
@@ -35,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
+#: FalkorDB applies a write's own timeout only when a server maximum is set, but that maximum also
+#: stops statements that pass no timeout (a large erase). So it is about 24 days: no real limit.
+SERVER_TIMEOUT_MAX_MS = 2**31 - 1
+
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
 except ImportError:  # pragma: no cover - Windows
@@ -44,26 +49,6 @@ try:  # Windows exclusive file locking
     import msvcrt as _msvcrt
 except ImportError:  # pragma: no cover - POSIX
     _msvcrt = None  # type: ignore[assignment]
-
-
-def decode_instant(value: datetime | str) -> datetime:
-    """Decode an instant without discarding offset or sub-microsecond precision."""
-    if not isinstance(value, (datetime, str)):
-        raise TypeError("Falkor instant must be a datetime or ISO timestamp")
-    if isinstance(value, str) and re.search(r"\.\d{7,}", value):
-        raise ValueError("Falkor instant exceeds the shared microsecond precision")
-    parsed = value if isinstance(value, datetime) else parse_iso8601(value)
-    if parsed is None:
-        raise ValueError("invalid Falkor instant")
-    # Matches Graphiti ensure_utc and Menhir's existing naive-time convention.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
-def encode_instant(value: datetime | str) -> str:
-    """Canonical UTC spelling shared with the pinned Graphiti Falkor driver."""
-    return decode_instant(value).isoformat()
 
 
 def repair_key(
@@ -207,10 +192,6 @@ def _extract_fence_episode_uuid(fence: Any, kwargs: dict[str, Any]) -> str | Non
     return str(reserved) if reserved else None
 
 
-def _is_fence_veto(exc: BaseException) -> bool:
-    return type(exc).__name__ in {"PublishFenced", "CopyFenced", "FenceLost"}
-
-
 def _strip_nul_bytes(value: Any) -> Any:
     if isinstance(value, str):
         return value.replace("\x00", "")
@@ -245,31 +226,64 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
             fence = _extract_publish_fence(args, kwargs)
             if fence is None:
                 return await func(self, *args, **kwargs)
-            claim = fence.claim
-            episode_uuid = _extract_fence_episode_uuid(fence, kwargs)
-            from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
-
-            namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
-            async with repo.fence_locks.hold_async([namespace_key]):
-                try:
-                    return await func(self, *args, **kwargs)
-                except BaseException as exc:
-                    if not _is_fence_veto(exc) and episode_uuid:
-                        try:
-                            cleanup_unlinked_twin(
-                                repo,
-                                q_uuid=claim.q_uuid,
-                                episode_uuid=episode_uuid,
-                            )
-                        except Exception:
-                            logger.exception(
-                                "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s",
-                                claim.q_uuid,
-                                episode_uuid,
-                            )
-                    raise
+            return await _run_composed_publish(self, repo, fence, func, args, kwargs)
 
     return _SharedFalkorSession
+
+
+def _clean_params(params: dict[str, object]) -> dict[str, object]:
+    """What ``run`` sends for these params: Graphiti's instant strings, no NUL bytes."""
+    from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
+
+    return _strip_nul_bytes(convert_datetimes_to_strings(dict(params)))
+
+
+async def _run_composed_publish(
+    session: object,
+    repo: FalkorLiteRepository,
+    fence: object,
+    func: Callable[..., Awaitable[_T]],
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> _T:
+    """A fenced publish as ONE native command (#1483): nothing is written unless all of it is.
+
+    Graphiti's bulk write and the fence hooks run against a ``PublishCapture``; the composed
+    command is then dispatched under the namespace lock, which still orders the publish against
+    an erase. ``falkor_publish.dispatch_publish`` maps the reply and settles an interrupted
+    dispatch. A failed command leaves nothing behind, so no twin cleanup is needed; the startup
+    sweep still removes twins that older versions left.
+    """
+    from menhir.infrastructure.falkor_publish import (
+        PublishCapture,
+        PublishDispatch,
+        dispatch_publish,
+    )
+    from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
+
+    claim = getattr(fence, "claim")
+    episode_uuid = _extract_fence_episode_uuid(fence, kwargs) or ""
+    namespace_key = await asyncio.to_thread(claim_lock_key, repo, claim, error=PublishFenced)
+
+    async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
+        return (await session.run(query, **params)).data()  # type: ignore[attr-defined]
+
+    await repo.graphiti_schema_settled()
+    async with repo.fence_locks.hold_async([namespace_key]):
+        capture = PublishCapture(repo, _clean_params)
+        result = await func(capture, *args, **kwargs)
+        await dispatch_publish(
+            capture,
+            PublishDispatch(
+                q_uuid=str(claim.q_uuid),
+                episode_uuid=episode_uuid,
+                dispatch_id=uuid4().hex,
+                send=send,
+                settle=repo.execute,
+                veto=PublishFenced,
+            ),
+        )
+        return result
 
 
 _CLEANUP_UNLINKED_TWIN_CYPHER = """
@@ -446,8 +460,20 @@ class FalkorLiteRepository:
 
                 self._acquire_file_lock()
                 try:
-                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
-                except Exception:
+                    # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    db = FalkorDB(
+                        str(self.path), retry=Retry(NoBackoff(), 0), socket_timeout=None
+                    )
+                    try:
+                        db.client.execute_command(
+                            "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
+                        )
+                    except BaseException:
+                        with contextlib.suppress(Exception):  # keep the first error
+                            db.close()
+                        raise
+                    self._db = db
+                except BaseException:
                     self._release_file_lock()
                     raise
             return self._db
@@ -537,6 +563,20 @@ class FalkorLiteRepository:
 
                 self._driver = SharedGraphDriver(falkor_db=client, database=self.database)
             return self._driver
+
+    async def graphiti_schema_settled(self) -> None:
+        """Wait for the index build Graphiti's driver starts when it is created.
+
+        A composed publish that overlaps that first build is not safe on falkordblite 0.11.0:
+        in a local probe 5 of 20 such commands crashed the server and 3 more missed nodes they
+        had just written, while 20 of 20 passed once the build had finished. Its errors are
+        Graphiti's to report; this only orders the publish after it.
+        """
+        task = getattr(self._driver, "_init_task", None)
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            return
+        with contextlib.suppress(Exception):
+            await asyncio.shield(task)
 
     def execute(
         self,

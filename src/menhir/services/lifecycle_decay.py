@@ -174,14 +174,24 @@ class LifecycleDecayMixin:
         *,
         source_node_uuid: str | None = None,
         source_episode_uuid: str | None = None,
+        namespace: str | None = None,
     ) -> bool:
         """Rehydrate a COMPRESSED node back to ACTIVE.
 
         If contextful rehydration fails, queue a deferred SQLite action instead
-        of silently flipping the node.
+        of silently flipping the node. With a ``namespace``, a node outside it is left
+        entirely alone, its pending actions included.
         """
         metadata = await asyncio.to_thread(self.graph_adapter.fetch_candidate_metadata, [node_uuid])
         if not metadata:
+            return False
+
+        scope = {"namespace": namespace} if namespace is not None else {}
+        # What the write must still find on the node: the summary and the stored base it read.
+        state = await asyncio.to_thread(
+            self.graph_adapter.fetch_rehydration_state, node_uuid, **scope
+        )
+        if namespace is not None and state.get("found") is False:
             return False
 
         node = metadata[0]
@@ -192,12 +202,9 @@ class LifecycleDecayMixin:
 
         source_uuid = source_episode_uuid or source_node_uuid
         context_text = str(new_context or "").strip()
-        # What the write must still find on the node: the summary and the stored base it read.
-        state = await asyncio.to_thread(self.graph_adapter.fetch_rehydration_state, node_uuid)
         read_summary = state.get("content")
         read_base = state.get("original_content")
-        # A node never erased has no fence row: its epoch is 0, not "unknown". A None epoch would
-        # skip the epoch comparison inside execute_copy_fenced.
+        # A node never erased has no fence row: its epoch is 0, not "unknown".
         read_epoch = int(state.get("fence_epoch") or 0)
         if state.get("found") is False or state.get("rederive_pending"):
             # An erase scrubbed this node and it waits for rederive: nothing it holds is trusted,
@@ -213,6 +220,7 @@ class LifecycleDecayMixin:
                 read_summary=read_summary,
                 read_base=read_base,
                 read_epoch=read_epoch,
+                **scope,
             )
             if updated:
                 await asyncio.to_thread(self.pending_actions.complete, node_uuid, "rehydrate")
@@ -289,6 +297,7 @@ class LifecycleDecayMixin:
             read_base=read_base,
             source_uuids=tuple(u for u in (source_uuid,) if u),
             read_epoch=read_epoch,
+            **scope,
         )
         if updated:
             await asyncio.to_thread(self.pending_actions.complete, node_uuid, "rehydrate")

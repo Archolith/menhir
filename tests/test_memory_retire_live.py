@@ -47,6 +47,12 @@ class _Embedder:
 class _Graphiti:
     embedder_ref = _Embedder()
 
+    async def search_scored(
+        self, query: str, *, num_results: int = 50, group_ids: list[str] | None = None,
+    ) -> list[tuple[str, str, float]]:
+        # The graph-backed test exercises file-anchor admission, not semantic search.
+        return []
+
     async def embed_query(self, query: str) -> list[float]:
         return QUERY_VEC
 
@@ -635,7 +641,7 @@ def test_retired_persistent_entity_is_frozen_against_decay_compression_and_bridg
     assert env.retire(bridge)["status"] == "retired"
 
     assert not ({squash, bridge} & candidates())
-    assert adapter.compress_node(squash, "SUMMARY", read_content="to-compress content", min_days_since_accessed=30) is False
+    assert adapter.compress_node(squash, "SUMMARY", read_content="to-compress content", min_days_since_accessed=30, read_epoch=0) is False
     # The node is made COMPRESSED (the one state the delete gate admits) for the call only, so the
     # retired marker is the single clause that can refuse it; it is put back to ACTIVE afterwards.
     env.set(bridge, "n.freshness = 'COMPRESSED'")
@@ -651,7 +657,7 @@ def test_retired_persistent_entity_is_frozen_against_decay_compression_and_bridg
     assert env.restore(squash)["status"] == "restored"
     assert env.restore(bridge)["status"] == "restored"
     assert {squash, bridge} <= candidates()
-    assert adapter.compress_node(squash, "SUMMARY", read_content="to-compress content", min_days_since_accessed=30) is True
+    assert adapter.compress_node(squash, "SUMMARY", read_content="to-compress content", min_days_since_accessed=30, read_epoch=0) is True
     row = env.repo.execute(
         "MATCH (n:Entity {uuid:$u}) RETURN n.freshness AS f, n.content AS c", {"u": squash})[0]
     assert (row["f"], row["c"]) == ("COMPRESSED", "SUMMARY")
@@ -709,7 +715,7 @@ def test_retired_entity_is_ineligible_for_merge_until_restored(env):
         # The statement-level guard (the form the mutation repeats) refuses it too.
         assert not mutation_predicate_allows()
         # And the real merge abstains without touching either node.
-        result = correlation.merge_entity(survivor, absorbed, similarity=0.99)
+        result = correlation.merge_entity(survivor, absorbed, similarity=0.99, read_epoch=correlation.read_merge_copy_epoch(survivor) or 0)
         assert result["merged"] == 0 and result.get("reason") == me.MEMORY_RETIRED, result
         assert env.exists(survivor) and env.exists(absorbed)
         assert env.restore(retired_one)["status"] == "restored"
@@ -718,7 +724,7 @@ def test_retired_entity_is_ineligible_for_merge_until_restored(env):
     again = correlation.evaluate_merge_eligibility(survivor, absorbed)
     assert (again.allowed, again.reason_code) == (True, me.ELIGIBLE)
     assert mutation_predicate_allows()
-    assert correlation.merge_entity(survivor, absorbed, similarity=0.99)["merged"] == 1
+    assert correlation.merge_entity(survivor, absorbed, similarity=0.99, read_epoch=correlation.read_merge_copy_epoch(survivor) or 0)["merged"] == 1
     assert env.exists(survivor) and not env.exists(absorbed)
 
 

@@ -5,6 +5,7 @@ Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 class ReadsProvenanceMixin:
@@ -14,18 +15,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Find one entity or episode, optionally scoped to a namespace."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
-        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+        from menhir.infrastructure.withheld_memory import fetch_memory_row
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        where.append(tenant_scope_cypher("n"))
-        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
-        query = (
-            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
-        )
-        rows = self._store.execute(query, params=params)
-        return rows[0] if rows else None
+        return fetch_memory_row(self._store, node_uuid, namespace)
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
@@ -156,13 +148,18 @@ class ReadsProvenanceMixin:
         rows = self._store.execute(query, params=params)
         return int(rows[0].get("pending", 0)) if rows else 0
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         if not node_uuids:
             return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            WITH n,
+        from menhir.domain.namespace import same_memory_scope_params, tenant_scope_params
+        from menhir.infrastructure.base.candidate_provenance import candidate_provenance_admission_cypher
+        from menhir.infrastructure.cypher_dialect import FALKOR
+
+        query = candidate_provenance_admission_cypher(FALKOR) + """
+            WITH n, episode_sources, evidence_node_kinds,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -177,16 +174,15 @@ class ReadsProvenanceMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            WITH n, _fe, episode_sources, evidence_node_kinds,
+                 [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
+                   evidence_node_kinds,
                    [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
                      WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st_path:Entity)
                      WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type
                        AND $wa_label IN labels(wa)
@@ -225,6 +221,8 @@ class ReadsProvenanceMixin:
             query,
             params={
                 "uuids": node_uuids,
+                **tenant_scope_params(namespace),
+                **same_memory_scope_params(),
                 "relates_to_type": "RELATES_TO",
                 "fact_key": "fact",
                 "rederive_pending_key": "rederive_pending",
@@ -247,44 +245,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, namespace: str | None = None
     ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.withheld_memory import fetch_receipts_row
 
-        query = f"""
-            MATCH (n:Entity {{uuid: $uuid}})
-            WHERE {tenant_scope_cypher("n")}
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-              WHERE {tenant_scope_cypher("epi")}
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-                AND {tenant_scope_cypher("receipt")}
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self._store.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-                **tenant_scope_params(namespace),
-            },
-        )
-        return dict(rows[0]) if rows else None
+        return fetch_receipts_row(self._store, node_uuid, namespace)
 
     def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""
@@ -306,19 +269,36 @@ class ReadsProvenanceMixin:
         self, *, episode_uuids: list[str], namespace: str | None
     ) -> dict[str, list[dict[str, Any]]]:
         """RELATES_TO facts attached to the page's episodes, grouped per episode."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.namespace import (
+            same_memory_scope_cypher,
+            same_memory_scope_params,
+            tenant_scope_cypher,
+            tenant_scope_params,
+            verified_memory_scope_cypher,
+        )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_eligible_twins_cypher,
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         safe_uuids = [u for u in episode_uuids if u][:50]
         if not safe_uuids:
             return {}
         query = f"""
             UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
+            MATCH (ep:Episodic {{uuid: episode_uuid}})
+            WHERE ep.valid_at IS NOT NULL AND coalesce(ep.processing_state, '') <> 'FAILED'
+              AND {verified_memory_scope_cypher("ep")}
+              AND {timeline_node_visible_cypher("ep")}
+            {timeline_read_fence_cypher("ep", "ep, episode_uuid")}
+            {timeline_eligible_twins_cypher(self.dialect, episode="ep", carrying="ep, episode_uuid")}
+            WITH DISTINCT ep, episode_uuid
+            MATCH (ep)-[:MENTIONS]->(:Entity)-[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")}
+              AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}
             WITH DISTINCT episode_uuid, r
             ORDER BY r.valid_at
             WITH episode_uuid, collect({{
@@ -332,6 +312,7 @@ class ReadsProvenanceMixin:
         params: dict[str, Any] = {
             "episode_uuids": safe_uuids,
             **tenant_scope_params(namespace),
+            **same_memory_scope_params(),
         }
         rows = self._store.execute(query, params=params)
         return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}
@@ -379,6 +360,15 @@ class ReadsProvenanceMixin:
             namespace=namespace, candidate_uuids=candidate_uuids
         )
 
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        return self.typed_assertions().changed_values(
+            namespace=namespace, episode_uuids=episode_uuids, memory_uuids=memory_uuids,
+            assertion_ids=assertion_ids,
+        )
+
     def extraction_candidate_names(self, namespace: str) -> list[str]:
         from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
 
@@ -390,6 +380,9 @@ class ReadsProvenanceMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher_dialect import FALKOR
         from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
+        return secret_scan_page(
+            self._store.execute, namespace, after=after, limit=limit, dialect=FALKOR
+        )

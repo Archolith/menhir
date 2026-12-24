@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.publish_fence import NewText
 from menhir.infrastructure.view_models import _COUNT_TOKEN, _log_missing_episodes
+from menhir.infrastructure.view_write_repository_core import (
+    VIEW_COPY_FENCE_WHERE, ViewWriteConflict, raise_if_copy_fenced, read_epoch_param,
+)
 
 class ViewWriteFactProvenanceMixin:
     """Fact-provenance refresh and replacement."""
@@ -15,7 +19,7 @@ class ViewWriteFactProvenanceMixin:
     def _refresh_fact_provenance(
         self, node_uuid: str, episode_uuids: list[str], now: str, *,
         summary_template: str | None, refresh_props: dict[str, Any] | None,
-        namespace: str | None,
+        namespace: str | None, read_epoch: int | NewText,
     ) -> dict[str, Any]:
         """Unchanged-value provenance refresh for a FACT (plan D2), in ONE Neo4j operation.
 
@@ -44,6 +48,7 @@ class ViewWriteFactProvenanceMixin:
             tenant_scope_params,
         )
 
+        epoch = read_epoch_param(read_epoch)
         namespace_key = normalize_namespace(namespace)
         rows = self._execute(
             f"""
@@ -51,6 +56,7 @@ class ViewWriteFactProvenanceMixin:
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
             SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f
+            {VIEW_COPY_FENCE_WHERE}
             MATCH (n:Entity {{uuid:$u}})
             WHERE coalesce(n.view_current, n.qs_current, true)
               AND NOT coalesce(n.retired, false)
@@ -110,7 +116,7 @@ class ViewWriteFactProvenanceMixin:
             RETURN uuids AS stored, present
             """,
             {"u": node_uuid, "eps": episode_uuids, "now": now, "token": _COUNT_TOKEN,
-             "namespace_key": namespace_key,
+             "namespace_key": namespace_key, "read_epoch": epoch,
              "operation_id": f"refresh:{node_uuid}:{now}",
              "tpl": summary_template, "refresh": dict(refresh_props or {}),
              **tenant_scope_params(namespace_key)},
@@ -119,7 +125,10 @@ class ViewWriteFactProvenanceMixin:
             # Zero rows means ONE of four gates above refused, and the write statement cannot
             # say which. Ask read-only, then name it (issue #94; same shape as 68fa2ec8 for the
             # admission path). A refusal that names no gate is a swallow with extra steps.
+            raise_if_copy_fenced(self.neo4j, namespace_key, epoch)
             detail = self._diagnose_fact_provenance_refusal(node_uuid, episode_uuids, namespace_key)
+            if epoch is None and self._evidence_is_live(episode_uuids, namespace_key):
+                raise ViewWriteConflict(f"FACT View provenance refresh refused; retry; {detail}")
             raise ValueError(
                 "FACT View provenance refresh refused: every stored contributor UUID must resolve "
                 f"to live :Episodic or :TurnEvidence evidence; {detail}"
@@ -131,6 +140,21 @@ class ViewWriteFactProvenanceMixin:
         _log_missing_episodes(node_uuid, stored, missing)
         return {"episodes_present": len(present), "episodes_missing": len(missing),
                 "supporting_event_count": len(stored)}
+
+    def _evidence_is_live(self, episode_uuids: list[str], namespace_key: str) -> bool:
+        """Read-only: every contributor resolves, so evidence does not explain a refusal."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        rows = self._execute(
+            "UNWIND CASE WHEN size($eps) = 0 THEN [null] ELSE $eps END AS eid "
+            "OPTIONAL MATCH (e) "
+            "WHERE ((e:Episodic AND e.uuid = eid) OR (e:TurnEvidence AND e.turn_id = eid)) "
+            f"AND {tenant_scope_cypher('e')} AND e.evidence_finalized = true "
+            "AND NOT coalesce(e.evidence_quarantined, false) "
+            "RETURN eid, count(e) AS found",
+            {"eps": list(episode_uuids), **tenant_scope_params(namespace_key)},
+        )
+        return all(r.get("eid") is None or r.get("found") == 1 for r in rows)
 
     def _diagnose_fact_provenance_refusal(
         self, node_uuid: str, episode_uuids: list[str], namespace_key: str,
@@ -207,7 +231,7 @@ class ViewWriteFactProvenanceMixin:
     def _replace_fact_provenance(
         self, node_uuid: str, episode_uuids: list[str], now: str, *,
         summary_template: str | None, refresh_props: dict[str, Any] | None,
-        namespace: str | None,
+        namespace: str | None, read_epoch: int | NewText,
     ) -> dict[str, Any]:
         """Unchanged-signature provenance REPLACEMENT for an authoritative rebuild, in ONE Neo4j
         operation. Unlike `_refresh_fact_provenance` (which UNIONS), this sets `episode_uuids` to
@@ -225,6 +249,7 @@ class ViewWriteFactProvenanceMixin:
             tenant_scope_params,
         )
 
+        epoch = read_epoch_param(read_epoch)
         namespace_key = normalize_namespace(namespace)
         rows = self._execute(
             f"""
@@ -232,6 +257,7 @@ class ViewWriteFactProvenanceMixin:
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
             SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f
+            {VIEW_COPY_FENCE_WHERE}
             MATCH (n:Entity {{uuid:$u}})
             WHERE coalesce(n.view_current, n.qs_current, true)
               AND NOT coalesce(n.retired, false)
@@ -294,12 +320,15 @@ class ViewWriteFactProvenanceMixin:
             RETURN present
             """,
             {"u": node_uuid, "eps": episode_uuids, "now": now, "token": _COUNT_TOKEN,
-             "namespace_key": namespace_key,
+             "namespace_key": namespace_key, "read_epoch": epoch,
              "operation_id": f"replace:{node_uuid}:{now}",
              "tpl": summary_template, "refresh": dict(refresh_props or {}),
              **tenant_scope_params(namespace_key)},
         )
         if not rows:
+            raise_if_copy_fenced(self.neo4j, namespace_key, epoch)
+            if epoch is None and self._evidence_is_live(episode_uuids, namespace_key):
+                raise ViewWriteConflict("FACT View authoritative rebuild refused; retry")
             raise ValueError(
                 "FACT View authoritative rebuild refused: every declared contributor UUID must "
                 "resolve to live :Episodic or :TurnEvidence evidence"

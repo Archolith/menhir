@@ -6,6 +6,7 @@
   "parent": "S6.2",
   "risk": "high",
   "owns": [
+    "src/menhir/api/__init__.py",
     "src/menhir/api/oauth_as_metadata.py",
     "src/menhir/api/oauth_as_register.py",
     "src/menhir/api/oauth_authorize.py",
@@ -27,6 +28,7 @@
     "src/menhir/api/oauth_keys.py",
     "src/menhir/api/oauth_refresh_store.py",
     "src/menhir/api/server_support.py",
+    "src/menhir/config/__init__.py",
     "src/menhir/config/oauth.py",
     "src/menhir/config/settings_model_validation.py",
     "src/menhir/infrastructure/paths.py"

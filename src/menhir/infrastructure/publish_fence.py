@@ -26,11 +26,23 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from enum import Enum
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+if TYPE_CHECKING:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
 
+from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.falkor_atomic import DeferredRows
+from menhir.infrastructure.falkor_instant import encode_instant
+from menhir.infrastructure.falkor_publish import (
+    FalkorPublishNotComposed,
+    PublishCapture,
+    publish_capture_of,
+)
+
+from menhir.domain.erased_keys import erased_record_key
 from menhir.domain.graphiti_replay_receipt import (
     GRAPHITI_REPLAY_RECEIPT_SCHEMA_VERSION,
     PENDING_FINALIZE,
@@ -50,6 +62,8 @@ from menhir.infrastructure.erasure_fence import (
     warn_if_on_event_loop,
     marker_absent_for_param_cypher,
 )
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
+from menhir.infrastructure.saga_revocation import raise_if_revoked
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +114,10 @@ class ClaimFence:
 
 @dataclass(frozen=True)
 class GateFence:
-    """The namespace ``erasure_epoch`` read right after gate entry."""
+    """The namespace ``erasure_epoch`` read right after gate entry, and how many erases are open."""
 
     epoch: int
+    erasing_ops: int = 0
 
 
 class PublishFenced(Exception):
@@ -173,6 +188,34 @@ _RECHECK_CYPHER_NATIVE = (
     "size(coalesce(f.erasing_ops, [])) AS erasing_ops, "
     "q.resolved_episode_uuid AS resolved, "
     "coalesce(q.reserved_twin_uuids, []) AS reserved"
+)
+
+#: The fenced Falkor publish's guard (#1483): ``_failed_check(..., publish=True)`` as one read that
+#: yields the first failed check's name, inside the composed command. The command writes nothing
+#: when it is not null. ``$claim_namespace_blank`` and ``$uuid_is_claimed`` are the two checks that
+#: depend only on the claim; they keep their place in the order.
+PUBLISH_GUARD_CYPHER_NATIVE = (
+    "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) "
+    "WITH q, CASE WHEN q IS NULL THEN null ELSE " + fence_key_cypher('q') + " END AS node_key "
+    "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: node_key}) "
+    "OPTIONAL MATCH (em:ErasureMarker {subject_uuid: $q_uuid}) "
+    "WITH q, node_key, f, count(em) AS markers "
+    "RETURN CASE "
+    "WHEN q IS NULL THEN 'queue_node_missing' "
+    "WHEN $claim_namespace_blank THEN 'claim_namespace_blank' "
+    "WHEN node_key IS NULL OR node_key <> $namespace_key THEN 'namespace_mismatch' "
+    "WHEN NOT coalesce(q.processing_state = 'ENRICHING', false) THEN 'not_enriching' "
+    "WHEN NOT coalesce(q.processing_owner = $worker_id, "
+    "q.processing_owner IS NULL AND $worker_id IS NULL) THEN 'owner_changed' "
+    f"WHEN NOT coalesce({_INSTANT_OK_NATIVE}, false) THEN 'claim_instant_changed' "
+    "WHEN markers > 0 THEN 'erasure_marker' "
+    "WHEN $check_gate AND coalesce(f.erasure_epoch, 0) <> $gate_epoch THEN 'epoch_moved' "
+    "WHEN $check_gate AND size(coalesce(f.erasing_ops, [])) > 0 THEN 'erasing_ops' "
+    "WHEN q.resolved_episode_uuid IS NOT NULL THEN 'already_linked' "
+    "WHEN NOT $uuid_is_claimed "
+    "OR NOT coalesce($episode_uuid IN coalesce(q.reserved_twin_uuids, []), false) "
+    "THEN 'uuid_not_reserved' "
+    "ELSE null END AS veto"
 )
 
 LINK_CYPHER = (
@@ -289,7 +332,8 @@ _READ_CONTEXT_TURNS_CYPHER_NATIVE = READ_CONTEXT_TURNS_CYPHER.replace(
 
 GATE_CYPHER = (
     "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
-    "RETURN coalesce(f.erasure_epoch, 0) AS epoch"
+    "RETURN coalesce(f.erasure_epoch, 0) AS epoch, "
+    "size(coalesce(f.erasing_ops, [])) AS erasing_ops"
 )
 
 REQUEUE_CYPHER = (
@@ -332,9 +376,17 @@ _REQUEUE_CYPHER_NATIVE = (
 
 
 def _is_falkor_tx(tx: Any) -> bool:
-    return isinstance(tx, FalkorLiteRepository) or isinstance(
-        getattr(tx, "_falkor_repo", None), FalkorLiteRepository
-    )
+    """True for a FalkorDBLite repository or a transaction wrapping one (#1220: via cypher_dialect,
+    not an import of ``falkor``, which sits in an import cycle with the shared repositories)."""
+    return dialect_for(tx).native or dialect_for(getattr(tx, "_falkor_repo", None)).native
+
+
+def _refuse_uncomposed(tx: object) -> None:
+    """A Falkor publish hook outside the composed command would write statement by statement."""
+    if _is_falkor_tx(tx):
+        raise FalkorPublishNotComposed(
+            "a fenced Falkor publish must run through the Falkor session's one composed command"
+        )
 
 
 def _claim_params_for(claim: ClaimFence, *, native: bool) -> dict[str, Any]:
@@ -355,6 +407,12 @@ async def _tx_run(
       ``await result.data()``.
     """
     params = params or {}
+    capture = publish_capture_of(tx)
+    if capture is not None:
+        # A fenced Falkor publish is composed into one command: record the write; its rows are
+        # not known yet, and reading them fails closed.
+        capture.capture(query, params)
+        return DeferredRows()  # type: ignore[return-value]
     execute = getattr(tx, "execute", None)
     if callable(execute):
         return [dict(row) for row in execute(query, params)]
@@ -448,11 +506,31 @@ def _failed_check(
     return None
 
 
+def publish_guard_params(
+    claim: ClaimFence, gate: GateFence | None, episode_uuid: str | None
+) -> dict[str, object]:
+    """Parameters of ``PUBLISH_GUARD_CYPHER_NATIVE``, in the order ``_failed_check`` uses."""
+    return {
+        **_claim_params_for(claim, native=True),
+        "claim_namespace_blank": not str(claim.namespace_key or "").strip(),
+        "check_gate": gate is not None,
+        "gate_epoch": int(gate.epoch) if gate is not None else 0,
+        "episode_uuid": episode_uuid,
+        "uuid_is_claimed": episode_uuid is not None and episode_uuid == claim.reserved_twin_uuid,
+    }
+
+
 def read_gate_fence(neo4j: Any, namespace_key: str) -> GateFence:
-    """The namespace's current ``erasure_epoch`` (0 when it has no fence yet)."""
-    rows = neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key})
-    epoch = rows[0].get("epoch") if rows else 0
-    return GateFence(epoch=int(epoch or 0))
+    """The namespace's ``erasure_epoch`` and open-erase count (both 0 when it has no fence yet)."""
+    return gate_from_rows(neo4j.execute(GATE_CYPHER, params={"namespace_key": namespace_key}))
+
+
+def gate_from_rows(rows: Sequence[Mapping[str, Any]]) -> GateFence:
+    """The answer of ``GATE_CYPHER``."""
+    row = dict(rows[0]) if rows else {}
+    return GateFence(
+        epoch=int(row.get("epoch") or 0), erasing_ops=int(row.get("erasing_ops") or 0)
+    )
 
 
 # --------------------------------------------------------------------------- publish fence
@@ -498,14 +576,16 @@ class MenhirPublishFence:
         previous_episode_uuids: Sequence[str],
     ) -> None:
         claim = self.claim
-        native = _is_falkor_tx(tx)
-        if not native:
-            await _tx_run(tx, LOCK_CYPHER, _lock_params(claim))
-        rows = await _tx_run(
-            tx,
-            _RECHECK_CYPHER_NATIVE if native else RECHECK_CYPHER,
-            _claim_params_for(claim, native=native),
-        )
+        capture = publish_capture_of(tx)
+        if capture is not None:
+            capture.plan.guard(
+                PUBLISH_GUARD_CYPHER_NATIVE, publish_guard_params(claim, self.gate, episode_uuid)
+            )
+            capture.fenced = True
+            return
+        _refuse_uncomposed(tx)
+        await _tx_run(tx, LOCK_CYPHER, _lock_params(claim))
+        rows = await _tx_run(tx, RECHECK_CYPHER, _claim_params_for(claim, native=False))
         reason = _failed_check(
             rows[0] if rows else None,
             claim,
@@ -527,24 +607,117 @@ class MenhirPublishFence:
     ) -> None:
         """G-finished: link the twin and stamp replay capture state.
 
-        Writes are ordered so the commit marker is last: replay checks, then ``PENDING_FINALIZE``,
-        ``READ_CONTEXT`` edges, the caller's extras, then the final commit statement. On
-        FalkorDBLite there is no multi-statement rollback, so that final statement is the commit
-        point: ``_PUBLISH_COMMIT_CYPHER_NATIVE`` (publish_seq bump plus the LINK sets) when there is
-        a capture, otherwise plain ``LINK_CYPHER``.
-
-        Remaining gap: Graphiti's own entity/edge writes made before ``after_write`` are not undone
-        by a fence veto. ``cleanup_unlinked_twin`` removes the twin and exclusive edges, but shared
-        Entity nodes remain.
+        Neo4j runs these statements in the publish transaction, so their order is irrelevant: any
+        raise rolls the whole transaction back. A fenced Falkor publish adds them to its one
+        composed command instead (``_after_write_composed``), with the commit marker last.
         """
-        native = _is_falkor_tx(tx)
+        capture = publish_capture_of(tx)
+        if capture is not None:
+            await self._after_write_composed(
+                capture,
+                episode_uuid=episode_uuid,
+                entity_node_uuids=entity_node_uuids,
+                entity_edge_uuids=entity_edge_uuids,
+                previous_episode_uuids=previous_episode_uuids,
+            )
+            return
+        _refuse_uncomposed(tx)
+        link_params = self._link_params(episode_uuid, entity_node_uuids, entity_edge_uuids, previous_episode_uuids)
+        linked = await _tx_run(tx, LINK_CYPHER, link_params)
+        if not linked or not int(linked[0].get("linked") or 0):
+            raise PublishFenced("link_target_missing")
+        universe = self._checked_universe(previous_episode_uuids)
+        if universe is not None:
+            seq_rows = await _tx_run(
+                tx, PUBLISH_SEQ_CYPHER, self._seq_params(episode_uuid, universe)
+            )
+            if not seq_rows:
+                raise PublishFenced("link_target_missing")
+            pending_rows = await _tx_run(
+                tx, PENDING_FINALIZE_CYPHER, self._pending_params(episode_uuid, link_params)
+            )
+            if not pending_rows or not int(pending_rows[0].get("pending") or 0):
+                raise PublishFenced("link_target_missing")
+        previous = _ordered_targets(previous_episode_uuids)
+        if previous:
+            await _tx_run(
+                tx, READ_CONTEXT_EPISODES_CYPHER, {"episode_uuid": episode_uuid, "targets": previous}
+            )
+        repair = self._repair_targets()
+        if repair:
+            await _tx_run(
+                tx, READ_CONTEXT_TURNS_CYPHER, {"episode_uuid": episode_uuid, "targets": repair}
+            )
+        for extra in self.after_write_extras:
+            await extra(
+                tx, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
+            )
+
+    async def _after_write_composed(
+        self,
+        capture: PublishCapture,
+        *,
+        episode_uuid: str,
+        entity_node_uuids: Sequence[str],
+        entity_edge_uuids: Sequence[str],
+        previous_episode_uuids: Sequence[str],
+    ) -> None:
+        """The Falkor half of ``after_write``: steps of the one composed publish command.
+
+        The pending-finalize and commit counts are postconditions: when either matches nothing
+        the server rolls the whole command back and the session raises ``link_target_missing``.
+        Python-only checks (replay) raise here, before anything is sent.
+        """
+        capture.note_size(entity_nodes=len(entity_node_uuids), entity_edges=len(entity_edge_uuids))
+        plan = capture.plan
+        link_params = self._link_params(episode_uuid, entity_node_uuids, entity_edge_uuids, previous_episode_uuids)
+        universe = self._checked_universe(previous_episode_uuids)
+        if universe is not None:
+            plan.write(
+                PENDING_FINALIZE_CYPHER, self._pending_params(episode_uuid, link_params),
+                label="pending_finalize", at_least=1, failure="link_target_missing",
+            )
+        now = {"fence_now": encode_instant(datetime.now(UTC))}
+        previous = _ordered_targets(previous_episode_uuids)
+        if previous:
+            plan.write(
+                _READ_CONTEXT_EPISODES_CYPHER_NATIVE,
+                {"episode_uuid": episode_uuid, "targets": previous, **now},
+                label="read_context_episodes",
+            )
+        repair = self._repair_targets()
+        if repair:
+            plan.write(
+                _READ_CONTEXT_TURNS_CYPHER_NATIVE,
+                {"episode_uuid": episode_uuid, "targets": repair, **now},
+                label="read_context_turns",
+            )
+        for extra in self.after_write_extras:
+            await extra(
+                capture, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
+            )
+        if universe is not None:
+            commit, commit_params = _PUBLISH_COMMIT_CYPHER_NATIVE, {
+                **link_params, **self._seq_params(episode_uuid, universe),
+            }
+        else:
+            commit, commit_params = LINK_CYPHER, link_params
+        plan.write(commit, commit_params, label="commit", at_least=1, failure="link_target_missing")
+
+    def _link_params(
+        self,
+        episode_uuid: str,
+        entity_node_uuids: Sequence[str],
+        entity_edge_uuids: Sequence[str],
+        previous_episode_uuids: Sequence[str],
+    ) -> dict[str, object]:
         outcome = self._link_outcome(entity_node_uuids, entity_edge_uuids)
         # A committed twin is publication evidence. Even with an extraction decision, this
         # boundary has no accepted observation artifact or proof of the candidate universe.
         capture = BlockedOutcome(
             outcome="failed" if outcome["outcome"] == LINK_OUTCOME_COLLAPSED else "unavailable"
         )
-        link_params = {
+        return {
             "q_uuid": self.claim.q_uuid,
             "episode_uuid": episode_uuid,
             **outcome,
@@ -552,94 +725,51 @@ class MenhirPublishFence:
             "replay_outcome": capture.outcome,
             **_dependency_fingerprints(previous_episode_uuids, self.request_log),
         }
-        if not native:
-            linked = await _tx_run(tx, LINK_CYPHER, link_params)
-            if not linked or not int(linked[0].get("linked") or 0):
-                raise PublishFenced("link_target_missing")
+
+    def _checked_universe(self, previous_episode_uuids: Sequence[str]) -> dict[str, Any] | None:
+        """The candidate universe summary, after the replay checks; None without a capture."""
         if self.candidate_capture is None and active_replay_context() is not None:
             # A replay without a capture cannot run point 1, so it must not publish.
             raise active_replay_context().note_divergence("candidates", "replay_without_capture")
-        if self.candidate_capture is not None:
-            universe = self.candidate_capture.summary()
-            replay = active_replay_context()
-            if replay is not None:
-                # Verification point 1, where the source stamped its digest; a raise rolls back.
-                from menhir.infrastructure.graphiti_receipt_fields import CANDIDATE_SCOPE
+        if self.candidate_capture is None:
+            return None
+        universe = self.candidate_capture.summary()
+        replay = active_replay_context()
+        if replay is not None:
+            # Verification point 1, where the source stamped its digest; a raise rolls back.
+            from menhir.infrastructure.graphiti_receipt_fields import CANDIDATE_SCOPE
 
-                replay.check_universe(
-                    "add_episode", universe["universe_sha256"], CANDIDATE_SCOPE,
-                    causal_prefix_sha256(previous_episode_uuids),
-                )
-            if not native:
-                # Neo4j: one transaction, so the order is irrelevant; it rolls back as a unit.
-                seq_rows = await _tx_run(
-                    tx,
-                    PUBLISH_SEQ_CYPHER,
-                    {
-                        "episode_uuid": episode_uuid,
-                        "namespace_key": self.claim.namespace_key,
-                        "candidate_status": universe["status"],
-                        "universe_sha256": universe["universe_sha256"],
-                        "incomplete_reasons": universe["incomplete_reasons"] or None,
-                    },
-                )
-                if not seq_rows:
-                    raise PublishFenced("link_target_missing")
-            pending = BlockedOutcome(
-                outcome=capture.outcome,
-                reason=None if capture.outcome == "failed" else PENDING_FINALIZE,
+            replay.check_universe(
+                "add_episode", universe["universe_sha256"], CANDIDATE_SCOPE,
+                causal_prefix_sha256(previous_episode_uuids),
             )
-            pending_rows = await _tx_run(
-                tx,
-                PENDING_FINALIZE_CYPHER,
-                {
-                    "episode_uuid": episode_uuid,
-                    "replay_outcome": pending.outcome,
-                    "replay_reason": pending.reason,
-                    "capture_id": self.candidate_capture.capture_id,
-                },
-            )
-            if not pending_rows or not int(pending_rows[0].get("pending") or 0):
-                raise PublishFenced("link_target_missing")
-        now_extra = {"fence_now": encode_instant(datetime.now(UTC))} if native else {}
-        previous = _ordered_targets(previous_episode_uuids)
-        if previous:
-            await _tx_run(
-                tx,
-                _READ_CONTEXT_EPISODES_CYPHER_NATIVE if native else READ_CONTEXT_EPISODES_CYPHER,
-                {"episode_uuid": episode_uuid, "targets": previous, **now_extra},
-            )
-        provider = self.repair_turn_ids_provider
-        repair = sorted(
-            {str(t) for t in (provider() if provider is not None else ()) if t}
+        return universe
+
+    def _seq_params(self, episode_uuid: str, universe: Mapping[str, Any]) -> dict[str, object]:
+        return {
+            "episode_uuid": episode_uuid,
+            "namespace_key": self.claim.namespace_key,
+            "candidate_status": universe["status"],
+            "universe_sha256": universe["universe_sha256"],
+            # Code-defined reason slugs, never content; null unless incomplete.
+            "incomplete_reasons": universe["incomplete_reasons"] or None,
+        }
+
+    def _pending_params(self, episode_uuid: str, link_params: Mapping[str, object]) -> dict[str, object]:
+        pending = BlockedOutcome(
+            outcome=str(link_params["replay_outcome"]),
+            reason=None if link_params["replay_outcome"] == "failed" else PENDING_FINALIZE,
         )
-        if repair:
-            await _tx_run(
-                tx,
-                _READ_CONTEXT_TURNS_CYPHER_NATIVE if native else READ_CONTEXT_TURNS_CYPHER,
-                {"episode_uuid": episode_uuid, "targets": repair, **now_extra},
-            )
-        for extra in self.after_write_extras:
-            await extra(
-                tx, episode_uuid=episode_uuid, entity_edge_uuids=list(entity_edge_uuids)
-            )
-        if native:
-            if self.candidate_capture is not None:
-                commit_params = {
-                    **link_params,
-                    "namespace_key": self.claim.namespace_key,
-                    "candidate_status": universe["status"],
-                    "universe_sha256": universe["universe_sha256"],
-                    # Code-defined reason slugs, never content; null unless incomplete.
-                    "incomplete_reasons": universe["incomplete_reasons"] or None,
-                }
-                linked = await _tx_run(tx, _PUBLISH_COMMIT_CYPHER_NATIVE, commit_params)
-            else:
-                linked = await _tx_run(tx, LINK_CYPHER, link_params)
-            if not linked or not int(linked[0].get("linked") or 0):
-                raise PublishFenced("link_target_missing")
+        return {
+            "episode_uuid": episode_uuid,
+            "replay_outcome": pending.outcome,
+            "replay_reason": pending.reason,
+            "capture_id": self.candidate_capture.capture_id if self.candidate_capture else None,
+        }
 
-
+    def _repair_targets(self) -> list[str]:
+        provider = self.repair_turn_ids_provider
+        return sorted({str(t) for t in (provider() if provider is not None else ()) if t})
 
     def _link_outcome(
         self, entity_node_uuids: Sequence[str], entity_edge_uuids: Sequence[str]
@@ -708,7 +838,7 @@ def run_fenced(
     warn_if_on_event_loop("run_fenced")
     prepared = [(query, dict(params or {})) for query, params in statements]
 
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
@@ -731,10 +861,22 @@ def run_fenced(
 class _TxExecutor:
     """``neo4j.execute``-shaped view of a transaction, for writers that issue their own statements."""
 
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: Any, *, forward_timeout: bool = False) -> None:
+        # ``forward_timeout`` is for a ``tx`` that is the repository itself (the FalkorDB paths).
+        # A Neo4j transaction's budget is set by ``execute_write``, never per statement here.
         self._tx = tx
+        self._forward_timeout = forward_timeout
 
-    def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[Any]:
+    def execute(
+        self,
+        query: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        **_kw: Any,
+    ) -> list[Any]:
+        if self._forward_timeout and timeout_s is not None:
+            return list(self._tx.execute(query, dict(params or {}), timeout_s=timeout_s))
         return list(self._tx.execute(query, dict(params or {})))
 
 
@@ -748,14 +890,14 @@ def run_fenced_call(
     """
     warn_if_on_event_loop("run_fenced_call")
 
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         key = claim_lock_key(neo4j, claim, error=FenceLost)
         with neo4j.fence_locks.hold([key]):
             rows = neo4j.execute(_RECHECK_CYPHER_NATIVE, _claim_params_for(claim, native=True))
             reason = _failed_check(rows[0] if rows else None, claim, gate)
             if reason is not None:
                 raise FenceLost(reason)
-            return call(_TxExecutor(neo4j))
+            return call(_TxExecutor(neo4j, forward_timeout=True))
 
     def work(tx: Any) -> Any:
         tx.execute(LOCK_CYPHER, _lock_params(claim))
@@ -770,7 +912,7 @@ def run_fenced_call(
 
 def check_fence(neo4j: Any, claim: ClaimFence, gate: GateFence | None) -> None:
     """Read-only G-fenced check for steps that cannot join one transaction. Raises ``FenceLost``."""
-    native = isinstance(neo4j, FalkorLiteRepository)
+    native = dialect_for(neo4j).native
     rows = neo4j.execute(
         _RECHECK_CYPHER_NATIVE if native else RECHECK_CYPHER,
         params=_claim_params_for(claim, native=native),
@@ -793,7 +935,7 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
     proceed. Logs a ``publish_fenced`` lifecycle event either way.
     """
     warn_if_on_event_loop("requeue_fenced")
-    if isinstance(neo4j, FalkorLiteRepository):
+    if dialect_for(neo4j).native:
         try:
             key = claim_lock_key(neo4j, claim, error=FenceLost)
         except FenceLost:
@@ -851,8 +993,17 @@ def requeue_fenced(neo4j: Any, claim: ClaimFence, reason: str = "") -> bool:
     return requeued
 
 
-
 # --------------------------------------------------------------------------- G-copy
+class NewText(Enum):
+    """The one-member type of ``NEW_TEXT``."""
+
+    NEW_TEXT = "new_text"
+
+
+#: ``read_epoch`` for a first write of new text: there is no earlier epoch to compare.
+NEW_TEXT = NewText.NEW_TEXT
+
+
 class CopyFenced(Exception):
     """A text copy was refused by G-copy; ``reason`` names the failed check. Nothing was written."""
 
@@ -881,6 +1032,17 @@ COPY_NODE_KEY_CYPHER = (
 )
 
 
+#: Admission reads for recorded retry keys and flagged items; the same text on both engines.
+COPY_ERASED_KEY_CYPHER = (
+    f"MATCH (k:{ERASED_RETRY_KEY_LABEL}) WHERE k.record_key IN $record_keys "
+    "RETURN count(k) AS erased"
+)
+COPY_FLAGGED_CYPHER = (
+    "MATCH (n:Entity) WHERE n.uuid IN $flag_uuids AND coalesce(n['rederive_pending'], false) "
+    "RETURN count(n) AS flagged"
+)
+
+
 _COPY_RECHECK_CYPHER_NATIVE = (
     "OPTIONAL MATCH (f:EvidenceNamespaceFence {namespace_key: $namespace_key}) "
     "OPTIONAL MATCH (em:ErasureMarker) WHERE em.subject_uuid IN $sources "
@@ -890,43 +1052,56 @@ _COPY_RECHECK_CYPHER_NATIVE = (
 )
 
 
-def execute_copy_fenced(
-    neo4j: Any,
-    namespace_key: str | None,
-    read_epoch: int | None,
-    source_uuids: Iterable[str],
-    work: Callable[[Any], Any],
-    *,
-    key_from_uuid: str | None = None,
-) -> Any:
-    """G-copy (plan v2 section 2.2): copy text derived from ``source_uuids`` only if no erase
-    touched the namespace since ``read_epoch`` was read.
+_REVOKED_WAITING_FOR_FENCE = (
+    "ownership was lost while waiting for the fence lock; refusing to write"
+)
 
-    The fence key is the explicit ``namespace_key`` when given; otherwise it is resolved from the
-    Entity ``key_from_uuid`` inside the transaction. A blank or missing explicit key with no
-    ``key_from_uuid`` raises ``CopyFenced("key_node_missing")``; an explicit key that differs from
-    the Entity's key raises ``CopyFenced("key_mismatch")``; a missing Entity raises
-    ``CopyFenced("key_node_missing")``. There is no ``"default"`` fallback.
 
-    One write transaction: lock the namespace fence, re-read it, and require the epoch unchanged,
-    no ``erasing_ops`` in flight, and no ErasureMarker on any source; then ``work(tx)`` runs in the
-    same transaction, so a seal (which takes the same fence lock first) either precedes the check
-    and refuses the copy, or follows the commit and its closure sees the written text. Raises
-    ``CopyFenced``; returns ``work``'s result. ``execute_write`` may re-run this on a transient
-    error, so ``work`` must be idempotent.
+@dataclass(frozen=True)
+class _CopyAdmission:
+    """What one G-copy checks. The write and its read-only forecast both use it."""
 
-    ``read_epoch=None`` skips only the epoch comparison, for a copier that did not
-    read the epoch with its sources: the marker and ``erasing_ops`` checks still refuse a copy of
-    an erased or being-erased source, but an erase that completed before the call and left no
-    marker on any source (a namespace erase) is not detected.
-    """
-    warn_if_on_event_loop("execute_copy_fenced")
-    sources = sorted({str(u) for u in source_uuids if u})
+    namespace_key: str | None
+    read_epoch: int | NewText
+    key_from_uuid: str | None
+    marker_uuids: list[str]
+    flag_uuids: list[str]
+    record_keys: list[str]
 
-    def _copy_key(execute: Callable[[str, dict[str, Any]], Any]) -> str:
-        explicit_key = str(namespace_key or "").strip()
-        if key_from_uuid:
-            found = execute(COPY_NODE_KEY_CYPHER, {"uuid": key_from_uuid})
+    @classmethod
+    def build(
+        cls,
+        namespace_key: str | None,
+        read_epoch: int | NewText,
+        source_uuids: Iterable[str],
+        *,
+        key_from_uuid: str | None,
+        anchor_uuids: Iterable[str],
+        retry_keys: Iterable[tuple[str, str]] = (),
+        check_flags: bool = True,
+    ) -> _CopyAdmission:
+        if read_epoch is not NEW_TEXT and (
+            not isinstance(read_epoch, int) or isinstance(read_epoch, bool)
+        ):
+            raise TypeError("read_epoch must be the int read with the sources, or NEW_TEXT")
+        # Materialized here: a transaction body can run twice and must see the same lists.
+        sources = {str(u) for u in source_uuids if u}
+        flag_uuids: list[str] = []
+        if check_flags:
+            flag_uuids = sorted(sources | ({str(key_from_uuid)} if key_from_uuid else set()))
+        return cls(
+            namespace_key=namespace_key,
+            read_epoch=read_epoch,
+            key_from_uuid=key_from_uuid,
+            marker_uuids=sorted(sources | {str(u) for u in anchor_uuids if u}),
+            flag_uuids=flag_uuids,
+            record_keys=sorted({erased_record_key(kind, stored) for kind, stored in retry_keys}),
+        )
+
+    def key(self, execute: Callable[[str, dict[str, Any]], Any]) -> str:
+        explicit_key = str(self.namespace_key or "").strip()
+        if self.key_from_uuid:
+            found = execute(COPY_NODE_KEY_CYPHER, {"uuid": self.key_from_uuid})
             row = dict(found[0]) if found else {}
             entity_key = row.get("fence_key")
             if entity_key is None:
@@ -939,37 +1114,143 @@ def execute_copy_fenced(
             return explicit_key
         raise CopyFenced("key_node_missing")
 
-    if isinstance(neo4j, FalkorLiteRepository):
-        key = _copy_key(neo4j.execute)
+    def refusal(
+        self, execute: Callable[[str, dict[str, Any]], Any], recheck_cypher: str, key: str
+    ) -> CopyFenced | None:
+        """The first failed check, unraised, or None."""
+        rows = execute(recheck_cypher, {"namespace_key": key, "sources": self.marker_uuids})
+        row = dict(rows[0]) if rows else {}
+        if self.read_epoch is not NEW_TEXT and int(row.get("epoch") or 0) != self.read_epoch:
+            return CopyFenced("epoch_moved")
+        if int(row.get("erasing_ops") or 0) > 0:
+            return CopyFenced("erasing_ops")
+        if row.get("marked"):
+            return CopyFenced("source_marked")
+        if self.record_keys:
+            found = execute(COPY_ERASED_KEY_CYPHER, {"record_keys": self.record_keys})
+            if found and int(dict(found[0]).get("erased") or 0) > 0:
+                return CopyFenced("retry_key_erased")
+        if self.flag_uuids:
+            found = execute(COPY_FLAGGED_CYPHER, {"flag_uuids": self.flag_uuids})
+            if found and int(dict(found[0]).get("flagged") or 0) > 0:
+                return CopyFenced("source_rederive_pending")
+        return None
+
+
+class _Reader(Protocol):
+    """A repository that can run a read."""
+
+    def execute(self, query: str, params: dict[str, object] | None = ...) -> list: ...
+
+
+def copy_refusal(
+    neo4j: _Reader,
+    namespace_key: str | None,
+    read_epoch: int | NewText,
+    source_uuids: Iterable[str],
+    *,
+    key_from_uuid: str | None = None,
+    anchor_uuids: Iterable[str] = (),
+) -> str | None:
+    """Why ``execute_copy_fenced`` would refuse this write now, or None. Reads only.
+
+    A forecast without the fence lock: the locked check at the write stays the only authorization.
+    """
+    admission = _CopyAdmission.build(
+        namespace_key,
+        read_epoch,
+        source_uuids,
+        key_from_uuid=key_from_uuid,
+        anchor_uuids=anchor_uuids,
+    )
+    try:
+        key = admission.key(neo4j.execute)
+    except CopyFenced as refused:
+        return refused.reason
+    # No lock statement has created the fence node here, so both engines use the OPTIONAL MATCH
+    # form: a marker must be seen in a namespace that has no fence yet.
+    refused = admission.refusal(neo4j.execute, _COPY_RECHECK_CYPHER_NATIVE, key)
+    return None if refused is None else refused.reason
+
+
+def execute_copy_fenced(
+    neo4j: Any,
+    namespace_key: str | None,
+    read_epoch: int | NewText,
+    source_uuids: Iterable[str],
+    work: Callable[[Any], Any],
+    *,
+    key_from_uuid: str | None = None,
+    anchor_uuids: Iterable[str] = (),
+    retry_keys: Iterable[tuple[str, str]] = (),
+    repairs_flagged: bool = False,
+    timeout_s: float | None = None,
+) -> Any:
+    """The write admission (ADR 0028 decision 1): run ``work`` only if no erase forbids it.
+
+    ``read_epoch`` is the namespace epoch the writer read with its sources, or ``NEW_TEXT`` for a
+    first write of new text. Anything else raises ``TypeError`` before any lock or statement.
+    ``source_uuids`` name the items whose text is read or written: each needs no ErasureMarker and
+    no ``rederive_pending`` flag. ``key_from_uuid`` must not carry the flag either.
+    ``anchor_uuids`` are items whose erasable text the write does not copy, so only the marker
+    refuses them. ``retry_keys`` are ``(key_type, stored_key)`` pairs that
+    no erase may have recorded. ``repairs_flagged=True`` skips the flag check and is for the
+    re-derive job only. The flag check covers ``:Entity`` nodes; relationship facts come in ADR
+    step 3.
+
+    The fence key is ``namespace_key``, or else the key of the Entity ``key_from_uuid``; a missing
+    key or Entity raises ``CopyFenced("key_node_missing")`` and two keys that differ raise
+    ``CopyFenced("key_mismatch")``. There is no ``"default"`` fallback.
+
+    The fence is locked, checked and written in one transaction (Neo4j) or one ``hold``
+    (FalkorDB). A seal takes the same lock, so it either precedes the checks and refuses the write,
+    or follows the commit and its closure sees the written text. Raises ``CopyFenced`` with the
+    first failed check: ``epoch_moved``, ``erasing_ops``, ``source_marked``, ``retry_key_erased``,
+    ``source_rederive_pending``. Returns ``work``'s result. ``execute_write`` may re-run ``work``
+    on a transient error, so it must be idempotent.
+
+    After the checks and before ``work``, a saga writer whose claim was lost while it waited for the
+    lock raises ``SagaOwnershipRevoked``. ``timeout_s`` bounds the whole Neo4j transaction, so
+    ``work`` may pass an equal or narrower budget to its statements; on FalkorDB the budget is the
+    one each statement passes to the executor.
+    """
+    admission = _CopyAdmission.build(
+        namespace_key,
+        read_epoch,
+        source_uuids,
+        key_from_uuid=key_from_uuid,
+        anchor_uuids=anchor_uuids,
+        retry_keys=retry_keys,
+        check_flags=not repairs_flagged,
+    )
+    warn_if_on_event_loop("execute_copy_fenced")
+
+    def _admit(
+        execute: Callable[[str, dict[str, Any]], Any], recheck_cypher: str, key: str
+    ) -> None:
+        """Every check, after the fence lock; both engines run exactly this."""
+        refused = admission.refusal(execute, recheck_cypher, key)
+        if refused is not None:
+            raise refused
+        raise_if_revoked(_REVOKED_WAITING_FOR_FENCE)
+
+    if dialect_for(neo4j).native:
+        key = admission.key(neo4j.execute)
         with neo4j.fence_locks.hold([key]):
-            rows = neo4j.execute(
-                _COPY_RECHECK_CYPHER_NATIVE, {"namespace_key": key, "sources": sources}
-            )
-            row = dict(rows[0]) if rows else {}
-            if read_epoch is not None and int(row.get("epoch") or 0) != int(read_epoch):
-                raise CopyFenced("epoch_moved")
-            if int(row.get("erasing_ops") or 0) > 0:
-                raise CopyFenced("erasing_ops")
-            if row.get("marked"):
-                raise CopyFenced("source_marked")
-            return work(_TxExecutor(neo4j))
+            _admit(neo4j.execute, _COPY_RECHECK_CYPHER_NATIVE, key)
+            return work(_TxExecutor(neo4j, forward_timeout=True))
 
     def tx_work(tx: Any) -> Any:
-        key = _copy_key(tx.execute)
+        key = admission.key(tx.execute)
         tx.execute(fence_lock_cypher("$namespace_key"), {
             "namespace_key": key, "fence_nonce": uuid4().hex,
         })
-        rows = tx.execute(COPY_RECHECK_CYPHER, {"namespace_key": key, "sources": sources})
-        row = dict(rows[0]) if rows else {}
-        if read_epoch is not None and int(row.get("epoch") or 0) != int(read_epoch):
-            raise CopyFenced("epoch_moved")
-        if int(row.get("erasing_ops") or 0) > 0:
-            raise CopyFenced("erasing_ops")
-        if row.get("marked"):
-            raise CopyFenced("source_marked")
+        _admit(tx.execute, COPY_RECHECK_CYPHER, key)
         return work(tx)
 
-    return neo4j.execute_write(tx_work)
+    return neo4j.execute_write(
+        tx_work, **({} if timeout_s is None else {"timeout_s": timeout_s})
+    )
 
 
 def _log_publish_fenced(claim: ClaimFence, reason: str, state: str) -> None:

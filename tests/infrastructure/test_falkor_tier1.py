@@ -137,7 +137,7 @@ def test_falkor_tier1_memory_queries_retire_rederive_and_invalidation(tmp_path):
             flagged_at=loaded["flagged_at"],
             episodes=loaded["episodes"],
             new_text="Alpha collaborated with Beta",
-            embedding=[0.1, 0.2],
+            embedding=[0.1, 0.2], read_epoch=0
         ) is True
 
         requeued = mq.requeue_failed_derived_rederive(cooldown_days=1.0, limit=10, max_requeues=3)
@@ -170,5 +170,73 @@ def test_falkor_tier1_memory_queries_retire_rederive_and_invalidation(tmp_path):
         cypher, params = stmt
         res = repo.execute(cypher, params)
         assert res == [{"recorded": 1}]
+    finally:
+        repo.close()
+
+@pytest.mark.online
+@pytest.mark.parametrize("embed_on_retry", [False, True], ids=["rewrite", "embed-retry"])
+async def test_falkor_rederived_fact_remains_vector_searchable(tmp_path, embed_on_retry: bool) -> None:
+    from graphiti_core.search.search_filters import SearchFilters
+    from graphiti_core.search.search_utils import edge_similarity_search
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
+
+    repo = FalkorLiteRepository(tmp_path / "rederive-vector.rdb")
+    try:
+        queries = MemoryQueryRepository(repo)
+        repo.execute(
+            """
+            CREATE (a:Entity {uuid: 'entity-a'}), (b:Entity {uuid: 'entity-b'})
+            CREATE (a)-[:RELATES_TO {
+                uuid: 'fact-1', name: 'WORKS_WITH', fact: 'Old fact', episodes: [],
+                group_id: 'research', created_at: $now, rederive_pending: true,
+                fact_embedding: vecf32([0.0, 1.0]),
+                rederive_flagged_at: $now
+            }]->(b)
+            CREATE (:DerivedRederiveRepair {
+                repair_key: 'repair-1', item_uuid: 'fact-1', item_kind: 'fact',
+                namespace: 'research', status: 'pending'
+            })
+            """,
+            {"now": encode_instant(datetime.now(UTC))},
+        )
+        loaded = queries.load_derived_rederive_item("fact", "fact-1", namespace="research")
+        assert loaded is not None and loaded["pending"] is True
+        vector = [1.0, 0.0]
+        apply_args = dict(
+            repair_key="repair-1",
+            item_kind="fact",
+            item_uuid="fact-1",
+            flagged_at=loaded["flagged_at"],
+            episodes=loaded["episodes"],
+            new_text="Rewritten fact",
+            namespace="research",
+            fence_key=loaded["fence_key"],
+            read_epoch=loaded["epoch"],
+        )
+        assert queries.apply_derived_rederive(
+            **apply_args, embedding=None if embed_on_retry else vector, embedding_missing=embed_on_retry,
+        )
+        if embed_on_retry:
+            # A failed embedding leaves the text usable and the vector absent until it is retried.
+            assert [r["repair_key"] for r in queries.list_embed_pending_derived_rederive(1)] == ["repair-1"]
+            assert repo.execute(
+                "MATCH ()-[r:RELATES_TO {uuid: 'fact-1'}]->() RETURN r.fact_embedding IS NULL AS absent",
+            ) == [{"absent": True}]
+            assert queries.apply_derived_rederive(**apply_args, embedding=vector, reembed=True)
+        assert not queries.list_embed_pending_derived_rederive(1)
+
+        # The production Graphiti vector primitive has no keyword fallback. A list-valued
+        # fact_embedding fails its Falkor cosine-distance query rather than returning this edge.
+        driver = repo.graphiti_driver()
+        try:
+            matches = await edge_similarity_search(
+                driver, vector, None, None, SearchFilters(),
+                group_ids=["research"], min_score=0.99,
+            )
+            assert [(edge.uuid, edge.fact) for edge in matches] == [("fact-1", "Rewritten fact")]
+        finally:
+            await driver.close()
     finally:
         repo.close()

@@ -6,7 +6,12 @@ Part of menhir.infrastructure.falkor_backend.todos_and_artifacts; re-exported by
 from __future__ import annotations
 
 from typing import Any
+from menhir.domain.artifacts import PROMOTABLE_EVIDENCE
+from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params, artifact_create_result,
 )
@@ -47,8 +52,7 @@ class FalkorArtifactRepository:
             source_confidence=0.5 if source_confidence is None else source_confidence,
             now=falkor_now(),
         )
-        rows = self._repo.execute(
-            """
+        query = """
             MERGE (a:Entity {artifact_id: $artifact_id})
             ON CREATE SET
                 a.uuid = $uuid,
@@ -92,9 +96,22 @@ class FalkorArtifactRepository:
                 a.artifact_status AS status,
                 a.created_at AS created_at,
                 count(e) AS evidence_count
-            """,
-            params,
-        )
+            """
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            # ``work`` may run again after a rollback: it reads nothing the transaction wrote.
+            return tx.execute(query, params=params)
+
+        # ADR 0028: the artifact is written with group_id '' and no namespace, so the fence key
+        # is the default namespace's. No retry keys, no anchors: the write copies no erased text.
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self._repo,
+                normalize_namespace(None),
+                NEW_TEXT,
+                (),
+                work,
+            )
         return artifact_create_result(rows, params)
 
     def promote_artifact(
@@ -107,7 +124,7 @@ class FalkorArtifactRepository:
             WHERE a.scope = 'CANDIDATE'
               AND a.artifact_status = 'candidate'
             OPTIONAL MATCH (a)-[:SUPPORTED_BY]->(e:Evidence)
-            WHERE e.kind <> 'agent_inference'
+            WHERE toLower(trim(e.kind)) IN $promotable_kinds
             WITH a, count(e) AS promotable_ev
             WHERE promotable_ev > 0
             SET a.scope = 'PERSISTENT',
@@ -122,6 +139,7 @@ class FalkorArtifactRepository:
                 "artifact_id": artifact_id,
                 "now": now,
                 "trusted_confidence": float(trusted_confidence),
+                "promotable_kinds": sorted(PROMOTABLE_EVIDENCE),
             },
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)

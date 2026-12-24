@@ -13,6 +13,7 @@ from menhir.domain.scalar_view_freshness import ObservationTime, newer_unfolded_
 from menhir.services.context_builder import ContextBuilderService
 from tests.test_scalar_history_recall import _postcard_observation_hit
 from tests.test_scalar_view_freshness import (
+    CUTOFF,
     SLOT,
     VIEW_AT,
     _newer_occurrence_hit,
@@ -38,12 +39,13 @@ def _approx_hit(*, at=NEWER, **overrides):
 
 @pytest.mark.unit
 def test_gate_keeps_view_advisory_for_newer_approximate_only():
-    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("a1", op="approximate")]) == ("a1",)
+    assert newer_unfolded_evidence(SLOT, VIEW_AT, [_obs("a1", op="approximate")], before=CUTOFF) == ("a1",)
     assert newer_unfolded_evidence(
-        SLOT, VIEW_AT, [_obs("a1", op="approximate", at="2026-05-01T00:00:00Z")]) == ()
+        SLOT, VIEW_AT, [_obs("a1", op="approximate", at="2026-05-01T00:00:00Z")],
+        before=CUTOFF) == ()
     other = ("ent-postcards", "postcards_bought", "collection", "count", "postcards")
     assert newer_unfolded_evidence(
-        SLOT, VIEW_AT, [ObservationTime("a2", other, "approximate", NEWER)]) == ()
+        SLOT, VIEW_AT, [ObservationTime("a2", other, "approximate", NEWER)], before=CUTOFF) == ()
 
 
 # ---- pipeline ----------------------------------------------------------------------------------
@@ -96,6 +98,27 @@ async def test_approximate_in_another_slot_has_no_effect(
     verdict = _postcard_verdict(res)
     assert verdict.status == "leads"
     assert verdict.newer_approximate == ()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("verified", "status"), [(False, "leads"), (True, "advisory")])
+async def test_only_verified_same_slot_peers_supply_freshness_evidence(
+    stub_graphiti_client, stub_memory_graph_adapter, verified, status,
+):
+    checked = []
+
+    def prove(observations, *, namespace):
+        checked.append((namespace, [row["assertion_id"] for row in observations]))
+        return {"obs-approx-2"} if verified else set()
+
+    stub_memory_graph_adapter.verify_scalar_observation_sources = prove
+    hits = _postcard_observation_hit() + [_approx_hit(), _approx_hit(assertion_id="obs-approx-2")]
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, hits, gate=True)
+    verdict = _postcard_verdict(res)
+    assert verdict.status == status
+    assert [row.assertion_id for row in verdict.newer_approximate] == (["obs-approx-2"] if verified else [])
+    assert checked == [("proj", ["obs-approx-1", "obs-approx-2"])]
 
 
 # ---- rendering and response model --------------------------------------------------------------

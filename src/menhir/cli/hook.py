@@ -257,16 +257,17 @@ def client_namespace_pin(settings: MemorySettings) -> str:
 
 
 def _load_env() -> None:
-    """Load .env from ENV_FILE env var or package root."""
-    import os
-    from dotenv import load_dotenv
+    """Load the explicit, source checkout, or installed state dotenv for a hook."""
+    from menhir.env_file import is_checkout, load_menhir_env
 
-    env_file = os.environ.get("ENV_FILE")
-    if env_file:
-        load_dotenv(env_file)
-    else:
-        pkg_dir = Path(__file__).resolve().parent.parent.parent.parent
-        load_dotenv(pkg_dir / ".env")
+    # The client controls cwd. Only the Menhir source checkout supplies a local .env.
+    source_dir = Path(__file__).resolve().parents[2]
+    checkout = source_dir.parent
+    load_menhir_env(
+        local_dir=checkout if source_dir.name == "src" and is_checkout(checkout) else None,
+        allow_relative_state=False,
+        allow_relative_explicit=False,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +290,16 @@ def _fetch_hook_fast_path(
         todos = svc.graph_adapter.list_todos(status="open", limit=5, namespace=read_namespace)
     except Exception as exc:
         print(f"menhir hook: todo recall failed ({type(exc).__name__})", file=sys.stderr)
+    from menhir.core.tenancy import read_only_for_scope
+
+    # #941: a pinned client's tools refuse to change a shared default-silo todo, though its read
+    # lists one. Mark those so the bootstrap does not present them as this agent's work. Keyed
+    # on the pin, not the workspace: an unpinned agent's tools can still change them.
+    todos = [
+        {**todo, "shared_read_only": True} if read_only_for_scope(todo.get("namespace"), pin)
+        else todo
+        for todo in todos
+    ]
 
     temporal_memories: list[dict] = []
     try:

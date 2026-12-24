@@ -361,6 +361,75 @@ async def test_recall_stale_label_no_rank_change(
         assert no_stale.uuid == with_stale.uuid
         assert no_stale.final_score == with_stale.final_score
 
+def _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter):
+    """RecallService whose search returns m1 and m2."""
+    from menhir.services.recall_service import RecallService
+    from menhir.services.scoring_service import ScoringService
+
+    stub_graphiti_client.search_scored_results = [("m1", "foo", 0.85), ("m2", "bar", 0.65)]
+    stub_memory_graph_adapter.candidate_metadata = [
+        {"uuid": u, "name": n, "scope": "PERSISTENT", "type": "SEMANTIC",
+         "content": f"{n} content", "summary": None,
+         "last_accessed": "2026-07-01T00:00:00Z", "edge_count": 1,
+         "freshness": "ACTIVE", "user_flagged": False}
+        for u, n in (("m1", "foo"), ("m2", "bar"))
+    ]
+    return RecallService(
+        graphiti_client=stub_graphiti_client,
+        graph_adapter=stub_memory_graph_adapter,
+        scoring_service=ScoringService(),
+    )
+
+
+@pytest.mark.asyncio
+async def test_recall_labels_through_shared_stale_helper(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
+):
+    """Recall must label through label_stale_anchors, not an inline copy."""
+    calls = []
+
+    def _fake(items, stale_anchors):
+        calls.append(stale_anchors)
+        for item in items:
+            item["stale_anchor"] = False
+            item["marker"] = "from-helper"
+
+    monkeypatch.setattr("menhir.services.recall_pipeline_run.label_stale_anchors", _fake)
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: []
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    result = await svc.recall("test query")
+
+    assert len(calls) == 1
+    assert [r.stale_anchor_info for r in result.results] == [
+        {"stale_anchor": False, "marker": "from-helper"}
+    ] * 2
+
+
+@pytest.mark.asyncio
+async def test_recall_stale_anchor_info_is_exact(
+    stub_graphiti_client, stub_memory_graph_adapter
+):
+    """The attached info carries exactly these keys; the lookup uuid is not one."""
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: [
+        {"memory_uuid": "m1", "name": "foo", "project": "menhir", "path": "src/foo.py",
+         "dirty_at": "2026-07-08T12:00:00Z", "anchored_at": "2026-07-01T00:00:00Z",
+         "operation": "edit"}
+    ]
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    result = await svc.recall("test query")
+
+    info = {r.uuid: r.stale_anchor_info for r in result.results}
+    assert info["m1"] == {
+        "stale_anchor": True,
+        "stale_reason": "file_changed_after_anchor",
+        "dirty_at": "2026-07-08T12:00:00Z",
+        "anchored_at": "2026-07-01T00:00:00Z",
+        "path": "src/foo.py",
+    }
+    assert info["m2"] == {"stale_anchor": False}
+
 
 # ---------------------------------------------------------------------------
 # _compact_scored_item stale output
@@ -871,3 +940,83 @@ class TestContextBuilderStaleAdvisory:
         assert result.memory_count == 3
         assert result.memory_ids == ["m1", "m2", "m3"]
         assert "Stale file anchor" in result.context
+
+
+def _changed(path, dirty_at, project="menhir"):
+    return {"memory_uuid": "m1", "name": "foo", "project": project, "path": path,
+            "dirty_at": dirty_at, "anchored_at": "2026-07-01T00:00:00Z", "operation": "edit"}
+
+
+# A memory about retry limits, anchored to two files. Rows arrive newest change first.
+_WORKER = _changed("src/worker.py", "2026-07-10T09:00:00Z")
+_CONFIG = _changed("src/config.py", "2026-07-08T12:00:00Z")
+
+
+def _receipt(outcome, verified_at="2026-07-12T00:00:00Z"):
+    return {"outcome": outcome, "verified_at": verified_at, "verified_by": "agent",
+            "basis": "inspected_current_file"}
+
+
+def test_newest_changed_file_is_labeled_when_a_memory_has_several():
+    by_uuid, by_name = [{"uuid": "m1"}], [{"name": "foo"}]
+    label_stale_anchors(by_uuid, [_WORKER, _CONFIG])
+    label_stale_anchors(by_name, [_WORKER, _CONFIG])
+    assert by_uuid[0]["path"] == by_name[0]["path"] == "src/worker.py"
+    assert by_uuid[0]["dirty_at"] == "2026-07-10T09:00:00Z"
+
+
+@pytest.mark.parametrize(
+    ("receipts", "path", "outcome"),
+    [
+        ({}, "src/worker.py", None),
+        # One checked file must not hide the other, whichever changed last.
+        ({"src/config.py": "still_valid"}, "src/worker.py", None),
+        ({"src/worker.py": "still_valid"}, "src/config.py", None),
+        ({"src/worker.py": "still_valid", "src/config.py": "still_valid"}, "src/worker.py", "still_valid"),
+        ({"src/config.py": "outdated"}, "src/config.py", "outdated"),
+        ({"src/worker.py": "still_valid", "src/config.py": "outdated"}, "src/config.py", "outdated"),
+        ({"src/worker.py": "needs_review"}, "src/worker.py", "needs_review"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_recall_shows_the_changed_file_that_needs_attention(
+    stub_graphiti_client, stub_memory_graph_adapter, receipts, path, outcome
+):
+    asked = []
+
+    def _latest(*, stale_anchors):
+        asked.extend((sa["memory_uuid"], sa["path"], sa["dirty_at"]) for sa in stale_anchors)
+        return {("m1", p): _receipt(o) for p, o in receipts.items()}
+
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: [_WORKER, _CONFIG]
+    stub_memory_graph_adapter.latest_stale_anchor_verifications = _latest
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    info = {r.uuid: r.stale_anchor_info for r in (await svc.recall("retry limits")).results}
+
+    assert asked == [("m1", "src/worker.py", "2026-07-10T09:00:00Z"),
+                     ("m1", "src/config.py", "2026-07-08T12:00:00Z")]
+    assert info["m1"]["path"] == path
+    assert info["m1"]["dirty_at"] == {r["path"]: r["dirty_at"] for r in (_WORKER, _CONFIG)}[path]
+    assert (info["m1"].get("stale_verification") or {}).get("outcome") == outcome
+    assert info["m2"] == {"stale_anchor": False}
+
+
+@pytest.mark.asyncio
+async def test_a_receipt_must_be_newer_than_the_latest_change_to_a_shared_path(
+    stub_graphiti_client, stub_memory_graph_adapter
+):
+    """Two projects with the same path share one receipt key, so only the later change is asked about."""
+    asked = []
+    stub_memory_graph_adapter.stale_anchored_memories = lambda **k: [
+        _changed("src/config.py", "2026-07-10T09:00:00Z", project="menhir"),
+        _changed("src/config.py", "2026-07-08T12:00:00Z", project="yawn.rip"),
+    ]
+    stub_memory_graph_adapter.latest_stale_anchor_verifications = (
+        lambda *, stale_anchors: asked.extend(stale_anchors) or {}
+    )
+    svc = _two_result_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
+
+    await svc.recall("retry limits")
+
+    assert [sa["dirty_at"] for sa in asked] == ["2026-07-10T09:00:00Z"]

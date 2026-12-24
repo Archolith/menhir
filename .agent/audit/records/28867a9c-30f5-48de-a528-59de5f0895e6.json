@@ -1,0 +1,352 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.3.4 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "67561b64af24bc76fd45fd7475f7f69f2d8d8bf4",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "33d90df0711791c95825f419e984032734cb5a3a",
+        "path": "src/menhir/infrastructure/erasure_subjects.py"
+      },
+      {
+        "blob": "534af0080140a2771504a1f79ce7460972bc236e",
+        "path": "src/menhir/infrastructure/falkor_backend/exports_reads.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "daae489fd7442e3916e266ddde14ebdf01376864",
+        "path": "src/menhir/infrastructure/falkor_backend/timeline_replay.py"
+      },
+      {
+        "blob": "0686d6cbddc95e83508b03152858c40ae54d28ce",
+        "path": "src/menhir/infrastructure/graph_text_inventory.py"
+      },
+      {
+        "blob": "a70e52495da1ef8b72e834c8907cd9b9f9e6483d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "15ccab87c8889ce4cdef970827e0c741e67fb4d3",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "dba565b421d93242bd6f7bc235d443813e5212b5",
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py"
+      },
+      {
+        "blob": "a47fdb4f316907735e1d69454a9aa9f2c1b40c10",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "ce4b86f9de3479666de1ced54834b23a57627a50",
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py"
+      },
+      {
+        "blob": "02a9f218090cbddd92ba720539dc611a62bb2487",
+        "path": "src/menhir/infrastructure/telemetry/recall_store_archive.py"
+      },
+      {
+        "blob": "fdb60f435ec98044c8b2a84849ae02ad7b59bbd6",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "c739d37f85bc98479df86ef856b46b340c283e98",
+        "path": "src/menhir/services/erasure_fence_registry.py"
+      },
+      {
+        "blob": "b1f72888b3412a14cf37e58b6960f39aab21f44f",
+        "path": "src/menhir/services/erasure_veto.py"
+      },
+      {
+        "blob": "31361451f658cf85e01a00730204da1996084bb4",
+        "path": "src/menhir/services/subject_export.py"
+      },
+      {
+        "blob": "dfc1d800e69ced3d0e99c8093beb43409d972d4c",
+        "path": "tests/infrastructure/test_falkor_erasure_fence.py"
+      },
+      {
+        "blob": "08965cbfeaeea0eb0947b234126e01f76031143f",
+        "path": "tests/services/test_cf180_subject_export.py"
+      },
+      {
+        "blob": "e369e56ce92118cb2a157aedd8cf3f788b043e25",
+        "path": "tests/test_erasure_fence_seal_online.py"
+      },
+      {
+        "blob": "d456a95e3c1309affebc0baccab1dfdc25ec9373",
+        "path": "tests/test_erasure_subjects.py"
+      },
+      {
+        "blob": "dd56d466dbd068e6e91422fb42c975f6fd3eb133",
+        "path": "tests/test_erasure_text_writer_lint.py"
+      },
+      {
+        "blob": "31c499f3dbcdf6eca660cbb4ae3ac294fbd8bb1b",
+        "path": "tests/test_erasure_veto.py"
+      },
+      {
+        "blob": "1fcebcaea5df27f965156c5855e7fb46a3869de1",
+        "path": "tests/test_fence_lock_off_event_loop.py"
+      },
+      {
+        "blob": "f5f1706a7d628072294dac7e3281e2febe56d431",
+        "path": "tests/test_fence_lock_off_event_loop_online.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/cypher.py",
+      "src/menhir/infrastructure/episode_lifecycle_claim.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/evidence_lifecycle_schema.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_retention.py",
+      "src/menhir/infrastructure/namespace_rebuild_erase.py",
+      "src/menhir/infrastructure/neo4j.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+      "src/menhir/infrastructure/telemetry/recall_store_archive.py",
+      "src/menhir/infrastructure/telemetry/recall_store_folds.py",
+      "src/menhir/infrastructure/typed_assertion_models.py",
+      "src/menhir/services/erasure_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/infrastructure/test_falkor_erasure_fence.py tests/services/test_cf180_subject_export.py tests/test_erasure_subjects.py tests/test_erasure_text_writer_lint.py tests/test_erasure_veto.py tests/test_fence_lock_off_event_loop.py (82 passed, 3 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_erasure_fence_seal_online.py and tests/test_fence_lock_off_event_loop_online.py (online Neo4j tests)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline repros: ErasureSubjectStore.record_subjects(' uuid-1 ') not found by 'uuid-1'; ErasureVeto.is_suppressed(namespace='')==False while ('NAMESPACE','default') is live",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "604744836a67ebaf000e71526d4708cc829dea27caee89104b27b7b7c0419907"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F01",
+      "status": "open",
+      "summary": "seal_memory bypasses caller_namespace PermissionError check when caller_namespace='' (default namespace) and omits normalize_namespace (erasure_fence.py:348-351,419-430, violating I3)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F02",
+      "status": "open",
+      "summary": "FalkorDBLite seal_memory resolves targets BEFORE acquiring fence_locks.hold (TOCTOU) and runs 6 non-atomic auto-committed statements (mid-seal crash leaves sealed_epoch=NULL markers never released by _release_memory_body); Neo4j _LOCK_QUEUE_NODES_CYPHER locks queue nodes without ORDER BY c.uuid (violating I2) (erasure_fence.py:214-230,344-441,496-501)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F03",
+      "status": "open",
+      "summary": "release_orphaned_erasing_ops permanently wedges orphaned 0-marker namespace seals on Neo4j (if not markers: continue) and can be starved indefinitely on FalkorDBLite by f.locked_at overwrites (erasure_fence.py:165,486,574-608)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F04",
+      "status": "open",
+      "summary": "_TARGET_KEYS_CYPHER and SEAL_CLOSURE_CYPHER miss TypedAssertion, EdgeInvalidationConflict, and direct TurnEvidence/twin-only closures; multi-namespace seal_memory stamps max(epoch) onto all primary markers (erasure_fence.py:202-288,326-396)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F05",
+      "status": "open",
+      "summary": "ErasureSubjectStore.record_subjects validates .strip() then stores raw unstripped subject_value (reproduced offline: ' uuid-1 ' not found by 'uuid-1') (erasure_subjects.py:203-205); _ensure_ready runs write DDL on read methods; record_subjects silently skips erased_subject_denylist when graph_operations is absent."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F06",
+      "status": "open",
+      "summary": "ErasureSubjectStore.has_live_erasure ignores erased_subject_denylist and suppressed_node_uuids omits EPISODE_UUID (erasure_subjects.py:94,100-108,305-320); ErasureVeto.is_suppressed skips default namespace '' (reproduced offline) and checks only NODE_UUID (missing DERIVED_UUID, FLAGGED_UUID, EPISODE_UUID) (erasure_veto.py:99-135)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F07",
+      "status": "open",
+      "summary": "subject_export (unwired per #1260) omits DERIVED_UUID, FLAGGED_UUID, CONTEXT_HOLDER_UUID, erased_subject_denylist, survivor_namespace/absorbed_namespace, source_uuid, INDEXED_SUBJECT tables, TurnEvidence turn_id, and RELATES_TO.episodes from suppression; namespace='' exports ALL namespaces; merge_audit OR leaks cross-namespace rows; unchunked IN clauses exceed SQLITE_MAX_VARIABLE_NUMBER; shutil.rmtree(out) deletes pre-existing output_dir on failure (subject_export.py:161-456)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F08",
+      "status": "open",
+      "summary": "ENTITY_STRUCTURAL_PROPERTIES allowlists processing_error and evidence_quarantine_reason while GRAPH_TEXT_INVENTORY omits them on Episodic (graph_text_inventory.py:124-125,154-157); 11 Gate.UNFENCED writers remain in erasure_fence_registry.COPIERS, and T14 lint _evidence() matches comments/docstrings (test_erasure_text_writer_lint.py:579-594)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F09",
+      "status": "open",
+      "summary": "is_fence_lock_query regex omits SET f.locked_at/publish_seq/+= and REMOVE/DELETE; requeue_fenced lacks warn_if_on_event_loop on FalkorDBLite; ErasureVeto has unsynchronized _cache and N+1 SQLite connections in filter_rows."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "28867a9c-30f5-48de-a528-59de5f0895e6/F10",
+      "status": "open",
+      "summary": "Zero tests for I3 (seal_memory PermissionError / caller_namespace=''), suppressed_node_uuids, or denylist population; vacuous lowercase 'namespace' assertion in test_erasure_veto.py:76; T14 lint accepts comments as gate evidence."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "28867a9c-30f5-48de-a528-59de5f0895e6",
+  "reviewed_at": "2026-12-14T19:55:00Z",
+  "reviewed_commit": "72bf9a3f0c6f7ee40836b5ece42715b20914da1f",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.3.4 at 71908833. Online Neo4j fence tests not run locally. Linked existing #1260 (subject_export unwired).",
+  "supersedes_review_uuid": null,
+  "unit": "S1.3.4",
+  "unknowns": [
+    "Live Neo4j concurrent multi-target seal_memory lock ordering."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "subject_export has no production caller (#1260); unread _MARKER_CYPHER and TextHolder.finding.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "seal_memory caller_namespace=''; record_subjects unstripped whitespace (reproduced); ErasureVeto '' namespace (reproduced); subject_export gaps & SQLite variable limit.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I3/I4/I5 violated: ErasureVeto '' ns & missing subject types; unsorted queue locks & Falkor TOCTOU; caller_namespace='' bypass; closure gaps; 11 UNFENCED writers + comment-spoofable lint.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Falkor seal_memory TOCTOU & non-atomic statements; unsorted _LOCK_QUEUE_NODES_CYPHER; is_fence_lock_query gaps; requeue_fenced missing warn_if_on_event_loop; unsynchronized ErasureVeto._cache.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Neo4j orphaned 0-marker namespace seals permanently wedged; Falkor f.locked_at starvation; mid-seal crash leaves unreleased markers; subject_export rmtree destroys pre-existing dir.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Multi-ns seal_memory stamps max(epoch) on all markers; silent denylist skip when graph_operations absent.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Unpurged/denylisted content leaks via ErasureVeto, subject_export, and processing_error/evidence_quarantine_reason allowlisting.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "caller_namespace contract diverges across coordinator/seal_namespace/seal_memory; 3 divergent definitions of 'suppressed'.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "guard_fence_lock_query missing on FalkorDBLite; subject_export unwired (#1260).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "ErasureVeto.filter_rows N+1 SQLite connections; subject_export unchunked IN clauses.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero tests for I3 PermissionError, suppressed_node_uuids, denylist population; vacuous test_erasure_veto.py:76; comment-spoofable T14 lint.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Unread _MARKER_CYPHER, unused imports/params, dead ternary in test_erasure_text_writer_lint.py:657.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Stale registry note (erasure_fence_registry.py:355); seal_memory docstring claims single tx on FalkorDBLite.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "ENTITY_STRUCTURAL_PROPERTIES allowlists processing_error/evidence_quarantine_reason.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "_is_explicit_erasure swallows OperationalError silently; shutil.rmtree ignore_errors=True.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Falkor TOCTOU, wedged orphan seals, closure gaps, ErasureVeto/has_live_erasure/subject_export suppression gaps, 11 UNFENCED writers.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "seal_memory caller_namespace='' bypass; ErasureVeto skips ''; subject_export namespace='' exports all & merge_audit OR leaks cross-ns.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

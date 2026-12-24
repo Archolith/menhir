@@ -103,3 +103,28 @@ def clear_review_cmd(
     from menhir.services import saga_operator
 
     _emit(saga_operator.clear_review(_journal(), op_id, to_state=to, by=by))
+
+
+@saga_app.command("complete-erasure")
+def complete_erasure_cmd(
+    op_id: str,
+    by: _BY,
+    apply: Annotated[bool, typer.Option("--apply", help="Write. Default is a dry run.")] = False,
+    include_newer: Annotated[
+        bool,
+        typer.Option(
+            "--include-newer",
+            help="Also delete namespace memories stored after the erase ran (a row whose graph step "
+            "is not recorded).",
+        ),
+    ] = False,
+) -> None:
+    """Finish a quarantined EXPLICIT_ERASURE by re-running its live-replay recovery (dry run by default)."""
+    from menhir.services import saga_operator
+
+    journal, handlers, _gate = _wiring()
+    _emit(
+        saga_operator.complete_erasure(
+            journal, handlers, op_id, by=by, apply=apply, include_newer=include_newer
+        )
+    )

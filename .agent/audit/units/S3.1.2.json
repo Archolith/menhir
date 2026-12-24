@@ -2,17 +2,17 @@
   "schema": 1,
   "id": "S3.1.2",
   "title": "Facet candidate lane and rank fusion (opt-in shadow slice)",
-  "responsibility": "Own the opt-in FACET candidate lane and its rank fusion: facet-overlap generation plus meet-point convergence over the recall pool, one bulk facet prefetch, weighted RRF fusion with VECTOR admission, and fail-safe retention of base ranking. Facet derivation and the graph-reader contract are watched, not owned.",
+  "responsibility": "Own the opt-in FACET candidate lane and its rank fusion: facet-overlap generation plus meet-point convergence over the recall pool, one bulk facet prefetch, weighted RRF fusion with VECTOR admission, and fail-safe retention of base ranking. It also owns facet derivation (domain/facet_derivation.py) and the facet graph reader (infrastructure/facet_graph_reader.py).",
   "parent": "S3.1",
   "risk": "medium",
   "owns": [
     "src/menhir/domain/facets.py",
     "src/menhir/domain/facet_candidate_source.py",
     "src/menhir/infrastructure/facet_graph_reader.py",
-    "src/menhir/services/hybrid_retrieval.py"
+    "src/menhir/services/hybrid_retrieval.py",
+    "src/menhir/domain/facet_derivation.py"
   ],
   "watches": [
-    "src/menhir/domain/facet_derivation.py",
     "src/menhir/domain/retrieval_tuning.py",
     "src/menhir/domain/retrieval_trace_models.py",
     "src/menhir/domain/temporal_lexicon.py",
@@ -22,7 +22,10 @@
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_support_frontier.py",
-    "src/menhir/services/scoring_service.py"
+    "src/menhir/services/scoring_service.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/domain/__init__.py"
   ],
   "entry_points": [
     "src/menhir/domain/facet_candidate_source.py#FacetCandidateSource.contribute",

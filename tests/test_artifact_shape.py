@@ -20,6 +20,7 @@ from menhir.domain.artifact_shape import (
 )
 from menhir.domain.work_artifact import ARTIFACT_TYPES, ArtifactType
 from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
+from tests._erasure_fence_fakes import admit_copies
 
 CONFORMING_WRAPUP = """# WRAPUP - menhir / thing
 
@@ -59,6 +60,9 @@ None.
 class _StubNeo4j:
     responses: list[list[dict]] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict | None = None) -> list[dict]:
         self.calls.append({"query": query, "params": params or {}})

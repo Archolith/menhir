@@ -6,8 +6,9 @@ repository modules without pulling in a full OGM.
 
 from __future__ import annotations
 
+from menhir.domain.namespace import effective_memory_namespace_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher, view_live_provenance_cypher
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
+from menhir.infrastructure.erasure_fence_cypher import marker_absent_cypher
 
 __all__ = [
     "EPISODE_NOT_MARKED",
@@ -441,7 +442,7 @@ ENTITY_METADATA_FIELDS = (
     "n.conflict_group_id AS conflict_group_id",
     "n.conflict_status AS conflict_status",
     "CASE WHEN n.target_date IS NOT NULL AND date(n.target_date) < date() THEN true ELSE false END AS target_date_passed",
-    "coalesce(n.namespace, 'default') AS namespace",
+    f"{effective_memory_namespace_cypher('n')} AS namespace",
     # View(kind) supersession: view_current is false only on superseded View versions; unset on
     # every normal memory. Recall uses it to keep stale Views from competing with current state.
     "n.view_current AS view_current",
@@ -458,6 +459,7 @@ ENTITY_METADATA_FIELDS = (
     # rewrites this field and view_provenance_live to their native forms before running.
     f"{memory_retired_cypher('n', native=False)} AS memory_retired",
     "coalesce(n.is_view, false) AS is_view",
+    "coalesce(n['is_quantstate'], false) AS is_quantstate",
     "n.episode_uuids AS episode_uuids",
     view_provenance_live_field(native=False),
     # Structural graph role (directory/file/project) on project-scan nodes; unset (null) on
@@ -476,6 +478,8 @@ FACT_TEMPORAL_FIELDS = (
     "toString(r.expired_at) AS expired_at",
     # Statement time (the episode's reference time); read by the fact-said-time knob.
     "toString(r.reference_time) AS said_at",
+    # The episodes that stated the fact; recall labels a value they gave that has changed since.
+    "r.episodes AS episodes",
 )
 
 # Menhir's own similarity/bridge links are RELATES_TO edges with no fact text. Queries that read

@@ -1,0 +1,291 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.7 invariants I1-I4"
+    ],
+    "files": [
+      {
+        "blob": "67561b64af24bc76fd45fd7475f7f69f2d8d8bf4",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "a3f5e55ae3f519ba90d74d5e4ef06734d2f0ff4d",
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py"
+      },
+      {
+        "blob": "a70e52495da1ef8b72e834c8907cd9b9f9e6483d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "15ccab87c8889ce4cdef970827e0c741e67fb4d3",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "390d64bdf55688d4b60f860b04c5050a95066f33",
+        "path": "src/menhir/services/enrichment_steps_finalize.py"
+      },
+      {
+        "blob": "9c6e28a529c317bc04290695031b1902cc3ec6ef",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "30049516c6966e6b71923a9885fd41f61fb50c05",
+        "path": "src/menhir/services/lifecycle_decay.py"
+      },
+      {
+        "blob": "8a32763b4e13de82a5292059ca2a566d3d375c50",
+        "path": "tests/test_erasure_r2_post_publish_online.py"
+      },
+      {
+        "blob": "1fcebcaea5df27f965156c5855e7fb46a3869de1",
+        "path": "tests/test_fence_lock_off_event_loop.py"
+      },
+      {
+        "blob": "f5f1706a7d628072294dac7e3281e2febe56d431",
+        "path": "tests/test_fence_lock_off_event_loop_online.py"
+      },
+      {
+        "blob": "fc7913ae5cd1a0ee14fadb30452160602210a8eb",
+        "path": "tests/test_menhir_publish_fence_online.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_fence_lock_off_event_loop.py (16 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_erasure_r2_post_publish_online.py, test_fence_lock_off_event_loop_online.py, test_menhir_publish_fence_online.py (online Neo4j tests)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "6efc56c1eca4106dff8eba84f7ed1965f97155ee66b8f00ae9863c3a548a9ebb"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A04",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F01",
+      "status": "open",
+      "summary": "MenhirPublishFence.before_write skips locking completely on FalkorDBLite (if not native: skips LOCK_CYPHER and does not acquire fence_locks.hold) (publish_fence.py:421-445)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F02",
+      "status": "open",
+      "summary": "LOCK_CYPHER, RECHECK_CYPHER, and _RECHECK_CYPHER_NATIVE never verify claim.namespace_key matches q's actual graph namespace (fence_key_cypher('q')), allowing wrong-namespace fence locking if claimed.fence_namespace_key is missing/blank (publish_fence.py:136-173,346-376; ingest_worker.py:216)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F03",
+      "status": "open",
+      "summary": "requeue_fenced on Neo4j runs single-statement REQUEUE_CYPHER without locking EvidenceNamespaceFence or q before checking ErasureMarker (read-committed TOCTOU race against seal_memory) (publish_fence.py:258-275,716-722)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F04",
+      "status": "open",
+      "summary": "requeue_fenced (REQUEUE_CYPHER and _REQUEUE_CYPHER_NATIVE) ignores in-flight namespace erasures (f.erasing_ops), mutating q during an active namespace erase cascade (publish_fence.py:258-294)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F05",
+      "status": "open",
+      "summary": "execute_copy_fenced silently falls back to 'default' namespace when key_from_uuid finds no :Entity (e.g., already erased in tenant-A), bypassing tenant-A's erasure epoch/erasing_ops (publish_fence.py:748-751,792-796,811-815)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F06",
+      "status": "open",
+      "summary": "_find_fence_exception only walks __cause__, missing __context__ and ExceptionGroup, turning wrapped PublishFenced/FenceLost into enrichment failures (ingest_worker.py:90-99); backend detection splits _is_falkor_tx vs raw isinstance(neo4j, FalkorLiteRepository) (publish_fence.py:297-300,616-791)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F07",
+      "status": "open",
+      "summary": "Unbounded requeue_fenced loop on permanent/structural PublishFenced reasons (uuid_not_reserved, link_target_missing) burns LLM tokens every 10 min forever; GraphitiClient.add_episode does not fail-closed up front if new_episode_uuid is unsupported/mismatched and wraps fenced add_episode inside _llm_breaker.call (graphiti_client_add_episode.py:199-225,436-447)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F08",
+      "status": "open",
+      "summary": "Default capture-off _mark_ready calls mark_episode_ready synchronously on the event loop (enrichment_steps_finalize.py:144-162); requeue_fenced lacks warn_if_on_event_loop; is_fence_lock_query regex omits publish_seq/locked_at; ingest_worker.py runs 10 sync record_lifecycle_event calls on loop."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F09",
+      "status": "open",
+      "summary": "lifecycle_decay.py:378-395 archives raw content to SQLite record_memory_revision BEFORE compress_node's G-copy fence runs; READ_CONTEXT_EPISODES_CYPHER and READ_CONTEXT_TURNS_CYPHER lack namespace and erasure fences (publish_fence.py:224-251)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F10",
+      "status": "open",
+      "summary": "On FalkorDBLite (no multi-statement rollback), mid-after_write or mid-run_fenced failures leave f.publish_seq incremented and shared :Entity/:EdgeInvalidationConflict mutations committed (publish_fence.py:478-546,616-622)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "02f3661e-cab7-412e-986f-dbc9cbb4f978/F11",
+      "status": "open",
+      "summary": "Zero tests in S1.2.7 for I4 (execute_copy_fenced/read_copy_epoch/CopyFenced), zero FalkorDBLite tests, zero PUBLISH_SEQ/PENDING_FINALIZE tests, zero concurrent seal race tests, and AST census _calls_writer all(...) blind spot."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "02f3661e-cab7-412e-986f-dbc9cbb4f978",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.7 at 71908833. Online Neo4j fence tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.7",
+  "unknowns": [
+    "Whether Falkor Graphiti driver externally holds fence_locks across before_write..after_write, and whether CircuitBreaker excludes PublishFenced."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Unused attempt parameter in graphiti_client_add_episode.py:135.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "_find_fence_exception misses __context__/ExceptionGroup; isinstance vs _is_falkor_tx split; new_episode_uuid not fail-closed; _INSTANT_OK string error.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I3/I4 breached by Falkor unlocked before_write, missing q namespace check, Neo4j requeue TOCTOU, ignored erasing_ops, execute_copy_fenced 'default' fallback.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Falkor before_write unlocked; Neo4j requeue_fenced TOCTOU; _mark_ready sync write on loop; requeue_fenced missing warn_if_on_event_loop; regex/census blind spots.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Infinite requeue loop on structural PublishFenced; Falkor partial commits; PublishFenced through _llm_breaker.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Falkor partial commit leaves orphaned mutations & publish_seq gap; READ_CONTEXT lacks namespace/erasure guard.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "execute_copy_fenced 'default' fallback; lifecycle_decay copies raw text to SQLite before G-copy fence.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Backend type-check mismatch; __all__ omits G-copy APIs; _TxExecutor.execute silently drops **_kw.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "_llm_breaker wraps fenced add_episode without excluding PublishFenced.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Infinite requeue loop burns LLM tokens on structural PublishFenced; missing up-front new_episode_uuid validation.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero tests for I4/G-copy, FalkorDBLite, replay capture in after_write, or concurrent seal races.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Incomplete __all__, double active_replay_context() call, duplicated Neo4j/Falkor branches.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Module docstring omits G-copy and FalkorDBLite non-transactional caveats; run_fenced claims single transaction on Falkor.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Episodes stuck in infinite requeue limbo; partial Falkor mutations.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "requeue_fenced missing FENCE_LOCK_ON_EVENT_LOOP log; _log_publish_fenced omits namespace_key/fenced_requeues; CopyFenced unlogged.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Falkor before_write unlocked; Neo4j requeue TOCTOU; erasing_ops ignored by requeue_fenced; G-copy 'default' fallback; lifecycle_decay pre-fence SQLite copy.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "claim.namespace_key not verified against q; execute_copy_fenced 'default' fallback; READ_CONTEXT unscoped.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -42,9 +42,9 @@ def test_correction_persists_and_folds_over_ordinary(live_repo, test_neo4j_repo)
     _mk(test_neo4j_repo, entity=ent, episode=ep)
     # two claims, different spans (different source_keys) -> both persist and compete at the fold.
     live_repo.record_assertion(_a(entity=ent, episode=ep, span_start=0, span_end=13, value=180,
-                        semantics="ordinary", stated_span="I weigh 180 kg"))
+                        semantics="ordinary", stated_span="I weigh 180 kg"), read_epoch=0)
     live_repo.record_assertion(_a(entity=ent, episode=ep, span_start=20, span_end=44, value=182,
-                        semantics="correction", stated_span="Actually I weigh 182 kg"))
+                        semantics="correction", stated_span="Actually I weigh 182 kg"), read_epoch=0)
     rows = live_repo.materializable_assertions_for_entity(ent)
     assert {r["absolute_semantics"] for r in rows} == {"ordinary", "correction"}
     folded = fold_assertions(rows)
@@ -57,12 +57,12 @@ def test_ordinary_rewrite_does_not_downgrade_a_persisted_correction(live_repo, t
     _mk(test_neo4j_repo, entity=ent, episode=ep)
     corr = _a(entity=ent, episode=ep, span_start=0, span_end=23, value=182,
               semantics="correction", stated_span="Actually I weigh 182 kg")
-    live_repo.record_assertion(corr)
+    live_repo.record_assertion(corr, read_epoch=0)
     # idempotent re-write of the SAME claim (same span/value) but with the label dropped to ordinary.
     ordinary_rewrite = _a(entity=ent, episode=ep, span_start=0, span_end=23, value=182,
                           semantics="ordinary", stated_span="Actually I weigh 182 kg")
     assert ordinary_rewrite.assertion_key == corr.assertion_key   # same node
-    live_repo.record_assertion(ordinary_rewrite)
+    live_repo.record_assertion(ordinary_rewrite, read_epoch=0)
     rows = [r for r in live_repo.materializable_assertions_for_entity(ent)]
     assert len(rows) == 1
     assert rows[0]["absolute_semantics"] == "correction"          # monotone: never downgraded

@@ -8,6 +8,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from menhir.domain.ingest import CopySource
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+
 
 class EpisodeIntakeMixin:
     """Pending-episode intake, twins, erasure compensation, and content embeddings."""
@@ -38,6 +41,7 @@ class EpisodeIntakeMixin:
         ingest_key: str | None = None,
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
+        copy_source: CopySource | None = None,
     ) -> str:
         ingest_kwargs: dict[str, Any] = {}
         if ingest_key is not None:
@@ -45,6 +49,8 @@ class EpisodeIntakeMixin:
             ingest_kwargs["ingest_request_sha256"] = ingest_request_sha256
         if extraction_mode is not None:
             ingest_kwargs["extraction_mode"] = extraction_mode
+        if copy_source is not None:
+            ingest_kwargs["copy_source"] = copy_source
         return self._episodes.create_pending_episode(
             episode_uuid=episode_uuid,
             name=name,
@@ -62,8 +68,14 @@ class EpisodeIntakeMixin:
             **ingest_kwargs,
         )
 
-    def find_episode_by_ingest_key(self, ingest_key: str) -> dict | None:
-        return self._episodes.find_episode_by_ingest_key(ingest_key)
+    def find_episode_by_ingest_key(
+        self, ingest_key: str, *, admitted_namespace: str | None = None
+    ) -> dict | None:
+        if admitted_namespace is None:
+            return self._episodes.find_episode_by_ingest_key(ingest_key)
+        return self._episodes.find_episode_by_ingest_key(
+            ingest_key, admitted_namespace=admitted_namespace
+        )
 
     def link_episode_admission(
         self, *, episode_uuid: str, turn_evidence_uuid: str, namespace: str | None = None
@@ -141,11 +153,14 @@ class EpisodeIntakeMixin:
         *,
         namespace: str | None = None,
         receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
     ) -> dict[str, object]:
         """See MemoryQueries.scrub_merge_audit_for_episodes."""
+        extra: dict[str, object] = {"receipt_op": receipt_op} if receipt_op else {}
+        if attempt is not None:
+            extra["attempt"] = attempt
         return self._memory_queries.scrub_merge_audit_for_episodes(
-            erased_uuids, deleted_entity_uuids or [], namespace=namespace,
-            **({"receipt_op": receipt_op} if receipt_op else {}))
+            erased_uuids, deleted_entity_uuids or [], namespace=namespace, **extra)
 
     def list_episodes_missing_content_embedding(
         self,

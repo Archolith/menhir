@@ -2,12 +2,14 @@
   "schema": 1,
   "id": "S4.1.4",
   "title": "User-tier admission gate and assertion spans",
-  "responsibility": "Decide whether a claim declaring source user or manual earns the apex trust tier: require grounded turn evidence (user role, not agent-quoted, matching session and namespace) and compare the claim by equality against the whole captured turn or against one extracted single-assertion sentence; any failure downgrades the persisted source to agent_inference. The span extractor refuses every sentence it cannot vouch for.",
+  "responsibility": "Decide whether a claim declaring source user or manual earns the apex trust tier: require grounded turn evidence (user role, not agent-quoted, matching session and namespace) and compare the claim by equality against the whole captured turn or against one extracted single-assertion sentence; any failure downgrades the persisted source to agent_inference. The span extractor refuses every sentence it cannot vouch for. It also owns the unwired source-bound admission contracts (src/menhir/domain/admission.py: a claim may request authority but never mint it) and their :TurnEvidence provenance reader (src/menhir/infrastructure/admission_source.py).",
   "parent": "S4.1",
   "risk": "high",
   "owns": [
+    "src/menhir/domain/admission.py",
     "src/menhir/domain/truth/admission_gate.py",
-    "src/menhir/domain/truth/assertion_spans.py"
+    "src/menhir/domain/truth/assertion_spans.py",
+    "src/menhir/infrastructure/admission_source.py"
   ],
   "watches": [
     "src/menhir/services/ingest_intake.py",
@@ -26,20 +28,22 @@
   "tests": [
     "tests/domain/test_admission_gate.py",
     "tests/domain/test_assertion_spans.py",
+    "tests/test_admission_contract.py",
+    "tests/test_admission_semantics_ownership.py",
     "tests/test_agent_quoted_evidence.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "The gate applies only when requested_source.strip().lower() is 'user' or 'manual'; any other source returns granted=True with the source unchanged and reason 'passthrough (not user/manual)' (admission_gate.py:91-100). Every denial returns granted=False and effective_source='agent_inference' (the 0.5 tier). Denial order: no turn evidence (:103-109); role not exactly 'user' (:117-123); declarant not exactly 'user' (:125-131); is_agent_quoted(source_kind) (:136-142); session mismatch (:151-157); namespace mismatch (:159-165); claim not grounded (:168-174). A grant returns the requested source as given, with reason 'grounded' (:177-182). turn_evidence_uuid is the evidence turn_id or None."
+      "text": "The gate applies only when requested_source.strip().lower() is 'user' or 'manual'; any other source returns granted=True with the source unchanged and reason 'passthrough (not user/manual)' (admission_gate.py). Every denial returns granted=False and effective_source='agent_inference' (the 0.5 tier). Denial order: no turn evidence; missing or blank turn_id; role (stripped, lowercased) != 'user'; declarant (stripped, lowercased) != 'user'; is_agent_quoted(source_kind) (missing/None allowed for legacy rows); session mismatch; namespace mismatch; claim not grounded. A grant returns canonical normalized effective_source ('user' or 'manual') with reason 'grounded' and the stripped turn_id."
     },
     {
       "id": "I2",
-      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:144-165). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
+      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:149-170). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
     },
     {
       "id": "I3",
-      "text": "Grounding is equality, never containment or token overlap (domain/truth/assertion_spans.py:226-262). claim_is_grounded returns False when either text normalises to empty (:248-254); True when the normalised claim equals the whole normalised evidence text (:256); otherwise True when the claim with trailing '.' and '!' removed equals one extracted span (:261-262). The whole-text branch does not strip terminal punctuation, so a claim that differs from the evidence only by a final period grounds only if the sentence is also a plain-assertion span. Paraphrase is a deliberate denial (:244-246). _text_grounded in the gate only delegates (admission_gate.py:42-55)."
+      "text": "Grounding is equality, never containment or token overlap (domain/truth/assertion_spans.py:226-262). claim_is_grounded returns False when either text normalises to empty (:248-254); True when the normalised claim equals the whole normalised evidence text (:256); otherwise True when the claim with trailing '.' and '!' removed equals one extracted span (:261-262). The whole-text branch does not strip terminal punctuation, so a claim that differs from the evidence only by a final period grounds only if the sentence is also a plain-assertion span. Paraphrase is a deliberate denial (:244-246). _text_grounded in the gate only delegates (admission_gate.py:37-50)."
     },
     {
       "id": "I4",
@@ -47,7 +51,7 @@
     },
     {
       "id": "I5",
-      "text": "extract_assertion_spans splits on '.', '!' or '?' followed by whitespace, and on any newline (:49), rejoins a split between digits so '16.4' survives (:138-154), keeps each plain sentence normalised with trailing '.' and '!' removed, and de-duplicates in order (:205-223). It does not split below the sentence, so a compound sentence grounds only a claim equal to the whole sentence (:31-35). Spans are derived at comparison time from stored text, never supplied by a caller (:24-29). normalize_claim_text (lowercase, whitespace collapsed, None to '') is the single normaliser (:126-135); the gate's _normalize_text alias (admission_gate.py:39) has no use in the module or the tests (possible-issue #1292)."
+      "text": "extract_assertion_spans splits on '.', '!' or '?' followed by whitespace, and on any newline (:49), rejoins a split between digits so '16.4' survives (:138-154), keeps each plain sentence normalised with trailing '.' and '!' removed, and de-duplicates in order (:205-223). It does not split below the sentence, so a compound sentence grounds only a claim equal to the whole sentence (:31-35). Spans are derived at comparison time from stored text, never supplied by a caller (:24-29). normalize_claim_text (lowercase, whitespace collapsed, None to '') is the single normaliser (:126-135)."
     },
     {
       "id": "I6",

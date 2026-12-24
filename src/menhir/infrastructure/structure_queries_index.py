@@ -33,7 +33,18 @@ from menhir.infrastructure.structure_write_fence import (
     WriteAttribution,
     record_cypher_for,
     structure_name_owners,
+    writers_holding_identities,
 )
+
+
+def _resolved(path: str) -> str:
+    """A recorded root spelled comparably; an unresolvable spelling compares as itself."""
+    if not path:
+        return ""
+    try:
+        return str(Path(path).resolve())
+    except (OSError, RuntimeError, ValueError):
+        return path
 
 
 class IndexMixin:
@@ -158,13 +169,21 @@ class IndexMixin:
 
         return (self._backend or build_graph_backend(self.neo4j)).get_project_root_path(project_name)
 
-    def get_beacon_evidence_guard(self, project_name: str) -> dict[str, Any]:
+    def get_beacon_evidence_guard(
+        self, project_name: str, root_path: str | None = None
+    ) -> dict[str, Any]:
         """Return the project facts and writer revision that fence one evidence read.
 
         Every production structure writer registers on ``ProjectIdentity.active_writers`` and
         stamps ``last_structure_writer_id`` when it releases. Reading this row before and after
         Beacon's independent graph queries therefore detects a writer active at either boundary
         or one that completed entirely between them.
+
+        Two checkouts or forks can share one display name, so the name alone never picks a row:
+        with *root_path* the identity whose recorded root is that directory is matched exactly;
+        several matches (or several rows and no *root_path*) are reported as ``ambiguous``. When
+        no row matches the root, the first row is returned so the caller's root check refuses
+        with the indexed root named.
         """
         rows = self.neo4j.execute(
             """
@@ -180,16 +199,25 @@ class IndexMixin:
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
                    coalesce(p.last_structure_writer_id, '') AS writer_revision,
-                   coalesce(p.bound_host, '') AS bound_host
-            LIMIT 1
+                   coalesce(p.bound_host, '') AS bound_host,
+                   coalesce(p.state, 'bound') AS identity_state
             """,
             {"name": project_name},
         )
         if not rows:
             return {"project_known": False}
+        if root_path is not None:
+            wanted = _resolved(root_path)
+            matching = [row for row in rows if _resolved(str(row.get("root_path") or "")) == wanted]
+            if matching:
+                rows = matching
+        if len(rows) > 1:
+            return {"project_known": True, "ambiguous": True}
         row = rows[0]
         return {
             "project_known": True,
+            "ambiguous": False,
+            "identity_state": str(row.get("identity_state") or "bound"),
             "remote": str(row.get("bound_host") or "").startswith(REMOTE_HOST_PREFIX),
             "root_path": str(row.get("root_path") or ""),
             "scan_fingerprint": str(row.get("scan_fingerprint") or ""),
@@ -203,12 +231,39 @@ class IndexMixin:
             "writer_revision": str(row.get("writer_revision") or ""),
         }
 
+    def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
+        """Writers registered on one identity, with their age (diagnostics for a refusal)."""
+        return writers_holding_identities(self.neo4j, [project_id])
+
+    def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
+        """Overview keyed by ``structure_project_id`` (display names can collide)."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        backend = self._backend or build_graph_backend(self.neo4j)
+        return backend.structure_reads().query_evidence_overview(project_id)
+
+    def query_evidence_files(self, project_id: str) -> list[dict[str, str]]:
+        """File entities keyed by ``structure_project_id``."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        backend = self._backend or build_graph_backend(self.neo4j)
+        return backend.structure_reads().query_evidence_files(project_id)
+
+    def query_evidence_documents(self, project_id: str) -> list[dict[str, str]]:
+        """Document entities keyed by ``structure_project_id``."""
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        backend = self._backend or build_graph_backend(self.neo4j)
+        return backend.structure_reads().query_evidence_documents(project_id)
+
     def list_indexed_repositories(self) -> list[dict[str, str]]:
         """Every indexed project with the repository origin its last scan recorded."""
         rows = self.neo4j.execute(
             """
             MATCH (n:Entity {structure_role: 'project'})
             WHERE n.structure_project_id IS NOT NULL AND n.indexed_repository IS NOT NULL
+            MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            WHERE coalesce(p.state, 'bound') = 'bound'
             RETURN n.structure_project_id AS project_id, n.structure_project AS name,
                    n.root_path AS root_path, n.indexed_repository AS repository
             """,
@@ -246,7 +301,8 @@ class IndexMixin:
                    n.indexed_dirty AS indexed_dirty,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
-                   coalesce(p.last_structure_writer_id, '') AS writer_revision
+                   coalesce(p.last_structure_writer_id, '') AS writer_revision,
+                   coalesce(p.state, 'bound') AS identity_state
             LIMIT 2
             """,
             {"project_id": project_id},
@@ -259,6 +315,7 @@ class IndexMixin:
         return {
             "project_known": True,
             "ambiguous": False,
+            "identity_state": str(row.get("identity_state") or "bound"),
             "name": str(row.get("name") or ""),
             "root_path": str(row.get("root_path") or ""),
             "scan_fingerprint": str(row.get("scan_fingerprint") or ""),

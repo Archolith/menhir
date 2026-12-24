@@ -71,6 +71,15 @@ Use `--repo PATH` to select a source checkout explicitly. A plain wheel install 
 `MENHIR_STATE_DIR` (default `~/.menhir`) for generated configuration and bundled Neo4j compose.
 Git hooks and repository-managed producer scripts require a checkout.
 
+For FalkorDBLite, use an absolute state directory or workspace root. If you previously
+used a relative directory, set `MENHIR_FALKOR_PATH` to the absolute path of your
+existing `menhir.rdb` before starting. Check the path with `menhir up --check`.
+Menhir does not move the database. Shell values, including empty values, mask the
+corresponding entries in the selected dotenv file. Unset empty `MENHIR_GRAPH_BACKEND`
+and `MENHIR_FALKOR_PATH` variables before Falkor setup. A shell-only database path
+applies to that process. To save it for future sessions, pass the same path with
+`--falkor-path`. Otherwise setup keeps an existing file setting or writes the default.
+
 ### Optional FalkorDBLite extra and third-party licenses
 
 `archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
@@ -93,6 +102,11 @@ policy for fresh versus existing installs. Before any future new-install-only pr
 owner must choose an implementation that distinguishes those paths or explicitly preserve the
 upgrade configuration. No promotion is authorized by this audit.
 
+An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
+algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
+merge/delete mode, `MENHIR_STARTUP_SCOPE` or `MENHIR_RUNTIME_MODE` is rejected. An API key of only
+spaces counts as unset.
+
 To opt out, set explicit `false` in the selected configuration and remove any conflicting
 process/service override, then restart the backend and workers that captured the settings.
 For example, the scalar lane (counting reads its state, so turn counting off with it) uses:
@@ -105,15 +119,15 @@ This stops the lane's model calls and its recall authority. It does not delete s
 undo earlier writes. Retired settings (`feature_flags.RETIRED`, for example
 `MENHIR_FRONTIER_SOURCE_MEMORIES`) are ignored: the startup log warns when one is set to false,
 and the feature it named stays on or stays removed. Boolean switches accept `true`, `1`, or
-`yes` (case-insensitive); `false`, `0`, `no`, blank and unrecognized strings all load as false.
-Use explicit `false` rather than a blank or misspelled opt-out. Commented template lines do not
+`yes` (case-insensitive); `false`, `0`, `no` and unrecognized strings all load as false. A blank
+value takes the default, so use explicit `false`, not a blank, to opt out. Commented template lines do not
 set values; the evidence-anchor example is a code-corpus choice, not its code default.
 
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,
 `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` and `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`
-(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane, and the
-warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
+(see [readiness](personal-memory-readiness.md)). Scalar authority follows the scalar lane. Disabling scalar state also hides any existing scalar
+history Views in recall; you can still disable history independently. The warden gate is always on. Verifier sync remains opt-in. Before leaving the scalar lane on, read the
 known limitations below.
 The event-history lane was archived (2026-10-28) and its variables are retired.
 The scalar-view echo drop, diversity gate, fact relevance, fusion admission policy and verb facets settings were removed (2026-10-28) and their variables are retired. Disabling a feature stops its gated paths and leaves persisted data in
@@ -135,8 +149,9 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
 compose Neo4j when asked, waits for Bolt, prints a tier report (each missing capability with the
-`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` stops after the
-report and starts nothing. The steps below are the same path taken manually.
+`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` prints the same
+report, including the `.env` changes it would make; it writes nothing and leaves nothing running. The steps below
+are the same path taken manually.
 
 ## 2. Configure and verify the runtime
 
@@ -216,7 +231,10 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment (the shell, `ENV_FILE`, or the Menhir checkout's `.env`).
+the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
+unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
+after expanding `~`. Use the same absolute path for the server and hooks.
 
 ### Evidence and file-event producers
 
@@ -326,8 +344,39 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-Real `.env` files and private keys block the preview rather than being quietly skipped. If one is
-genuinely safe to send, add `--allow-path <path>`; the override applies to that run only.
+By default a sync sends only what the structure scanner reads: code (but not shell scripts),
+dependency and build manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files
+and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other
+docs, a tracked `.env` -- stay on your machine and are listed in the preview as kept. Only files
+git tracks are ever sent; listing a tracked file in `.gitignore` does not keep it local, so to
+keep one of the default files out, stop tracking it with `git rm --cached`. To send more, list them in a
+`.menhir-sync` file at the repository root, one pattern per line in `.gitignore` syntax. Git
+itself matches them, so they mean exactly what they would in a `.gitignore`: `*.yaml` matches
+that name in any directory, `deploy/*.json` matches from the root without crossing into
+subdirectories, `deploy/**` takes everything under `deploy/`, `docs/` takes everything under any
+`docs/` directory, and `/config.yaml` (or `./config.yaml`) only the root file. A `!` line is
+refused, because the list only adds files, a pattern may hold at most eight `**`, and one file may
+have only one approval line.
+
+Every file that would be sent is still checked. A private key, a cloud or Git credential file,
+Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,
+`.config/gcloud/` or `.config/gh/`, and any file that contains a private key, an AWS access key
+id or a common access token (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI, Google) blocks the
+sync rather than being sent.
+
+If a matched file is genuinely safe to send, such as a test fixture, approve it:
+`menhir sync --approve <file>` prints a line `approve sha256:<digest> <path>` for you to add to
+`.menhir-sync`; Menhir does not edit that file itself. The approval covers those exact contents.
+Any edit to the file voids it, and the next sync refuses the file again until you look at it and
+approve it once more. An approval only lets a file past the secret checks: the file must also be
+one a sync sends, by default or through a pattern. Commit `.menhir-sync` so reviewers see every
+approval. To send a matched file once without recording anything, add
+`--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
+A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
+
+The content check is a backstop, not a guarantee: it recognises the common ways a key or token is
+written, but not every encoding. What you add to `.menhir-sync` is the real decision, so list
+config or data only when you know what is in it.
 
 Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
 `MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only

@@ -457,6 +457,171 @@ class TestInitializeServicesDegradedMode:
         finally:
             runtime_mod._state.clear_all()
 
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_scheduler_start_failure_does_not_cache_runtime_and_allows_retry(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # #1452: a _start_scheduler failure must clean up and leave _state.built/session unset
+        # so the next _get_services() retries init instead of returning a cached runtime with no
+        # scheduler.
+        caps = _caps()
+        settings = MemorySettings(
+            graphiti_provider="openai",
+            graphiti_embed_provider="openai",
+            graphiti_reranker_provider="openai",
+        )
+        attempts = 0
+        cleaned: list[object] = []
+
+        def _build(*_a, **_k):
+            nonlocal attempts
+            attempts += 1
+            return SimpleNamespace(
+                attempt=attempts,
+                settings=settings,
+                ingest_service=SimpleNamespace(resume_pending_episodes=AsyncMock()),
+                lifecycle_service=SimpleNamespace(
+                    recover_orphans=AsyncMock(return_value=SimpleNamespace(promoted=0, deleted=0))
+                ),
+            )
+
+        async def _fake_prepare(_built: object) -> dict[str, object]:
+            return {"graphiti": "ok"}
+
+        async def _fake_cleanup(b: object) -> None:
+            cleaned.append(b)
+
+        scheduler_calls = 0
+
+        async def _flaky_start_scheduler(_built: object) -> None:
+            nonlocal scheduler_calls
+            scheduler_calls += 1
+            if scheduler_calls == 1:
+                raise RuntimeError("scheduler start exploded")
+
+        try:
+            runtime_mod._state.clear_all()
+            monkeypatch.setattr(runtime_mod.MemorySettings, "from_env", classmethod(lambda cls: settings))
+            monkeypatch.setattr("menhir.core.runtime_init.collect_runtime_capabilities", lambda *a, **k: caps)
+            monkeypatch.setattr("menhir.core.runtime_init.build_memory_services", _build)
+            monkeypatch.setattr("menhir.core.runtime_init.prepare_memory_runtime", _fake_prepare)
+            monkeypatch.setattr("menhir.core.runtime_init._cleanup_built_artifacts", _fake_cleanup)
+            monkeypatch.setattr(
+                "menhir.core.runtime_init.new_session",
+                lambda _u: SimpleNamespace(session_id=f"s-{attempts}"),
+            )
+            monkeypatch.setattr("menhir.core.runtime_init._start_scheduler", _flaky_start_scheduler)
+
+            with pytest.raises(RuntimeError, match="scheduler start exploded"):
+                await runtime_mod._get_services()
+
+            assert runtime_mod._state.built is None
+            assert runtime_mod._state.session is None
+            assert len(cleaned) == 1 and cleaned[0].attempt == 1
+
+            resolved_built, resolved_session = await runtime_mod._get_services()
+            orphan_task = runtime_mod._state.orphan_recovery_task
+            if orphan_task is not None:
+                await orphan_task
+
+            assert resolved_built.attempt == 2
+            assert resolved_session.session_id == "s-2"
+            assert scheduler_calls == 2
+        finally:
+            runtime_mod._state.clear_all()
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_start_scheduler_disables_only_verifier_sync_when_verifiers_unavailable(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = MemorySettings(verifier_sync_enabled=True, artifact_reconcile_mode="off")
+        backend = SimpleNamespace(
+            verifiers=lambda: (_ for _ in ()).throw(RuntimeError("verifiers broken")),
+        )
+        built = SimpleNamespace(
+            settings=settings,
+            ingest_service=SimpleNamespace(),
+            graph_adapter=SimpleNamespace(backend=backend),
+            lifecycle_service=None,
+            graphiti_client=None,
+            projection_registrations=(),
+        )
+        captured: dict[str, object] = {}
+
+        class _FakeScheduler:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            async def start(self) -> None:
+                pass
+
+            def status_snapshot(self) -> dict[str, object]:
+                return {"maintenance_running": True}
+
+        try:
+            runtime_mod._state.clear_all()
+            monkeypatch.setattr("menhir.core.runtime_scheduler.MaintenanceScheduler", _FakeScheduler)
+            monkeypatch.setattr(
+                "menhir.core.runtime_scheduler._run_initial_structure_scan", AsyncMock()
+            )
+            scheduler = await runtime_mod._start_scheduler(built)
+            assert isinstance(scheduler, _FakeScheduler)
+            assert captured["verifier_sync_enabled"] is False
+            assert captured["verifier_repo"] is None
+            assert captured["verifier_context"] is None
+        finally:
+            runtime_mod._state.clear_all()
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_start_scheduler_stops_scheduler_when_post_start_snapshot_fails(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = MemorySettings(artifact_reconcile_mode="off")
+        built = SimpleNamespace(
+            settings=settings,
+            ingest_service=SimpleNamespace(),
+            graph_adapter=SimpleNamespace(backend=None),
+            lifecycle_service=None,
+            graphiti_client=None,
+            projection_registrations=(),
+        )
+        events: list[str] = []
+
+        class _FailingSnapshotScheduler:
+            def __init__(self, **_kwargs):
+                pass
+
+            async def start(self) -> None:
+                events.append("start")
+
+            def status_snapshot(self) -> dict[str, object]:
+                events.append("snapshot")
+                raise RuntimeError("sqlite lease read failed")
+
+            async def stop(self) -> None:
+                events.append("stop")
+
+        try:
+            runtime_mod._state.clear_all()
+            monkeypatch.setattr(
+                "menhir.core.runtime_scheduler.MaintenanceScheduler",
+                _FailingSnapshotScheduler,
+            )
+            with pytest.raises(RuntimeError, match="sqlite lease read failed"):
+                await runtime_mod._start_scheduler(built)
+
+            assert events == ["start", "snapshot", "stop"]
+            assert runtime_mod._state.scheduler is None
+            assert not hasattr(built, "scheduler")
+        finally:
+            runtime_mod._state.clear_all()
+
 
 # ---------------------------------------------------------------------------
 # Online degraded-startup integration placeholders

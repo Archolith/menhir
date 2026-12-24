@@ -1,0 +1,408 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "1965ea6e8976944e185667758f283b4842358181",
+        "path": "src/menhir/domain/projection_coverage.py"
+      },
+      {
+        "blob": "2ab21c26a5d6cf2a2390b017fdadad9536784776",
+        "path": "src/menhir/domain/projection_coverage_parity.py"
+      },
+      {
+        "blob": "91ec853f0f1808968519a5dc95d251cd900345d5",
+        "path": "src/menhir/domain/projection_coverage_report.py"
+      },
+      {
+        "blob": "f5605c739cb95066310ad83ffdb42d750ccc7ff6",
+        "path": "src/menhir/domain/projection_coverage_types.py"
+      },
+      {
+        "blob": "129254584c9ac3ea3a7b6bd841db09f2eb4d6dba",
+        "path": "src/menhir/domain/realization_coverage.py"
+      },
+      {
+        "blob": "df9997c4680cb082b74d8ca95725c3136031ab15",
+        "path": "src/menhir/extensions.py"
+      },
+      {
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a",
+        "path": "src/menhir/infrastructure/__init__.py"
+      },
+      {
+        "blob": "c32b923d562b435a786e4aa3b3b404a7d793e960",
+        "path": "src/menhir/infrastructure/projection_coverage_repository.py"
+      },
+      {
+        "blob": "25be0fc2ac5c8d734bb1d678e662eb435bb73fff",
+        "path": "src/menhir/infrastructure/realization_coverage_repository.py"
+      },
+      {
+        "blob": "fa532cf59f4c8e3cd68ef64fd141f350eb7ef48a",
+        "path": "src/menhir/infrastructure/scalar_projection_materializer.py"
+      },
+      {
+        "blob": "646350caf62a40fd9207a55d8ca73c4d2e185b29",
+        "path": "src/menhir/services/__init__.py"
+      },
+      {
+        "blob": "a7eca894f42ce25b8e09f729887784e2dcf3b17b",
+        "path": "src/menhir/services/ingest_stage_contracts.py"
+      },
+      {
+        "blob": "54b443a86aa6517e099ff03d3ad6613917b7de66",
+        "path": "src/menhir/services/projection_coverage_service.py"
+      },
+      {
+        "blob": "8f316c69b3c702b4cc7c6725a7cc46e3aeee4d9c",
+        "path": "src/menhir/services/realization_coverage_service.py"
+      },
+      {
+        "blob": "98143772eaee40f355a434716f472e580a93397b",
+        "path": "src/menhir/services/scalar_projection_definition.py"
+      },
+      {
+        "blob": "20b844946b3c8ec652721db3e674742828748160",
+        "path": "src/menhir/services/scalar_projection_hash.py"
+      },
+      {
+        "blob": "f0a5e30e4f4b9267b08fcf03f8f2193d45d81e45",
+        "path": "src/menhir/services/scalar_projection_reconciliation.py"
+      },
+      {
+        "blob": "8eb85b64dfdc92763c80fe8623fb5bb3db017a3b",
+        "path": "tests/domain/test_realization_coverage.py"
+      },
+      {
+        "blob": "804436799cc42a9a1a15440a36de45512b737ac4",
+        "path": "tests/infrastructure/test_projection_coverage_repository.py"
+      },
+      {
+        "blob": "bdd0da7cafb2dd6d1b728c5a490b5424aaccdfa5",
+        "path": "tests/infrastructure/test_realization_coverage_repository.py"
+      },
+      {
+        "blob": "3ec0bed88f9fb6c7141bf67caca7888344696ae6",
+        "path": "tests/infrastructure/test_scalar_projection_materializer.py"
+      },
+      {
+        "blob": "569750da989a2cedc3d4a08834e9fb01f40609e0",
+        "path": "tests/test_projection_coverage_counted_live.py"
+      },
+      {
+        "blob": "6d50643d5013c5a854f05adfcd5e8dbe211f1bac",
+        "path": "tests/test_projection_coverage_domain.py"
+      },
+      {
+        "blob": "707e2481063830d16dbaa18d27916e5dc0cd2853",
+        "path": "tests/test_projection_coverage_repository_live.py"
+      },
+      {
+        "blob": "313ea7c48b61b719b0fe8ed70623c28e203d89b0",
+        "path": "tests/test_projection_coverage_service.py"
+      },
+      {
+        "blob": "36f0e1f0f4e9a3907da8b90677e8c6ed8c4f5293",
+        "path": "tests/test_projection_coverage_status.py"
+      },
+      {
+        "blob": "e46656e07fb841e7f39616c1ede5f6ae4c908b97",
+        "path": "tests/test_realization_coverage_service.py"
+      },
+      {
+        "blob": "43378fd09edab517429f669f132fe06284f94a09",
+        "path": "tests/test_scalar_projection_definition.py"
+      },
+      {
+        "blob": "e12d3a8e0d9ca4714f3e62bc7921a270e97cd18f",
+        "path": "tests/test_scalar_projection_reconciliation.py"
+      },
+      {
+        "blob": "26435948f3d2bf73a9de1ebc42773d7ec4d5d2fb",
+        "path": "tests/test_scalar_projection_reconciliation_live_assertion.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/extensions.py",
+      "src/menhir/services/ingest_stage_contracts.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_realization_coverage.py tests/infrastructure/test_projection_coverage_repository.py tests/infrastructure/test_realization_coverage_repository.py tests/infrastructure/test_scalar_projection_materializer.py tests/test_projection_coverage_counted_live.py tests/test_projection_coverage_domain.py tests/test_projection_coverage_repository_live.py tests/test_projection_coverage_service.py tests/test_projection_coverage_status.py tests/test_realization_coverage_service.py tests/test_scalar_projection_definition.py tests/test_scalar_projection_reconciliation.py tests/test_scalar_projection_reconciliation_live_assertion.py [72 passed, 9 skipped, 1 warning in 6.20s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "569d711c8ed3ff10dfda741544fed89840567b7424d2642962a0830937924097"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F01",
+      "status": "open",
+      "summary": "classify_binding returns BOUND when a row carries no head evidence (projection_coverage_report.py:49-71) (src/menhir/domain/projection_coverage_report.py:49-71) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F02",
+      "status": "open",
+      "summary": "coverage query joins TurnEvidence/Episodic/Head without tenant predicate and prefers admitted_episode_uuids[0] (projection_coverage_repository.py:52-7 (src/menhir/infrastructure/projection_coverage_repository.py:52-72) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F03",
+      "status": "open",
+      "summary": "SlotKey has no namespace; raw-vs-normalized namespace compare (src/menhir/domain/projection_coverage_parity.py:53-69) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F04",
+      "status": "open",
+      "summary": "accounting dict keyed by assertion_id; MULTIPLY_ACCOUNTED never produced (report.py:125,167; types.py:56) (src/menhir/domain/projection_coverage_report.py:125-137,167) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F05",
+      "status": "open",
+      "summary": "empty realization report is clean=True (realization_coverage.py:67-69) (src/menhir/domain/realization_coverage.py:67-69,225-246) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F06",
+      "status": "open",
+      "summary": "ProjectionTarget namespace None vs 'default' unequal (src/menhir/domain/realization_coverage.py:210-223) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F07",
+      "status": "open",
+      "summary": "materializer calls private views._resolve_evidence_anchors (materializer.py:179) (src/menhir/infrastructure/scalar_projection_materializer.py:179-182) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F08",
+      "status": "open",
+      "summary": "role_for linear scan, O(n^2) (types.py:135-139, report.py:169) (src/menhir/domain/projection_coverage_types.py:135-139) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F09",
+      "status": "open",
+      "summary": "pending checked before error branch in projection_status (report.py:212-215) (src/menhir/domain/projection_coverage_report.py:212-217) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F10",
+      "status": "open",
+      "summary": "repositories read no erasure markers (projection_coverage_repository.py, realization_coverage_repository.py) (src/menhir/infrastructure/projection_coverage_repository.py:50-161) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F11",
+      "status": "open",
+      "summary": "corrupt value_json silently falls back to scalar value (projection_coverage_repository.py:29-31) (src/menhir/infrastructure/projection_coverage_repository.py:23-32) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F12",
+      "status": "open",
+      "summary": "SCALAR_STATE_PROJECTION._fold uses fold defaults (as_of=None, no count_match, input types exclude counting) (scalar_projection_definition.py:61-67,106 (src/menhir/services/scalar_projection_definition.py:61-67, 106-115) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F13",
+      "status": "open",
+      "summary": "hash omits definition.version (src/menhir/services/scalar_projection_hash.py:31-39, 49-54) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F14",
+      "status": "open",
+      "summary": "(b) naive as_of accepted at construction (src/menhir/services/projection_coverage_service.py:111, 119, 182) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F15",
+      "status": "open",
+      "summary": "batch failure stores str(exc); corruption errors name no target (src/menhir/services/projection_coverage_service.py:212-220) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F16",
+      "status": "open",
+      "summary": "counting_enabled/count_match precondition unenforced, no construction site (src/menhir/services/projection_coverage_service.py:105-119) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F17",
+      "status": "open",
+      "summary": "reconcile_assertions partial-commit result lost on exception (src/menhir/services/scalar_projection_reconciliation.py:138-153) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F18",
+      "status": "open",
+      "summary": "audit_definition raises for any token with definition_version != current, while targets_for_definition (realization_coverage_repository.py:61-83) retu (src/menhir/services/realization_coverage_service.py:93-96) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F19",
+      "status": "open",
+      "summary": "test gaps. From code (several of the cited defects are disproved, so the gap is smaller than listed) (tests/test_projection_coverage_service.py, tests/test_realization_coverage_service.py, tests/test_scalar_proje) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F20",
+      "status": "open",
+      "summary": "two row adapters (_row vs _target_row) with different strictness (src/menhir/services/scalar_projection_definition.py:100-103) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F21",
+      "status": "open",
+      "summary": "not wired in production (src/menhir/domain/projection_coverage.py:1-47); duplicate of #1278"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "9f74fd80-e391-4c4d-ba89-33474b278198/F22",
+      "status": "open",
+      "summary": "services not wired. DUPLICATE of #1278 (names these services) (src/menhir/services/projection_coverage_service.py:100, src/menhir/services/realization_coverage_service.py:49); duplicate of #1278"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9f74fd80-e391-4c4d-ba89-33474b278198",
+  "reviewed_at": "2026-12-16T06:37:33Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.10 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.10",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F21, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04, F11, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F06, F12, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07, F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F09, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "no memory-content reads in lane files; fold inputs are assertion rows only. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F12, F14.",
+      "verdict": "fail"
+    }
+  ]
+}

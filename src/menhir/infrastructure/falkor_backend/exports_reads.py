@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
 
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.falkor_backend.core import _SUBJECT_EXPORT_NAMESPACE
 
 class ExportsReadsMixin:
@@ -22,7 +23,7 @@ class ExportsReadsMixin:
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            WHERE {tenant_scope_cypher("n")}
+            WHERE {tenant_scope_cypher("n")} AND NOT n:{ERASED_RETRY_KEY_LABEL}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,
@@ -31,6 +32,11 @@ class ExportsReadsMixin:
             tenant_scope_params(namespace or None),
         )
         return [dict(row) for row in node_rows]
+
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        from menhir.infrastructure.withheld_memory import fetch_erasure_fence_states
+
+        return fetch_erasure_fence_states(self._store)
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
@@ -72,6 +78,7 @@ class ExportsReadsMixin:
         self, *, limit: int, cursor: str | None, namespace: str
     ) -> list[dict[str, Any]]:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.retention import canonical_tenant_cypher
         from menhir.infrastructure.cypher import Cypher
 
         query = (
@@ -82,7 +89,7 @@ class ExportsReadsMixin:
             .where(tenant_scope_cypher("n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
-                "coalesce(n.namespace, 'default') AS namespace"
+                f"{canonical_tenant_cypher('n')} AS namespace"
             )
             .order_by("n.uuid")
             .limit()

@@ -49,7 +49,8 @@ def label_stale_anchors(
     stale_anchors:
         Rows returned by ``stale_anchored_memories()``. Each must contain
         ``memory_uuid``. Optional enrichment fields: ``dirty_at``,
-        ``anchored_at``, ``path``.
+        ``anchored_at``, ``path``. Newest ``dirty_at`` first: a memory with
+        several changed files is labeled with the first row.
 
     Matching is by ``memory_uuid`` ↔ ``uuid`` (preferred) or by
     ``name`` (fallback when uuid keys are absent).  No fuzzy or LLM matching.
@@ -72,10 +73,10 @@ def label_stale_anchors(
     for sa in stale_anchors:
         uid = sa.get("memory_uuid")
         if uid:
-            stale_by_uuid[str(uid)] = sa
+            stale_by_uuid.setdefault(str(uid), sa)
         name = sa.get("name")
         if name:
-            stale_by_name[str(name)] = sa
+            stale_by_name.setdefault(str(name), sa)
 
     for item in items:
         matched = None
@@ -89,11 +90,58 @@ def label_stale_anchors(
         if matched is not None:
             item["stale_anchor"] = True
             item["stale_reason"] = STALE_REASON
-            item["dirty_at"] = matched.get("dirty_at")
-            item["anchored_at"] = matched.get("anchored_at")
-            item["path"] = matched.get("path")
+            _set_changed_file(item, matched)
         else:
             item["stale_anchor"] = False
+
+
+def _set_changed_file(item: dict[str, Any], row: dict[str, Any]) -> None:
+    """Copy the changed file's fields from a stale-anchor row onto *item*."""
+    for field in ("dirty_at", "anchored_at", "path"):
+        item[field] = row.get(field)
+
+
+#: Which changed file to show for a memory that has several: lower comes first. Every other
+#: outcome, and a file nobody has checked, sits between these two.
+_OUTCOME_PRIORITY = {"outdated": 0, "still_valid": 2}
+
+
+def newest_row_per_file(stale_anchors: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Group rows (newest first) by memory, keeping the newest row for each path.
+
+    Receipts are keyed by memory and path, so two projects with the same path share one receipt;
+    it must be newer than the later change to count.
+    """
+    by_memory: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in stale_anchors:
+        paths = by_memory.setdefault(str(row.get("memory_uuid") or ""), {})
+        paths.setdefault(str(row.get("path") or ""), row)
+    return {uuid: list(paths.values()) for uuid, paths in by_memory.items()}
+
+
+def with_verification(
+    info: dict[str, Any],
+    rows: list[dict[str, Any]],
+    verifications: dict[tuple[str, str], dict[str, Any]],
+) -> dict[str, Any]:
+    """Return *info* describing the changed file that most needs attention, with its receipt.
+
+    A file checked and found outdated comes first, then the newest file not confirmed as still
+    valid. ``still_valid`` is shown only when every changed file of the memory has that receipt:
+    otherwise one checked file would hide another that nobody has looked at.
+    """
+    def receipt(row: dict[str, Any]) -> dict[str, Any]:
+        return verifications.get((str(row.get("memory_uuid") or ""), str(row.get("path") or ""))) or {}
+
+    row = min(rows, key=lambda r: _OUTCOME_PRIORITY.get(str(receipt(r).get("outcome")), 1))
+    updated = dict(info)
+    _set_changed_file(updated, row)
+    found = receipt(row)
+    if found:
+        updated["stale_verification"] = {
+            field: found.get(field) for field in ("outcome", "verified_at", "verified_by", "basis")
+        }
+    return updated
 
 
 def _assign_default(items: list[dict[str, Any]]) -> None:

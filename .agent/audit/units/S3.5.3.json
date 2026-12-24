@@ -6,14 +6,15 @@
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
-    "src/menhir/mcp/tools/recall/recall_history.py"
+    "src/menhir/mcp/tools/recall/recall_history.py",
+    "src/menhir/services/recall_pipeline_history.py"
   ],
   "watches": [
-    "src/menhir/services/recall_pipeline_history.py",
     "src/menhir/services/recall_service.py",
     "src/menhir/core/backend_runtime_data_ops_recall.py",
     "src/menhir/mcp/contracts_tool.py",
-    "src/menhir/mcp/namespace_note.py"
+    "src/menhir/mcp/namespace_note.py",
+    "src/menhir/services/recall_policies.py"
   ],
   "entry_points": [
     "src/menhir/mcp/tools/recall/recall_history.py#recall_history"
@@ -24,15 +25,15 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "The tool clamps limit to max(1, min(int(limit), 50)) (recall_history.py:63; RECALL_HISTORY_MAX = 50 at :12) and sets limit_applied in the payload only when the applied value differs from the request (:89-90). The pipeline clamps again (enforced in watched services/recall_pipeline_history.py:173)."
+      "text": "The tool clamps limit to max(1, min(int(limit), 50)) (recall_history.py:71; RECALL_HISTORY_MAX = 50 at :14) and sets limit_applied in the payload only when the applied value differs from the request (:99-100). The pipeline clamps again (enforced in watched services/recall_pipeline_history.py:173)."
     },
     {
       "id": "I2",
-      "text": "Error mapping: an McpToolRefusal from lower layers is re-raised unchanged, and a ValueError (for example an empty query, enforced in watched recall_pipeline_history.py:172) becomes McpToolRefusal(code='invalid_argument') (recall_history.py:71-74). Namespace '' becomes None (:68)."
+      "text": "Error mapping: an McpToolRefusal from lower layers is re-raised unchanged, and a ValueError (for example an empty query, enforced in watched recall_pipeline_history.py:172) becomes McpToolRefusal(code='invalid_argument') (recall_history.py:81-84). An omitted or empty namespace becomes None (unscoped); any other value goes through normalize_namespace, so it is stripped and a whitespace-only one resolves to 'default' (:73)."
     },
     {
       "id": "I3",
-      "text": "Payload shape (recall_history.py:75-88): count, and per memory time, content, uuid and source, with retired: true present only when the row is retired. note is present only when the pipeline set one, namespace_note only when the namespace is empty (:93-97). The payload goes through render_recall_json, which mints a recall receipt."
+      "text": "Payload shape (recall_history.py:85-98): count, and per memory time, content, uuid and source, with retired: true present only when the row is retired. note is present only when the pipeline set one, namespace_note only when the namespace is empty (:103-107). The payload goes through render_recall_json, which mints a recall receipt."
     },
     {
       "id": "I4",

@@ -50,6 +50,16 @@ _SETTINGS = (
         'Replay capture (#469): capture the candidate universe of each ingest unit, scan exactly, seed extracted uuids and stamp publish_seq, status and universe digest on the twin.', False, ()),
     ('entity_types_mode', 'MENHIR_ENTITY_TYPES', 'off', 'runtime',
         'Typed entity extraction (off | on): pass Menhir entity kinds to Graphiti extraction.', True, ()),
+    ('entity_mention_surfaces_mode', 'MENHIR_ENTITY_MENTION_SURFACES', 'off', 'runtime',
+        'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
+    ('identity_match_mode', 'MENHIR_IDENTITY_MATCH', 'off', 'runtime',
+        'Identity match (off | on): score a person mention against person candidates and keep a low-band mention as a new entity with a merge proposal on its surface. Effective only with MENHIR_ENTITY_TYPES=on and MENHIR_ENTITY_MENTION_SURFACES=on.', False, ()),
+    ('entity_profile_recall_enabled', 'MENHIR_ENTITY_PROFILE_RECALL', False, 'runtime',
+        'Entity profile recall: adds compact profiles of the top typed entities to recall results and build_context. Requires MENHIR_ENTITY_TYPES=on; off leaves recall output unchanged.', True, ()),
+    ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
+        'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
+    ('subject_relation_binding_mode', 'MENHIR_SUBJECT_RELATION_BINDING', 'off', 'runtime',
+        'Subject relation binding (off | on): bind a typed-scalar subject that is a relation said ("my brother") to the entity an episode called by that relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES), which stores the relation on the surface.', False, ()),
     ('anchored_time_resolver_enabled', 'MENHIR_ANCHORED_TIME_RESOLVER', True, 'runtime',
         'Anchored time: resolve valid_at on edges from user turns with temporal cues, blind-check each time before it is written, and keep world-ended facts live (labelled ended).', True, ()),
     ('personal_memory_consolidation_disable_reasoning', 'MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING',
@@ -70,8 +80,12 @@ _SETTINGS = (
         'personal_memory', 'Stamp each user turn every scalar extraction sample read in full with the perceiver version, in the same statement that advances the scalar cursor (ADR 0011 consolidation receipt). Writes structural fields only; no extra LLM calls.', False, ()),
     ('personal_memory_counting_enabled', 'MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED', True,
         'personal_memory', 'Count single happenings ("went to yoga") as scalar occurrences after the scalar phase (LLM calls from the scheduler); builds on scalar state.', True, ()),
+    ('recall_change_labels_enabled', 'MENHIR_RECALL_CHANGE_LABELS_ENABLED', True, 'retrieval',
+        'Say in recall that a stated value has changed since, with the later value and both dates, and show what still holds before what was replaced.', True, ()),
     ('recall_rerank_enabled', 'MENHIR_RECALL_RERANK_ENABLED', True, 'retrieval',
         'Order the first recall candidates with a local ONNX cross-encoder instead of the RRF rank floor; the model comes from MENHIR_RECALL_RERANK_MODEL_DIR or a pinned auto download.', True, ()),
+    ('recall_ranking_strategy', 'MENHIR_RECALL_RANKING_STRATEGY', 'reranker_only', 'retrieval',
+        'How recall orders candidates once the reranker is available: reranker_only | oracle_only | oracle_combined.', True, ()),
     ('recall_rerank_auto_download', 'MENHIR_RECALL_RERANK_AUTO_DOWNLOAD', True, 'retrieval',
         'With no MENHIR_RECALL_RERANK_MODEL_DIR, a long-running server downloads the pinned rerank model into the Hugging Face cache in the background; hooks only use a cached copy.', True, ()),
     ('benchmark_mode', 'MENHIR_BENCHMARK_MODE', False, 'runtime', 'Enable benchmark mode.', False, ()),
@@ -194,11 +208,13 @@ _ENV_ONLY = (
 _REQUIRES = {
     "personal_memory_observation_dedup_enabled": ("personal_memory_scalar_state_enabled",),
     "personal_memory_counting_enabled": ("personal_memory_scalar_state_enabled",),
+    "entity_profile_recall_enabled": ("entity_types_mode",),
 }
 # These describe scoped prerequisites/data producers; they do not impose runtime validation.
 _REQUIREMENT_SCOPE = {
     "personal_memory_observation_dedup_enabled": "Dedup only acts on observations the scalar view authority lane injects.",
     "personal_memory_counting_enabled": "The counting lane runs after the scalar phase and reads scalar state.",
+    "entity_profile_recall_enabled": "The entity kind is only written when typed entity extraction is on.",
 }
 _VERSIONED: frozenset[str] = frozenset()
 _OBSERVATION = frozenset({"frontier_shadow",

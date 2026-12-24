@@ -1,0 +1,167 @@
+[
+  {
+    "path": "episode_stamping.py",
+    "scope": "EpisodeStampingRepository.increment_episode_llm_usage",
+    "target": "self._execute keyword params",
+    "expression": "params",
+    "origin": "{'episode_uuid': episode_uuid, 'task_delta': delta}",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:78a91dda2a8d3063821328671b96f9e3803612f8bd172e9909e13e6da59ccf7e; map uses sha256:2f8739e013b31d9ec67c067c2abe39b988835fc1aedcd3ad4c9a6a309213eb34",
+    "occurrences": 1,
+    "removal_gate": "Existing processing/usage map is assembled by incremental updates; retire when its exact optional-key producer is statically represented."
+  },
+  {
+    "path": "episode_stamping.py",
+    "scope": "EpisodeStampingRepository.stamp_ingest_metadata",
+    "target": "self._execute keyword params",
+    "expression": "entity_params",
+    "origin": "unverified binding entity_params",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:215087b774272c994eaf7a0b89c4dd58aaaa01ea470253e5d6f2f0d0bf4d966c; map uses sha256:46aeec5fdc4cdd504a2ded96724dee890364d551e0bb67e43b37ffa52807e42c",
+    "occurrences": 1,
+    "removal_gate": "Existing stamping map adds belief commit and branch metadata conditionally; retire after the optional-key producer is proved without changing storage bindings."
+  },
+  {
+    "path": "episode_stamping.py",
+    "scope": "EpisodeStampingRepository.stamp_ingest_metadata",
+    "target": "self._execute keyword params",
+    "expression": "episodic_params",
+    "origin": "unverified binding episodic_params",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:22f9f7989a2c0c826dd7e3f29db2ea9e81b8585a9c67a027588b0cd27efac190; map uses sha256:9cf14c203d38121c1718284cc46b584526892a07151209038d32e08554df8bd9",
+    "occurrences": 1,
+    "removal_gate": "Existing stamping map adds belief commit and branch metadata conditionally; retire after the optional-key producer is proved without changing storage bindings."
+  },
+  {
+    "path": "episode_stamping.py",
+    "scope": "EpisodeStampingRepository.update_episode_processing",
+    "target": "self._execute keyword params",
+    "expression": "params",
+    "origin": "{'episode_uuid': episode_uuid, 'worker_id': worker_id}",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:78a91dda2a8d3063821328671b96f9e3803612f8bd172e9909e13e6da59ccf7e; map uses sha256:08b5a8710d884a8559a3c4cddc01c177fca51580702b0035ddfbf58174da8967",
+    "occurrences": 1,
+    "removal_gate": "Existing processing/usage map is assembled by incremental updates; retire when its exact optional-key producer is statically represented."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute keyword **",
+    "expression": "kwargs",
+    "origin": "parameter kwargs",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:b2cfd70f037b906fe1553059c29087fcf35f2f36180d3602529400b67b61244d; map uses sha256:3db10d14b85b8ff18ad0fa705fcb0119abc4af553bf3bc18d736c93e13bef1fc",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute keyword **",
+    "expression": "kwargs",
+    "origin": "parameter kwargs",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:ff7c09c41c0fe9170b48639e2100f7eb7620e5f7d8cd9a4e9f87862415a4378f; map uses sha256:3db10d14b85b8ff18ad0fa705fcb0119abc4af553bf3bc18d736c93e13bef1fc",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute keyword ** **",
+    "expression": "kwargs",
+    "origin": "parameter kwargs",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:d0575c4b15cffc3a1ef82a6296d3461dfbf3ef70d0dfd5635281c9ec796f56fa; map uses sha256:3db10d14b85b8ff18ad0fa705fcb0119abc4af553bf3bc18d736c93e13bef1fc",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute keyword ** params",
+    "expression": "params",
+    "origin": "dict((args[0] if args else kwargs.get('params')) or {})",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:d0575c4b15cffc3a1ef82a6296d3461dfbf3ef70d0dfd5635281c9ec796f56fa; map uses sha256:e4385b5a3a51c8284dc9fcf186677bc619db392b574ac49934d38d5dcd1ee540",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute positional params",
+    "expression": "*args",
+    "origin": "*args",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:ff7c09c41c0fe9170b48639e2100f7eb7620e5f7d8cd9a4e9f87862415a4378f; map uses sha256:5a656694b2fee4c3c8a01310cfae9ce9924e79c5162ac1e4d5c8fb4144980a85",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute",
+    "target": "self.neo4j.execute positional params",
+    "expression": "params",
+    "origin": "dict((args[0] if args else kwargs.get('params')) or {})",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:b2cfd70f037b906fe1553059c29087fcf35f2f36180d3602529400b67b61244d; map uses sha256:e4385b5a3a51c8284dc9fcf186677bc619db392b574ac49934d38d5dcd1ee540",
+    "occurrences": 1,
+    "removal_gate": "Existing adapter bridge forwards or normalizes arguments for the native engine; retire only after both forwarding branches are checked without changing datetime handling."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute_view_mutation",
+    "target": "self._execute positional params",
+    "expression": "params",
+    "origin": "parameter params",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:cc64bdb7dc562e13f3fa03eb14b2e0d64f9731b75c2ef8503d07a1b66ed5a03b; map uses sha256:78fbe184b65b4c1aa52500509fdf72048df3e78f756cf91357839d4e45d8d0a9",
+    "occurrences": 1,
+    "removal_gate": "Existing transaction/auto-commit selection forwards the caller map; remove when call-site contracts and both downstream consumers are joined."
+  },
+  {
+    "path": "view_write_repository.py",
+    "scope": "ViewWriteRepositoryMixin._execute_view_mutation",
+    "target": "self.neo4j.execute positional params",
+    "expression": "params",
+    "origin": "parameter params",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:84cae5055abc2fefae2596fa7fa75b5f3833e5a46d646d708166f0bf3da86e65; map uses sha256:78fbe184b65b4c1aa52500509fdf72048df3e78f756cf91357839d4e45d8d0a9",
+    "occurrences": 1,
+    "removal_gate": "Existing transaction/auto-commit selection forwards the caller map; remove when call-site contracts and both downstream consumers are joined."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "self._diagnose_refusal keyword namespace_key",
+    "expression": "namespace_key",
+    "origin": "multiple definitions: normalize_namespace(namespace); normalize_namespace(namespace)",
+    "expected": "reviewed fence binding (coordinated cutover deferred)",
+    "context": "call syntax sha256:d907984e755a1c246f55625db14994a85abbc6cc13d48a8383f0c38166b67c20; map uses sha256:a3aee768e2f6e03ba77177ee578f409b04e30b750a1e38c2f867cc185aa2acf5",
+    "occurrences": 1,
+    "removal_gate": "Existing diagnostic passes the live fence's current spelling; preserve it until the coordinated fence cutover."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "self._execute_view_mutation positional params **",
+    "expression": "guard_params",
+    "origin": "multiple definitions: {}; {'guard_fence_keys': sorted(set(turn_keys) | {namespace_key}), 'guard_turn_keys': turn_keys, 'guarded_turn': guarded_turn_evidence_uuid}",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:1c225c752a5817fac2f2456f15e579c20a6197fad35fff5996a5e092742c255c; map uses sha256:593a367aefc9b9b0615d3951eb908ff2a6c1065b8e163e2cc6c299b74807e2c2",
+    "occurrences": 2,
+    "removal_gate": "Existing guarded View write composes an optional contributor fence map; keep until all branches and their paired lock-key transition are verified."
+  },
+  {
+    "path": "view_write_repository_write.py",
+    "scope": "ViewWriteVersionMixin._write_version",
+    "target": "self.neo4j.add_step positional params",
+    "expression": "plan_params",
+    "origin": "unverified binding plan_params",
+    "expected": "literal parameter map or proven domain scope map",
+    "context": "call syntax sha256:52b3a4cb1774a26fde7e391460eab6dcf32cd54c9ae1aded437dba13176fde5a; map uses sha256:a91425fb318720c7798c2eab9a7b8f34feea090246ec4b903098fbe3525910c2",
+    "occurrences": 1,
+    "removal_gate": "Existing native plan constructs its literal map inside the Falkor branch; retire when that branch-local producer can be proved without changing the writer."
+  }
+]

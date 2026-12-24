@@ -28,6 +28,7 @@ Every MCP client receives a short version of this contract as the server instruc
    inconclusive, not proof that no dependency exists.
 6. If the client exposes `rate_recall` (agent tier), call it honestly after using recall output. This
    records retrieval quality; it does not alter memory ranking.
+   Rate only within the issuing session. Stateless Streamable HTTP exposes neither ratings nor receipt IDs.
 7. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
    code paths matter. Record remaining work as a todo with a repository-relative code reference.
 
@@ -75,6 +76,9 @@ default budget of 2000 tokens the ranked memories usually leave little room, so 
   same key with any other text or option is refused, and so is a retry through the other tool,
   since `add_memory_and_track` lacks some of `add_memory`'s options. If the receipt says the first
   write failed, repair that episode rather than writing again. `TEMPORAL` writes take no key.
+- A write refused as `erased` was not stored because its content was erased. Do not retry it; use a
+  new key only if the user wants it stored again. A write refused as `erase_in_progress` was not
+  stored either; repeat the same call later.
 - Use `TEMPORAL` with `valid_at` for time-bound reminders. Use workspace/namespace fields explicitly; a
   workspace bootstrap key, a semantic namespace, and a structural project key are different identifiers.
 - Destructive and administrative tools require stronger authority than recall. Use the least-privileged
@@ -204,7 +208,7 @@ after it republishes even though the scan fingerprint is unchanged.
 - Expected refusals (`re-ingest first`, freshness or CAS refusals, an unusable interpreter, a
   Beacon build/validate failure) print one `beacon generate refused: ...` line and exit with
   code 2; a traceback means an unexpected error.
-- **First ingest after a scanner schema bump (currently 10) is a full re-scan** of every project: the
+- **First ingest after a scanner schema bump (currently 14) is a full re-scan** of every project: the
   schema version is part of the scan fingerprint, so stored fingerprints are invalidated. That
   re-scan indexes the `.agent` orientation docs as `document` entities (and prunes them again
   when the files are removed), so overview entity counts change once per project. Generation

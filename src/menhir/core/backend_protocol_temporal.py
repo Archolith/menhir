@@ -66,10 +66,12 @@ class TemporalBackend(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: object = None,
     ) -> dict[str, Any]:
         """Create/refresh a CANDIDATE :Entity node (review tier). Bypasses enrichment queue.
 
         Idempotent on (source, cluster_id). Candidates are not recalled until approved.
+        ``structured`` carries an optional typed payload, written as facts when it is approved.
         """
         ...
 
@@ -127,12 +129,79 @@ class TemporalBackend(Protocol):
         """Approve: flip a CANDIDATE node to PERSISTENT scope. Returns True on success."""
         ...
 
-    async def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool:
-        """Reject: DETACH DELETE a CANDIDATE node. Returns True if one was removed."""
+    async def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any]:
+        """Reject through CandidateService.reject; returns its status dict (``rejected`` etc.)."""
         ...
 
     async def approve_candidate(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any]:
         """Approve via the service path: embed the name, promote, then the contradiction check."""
+        ...
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Answer an identity proposal for ``(keep_uuid, merge_uuid)``: approve, keep apart or clear.
+
+        ``keep_uuid`` is the survivor to keep, ``merge_uuid`` the node absorbed. Both must be
+        visible ``person`` entities in one silo and in scope, else the call refuses
+        (``reason = "not_found"``). Returns a ``{"status": ...}`` dict; diagnostics are uuids and
+        codes only. Nothing changes by default: the caller invokes it explicitly."""
+        ...
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Answer a split suggestion for ``(entity_uuid, conflict_key)``: same person or clear.
+
+        ``same_person`` records that the entity is one person, ``clear`` clears that decision.
+        Refusals are ``status = "refused"`` with ``reason`` one of
+        ``not_found``, ``no_suggestion`` or ``invalid_decision``. Returns a ``{"status": ...}``
+        dict; diagnostics are uuids and codes only."""
+        ...
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or split ``entity_uuid`` into itself plus a new entity.
+
+        Preview is the default at every layer; only ``execute=True`` may write, and it requires
+        a real embedding of the scrubbed, normalized new name. Refusals are
+        ``{"status": "refused", "reason": ...}`` dicts carrying uuids, codes and counts only.
+        """
+        ...
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or undo a committed split by op id.
+
+        Without an op id but with ``entity_uuid``, refuses ``op_id_required`` listing the
+        entity's standing splits (uuids and states only), filtered to the caller's silo when
+        one is given. Only ``execute=True`` may write.
+        """
         ...

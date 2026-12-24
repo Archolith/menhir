@@ -26,6 +26,7 @@ from tests.test_consolidate_personal_memory import (
     _eps,
     _ScalarGraph,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 
 class EvidenceAdapter:
@@ -121,6 +122,7 @@ def test_crash_before_the_turn_delete_is_replayed_for_the_turn(tmp_path) -> None
     assert state == "PREPARED"
 
     adapter.fail_delete.clear()
+    claim_for_retry(coord.journal)
     outcome, _diagnostics = coord.replay_prepared_row(
         {"op_id": op_id}, owner_token=coord.journal.get(op_id)["owner_token"]
     )
@@ -138,6 +140,31 @@ class _RowsNeo4j:
     def execute(self, query: str, params: dict | None = None, **_kwargs) -> list[dict]:
         self.calls.append((query, dict(params or {})))
         return self.responses.pop(0) if self.responses else []
+
+
+@pytest.mark.unit
+def test_erasing_a_structured_candidate_reaches_its_evidence_episodes_and_turn() -> None:
+    """B13: a candidate Entity uuid resolves its approval episodes and its ``cand:`` TurnEvidence."""
+    import uuid as uuidlib
+
+    from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+
+    cand_turn = str(uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:cand-1"))
+    rows = [
+        {"n_namespace": "ns", "n_group_id": None, "turn_id": cand_turn, "t_namespace": "ns",
+         "projection_uuid": "proj-1", "p_namespace": "ns", "p_group_id": None,
+         "approval_episodes": ["ep-1", "ep-2"]},
+    ]
+    neo4j = _RowsNeo4j(rows, [])
+    repo = EpisodeLifecycleRepository()
+    repo.neo4j = neo4j
+
+    found = repo.erasure_evidence_uuids("cand-1")
+    assert found[0] == cand_turn
+    assert {"ep-1", "ep-2", "proj-1"} <= set(found)
+    query, params = neo4j.calls[0]
+    assert params["candidate_turn_id"] == cand_turn
+    assert "n:Entity AND n.uuid = $uuid AND n.candidate_structured IS NOT NULL" in query
 
 
 @pytest.mark.unit

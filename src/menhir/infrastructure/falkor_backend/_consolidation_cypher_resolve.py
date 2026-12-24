@@ -8,12 +8,19 @@ from __future__ import annotations
 from itertools import combinations
 from typing import Any
 from uuid import uuid4
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    edge_create_namespace_cypher,
+    edge_create_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.fence_reasons import resolve_refusal_detail
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
     _bridge_neighbor_read, _eligible_bridge_neighbors_falkor,
@@ -37,6 +44,10 @@ def resolve_conflict_group_falkor(
     overlap_fn: Any,
     refused_exc_cls: type[Exception],
 ) -> dict[str, Any]:
+    _VALID_ACTIONS = {"keep_both", "replace", "discard_new"}
+    if action not in _VALID_ACTIONS:
+        raise ValueError(f"Invalid action {action!r}; must be one of {_VALID_ACTIONS}")
+
     ns = str(namespace).strip() if namespace is not None else ""
     namespace_value = ns or None
     namespace_predicate = tenant_scope_cypher("n")
@@ -98,7 +109,11 @@ def resolve_conflict_group_falkor(
             raise ValueError("No removable members found in conflict group")
         if not allow_promoted_removal:
             promoted = sorted(
-                (str(row.get("name") or "(unnamed)"), str(row.get("uuid") or ""))
+                (
+                    "(name withheld)" if row.get("erasing")
+                    else str(row.get("name") or "(unnamed)"),
+                    str(row.get("uuid") or ""),
+                )
                 for row in rows
                 if str(row.get("uuid") or "") in set(remove_uuids)
                 and str(row.get("scope") or "") == "PROMOTED"
@@ -123,11 +138,14 @@ def resolve_conflict_group_falkor(
         WITH n, {fence_key_cypher("n")} AS fence_key
         OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: fence_key}})
         RETURN n.uuid AS uuid, n.scope AS scope, n.name AS name,
-               fence_key AS fence_key, coalesce(f.erasure_epoch, 0) AS fence_epoch
+               fence_key AS fence_key, coalesce(f.erasure_epoch, 0) AS fence_epoch,
+               NOT ({fence_idle_cypher("f")}) AS erasing
         """,
         params=group_params,
     )
-    validated_removals(members)
+    # The text the resolve reads and writes is the keep's and the removed members'; the other
+    # members only change their conflict state.
+    text_uuids = [keep_uuid, *validated_removals(members)]
     fence_keys = {
         str(r["uuid"]): str(r.get("fence_key") or "default") for r in members if r.get("uuid")
     }
@@ -243,8 +261,24 @@ def resolve_conflict_group_falkor(
             "k.content = $keep_content",
             "k.absorbed_from = coalesce(k.absorbed_from, []) + $new_absorbed_targets",
         ]
+        bridge_scope_params = edge_create_scope_params(namespace_value)
+        has_bridge_scope = bool(bridge_scope_params["edge_write_namespaces"])
+        # Read the removed member from the already validated transaction row, not
+        # a second UUID lookup or an owner inferred from the two endpoints.
+        bind_bridge_owner = (
+            "WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b, can_bridge, "
+            "[x IN rem_list WHERE x.uuid = bridge.source] AS bridge_owners "
+            "WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b, can_bridge, "
+            "CASE WHEN size(bridge_owners) = 1 THEN head(bridge_owners) END AS bridge_owner"
+            if has_bridge_scope else ""
+        )
+        bridge_owner_prop = (
+            f", namespace: {edge_create_namespace_cypher('bridge_owner', 'a', 'b')}"
+            if has_bridge_scope else ""
+        )
         atomic_params: dict[str, Any] = {
             **group_params,
+            **bridge_scope_params,
             "keep_uuid": keep_uuid,
             "remove_uuids": remove_uuids,
             "resolution_status": resolution_status,
@@ -346,11 +380,12 @@ def resolve_conflict_group_falkor(
             WITH keep_list, rem_list, rest_list, can_apply, bridges_match, bridge, a, b,
                  can_apply AND bridge IS NOT NULL AND a IS NOT NULL AND b IS NOT NULL
                      AND adjacent = 0 AS can_bridge
+            {bind_bridge_owner}
             FOREACH (_ IN CASE WHEN can_bridge THEN [1] ELSE [] END |
                 CREATE (a)-[:RELATES_TO {{
                     uuid: bridge.uuid, type: 'bridged', bridged_from: bridge.source,
                     weight: 1.0, source: 'system-derived', scope: 'PERSISTENT',
-                    created_at: $bridge_now, last_traversed: $bridge_now
+                    created_at: $bridge_now, last_traversed: $bridge_now{bridge_owner_prop}
                 }}]->(b)
             )
             RETURN can_apply, bridges_match,
@@ -388,8 +423,11 @@ def resolve_conflict_group_falkor(
         }
 
     try:
-        return execute_copy_fenced(repo, copy_key, copy_epoch, sorted(fence_keys), work)
+        return execute_copy_fenced(
+            repo, copy_key, copy_epoch, text_uuids, work,
+            anchor_uuids=sorted(set(fence_keys) - set(text_uuids)),
+        )
     except CopyFenced as fenced:
         raise refused_exc_cls(
-            "erasure_fence", f"{fenced.reason}; retry after the erasure finishes"
+            "erasure_fence", resolve_refusal_detail(fenced.reason)
         ) from fenced

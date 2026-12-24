@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.turn_role import TURN_ROLES
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.formatters import (
@@ -16,9 +17,9 @@ from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.ingest.add_memory import (
     failed_write_reason,
-    idempotency_conflict_refusal,
     idempotent_replay_note,
     normalize_idempotency_key,
+    queue_refusal,
 )
 from menhir.mcp.tools.base import BaseTextTool
 
@@ -156,8 +157,8 @@ class AddMemoryAndTrackTool(BaseTextTool):
                 namespace=namespace or None,
                 **write_kwargs,
             )
-        except ValueError as exc:
-            refusal = idempotency_conflict_refusal(exc)
+        except (ValueError, ErasedWriteRefusedError) as exc:
+            refusal = queue_refusal(exc)
             if refusal is not None:
                 raise refusal from exc
             raise

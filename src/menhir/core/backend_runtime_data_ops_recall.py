@@ -6,8 +6,25 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 from typing import Any
+from menhir.config import MemorySettings
+from menhir.core.request_context import get_request_session
+from menhir.core.tenancy import pinned_namespace_for
+from menhir.domain.namespace import optional_recall_namespace
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
 from .backend_shared import _to_jsonable
+
+
+def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str, Any]:
+    """Drop ``changed_values`` where no stated value changed, so such a recall keeps its earlier shape."""
+    for section in sections:
+        for entry in payload.get(section) or ():
+            if not entry.get("changed_values"):
+                entry.pop("changed_values", None)
+            for fact in entry.get("temporal_facts") or ():
+                for key in ("later_value", "unrequested"):
+                    if not fact.get(key):
+                        fact.pop(key, None)
+    return payload
 
 
 class RecallReadsMixin:
@@ -88,7 +105,10 @@ class RecallReadsMixin:
             payload.pop("source_memories", None)
         if payload.get("query_hint") is None:
             payload.pop("query_hint", None)
-        return payload
+        if payload.get("entity_profiles") is None:
+            # Additive entity-profile section: absent unless the flag is on and profiles were built.
+            payload.pop("entity_profiles", None)
+        return _without_empty_changes(payload, "results", "source_memories")
 
     async def recall_history(
         self,
@@ -99,13 +119,18 @@ class RecallReadsMixin:
     ) -> dict[str, Any]:
         from dataclasses import asdict
 
-        result = await self.built.recall_service.recall_history(
-            query, namespace=namespace, limit=limit
-        )
+        # A verified in-process caller has the same read filter as REST/MCP.
+        # Only the pin overrides input; an unpinned None and explicit '' remain distinct.
+        session = get_request_session() or getattr(self, "caller_session", None)
+        client_name = getattr(session, "client_name", None)
+        if client_name:
+            settings = getattr(self.built, "settings", None) or MemorySettings.from_env()
+            namespace = pinned_namespace_for(client_name, settings) or namespace
+        result = await self.built.recall_service.recall_history(query, namespace=namespace, limit=limit)
         payload = _to_jsonable(asdict(result))
         if payload.get("note") is None:
             payload.pop("note", None)
-        return payload
+        return _without_empty_changes(payload, "memories")
 
     async def get_scalar_view_items(
         self,
@@ -170,6 +195,95 @@ class RecallReadsMixin:
             payload.pop("note", None)
         return payload
 
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        from menhir.services.entity_profile_service import profile_payload, run_entity_profile
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity profile unavailable: no graph adapter")
+        # Resolve the namespace exactly as recall_timeline does (timeline_service.py:350):
+        # decode the explicit-default aliases without changing omission policy, so None stays
+        # global and a named input is matched exactly. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _resolve_namespace over REST), as for the timeline.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_entity_profile(
+            adapter, subject=subject, namespace=namespace, changes=changes,
+        )
+        # Drop the additive identity keys when they hold nothing, so an unscored profile
+        # serializes byte-for-byte as it did before identity match.
+        return _to_jsonable(profile_payload(result))
+
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        from menhir.services.entity_profile_service import run_list_entities
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity list unavailable: no graph adapter")
+        # Resolve the namespace exactly as get_entity_profile does, so an omitted or alias
+        # namespace means the same silo on both list and profile reads.
+        namespace = optional_recall_namespace(namespace)
+        result = await run_list_entities(
+            adapter, namespace=namespace, kind=kind, limit=limit, cursor=cursor,
+        )
+        return _to_jsonable(result)
+
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        from menhir.services.merge_proposal_service import list_merge_proposals
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("merge proposal list unavailable: no graph adapter")
+        # Resolve the namespace exactly as list_entities does, so an omitted or alias namespace
+        # means the same silo on both reads. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        namespace = optional_recall_namespace(namespace)
+        # The pending_actions scan, journal and per-side profile reads are blocking; run them off
+        # the event loop as the neighbours do (I7: read-only and bounded).
+        result = await self._off_loop(
+            list_merge_proposals, adapter, namespace=namespace, limit=limit,
+        )
+        return _to_jsonable(result)
+
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        from menhir.services.split_suggestion_service import list_split_suggestions
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("split suggestion list unavailable: no graph adapter")
+        # Resolve the namespace exactly as list_entities does, so an omitted or alias namespace
+        # means the same silo on both reads. The client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        namespace = optional_recall_namespace(namespace)
+        # The evidence read, decision store and per-person profile reads are blocking; run them
+        # off the event loop as the neighbours do (I7: read-only and bounded).
+        result = await self._off_loop(
+            list_split_suggestions, adapter, namespace=namespace, limit=limit,
+        )
+        return _to_jsonable(result)
+
     async def view_entropy(
         self,
         *,
@@ -201,8 +315,11 @@ class RecallReadsMixin:
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
         context_kwargs: dict[str, Any] = {}
+        if update_access is False:
+            context_kwargs["update_access"] = False
         if include_warden_status:
             context_kwargs["include_warden_status"] = True
         if exclude_todo_uuids:
@@ -216,7 +333,11 @@ class RecallReadsMixin:
             namespace=namespace,
             **context_kwargs,
         )
-        return _to_jsonable(result)
+        payload = _to_jsonable(result)
+        for key in ("warden_status", "warden_notice"):
+            if payload.get(key) is None:
+                payload.pop(key, None)
+        return payload
 
     async def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None

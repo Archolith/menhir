@@ -1,0 +1,299 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.2.2 invariants I1-I4"
+    ],
+    "files": [
+      {
+        "blob": "2160c525c1351d10fa9482ab10030c6d7c92e610",
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py"
+      },
+      {
+        "blob": "6af897b8738163c1cce5822d9cef20b966f7d673",
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py"
+      },
+      {
+        "blob": "15ccab87c8889ce4cdef970827e0c741e67fb4d3",
+        "path": "src/menhir/infrastructure/publish_fence.py"
+      },
+      {
+        "blob": "415a453440ec7d0112485fba3a22a60b6b2c888d",
+        "path": "src/menhir/services/enrichment_steps.py"
+      },
+      {
+        "blob": "5e5dc3ad7928b039b6f70d2bd20f26c3f9b0f02c",
+        "path": "src/menhir/services/enrichment_steps_context.py"
+      },
+      {
+        "blob": "3815d5c4d3cc56702a684d045a46c2178b13878b",
+        "path": "src/menhir/services/enrichment_steps_early.py"
+      },
+      {
+        "blob": "89b67d3bb2fa678710403f570717fa2bc5a3276e",
+        "path": "src/menhir/services/enrichment_steps_extraction.py"
+      },
+      {
+        "blob": "7e010bca610875fd312521070cf7d377f55e005e",
+        "path": "src/menhir/services/enrichment_steps_failure.py"
+      },
+      {
+        "blob": "390d64bdf55688d4b60f860b04c5050a95066f33",
+        "path": "src/menhir/services/enrichment_steps_finalize.py"
+      },
+      {
+        "blob": "425c077d1925f92d8b8779baf5ba3531604abcfc",
+        "path": "src/menhir/services/enrichment_steps_helpers.py"
+      },
+      {
+        "blob": "fc4180c3de3e6dd9d422b5581a2e79f6b54d3f68",
+        "path": "src/menhir/services/enrichment_steps_repair.py"
+      },
+      {
+        "blob": "4e57ed705978f44122326da4392b77f57ecec1c4",
+        "path": "src/menhir/services/enrichment_steps_stamp.py"
+      },
+      {
+        "blob": "5f0bb487d8c7be8daf31941fe2d437ee106e259d",
+        "path": "src/menhir/services/ingest_queue.py"
+      },
+      {
+        "blob": "9c6e28a529c317bc04290695031b1902cc3ec6ef",
+        "path": "src/menhir/services/ingest_worker.py"
+      },
+      {
+        "blob": "6a24f04c9624bf9afdc40e729859c0907390f111",
+        "path": "tests/test_905_906_878_publish_ready.py"
+      },
+      {
+        "blob": "4565dac333f79e84265e19dd2dd4dc3e1117ad62",
+        "path": "tests/test_combined_extraction_shape_483.py"
+      },
+      {
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd",
+        "path": "tests/test_issue_876_preflight_budget.py"
+      },
+      {
+        "blob": "a8681a503841d15b363168fa0f2ca3aae665e8ec",
+        "path": "tests/test_services_pipeline.py"
+      },
+      {
+        "blob": "4709febef71c784f2eac70318eee61af16d4ccb1",
+        "path": "tests/test_structural_anchoring.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_905_906_878_publish_ready.py tests/test_combined_extraction_shape_483.py tests/test_issue_876_preflight_budget.py tests/test_services_pipeline.py tests/test_structural_anchoring.py (207 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repro: coerce_reference_time on non-datetime string falls back to datetime.now(UTC)",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "4ef56dd6757a2f1d0599a7932ee5b5506cbe2e1233ab45e1b27823e792c9a69c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F01",
+      "status": "open",
+      "summary": "Post-publish writes in stamp_and_finalize (_repair_synthetic_edge_facts, _anchor_to_structural_entities, check_correlation, rehydrate_node) run outside claim-fenced transactions with TOCTOU across async LLM awaits (enrichment_steps_stamp.py:323-446, enrichment_steps_repair.py:55-109,226)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F02",
+      "status": "open",
+      "summary": "Default production _mark_ready (capture-off) calls mark_episode_ready directly on the event loop without claim_fence/gate_fence (no erasing_ops, erasure_epoch, or twin check) and omits claim_started_at check if None (enrichment_steps_finalize.py:144-162, episode_lifecycle_ready.py:52-86)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F03",
+      "status": "open",
+      "summary": "Extensive synchronous graph I/O directly on the async event loop across enrichment_steps_early/extraction/finalize/repair/stamp, stalling heartbeats/publishes and defeating the I1 asyncio.timeout worker deadline."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F04",
+      "status": "open",
+      "summary": "coerce_reference_time rejects ISO-8601 string timestamps and Falkor encoded instants, silently replacing them with datetime.now(UTC) and breaking backdated supersession order (enrichment_steps_helpers.py:104-134; reproduced offline)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F05",
+      "status": "open",
+      "summary": "_repair_synthetic_edge_facts returns early when ctx.llm is None, skipping original-edge provenance and leaving raw SYNTHETIC_FACT_PREFIX persisted; also raises TypeError when a synthetic edge has name=None (enrichment_steps_repair.py:46-66)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F06",
+      "status": "open",
+      "summary": "compose_episode_body truncates diff[:keep] BEFORE secret redaction (enrichment_steps_helpers.py:88-97), risking mid-token secret slicing and post-redaction growth breaching preflight budget; _is_admissible_repaired_fact validates stripped length but stores unstripped text and misses Unicode line breaks/DEL."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F07",
+      "status": "open",
+      "summary": "finalize_from_link hardcodes episodic_edges=[], skipping metadata stamping on MENTIONS edges (enrichment_steps_early.py:122); unwired evidence_publication_intents logs warning on quarantine and STILL marks episode READY (enrichment_steps_extraction.py:274-289)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F08",
+      "status": "open",
+      "summary": "Inconsistent namespace normalization across 6 pipeline sites (raw str(ns or 'default') vs normalize_logical_namespace) and _anchor_to_structural_entities links semantic entities across all projects with no namespace scoping (enrichment_steps_repair.py:200-235)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F09",
+      "status": "open",
+      "summary": "Post-publish LLM calls (_repair_synthetic_edge_facts, check_correlation, rehydrate_node) have no per-call timeout while holding the namespace IngestGate lock; embed_episode_content writes set_episode_content_embedding without claim fence."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "fe3a5451-0b3c-4484-8e5c-02c776de6782/F10",
+      "status": "open",
+      "summary": "Unit tests in S1.2.2 never exercise I1 worker deadline, I2 session-budget requeue, I4 verbatim skip, capture-on _mark_ready, coerce_reference_time, llm=None synthetic fallback, or diff redaction growth."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "fe3a5451-0b3c-4484-8e5c-02c776de6782",
+  "reviewed_at": "2026-12-14T19:45:00Z",
+  "reviewed_commit": "871715cd3f5f0a2190b3fe41eecf8e978c4cf0fe",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.2.2 at 71908833.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.2.2",
+  "unknowns": [
+    "Live Neo4j/LLM timing behavior of post-publish LLM awaits under IngestGate contention."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "evidence_publication_intents branches unreachable in production.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "coerce_reference_time rejects ISO strings; llm=None skips synthetic fallback; edge.name=None TypeError; finalize_from_link drops episodic_edges; quarantine still marks READY.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I3 violated by unfenced post-publish writes and capture-off _mark_ready; I1 weakened by sync I/O blocking loop; I2 bypassed on finalize_from_link.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "TOCTOU across repair_edge_facts await; extensive sync Neo4j I/O on async event loop; unbounded post-publish LLM awaits holding IngestGate.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Staged observation leak on CancelledError in _mark_ready finally; rehydrate_node / GraphOperationNotImplemented fail post-publish episode.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Capture-off READY skips twin/epoch check; from_link omits MENTIONS stamping; quarantine marks READY.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "compose_episode_body slices diff before secret redaction; repaired fact unstripped length and Unicode line separators.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Namespace normalization drift; GraphOperationNotImplemented vs 'non-fatal' contract; node.content vs node.summary in stamp.py:357.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "evidence_publication_intents unwired in ingest_worker.py.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No per-call timeout on repair/correlation/rehydration LLM calls while holding IngestGate.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero unit tests in S1.2.2 for I1 deadline, I2 session budget, I4 verbatim skip, capture-on _mark_ready, coerce_reference_time.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "16-line 'if not stamped_ok:' block copy-pasted 5 times.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "compose_episode_body and _anchor_to_structural_entities docstrings contradict behavior.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "ISO reference_time replaced with now(); raw SYNTHETIC_FACT_PREFIX persisted when llm=None.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "CancelledError skips lifecycle failure/cancel events; duplicate record_memory_revision on from_link retry.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Unfenced post-publish writes; capture-off _mark_ready skips erasing_ops/epoch/twin; embed_episode_content unfenced.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Untrimmed namespace across 6 sites; _anchor_to_structural_entities has no namespace scoping.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "coerce_reference_time rejects ISO-8601 strings / Falkor instants and stamps now(UTC).",
+      "verdict": "fail"
+    }
+  ]
+}

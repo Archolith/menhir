@@ -200,7 +200,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Scope:** Everything that runs with no operator present: runtime scheduler start, the SQLite-leased maintenance scheduler run loop and job factories, scheduler leases, background job tasks, and the recoverable cross-store saga journal and reconciliation. Background-job units watch this subsection's dispatch sites.
 - **Code:** `src/menhir/core/runtime_scheduler.py`, `src/menhir/services/maintenance_scheduler*.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks*.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
 - **Docs / Plans:** `adr/0006-recoverable-sagas-for-cross-store-mutations.md`, `plans/menhir-427-saga-journal-truth-plan-2026-11-12.md`
-- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them.
+- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them. Exception: until an entity-merge unit exists, S6.4.8 owns the merge, unmerge and legacy-unmerge coordinators and their snapshot and delta codecs.
 
 ---
 
@@ -210,7 +210,7 @@ Owns shared infrastructure, storage engines, external-provider boundaries, confi
 
 ### S7.1 Graph Storage, Schema & Vector Indexes
 - **Scope:** Neo4j driver/repository, `MemoryGraphAdapter` composition facade, schema/constraint bootstrap, Neo4j vector indexes (`#574`), and the `#109` FalkorDBLite backend seam.
-- **Ownership rule (section audits):** S7.1 owns the storage *seam*: driver and connection, schema and constraints, the composition facades, Cypher dialect, factories and the `falkor_backend/` / `neo4j_backend/` `__init__` facades. A backend module whose queries implement one responsibility (e.g. `_consolidation_cypher_*`, `_turn_evidence_cypher_*`, the verifier repository) is owned by that responsibility's unit, with the other backend's counterpart owned or watched by the same unit. Only modules that mix responsibilities stay here, watched by each consumer.
+- **Ownership rule (section audits):** S7.1 owns the storage *seam*: driver and connection, schema and constraints, the composition facades, Cypher dialect, factories and the `falkor_backend/` / `neo4j_backend/` `__init__` facades. A backend module whose queries implement one responsibility (e.g. `_consolidation_cypher_*`, `_turn_evidence_cypher_*`, the verifier repository) is owned by that responsibility's unit, with the other backend's counterpart owned or watched by the same unit. Modules that mix responsibilities are owned within S7.1 by S7.1.9 (composed backend mixins), S7.1.10 (Falkor multi-repository modules) or S7.1.7 (MemoryGraphAdapter mixins), and each consumer watches them; core graph types and package facades are in S7.1.11.
 - **Code:** `src/menhir/infrastructure/neo4j.py`, `src/menhir/infrastructure/memory_graph_adapter*.py`, `src/menhir/infrastructure/schema*.py`, `src/menhir/infrastructure/vector_indexes.py`, `src/menhir/infrastructure/graphiti_vector_search.py`, `src/menhir/core/bootstrap.py`
 - **Tests:** `tests/test_vector_indexes_574.py` (plus online Neo4j CI lane)
 - **Docs / Plans:** `data_models.md`, `plans/menhir-574-vector-indexes-2026-11-09.md`, root `../../../../.agent/plans/menhir-falkordblite-roadmap.md`

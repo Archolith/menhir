@@ -206,6 +206,12 @@ mcp:
   mcp.tool.recall_timeline:
     owner: endpoints.md
     meaning: On-demand time navigation over recorded memory time
+  mcp.tool.get_entity_profile:
+    owner: endpoints.md
+    meaning: Computed profile of one entity and what each current item replaced
+  mcp.tool.list_entities:
+    owner: endpoints.md
+    meaning: Read-only listing of the ordinary entities in one namespace, in name order
   mcp.tool.get_scalar_view_items:
     owner: endpoints.md
     meaning: Drill into a scalar View and page the items it was built from
@@ -316,7 +322,13 @@ mcp:
     meaning: List open, answered, or deferred design questions recorded on artifacts
   mcp.tool.review_inbox:
     owner: endpoints.md
-    meaning: Read-only inbox of conflicts, failed enrichments, candidates, stale TODOs and open questions awaiting a decision
+    meaning: Read-only inbox of conflicts, failed enrichments, candidates, possible duplicate people, people who may be two, stale TODOs and open questions awaiting a decision
+  mcp.tool.review_merge:
+    owner: endpoints.md
+    meaning: Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision
+  mcp.tool.review_split:
+    owner: endpoints.md
+    meaning: Record that a person flagged as possibly two people is one person, or clear that record
   mcp.tool.get_artifact_relationships:
     owner: endpoints.md
     meaning: Show an artifact's declared relationships, subjects, and referenced todos

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from menhir.config import MemorySettings
-from menhir.config.authority_gates import scalar_view_authority_effective
+from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
 from menhir.config.feature_flags import warn_retired_settings_set_false
 from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
@@ -181,8 +181,12 @@ def build_memory_services(
     extensions: RuntimeExtensions | None = None,
     graph_repository: Any = None,
     _partial_resources: dict[str, Any] | None = None,
+    preload_rerank: bool = True,
 ) -> BuildArtifacts:
     """Build collaborators for the v1 memory pipeline.
+
+    ``preload_rerank=False`` skips the synchronous rerank model load (it hashes ~90 MB and builds an
+    ONNX session); async callers then run ``preload_for_settings`` in a worker thread themselves.
 
     Optional ``graph_repository`` injection is an unreleased integration seam. The caller owns an
     injected Lite repository and must close its Graphiti client first.
@@ -220,6 +224,7 @@ def build_memory_services(
                     llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
                     reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
                     graph_driver_factory=backend.build_graphiti_driver,
+                    graph_backend=backend,
                 )
             except GraphOperationNotImplemented:
                 raise
@@ -287,15 +292,21 @@ def build_memory_services(
         # With no model dir, core/runtime.py starts the pinned background fetch.
         from menhir.services.cross_encoder_rerank import preload_for_settings
 
-        preload_for_settings(settings)
+        if preload_rerank:
+            preload_for_settings(settings)
         recall_service = RecallService(
             graphiti_client=graphiti_client,
             graph_adapter=graph_adapter,
             scoring_service=scoring_service,
+            # Pending-episode polling through ingest_service is read-only and remains
+            # available; never hand recall a lifecycle writer in candidate-readonly mode.
             ingest_service=ingest_service,
-            lifecycle_service=lifecycle_service,
+            lifecycle_service=None if read_only else lifecycle_service,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
-            scalar_history_enabled=settings.personal_memory_scalar_history_enabled,
+            entity_profile_recall_enabled=bool(
+                getattr(settings, "entity_profile_recall_enabled", False)
+            ),
+            scalar_history_enabled=scalar_history_recall_effective(settings),
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=bool(
                 settings.personal_memory_counting_enabled
@@ -303,7 +314,7 @@ def build_memory_services(
             ),
             read_only=read_only,
             # Off means no model dir: tunings that default the rerank on (Lab, view-entropy) stay off.
-            rerank_model_dir=settings.recall_rerank_model_dir if settings.recall_rerank_enabled else "",
+            rerank_model_dir=(settings.recall_rerank_model_dir or "").strip() if settings.recall_rerank_enabled else "",
             rerank_device=settings.recall_rerank_device,
         )
         context_builder = ContextBuilderService(
@@ -315,6 +326,7 @@ def build_memory_services(
         candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ingest_service,
         )
         return BuildArtifacts(
             settings=settings,

@@ -52,7 +52,9 @@ _ADAPTER_MERGE = "infrastructure/memory_graph_adapter_merge.py::MergeMixin"
 #: "internal" = covered by test_delete_coordinator_run_graph.
 ALLOWED = {
     ("merge_entity", f"{_MC}._apply_owned"): (
-        "gated", "re-reads the merge switch immediately before the mutation"),
+        f"via:{_MC}._gate2_and_mode_abstention",
+        "re-reads the decision and the merge switch immediately before the mutation "
+        "(see test_merge_mutation_is_preceded_by_the_gate)"),
     ("merge_entity", f"{_ADAPTER_MERGE}.merge_entity"): (
         "delegate", "adapter forwards to the repository; its only caller is _apply_owned"),
     ("merge", "services/correlation_service.py::CorrelationService.classify_pair"): (
@@ -101,7 +103,7 @@ ALLOWED = {
 
 GATED_FUNCTIONS = {
     f"{_MC}.merge": "merge",
-    f"{_MC}._apply_owned": "merge",
+    f"{_MC}._gate2_and_mode_abstention": "merge",
     f"{_DC}.delete_expired_session_nodes": "delete",
     "services/lifecycle_decay.py::LifecycleDecayMixin._run_decay": "delete",
     "services/lifecycle_consolidation.py::LifecycleConsolidationMixin._cleanup_orphan_episodes": "delete",
@@ -127,11 +129,15 @@ CLASSIFIED = {
         ("replay-only", "unmerge restores a prior merge"),
     _I + "candidate_repository.py::CandidateRepository.reject_candidate":
         ("operator", "candidate rejection"),
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.split_entity":
+        ("operator", "operator-requested entity split; deletes the moved edges off the original"),
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.undo_split_entity":
+        ("operator", "operator-requested split undo; deletes the split node's edges and node"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
     _I + "erasure_receipts.py::clear_receipt":
         ("operator", "drops an erasure's purge receipts once its SQLite checkpoint commits"),
-    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade":
+    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
         ("operator", "namespace delete"),
     _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace":
         ("operator", "namespace purge"),
@@ -178,6 +184,8 @@ CLASSIFIED = {
         ("derived", "evidence version retirement"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
+    _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.rebind_split_assertions":
+        ("derived", "moves a claim's owner edge after a committed operator split"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
         ("derived", "assertion rebind"),
     _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
@@ -195,8 +203,10 @@ CLASSIFIED = {
         ("automatic", "native session purge behind the same adapter delegate"),
     _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
         ("derived", "clears an unlinked empty twin before re-extraction"),
-    _I + "falkor_backend/_turn_evidence_cypher_purge.py::purge_namespace_falkor":
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_purge_namespace_body":
         ("operator", "explicit namespace purge"),
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_delete_selected":
+        ("operator", "explicit namespace purge, member-list variant: deletes only the checked nodes"),
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
@@ -455,18 +465,52 @@ def test_delete_coordinator_run_graph():
     assert mutate_sites == {"DeleteCoordinator._run"}
 
 
-def test_merge_coordinator_merge_is_the_only_caller_of_prepare_for_entity_merge():
+def _own_calls(func: ast.AST, name: str) -> list[ast.Call]:
+    return [n for n in _own_nodes(func) if isinstance(n, ast.Call) and _attr_or_name(n.func) == name]
+
+
+def test_merge_mutation_is_preceded_by_the_gate():
+    """_apply_owned returns the gate's refusal before its one merge_entity call."""
+    func = _function_nodes()[f"{_MC}._apply_owned"]
+    (gate,) = _own_calls(func, "_gate2_and_mode_abstention")
+    (mutation,) = _own_calls(func, "merge_entity")
+    refusals = [
+        n for n in func.body
+        if isinstance(n, ast.If) and ast.unparse(n.test) == "abstained is not None"
+        and [ast.unparse(b) for b in n.body] == ["return abstained"]
+    ]
+    assert len(refusals) == 1
+    assert gate.lineno < refusals[0].lineno < mutation.lineno
+
+
+def test_only_the_gated_merge_and_an_operator_approval_start_the_merge_saga():
+    """ENTITY_MERGE is prepared only by _run_saga. Its callers are merge, which is gated, and
+    approve_merge, which must carry the operator's approval; no other caller may carry one."""
     nodes = _function_nodes()
     assert calls_gate(nodes[f"{_MC}.merge"], "merge")
-    sites = []
+    prepare_sites, saga_sites = [], {}
     for rel, source in _sources():
         for qualname, func in _functions(_census_corpus.parse(source)):
-            for node in _own_nodes(func):
-                if isinstance(node, ast.Call) and _attr_or_name(node.func) == "prepare":
-                    for kw in node.keywords:
-                        if kw.arg == "operation_kind" and getattr(kw.value, "value", "") == "ENTITY_MERGE":
-                            sites.append(f"{rel}::{qualname}")
-    assert sites == [f"{_MC}.merge"]
+            for node in _own_calls(func, "prepare"):
+                for kw in node.keywords:
+                    if kw.arg == "operation_kind" and getattr(kw.value, "value", "") == "ENTITY_MERGE":
+                        prepare_sites.append(f"{rel}::{qualname}")
+            for node in _own_calls(func, "_run_saga"):
+                saga_sites[f"{rel}::{qualname}"] = "operator_approval" in {
+                    kw.arg for kw in node.keywords
+                }
+    assert prepare_sites == [f"{_MC}._run_saga"]
+    assert saga_sites == {f"{_MC}.merge": False, f"{_MC}.approve_merge": True}
+
+
+def test_approve_merge_is_reached_only_from_the_operator_decision():
+    sites = {
+        f"{rel}::{qualname}"
+        for rel, source in _sources()
+        for qualname, func in _functions(_census_corpus.parse(source))
+        if any(_attr_or_name(n) == "approve_merge" for n in _own_nodes(func))
+    }
+    assert sites == {"services/merge_proposal_service.py::decide_merge_proposal"}
 
 
 # --------------------------------------------------------------------------- delete classification

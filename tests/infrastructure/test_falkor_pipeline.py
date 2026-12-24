@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 
 import pytest
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.mark.online
@@ -355,6 +356,7 @@ def test_conflict_bridge_topology_parity(
     from uuid import uuid4
 
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
     repo = request.getfixturevalue("native_repo" if backend == "falkor" else "test_neo4j_repo")
     namespace = f"conflict-bridge-{uuid4().hex}"
@@ -411,10 +413,14 @@ def test_conflict_bridge_topology_parity(
             """
             MATCH (:Entity {namespace: $ns})-[r:RELATES_TO]->(:Entity {namespace: $ns})
             WHERE r.type = 'bridged'
-            RETURN count(r) AS count
+            RETURN count(r) AS count, collect(DISTINCT r.namespace) AS owners
             """,
             params=params,
-        ) == [{"count": expected_bridges}]
+        ) == [{"count": expected_bridges, "owners": [namespace] if expected_bridges else []}]
+        if topology == "shared":
+            a, b = namespace + "neighbor-00", namespace + "neighbor-01"
+            rows = MemoryQueryRepository(repo).fetch_adjacency_pairs([a, b], namespace=namespace)
+            assert [(r["source"], r["target"], r["weight"]) for r in rows] == [(a, b, 1.0)]
     finally:
         repo.execute("MATCH (n:Entity {namespace: $ns}) DETACH DELETE n", params=params)
 
@@ -1077,7 +1083,7 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         value=20,
         valid_at="2026-01-01T00:00:00Z",
         episode_uuids=["turn1"],
-        name_embedding=[1.0, 0.0],
+        name_embedding=[1.0, 0.0], read_epoch=NEW_TEXT,
     )
     assert first["created"]
     assert native_repo.execute(
@@ -1088,7 +1094,7 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         **slot,
         value=20,
         valid_at="2026-01-01T00:00:00Z",
-        episode_uuids=["turn1", "turn2"],
+        episode_uuids=["turn1", "turn2"], read_epoch=NEW_TEXT,
     )
     assert refreshed["uuid"] == first["uuid"]
     current = views.fetch_scalar_state(
@@ -1100,7 +1106,7 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         {"uuid": first["uuid"]},
     ) == [{"episodes": ["turn1", "turn2"]}]
     replacement = views.record_scalar_state(
-        **slot, value=37, valid_at="2026-01-02T00:00:00Z", episode_uuids=["turn2"]
+        **slot, value=37, valid_at="2026-01-02T00:00:00Z", episode_uuids=["turn2"], read_epoch=NEW_TEXT
     )
     assert replacement["superseded"] and replacement["uuid"] != first["uuid"]
     assert views.retire_scalar_state(view_key=replacement["view_key"])
@@ -1144,7 +1150,7 @@ def test_native_scalar_assertion_fold_and_rebuild(native_repo):
         name_embedding=[1.0, 0.0],
         embed_version="controlled",
     )
-    result = adapter.record_typed_assertion(assertion)
+    result = adapter.record_typed_assertion(assertion, read_epoch=0)
     assert result["created"] and not result["binding_pending"]
     observations = adapter._memory_queries.search_assertion_embeddings(
         [1.0, 0.0], namespaces=["tenant-a"]
@@ -1199,7 +1205,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
         "unit": "",
         "namespace": "tenant-a",
     }
-    first = views.record_scalar_state(**slot, value=20, episode_uuids=["e"])
+    first = views.record_scalar_state(**slot, value=20, episode_uuids=["e"], read_epoch=NEW_TEXT)
     for change in (
         "e.evidence_quarantined=true",
         "e.namespace='tenant-b'",
@@ -1207,7 +1213,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
     ):
         native_repo.execute("MATCH (e:TurnEvidence) SET " + change)
         with pytest.raises(ValueError):
-            views.record_scalar_state(**slot, value=37, episode_uuids=["e"])
+            views.record_scalar_state(**slot, value=37, episode_uuids=["e"], read_epoch=NEW_TEXT)
         assert native_repo.execute(
             "MATCH (n:Entity {view_kind:'scalar_state'}) RETURN count(n) AS versions"
         ) == [{"versions": 1}]

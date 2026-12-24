@@ -34,6 +34,18 @@ class IngestResult:
     warning: str | None = None
 
 
+@dataclass(frozen=True)
+class CopySource:
+    """Where an episode's text was copied from, when it is not fresh caller text.
+
+    The episode is written only while no erase has touched ``source_uuids`` or the namespace since
+    ``erasure_epoch`` was read.
+    """
+
+    erasure_epoch: int
+    source_uuids: tuple[str, ...]
+
+
 #: Message of `IdempotencyKeyConflict`; over HTTP the backend returns it as a plain 400 ValueError,
 #: so MCP tools recognize the conflict by this text in both modes.
 IDEMPOTENCY_CONFLICT_MESSAGE = "idempotency_key was already used with a different request"

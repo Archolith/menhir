@@ -20,6 +20,7 @@ from menhir.infrastructure.telemetry.async_writer import (
 )
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import REPLAYED, ErasureCoordinator
+from tests.erasure_retry_claim import claim_for_retry
 
 
 def _mcp_row(namespace: str) -> dict:
@@ -214,6 +215,19 @@ def test_strict_drain_raises_while_writes_are_stuck() -> None:
     writer.drain_strict(10)
 
 
+
+def test_queued_receipt_failure_warning_does_not_include_private_details(caplog) -> None:
+    writer = TelemetryWriter()
+
+    def fail():
+        raise RuntimeError("synthetic-sensitive-database-details")
+
+    assert writer.submit("recall_receipt", fail)
+    assert writer.drain(5)
+    assert "Could not register queued recall receipt (RuntimeError)" in caplog.text
+    assert "synthetic-sensitive" not in caplog.text
+
+
 def test_drain_from_writer_thread_does_not_deadlock() -> None:
     writer = TelemetryWriter()
     seen: list[bool] = []
@@ -272,6 +286,7 @@ def test_erasure_purges_a_row_queued_before_it_and_fails_closed_until_drained(
             "SELECT op_id, state FROM graph_operations WHERE operation_kind = 'EXPLICIT_ERASURE'"
         ).fetchone()
     assert state == "PREPARED"
+    claim_for_retry(coord.journal)
     outcome, _ = coord.replay_prepared_row(
         {"op_id": op_id}, owner_token=coord.journal.get(op_id)["owner_token"]
     )
@@ -318,6 +333,7 @@ def test_recall_query_log_is_offloaded_and_purged_by_erasure(tmp_path, monkeypat
         op_id = conn.execute(
             "SELECT op_id FROM graph_operations WHERE operation_kind = 'EXPLICIT_ERASURE'"
         ).fetchone()[0]
+    claim_for_retry(coord.journal)
     outcome, _ = coord.replay_prepared_row(
         {"op_id": op_id}, owner_token=coord.journal.get(op_id)["owner_token"]
     )

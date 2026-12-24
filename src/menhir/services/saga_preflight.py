@@ -51,6 +51,7 @@ def build_default_dispatcher(adapter: Any) -> Any:
         SagaReconcileDispatcher,
         build_handlers,
     )
+    from menhir.services.split_coordinator import SplitCoordinator
     from menhir.services.unmerge_coordinator import UnmergeCoordinator
 
     journal = GraphOperationsJournal()
@@ -65,6 +66,7 @@ def build_default_dispatcher(adapter: Any) -> Any:
         # would otherwise report UNKNOWN_KIND and block write-readiness, which on a
         # deployment running live recovery means refusing to boot.
         erasure=ErasureCoordinator(graph_adapter=adapter, journal=journal),
+        split=SplitCoordinator(graph_adapter=adapter, journal=journal),
     )
     return SagaReconcileDispatcher(journal=journal, handlers=handlers)
 

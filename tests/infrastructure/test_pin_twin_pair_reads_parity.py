@@ -164,3 +164,68 @@ def test_both_flagged_but_queue_scope_not_allowed_lists_graphiti_twin(
         twin_bootstrap_scope="general",
         expected_uuid=twin_uuid,
     )
+
+
+def test_startup_pin_and_recent_lanes_agree_on_admitted_memory(
+    store: Any, ns: str,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from menhir.infrastructure.cypher_dialect import dialect_for
+
+    current = datetime.now(UTC) - timedelta(days=1)
+    future = current + timedelta(days=3)
+    when = "$when" if dialect_for(store).native else "datetime($when)"
+    rows = (
+        ("withheld-marker", current, False, 100),
+        ("future", future, False, 90),
+        ("activation-pending", current, True, 80),
+        ("ready", current, False, 1),
+    )
+    for kind, clock, pending, priority in rows:
+        store.execute(
+            "CREATE (:Episodic {namespace: $ns, uuid: $uuid, user_flagged: true, "
+            "bootstrap_scope: 'general', name: $name, content: $name, "
+            f"valid_at: {when}, created_at: {when}, "
+            "activation_pending: $pending, pin_priority: $priority})",
+            params={
+                "ns": ns, "uuid": f"{ns}-{kind}", "name": kind, "when": clock.isoformat(),
+                "pending": pending, "priority": priority,
+            },
+        )
+    store.execute(
+        "CREATE (:ErasureMarker {namespace: $ns, subject_uuid: $uuid})",
+        params={"ns": ns, "uuid": f"{ns}-withheld-marker"},
+    )
+
+    repo = build_graph_backend(store).memory_queries()
+    expected = [f"{ns}-ready"]
+    assert [r["uuid"] for r in repo.fetch_flagged_memories(limit=1, namespace=ns)] == expected
+    assert [r["uuid"] for r in repo.fetch_recent_memories(limit=1, namespace=ns)] == expected
+    assert repo.fetch_flagged_pin_counts(namespace=ns) == {"general": 1}
+    assert _version_uuid_count(repo.fetch_flagged_memory_bootstrap_version(namespace=ns)) == 1
+
+    # Hold this synthetic namespace temporarily, with no effect on an unrelated scope.
+    store.execute(
+        "CREATE (:EvidenceNamespaceFence {namespace: $ns, namespace_key: $ns, "
+        "erasing_ops: ['startup-read-test']})",
+        params={"ns": ns},
+    )
+    assert repo.fetch_flagged_memories(namespace=ns) == []
+    assert repo.fetch_recent_memories(namespace=ns) == []
+    assert repo.fetch_flagged_pin_counts(namespace=ns) == {}
+    assert _version_uuid_count(repo.fetch_flagged_memory_bootstrap_version(namespace=ns)) == 0
+
+
+def test_marked_same_scope_queue_twin_withholds_startup_copy(store: Any, ns: str) -> None:
+    queue_uuid, twin_uuid = f"{ns}-queue", f"{ns}-twin"
+    _seed_twin_pair(store, ns, queue_uuid, twin_uuid, queue_flagged=False, twin_flagged=True)
+    store.execute(
+        "CREATE (:ErasureMarker {namespace: $ns, subject_uuid: $uuid})",
+        params={"ns": ns, "uuid": queue_uuid},
+    )
+    repo = build_graph_backend(store).memory_queries()
+    assert repo.fetch_flagged_memories(namespace=ns) == []
+    assert repo.fetch_recent_memories(namespace=ns) == []
+    assert repo.fetch_flagged_pin_counts(namespace=ns) == {}
+    assert _version_uuid_count(repo.fetch_flagged_memory_bootstrap_version(namespace=ns)) == 0

@@ -1,0 +1,352 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "711e0a12d980bdc79e65793a85f4c105987c9425",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "b96ef7a1d0cfab018491bc2883b580af3fac4dd8",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "ecb10882db751aac286462760b3db173e5c1e2b0",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "51d316a6212b9ba873c64c011aaede26d3e49fd0",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "4f11701a1756c2f12fd9658e6597e19aac8136d0",
+        "path": "src/menhir/domain/scalar_view_freshness.py"
+      },
+      {
+        "blob": "adaf5d4edb2253412cbc4cfcaaf98f8b8eed56bd",
+        "path": "src/menhir/domain/scalar_view_suppression.py"
+      },
+      {
+        "blob": "cc8de00c923f4b5a86abdeef7314462904d67c09",
+        "path": "src/menhir/domain/stale_lead.py"
+      },
+      {
+        "blob": "dd4586af7ce5a7163821dd956498d8d6ee8dd972",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "3f07574ae3cf543f9b14de2f22079c9397af0f23",
+        "path": "src/menhir/infrastructure/scalar_view_repository.py"
+      },
+      {
+        "blob": "c322d43899a9f0d1256ecde84bfcc4a3d65d64b5",
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+      },
+      {
+        "blob": "ae739b46721a265cbc25a8610dcbee9d5558eab2",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "d492329f1ff6cedf9d87a43d8317e39a0cee8f7e",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "d301196fa0d6e81d5a37af7d6b9d29fc26340882",
+        "path": "src/menhir/services/recall_pipeline_notes.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "b8d647513a8db671a8f5274a233c4b7b4154fcc9",
+        "path": "tests/e2e/test_e2e_18_opt_out.py"
+      },
+      {
+        "blob": "64eb5a97c0d5a0930e7d157f0e9f7fc217eb1fda",
+        "path": "tests/test_approximate_recall_listing.py"
+      },
+      {
+        "blob": "4b65cc99443e189330f7e7a8b83b4727d4cfc1f0",
+        "path": "tests/test_assertion_operations_fail_closed.py"
+      },
+      {
+        "blob": "c9f13cb5c5a2928940dc8c82b2113b9fd2e9613a",
+        "path": "tests/test_authority_requires_lane.py"
+      },
+      {
+        "blob": "78677ba57f76d566541da5197eadc6e9b75bec62",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "f0ff18eab679130be48f70e210e3ab842d3a2dff",
+        "path": "tests/test_issue_923_922_recall_degradation.py"
+      },
+      {
+        "blob": "9f55d0eddde0de9872d4ccc0bf5b2a0894b37007",
+        "path": "tests/test_scalar_view_freshness.py"
+      },
+      {
+        "blob": "d468508e5144c4a9bf9ebdaa3d20f2a0696cabdb",
+        "path": "tests/test_stale_lead_demotion.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/core/bootstrap.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_approximate_recall_listing.py tests/test_assertion_operations_fail_closed.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_issue_923_922_recall_degradation.py tests/test_scalar_view_freshness.py tests/test_stale_lead_demotion.py [152 passed]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q tests/e2e/test_e2e_18_opt_out.py [E2E suite; never run locally]",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "6d8b538a9012382c7c8869ab2b5fa245fb7fa1efdd5164fcc201083efa2087c7"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F01",
+      "status": "open",
+      "summary": "Missing effective-time upper bound (valid_at <= now) in newer_unfolded_evidence and newer_subject_assertions (reproduced offline: future-dated occurrence 2099-01-01 demotes current lead; _newer_related passes before=None for current/expiry verdicts) (scalar_view_freshness.py:36-53, recall_pipeline_run.py:775-799,954-959,1071-1077, scalar_view_repository.py:418-442)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F02",
+      "status": "open",
+      "summary": "Invariant I3 violation: view_leads gates on not count_wording instead of not view_counted, allowing a counted View to lead (status='leads', is_scalar_authority=True) when counting_wording_enabled=False (codified by test_scalar_view_freshness.py:195-207) (recall_pipeline_run.py:1057-1066, recall_service.py:94)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F03",
+      "status": "open",
+      "summary": "newer_subject_assertions omits a.operation and counting_enabled filtering, allowing unknown/future operations (breaking assertion_operations fail-closed) and disabled counting-lane occurrences to demote leading count Views (scalar_view_repository.py:418-442, recall_pipeline_run.py:775-810)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F04",
+      "status": "open",
+      "summary": "Missing erasure/quarantine fences on authority foundation (scalar_view_has_user_foundation, assertions_have_user_foundation), contributor reads (fetch_scalar_authority_contributors, fetch_assertion_contributors), newer_subject_assertions, and suppressible_provenance: quarantined or erasing TurnEvidence can grant user_foundation=True and leak turn_text (scalar_view_repository.py:317-442, typed_assertion_write_repository.py:325-452)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F05",
+      "status": "open",
+      "summary": "Synchronous blocking Neo4j I/O on the asyncio event loop inside async def _run_recall for _asof_state_for (svc.fold_entity), _expiry_for (svc.current_expiries), and _plan_view_authority_suppression (duplicate of #1261) (recall_pipeline_run.py:681-706,848,936,1347)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F06",
+      "status": "open",
+      "summary": "_valid_at_sort_key and _scalar_history_evidence_days_ago use raw datetime.fromisoformat instead of parse_iso8601, failing on Neo4j toString() '[UTC]' suffix (reproduced offline: _valid_at_sort_key('...Z[UTC]') == -inf; _scalar_history_evidence_days_ago({'last_valid_at':'...Z[UTC]'}) == 30.0 fallback) (recall_pipeline_core.py:63-72, recall_policies.py:360-369)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F07",
+      "status": "open",
+      "summary": "Non-rerank result cut (rerank is None) neither protects leading authority Views nor prunes authority_layer; authority_layer pruning also misses verdicts whose candidate was dropped by the similarity floor or Warden REFUSED gate (recall_pipeline_run.py:1619-1637)."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F08",
+      "status": "open",
+      "summary": "newer_approximate is silently dropped for advisory Views, PREVIOUS_VALUE queries, counted Views, or when scalar_view_freshness_gate=False (because approximate hits are stripped from obs_hits at line 514 and never added to obs_slots) (recall_pipeline_run.py:514,540-554,952-955,1069-1073)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F09",
+      "status": "open",
+      "summary": "fetch_current_scalar_view_for_slot omits n.group_id AS namespace from RETURN, leaving metadata_by_uuid[vuuid]['namespace'] = None in production; fetch_assertion_contributors has no namespace parameter or tenant fence (scalar_view_repository.py:283-290, recall_pipeline_run.py:1108-1114, typed_assertion_write_repository.py:325-354)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F10",
+      "status": "open",
+      "summary": "scalar_history_enabled is not gated by personal_memory_scalar_state_enabled in core/bootstrap.py:298 or cli/bootstrap.py:119, serving frozen scalar_history Views when the scalar lane is off; cli/bootstrap.py:112-127 omits read_only=True on RecallService despite being the read-only hook builder."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F11",
+      "status": "open",
+      "summary": "scalar_history lane lacks G17 query_subjects cross-subject fence; current-View view_leads gate ignores _query_wants_history / unused QueryIntent.HISTORY (recall_pipeline_run.py:823-827,1063-1066,1202-1218)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F12",
+      "status": "open",
+      "summary": "Observability and rollback gaps: slot-1 authority_annotation audit event persists after slot-2 rollback; sub-read failures (_asof_state_for/_expiry_for/_effective_tier/_newer_related/foundation) degrade silently without a recall note; observation/authority/history lanes swallow _PROGRAMMING_ERRORS; duplicate per-slot fetch_current_scalar_view_for_slot queries across authority and history lanes (recall_pipeline_run.py:689-1326)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "8ca43201-8968-4bd0-ab23-c20a6909b047/F13",
+      "status": "open",
+      "summary": "Authority-lane rollback snapshot has no direct test (duplicate of #1262); test_scalar_view_freshness.py:195-207 asserts the I3 counted-View lead violation; zero tests for valid_at > now, rerank=None cut/pruning, [UTC] in _valid_at_sort_key, or erasure/quarantine fences; minor doc/export drift (FOUNDATION_TIERS omitted from __all__, ScalarAuthorityVerdict.kind omits 'history')."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "8ca43201-8968-4bd0-ab23-c20a6909b047",
+  "reviewed_at": "2026-12-15T22:04:07Z",
+  "reviewed_commit": "107dbb4f0ce554d3701e1c0827f40793eac33651",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.6.2 at 107dbb4f. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.6.2",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02, F03, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
+}

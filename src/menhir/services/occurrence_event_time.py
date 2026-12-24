@@ -8,7 +8,9 @@ the quote in the stored turn text, reusing the #155 grounded resolver. Nothing i
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
+from menhir.domain.assertion_operations import is_counting_occurrence
 from menhir.infrastructure.anchored_time import CUES
 from menhir.services.grounded_event_time import resolve_event_valid_time, sentence_context
 from menhir.services.typed_scalar_rules import _ground_span
@@ -58,3 +60,25 @@ def occurrence_event_time(
     if len(sentence) > len(quote) and _has_cue(sentence) and not _has_cue(quote):
         shown = _trim_around(sentence, quote)
     return OccurrenceTime(sentence=shown, event_at=event_at, event_basis=event_basis)
+
+
+def contributor_occurrence_timing(row: dict[str, Any]) -> dict[str, str | None]:
+    """Derive read-time event timing fields for a counting-occurrence contributor row.
+
+    Returns an empty dict for non-occurrence operations. ``mentioned_at`` uses the
+    row's own session time (only when ``time_basis == "episode_reference"``), never
+    recorded/ingest time.
+    """
+    operation = str(row.get("operation") or "")
+    if not is_counting_occurrence(operation):
+        return {}
+    valid_at = str(row["valid_at"]) if row.get("valid_at") is not None else None
+    stated_span = str(row.get("stated_span") or "")
+    mentioned_at = valid_at if row.get("time_basis") == "episode_reference" else None
+    timing = occurrence_event_time(stated_span, row.get("turn_text"), mentioned_at)
+    return {
+        "source_sentence": timing.sentence,
+        "event_at": timing.event_at,
+        "event_basis": timing.event_basis,
+        "mentioned_at": mentioned_at,
+    }

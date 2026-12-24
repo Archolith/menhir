@@ -67,6 +67,8 @@ class _Graph:
     def _answer(self, q: str, p: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: C901
         if "AS epoch" in q and "ErasureMarker" in q:
             return [{"epoch": self.epoch, "erasing_ops": 0, "marked": []}]
+        if "AS flagged" in q:
+            return [{"flagged": 0}]
         if "fence_epoch" in q:
             return [
                 {"uuid": n["uuid"], "scope": n["scope"], "name": n["name"],
@@ -509,8 +511,13 @@ async def test_the_review_loop_logs_why_a_removal_was_refused(
 
 
 # --- the operator tool -------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("reason", "hint"),
+    [("epoch_moved", "retry the resolve"), ("source_rederive_pending", "do not keep retrying")],
+)
 @pytest.mark.asyncio
-async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() -> None:
+async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success(reason, hint) -> None:
+    from menhir.infrastructure.fence_reasons import resolve_refusal_detail
     from menhir.mcp.telemetry.tracker import McpToolRefusal
     from menhir.mcp.tools.conflict.resolve_conflict import ResolveConflictTool
 
@@ -521,7 +528,7 @@ async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() 
                     {"uuid": "t1", "name": "t", "status": "unresolved"}],
     }])
     backend.resolve_conflict_group = AsyncMock(side_effect=ValueError(
-        "Conflict resolve refused (erasure_fence): epoch_moved; retry after the erasure finishes. "
+        f"Conflict resolve refused (erasure_fence): {resolve_refusal_detail(reason)}. "
         "Nothing was changed."
     ))
     tool = ResolveConflictTool()
@@ -530,8 +537,8 @@ async def test_the_tool_returns_a_refused_resolve_with_its_reason_not_success() 
     with pytest.raises(McpToolRefusal) as refused:
         await tool.endpoint(group_id=GROUP, action="replace", keep_uuid="keep")
 
-    assert "erasure_fence" in str(refused.value) and "epoch_moved" in str(refused.value)
-    assert refused.value.code == "refused"
+    assert "erasure_fence" in str(refused.value) and reason in str(refused.value)
+    assert refused.value.code == "refused" and hint in refused.value.hint
 
 
 def _dry_run_tool(estimate: Any) -> tuple[Any, Any]:
@@ -644,3 +651,41 @@ async def test_the_resolve_reports_the_hubs_it_did_not_bridge() -> None:
     ))
 
     assert out["bridge_skipped_hubs"] == ["t1"]
+
+
+def test_falkor_resolve_conflict_group_validates_action_and_normalizes_namespace() -> None:
+    """S4.2.4 F01/F06: Falkor resolve_conflict_group rejects invalid actions and strips namespace."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from menhir.infrastructure.falkor_backend._consolidation_cypher_resolve import (
+        resolve_conflict_group_falkor,
+    )
+
+    seen_params: list[dict[str, Any]] = []
+    repo = SimpleNamespace(
+        fence_locks=SimpleNamespace(hold=lambda _k: nullcontext()),
+        execute=lambda _q, params=None: (seen_params.append(params or {}), [{"resolved": 2, "member_uuids": ["a", "b"]}])[1],
+    )
+
+    with pytest.raises(ValueError, match="Invalid action"):
+        resolve_conflict_group_falkor(
+            repo,
+            "g1",
+            "bogus_action",
+            summary_sha256_fn=summary_sha256,
+            overlap_fn=lambda _a, _b: 0.0,
+            refused_exc_cls=RuntimeError,
+        )
+
+    out = resolve_conflict_group_falkor(
+        repo,
+        "g1",
+        "keep_both",
+        namespace="   ",
+        summary_sha256_fn=summary_sha256,
+        overlap_fn=lambda _a, _b: 0.0,
+        refused_exc_cls=RuntimeError,
+    )
+    assert out["resolved"] == 2
+    assert seen_params[0]["tenant_namespaces"] is None

@@ -45,7 +45,11 @@ Use this file for MCP tool/resource contracts and the Explorer HTTP surface that
 
 Do not treat it as the source of truth for every HTTP surface. The runtime now has three distinct access layers:
 
-- Explorer HTTP (benchmark task inspection):
+- Explorer HTTP (benchmark task inspection). Every `/explorer` data route returns 403 to a client with
+  a tool allowlist or a namespace pin. Direct loopback requests are the exception: the server does
+  not read client identity on them, even when a token is sent. An SSH tunnel to the port counts as
+  direct loopback, and so does a local proxy that sends a loopback Host and no `X-Forwarded-For`,
+  `X-Real-IP` or `Forwarded` header:
   - `/explorer/recall-lab/bench-runs` — HTML list of discovered LME benchmark runs
   - `/explorer/recall-lab/bench-runs/{run_id}` — HTML run detail with task list and arm scores
   - `/explorer/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — HTML task detail with evidence,
@@ -66,17 +70,24 @@ Public REST:
   - `/api/stats`
   - `POST /api/recall` — ranked memories plus structured scalar authority. Each result includes
     `temporal_facts`; `valid_at`/`invalid_at` are source/world time, while
-    `created_at`/`expired_at` are Menhir belief time. Set `include_invalidated=true` when a consumer
-    needs superseded source-time evidence for previous/later/changed comparisons; this enriches
-    already-selected memories and does not add invalidated candidates. When event-history authority
+    `created_at`/`expired_at` are Menhir belief time. Up to two superseded facts are included by
+    default, after the current ones and only in slots those leave free. Set `include_invalidated=true`
+    when a consumer needs all superseded source-time evidence for previous/later/changed comparisons;
+    this enriches already-selected memories and does not add invalidated candidates. A result or a
+    source memory whose text states a value that has changed since carries `changed_values`
+    (`subject`, `name`, `old_value`, `old_date`, `new_value`, `new_date`, `rank`; at most three
+    changes per recall, the ones closest to the question), and the fact that states it carries
+    `later_value` (`rare coins owned: later 37`). Both are absent otherwise, and for an `as_of` question. A recall
+    without a namespace labels only values of the default one, like the scalar verdicts.
+    `MENHIR_RECALL_CHANGE_LABELS_ENABLED=false` returns the output from before. When event-history authority
     is enabled (default off) and a namespace is present, may also attach `event_authority_layer` (removed 2026-10-28) (a
     structured first-person latest/predecessor verdict; see the Event-history surface section below).
-  - `/api/turn-evidence` (agent tier) — selective `:TurnEvidence` capture (ADR 0001); see `data_models.md` and `architecture.md`
+  - `/api/turn-evidence` (agent tier) — selective `:TurnEvidence` capture (ADR 0001); see `data_models.md` and `architecture.md`. A write an erase forbids answers 410 (`code: erased`, never retry) or, while the erase runs, 503 with `Retry-After: 5` (`code: erase_in_progress`); both carry a `reason` (ADR 0028)
   - `POST /api/phase3/run` (agent tier) — run one personal-memory View consolidation pass over an explicit namespace (real LLM, all bias guards on); black-box surface for the `archolith-bench menhir-phase3` benchmark. When event history is enabled (default off), also runs event consolidation over an independent `:EventConsolidationWatermark` cursor and reports bounded Phase-3 event metrics (`event_namespaces_processed`, `event_namespaces_failed`, `event_assertions_recorded`, `event_assertions_created`, `event_views_rebuilt`, `event_llm_calls`). The response also reports effective `counter_enabled`, lane-specific `scalar_llm_calls`, and `event_dirty_after` (null when events are off; otherwise a one-row read beyond the event watermark). A processed namespace count alone does not prove that all event pages completed.
   - `GET /api/phase3/status` (readonly) — scalar-dirty flag (scalar turns left past the cursor at the configured perceiver version; false when the scalar lane is off) + `:TurnEvidence` count
   - `GET /api/views` (readonly) — current counter Views (each with value `history`/`superseded`) and `subject='perception'` abstention receipts, split
   - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace
-  - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
+  - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). A namespace that cannot be a graphiti group id (a dot, surrounding spaces) or a non-blank `occurred_at` that is not ISO-8601 is a 400, whatever the role or `store_only`. The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
 - Internal backend transport:
   - `/api/internal/backend/*`
   - used by `BackendClient`
@@ -371,6 +382,65 @@ Approve or reject one candidate (operator tier, #431).
   it again.
 - A candidate that is already approved, rejected or missing reads as not found.
 
+### `review_merge`
+Concept id: `mcp.tool.review_merge`
+
+Answer one identity proposal (operator tier). Menhir records when two people may be the same
+entity, from a `merge_proposal` pending action and/or an ingest-time `p` proposal on a MENTIONS
+surface; `review_inbox` lists these under "Possible duplicate people".
+- **`keep_uuid`** (str): The uuid of the person to keep (the survivor).
+- **`merge_uuid`** (str): The uuid of the person absorbed into `keep_uuid`.
+- **`decision`** (str): `approve` | `keep_separate` | `clear`.
+- **`namespace`** (str, optional): Silo. Both entities must be visible `person` entities in one
+  silo; a pair the caller's silo cannot see is refused (`not_found`). The backend op is scoped in
+  the same statement, so the read is never the authority.
+- `approve` requires an open proposal for this exact pair right now; it runs the journaled merge
+  saga and reports the operation id. `keep_separate` records a durable decision so the pair is
+  never merged (it also reports an in-flight or already-committed op id rather than implying the
+  pair is now safe). `clear` removes the stored decision and works even when one entity has since
+  gone.
+- A merge can be undone with `scripts/unmerge.py` (list reversible merges, then reverse one by
+  op id).
+
+### `review_split`
+Concept id: `mcp.tool.review_split`
+
+Answer one split suggestion or change one identity split (operator tier). Menhir suggests that one
+`person` entity may be two people when its relations to the user conflict, for example brother and
+uncle, or brother and coworker with no episode in common. `review_inbox` lists these under "People
+who may be two".
+- **`entity_uuid`** (str): The person the suggestion or split is about.
+- **`conflict_key`** (str): The conflicting pair of relations, as `review_inbox` shows it.
+- **`decision`** (str): `same_person` | `clear` | `split` | `undo`.
+- **`namespace`** (str, optional): Silo. An entity the caller's silo cannot see is refused
+  (`not_found`).
+- **`episode_uuids`** (list[str], optional): For `split`, the mentions that belong to the NEW
+  person. Required for `split`; all of an entity's mentions can be found with `get_provenance`.
+- **`new_name`** (str, optional): For `split`, the new person's name. Required for `split`.
+- **`op_id`** (str, optional): For `undo`, the split operation to undo. Without it, `entity_uuid`
+  lists that entity's standing split op ids through the refusal `op_id_required`.
+- **`execute`** (bool, optional): Preview only unless exactly `true` (default `false`). `split`
+  and `undo` preview by default; `same_person` and `clear` always act immediately.
+- `same_person` requires that conflict to exist right now (`no_suggestion` otherwise) and stops it
+  being listed. `clear` removes that record. `split` previews the mentions, facts and claims that
+  move to the new person and what stays on the original because it cites both sides or has no
+  source; pass `execute=true` to move them. `undo` previews and then reverses a committed split by
+  `op_id`.
+- An argument that does not belong to the chosen decision is refused by name
+  (`invalid_argument`). Refusals carry uuids, codes and counts only, never the new name.
+- Limits:
+  - the original's summary may describe both people until it is next rewritten;
+  - if a picked episode is enriched again, or a late write lands after the split, new evidence can
+    attach to the original;
+  - do not split while Menhir versions are mixed: an older process blocks on an unfinished split;
+  - a claim not yet attached to the original when the split is prepared stays with the original;
+  - if the new person is merged away before its claims moved, the claims stay with the original
+    until that merge is undone;
+  - an undo is refused once the new person gained anything the split did not put there;
+  - undoing an older merge into the original is refused while the split stands;
+  - suggestions are computed on read from the newest 2000 mentions that carry a relation word and
+    the newest 2000 facts between the user and a person. An ended fact is not evidence.
+
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`
 
@@ -577,7 +647,7 @@ Read non-flagged startup context (relevant + recent) after flagged bootstrap.
 - **`limit`** (int, optional): Max relevant results to return (default: 5).
 - **`recent_limit`** (int, optional): Max recent context rows to include (default: 5).
 - **`namespace`** (str, optional): Exact recent/relevant memory silo. Recent retrieval excludes every structural node.
-- **`workspace`** (str, optional): Explicit bootstrap selection; defaults to `namespace` when omitted.
+- **`workspace`** (str, optional): Explicit bootstrap selection; empty selects `general` pins only. It is never taken from `namespace`.
 - Requires a matching `read_flagged_memories(reader_id=..., workspace=...)` receipt for the current scoped flagged-memory version.
 - Returns compact JSON with `relevant[]` and `recent[]` arrays using summary-sized memory items; `relevant[]` also includes similarity for scored hits.
 
@@ -591,6 +661,8 @@ Search memories by semantic similarity. Returns ranked results with relevance sc
 - **`file_context`** (str, optional): File path whose structural neighborhood should inject linked semantic candidates.
 - **`file_context_project`** (str, optional): Optional project disambiguation for `file_context`.
 - **`trace`** (bool, optional): Observe-only diagnostics. On the default fused path, records BM25 and cosine ranks without changing returned ordering; failures are warnings, not recall failures.
+- **`include_invalidated`** (bool, optional): Attach every superseded fact of the returned memories. By default at most two are shown, in short, after the current ones, and none that `changed_values` already covers.
+- `changed_values` on a result or a source memory lists, as sentences, values its text states that have changed since: `user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb`. It says what was stated when, not that the memory is wrong. A change is spelled out once per response; a repeat names only the later value (`rare coins owned: later 37`). Within a memory, lines and facts that still hold come first.
 - Returns compact JSON with top results, short summaries, a compact score breakdown (`sim`, `adj`, `rec`, `prom`), and explicit `retrieval_score`, `retrieval_score_kind`, and `relevance_basis`. Legacy `relevance` is retained for compatibility. It reports rank position, not how well a memory matches the query, and `relevance_basis=rank_score_threshold_not_similarity` says so.
 
 ### `recall_history`
@@ -621,6 +693,29 @@ Navigate a recorded-time thread of saved memories on demand: page around an inst
 - **`history_view`** / **`history_offset`** / **`history_limit`**: page one typed-history view at an offset (default: latest page, 10 entries).
 - Read-only: no access updates, no ranking changes.
 - Returns compact JSON with `thread`, `count`, and `entries[]` (`recorded_at`, `headline`, `uuid`, `source`, `is_anchor`, optional `content`/`facts`), plus `prev_cursor`/`next_cursor` when more pages exist, the `subject` when resolved, and `histories[]` (typed scalar/event pages) for subject threads. A `note` is set when a `query` seed matched nothing.
+
+### `get_entity_profile`
+Concept id: `mcp.tool.get_entity_profile`
+
+Get what is currently known about one entity (a person, place, or thing): its current facts, values with their change history, past facts, disputes and names. Computed live on each call; read-only.
+- **`subject`** (str, required): Entity name or uuid to profile.
+- **`namespace`** (str, optional): Silo to scope this operation to, subject to the client's configured pin.
+- **`changes`** (str, optional): `latest` (default: newest change per value) or `all`.
+- Read-only: nothing is stored and no access is updated.
+- Dates: `since` / `changed_at` / `ended_at` are dates the change is stated to have happened; `since_said_at` / `said_at` / `ended_said_at` are only when it was mentioned (a date known only from when it was said is never shown as a change date). `state_incomplete` means the entity changed under the read — retry later.
+- REST: `POST /api/entities/profile`. Returns the profile as plain JSON (`uuid`, `name`, `kind`, `names[]`, `facts[]` with `replaces[]`, `past_facts[]`, `values[]`, `ended_values[]`, `disputed_facts[]`, `disputed_values[]`, `relations[]`, `mention_count`, `first_seen`, `last_seen`, `state_incomplete`, `truncated[]`). A bad argument or an unknown or ambiguous subject is a client error.
+
+### `list_entities`
+Concept id: `mcp.tool.list_entities`
+
+List the ordinary entities Menhir knows about in one namespace, optionally of one kind, so a client can find who and what Menhir knows about and then call `get_entity_profile`. Read-only.
+- **`namespace`** (str, optional): Silo to scope this operation to, subject to the client's configured pin.
+- **`kind`** (str, optional): One `entity_kinds` kind (e.g. `Person`); omitted lists every kind, including untyped entities. A kind outside the known set is a client error.
+- **`limit`** (int, optional): Page size, 1..200 (default 50).
+- **`cursor`** (str, optional): Opaque token from a previous page's `next_cursor`; omitted starts at the first page. A malformed cursor is a client error.
+- Read-only: nothing is stored and no access is updated.
+- Returns JSON with `entities[]` (`uuid`, `name`, `entity_kind`, `is_self`, `mention_count`, `last_seen`) in case-insensitive name order (uuid breaking ties), and `next_cursor` (`null`/omitted on the last page). `mention_count` counts distinct visible episodes that mention the entity; `last_seen` is the latest such episode's `valid_at`. Retired, candidate and structural nodes are hidden.
+- REST: `POST /api/entities/list`.
 
 ### `get_scalar_view_items`
 Concept id: `mcp.tool.get_scalar_view_items`
@@ -743,7 +838,9 @@ Required tier: `operator`
 
 Tear down a throwaway/eval namespace silo. Refuses the default/shared namespace.
 Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
-structure graph. Results carry `by_label`; dry runs also list `not_covered`.
+structure graph. Results carry `by_label`, `complete` and `incomplete_reasons` (reason codes).
+`complete` is the field to check: an empty `incomplete_reasons` does not prove the erase was
+complete. Dry runs also list `not_covered`.
 - **`namespace`** (str): The namespace silo to delete.
 - **`max_nodes`** (int, optional): Safety gate — refuses deletion if the namespace has
   more nodes than this (default: 200).
@@ -858,18 +955,23 @@ One read-only view of everything waiting on the owner's decision.
   and questions include the shared default silo (the header says `<ns>+default`); conflicts,
   failed enrichments and candidates are that silo only.
 - **`per_category`** (int, optional): Items per section (default 5, clamped to 1..25).
-- Sections: unresolved conflicts, failed enrichments, candidates, stale open TODOs, open
-  artifact questions. Each has a count, items, and an `Act with:` line. Conflicts, failed
-  enrichments, candidates and questions fetch one more row than the cap, so `N+` means more
+- Sections: unresolved conflicts, failed enrichments, candidates, possible duplicate people,
+  people who may be two, stale open TODOs, open artifact questions. Each has a count, items, and
+  an `Act with:` line. All but stale TODOs fetch one more row than the cap, so `N+` means more
   than `N` exist.
 - Stale TODOs differ: they are filtered from one page of the first 200 open TODOs, ordered by
   priority then age. Below a full page the count is exact (`N+` past the cap, as above). On a
   full page stale TODOs can sit beyond it, so the count reads `at least N`, and a page with
   none stale reads `unknown` and points at `list_todos` rather than claiming `none`.
-- Each section's read is bounded at 20s. A failing or hung section renders
-  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render.
-- The candidates section opens with a line marking its text as unreviewed and untrusted, and
-  points at `review_candidate` to act.
+- The two people sections also differ: their scans are capped, so when a cap is hit the count
+  reads `at least N`, and a capped scan that found nothing reads `unknown` rather than `none`.
+- Each section's read is bounded at 13s. A failing or hung section renders
+  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render. A
+  server without the merge-proposal or split-suggestion op shows only that section as
+  unavailable.
+- The candidates section and both people sections open with a line marking their text as
+  unreviewed and untrusted. They point at `review_candidate`, `review_merge` and `review_split`
+  to act.
 
 ### `get_artifact_relationships`
 Concept id: `mcp.tool.get_artifact_relationships`

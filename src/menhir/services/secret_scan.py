@@ -6,6 +6,7 @@ never returns, logs or prints a secret value, and it writes nothing. A clean res
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,9 +17,10 @@ from menhir.infrastructure.graph_backend import GraphBackend
 
 BATCH = 500
 _TEXT_FIELDS = (
-    "content", "summary", "name", "text", "diff", "body",
+    "content", "summary", "name", "text", "diff", "body", "kind", "type",
     "stated_span", "subject_display", "value", "value_json", "metadata", "note", "ref", "fact",
 )
+_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_ -]{0,63}")
 
 @dataclass
 class ScanReport:
@@ -40,8 +42,15 @@ class ScanReport:
 
 
 def _memory_type(row: dict[str, Any]) -> str:
-    if row.get("type"):
-        return str(row["type"])
+    stored = row.get("type")
+    # A stored type is echoed only when it is a plain label with no recognised credential;
+    # anything else (a credential, odd text, a non-str) falls back to the label.
+    if (
+        isinstance(stored, str)
+        and _TYPE_PATTERN.fullmatch(stored)
+        and not detect_secrets(stored)
+    ):
+        return stored
     labels = [label for label in (row.get("labels") or []) if label != "Entity"]
     return str(labels[0]) if labels else "Entity"
 
@@ -66,6 +75,6 @@ def scan_namespace(graph: GraphBackend, namespace: str | None) -> ScanReport:
                 mtype = _memory_type(row)
                 for kind in kinds:
                     report.by_type_and_kind[(mtype, kind)] += 1
-        after = str(rows[-1]["uuid"])
+        after = str(rows[-1].get("cursor") or rows[-1]["uuid"])
         if len(rows) < BATCH:
             return report

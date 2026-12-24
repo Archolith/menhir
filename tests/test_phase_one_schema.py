@@ -180,6 +180,17 @@ def test_schema_readiness_rejects_the_wrong_constraint_shape() -> None:
 
 
 @pytest.mark.unit
+def test_an_existing_store_without_the_turn_id_index_gets_it() -> None:
+    """The change labels look turns up by id on every recall (#1672)."""
+    name = "turn_evidence_turn_id_idx"
+    assert any(f"CREATE INDEX {name} IF NOT EXISTS" in query for query in get_phase1_bootstrap_queries())
+    others = [required for required in PHASE_ONE_REQUIRED_INDEXES if required != name]
+    assert len(others) == len(PHASE_ONE_REQUIRED_INDEXES) - 1
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(others)).phase_one_schema_ready() is False
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))).phase_one_schema_ready() is True
+
+
+@pytest.mark.unit
 def test_cf257_constraints_are_part_of_phase_one_readiness() -> None:
     query_blob = "\n".join(get_phase1_bootstrap_queries())
     constraint_names = (

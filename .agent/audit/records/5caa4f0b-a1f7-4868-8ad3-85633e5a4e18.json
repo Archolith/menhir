@@ -1,0 +1,394 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d97274eb89de907c110c19ea6cdc3132db4730e5",
+        "path": "src/menhir/core/backend_client_ops_todos.py"
+      },
+      {
+        "blob": "7cffd9a283a7cdf027edbf3d88280bcf6cbd1ead",
+        "path": "src/menhir/core/backend_protocol_todos.py"
+      },
+      {
+        "blob": "c49a05e46cd4de59a13d820d8d8b2d8e5011a2ca",
+        "path": "src/menhir/domain/todo_location.py"
+      },
+      {
+        "blob": "353a70fc78c6620fedd04c6f78c2e1e932dfd845",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py"
+      },
+      {
+        "blob": "df436cdd8492c964e06eb2298d4a6c6be034e9ba",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py"
+      },
+      {
+        "blob": "efb6334b2a7ed9df894434c408717a4990b7513a",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py"
+      },
+      {
+        "blob": "458a0cd70ae777e7d74bf021172bcd854da83c83",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py"
+      },
+      {
+        "blob": "01797b32a5803abde2e0a73ecaaab21ec49c9817",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py"
+      },
+      {
+        "blob": "06450deffd456831b65c3686e748dfde9c45bf13",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py"
+      },
+      {
+        "blob": "ef9c893e95a2c879d6f201eef2e5fdca41111e1b",
+        "path": "src/menhir/infrastructure/todo_repository.py"
+      },
+      {
+        "blob": "f3f1192e14b1dbf8bcc34ff59c7f2610bbbffc53",
+        "path": "src/menhir/infrastructure/todo_repository_core.py"
+      },
+      {
+        "blob": "f2f24dc7ea43cd93eef2d4ef7b12713f973cb793",
+        "path": "src/menhir/infrastructure/todo_repository_create.py"
+      },
+      {
+        "blob": "1c5749b0ee313531f018c3e94ca965d9ed899039",
+        "path": "src/menhir/infrastructure/todo_repository_lifecycle.py"
+      },
+      {
+        "blob": "997deb3d47f407de9347f082fc9980e4a190ee16",
+        "path": "src/menhir/infrastructure/todo_repository_links.py"
+      },
+      {
+        "blob": "689f944796e97d1bc4ef5ba1438a51fe0f3d4664",
+        "path": "src/menhir/infrastructure/todo_repository_read.py"
+      },
+      {
+        "blob": "0e1a2bc127884fc15e03f1a089369fb17e2604ea",
+        "path": "src/menhir/infrastructure/todo_repository_search.py"
+      },
+      {
+        "blob": "8972c85f4ed9294caf30552e7715f67534d3162e",
+        "path": "src/menhir/mcp/ownership.py"
+      },
+      {
+        "blob": "07c29cc8751e748a806c116d710957574acb5e9c",
+        "path": "src/menhir/mcp/tools/ops/__init__.py"
+      },
+      {
+        "blob": "09a91d3a8f929df627047341f55148f4a87ac18e",
+        "path": "src/menhir/mcp/tools/ops/add_todo.py"
+      },
+      {
+        "blob": "19cf7fb8ef62ee5e9086819bb109ee9e13dcb021",
+        "path": "src/menhir/mcp/tools/ops/close_stale_todos.py"
+      },
+      {
+        "blob": "c6ad7f6317a152d231ed9bd282ee01b37ff5eb41",
+        "path": "src/menhir/mcp/tools/ops/close_todo.py"
+      },
+      {
+        "blob": "e9d58a5ba5093edddb2cb20b7cbb4e41c1c9e619",
+        "path": "src/menhir/mcp/tools/ops/get_todo.py"
+      },
+      {
+        "blob": "6d6cddb34fb3363ad90d39b9722d8012962d1bb0",
+        "path": "src/menhir/mcp/tools/ops/link_memory_to_todo.py"
+      },
+      {
+        "blob": "3dd18e2c81867b4d24a19641f26b39d8a438e5ac",
+        "path": "src/menhir/mcp/tools/ops/list_todos.py"
+      },
+      {
+        "blob": "15ccadd6f877e55373b7dfdec185f266e8be900c",
+        "path": "src/menhir/mcp/tools/ops/reopen_todo.py"
+      },
+      {
+        "blob": "08c3cd106d412ca586032d9a174d9118d3353a32",
+        "path": "src/menhir/mcp/tools/ops/resolve_todo.py"
+      },
+      {
+        "blob": "5af2d7788d3ca65de2069ea411cce4534abb7288",
+        "path": "src/menhir/mcp/tools/ops/supersede_todo.py"
+      },
+      {
+        "blob": "45d38984b506820dc7be4021e9757fd325d67965",
+        "path": "tests/infrastructure/test_todo_parity_offline.py"
+      },
+      {
+        "blob": "21e4ee9be2a0871b5744c7adbe7f17a6c7a655cf",
+        "path": "tests/test_context_todo_namespace_live.py"
+      },
+      {
+        "blob": "bb10408c547dc985c8971168cb5fdc51175e9478",
+        "path": "tests/test_high_wave4_pin_scope.py"
+      },
+      {
+        "blob": "e4ab5f6d131dd8424a1d8ab8523dd9cb31432161",
+        "path": "tests/test_object_ownership_at_load.py"
+      },
+      {
+        "blob": "8af512c5c8decefc0b13b20a7bcd93268d0c54b1",
+        "path": "tests/test_secret_scrub_writers.py"
+      },
+      {
+        "blob": "03b0c99440794cea8aecb8d9ebabe6ade2c1bec1",
+        "path": "tests/test_todo.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/mcp/tools/ops/review_inbox.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_todo.py tests/infrastructure/test_todo_parity_offline.py tests/test_high_wave4_pin_scope.py tests/test_object_ownership_at_load.py tests/test_secret_scrub_writers.py tests/test_context_todo_namespace_live.py [192 passed, 4 skipped, 1 warning in 3.53s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "831151267b148bbaf21d552de471dbe21a953e7e12adea0765ba7f90e5cb8871"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F01",
+      "status": "open",
+      "summary": "todo_inbound_links has no namespace predicate on Neo4j and Falkor, so get_todo returns another silo's memory uuid and name for a shared default-bucket todo (src/menhir/infrastructure/todo_repository_links.py:64-77; src/menhir/infrastructure/todo_repository_read.py:226 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:151,286-299) [P1]; related #401 (closed)"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F02",
+      "status": "open",
+      "summary": "Neo4j create_todo accepts empty/whitespace content (todo_repository_create.py:146-170) (src/menhir/infrastructure/todo_repository_create.py:146-170) [P2]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F03",
+      "status": "open",
+      "summary": "todo tests are stub-substring or close/close_stale-only: no namespaced inbound-links test and no Falkor parity test for the other lifecycle paths (tests/test_todo.py:680-702, :1194-1252 | tests/infrastructure/test_todo_parity_offline.py:1-172) [P2]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F04",
+      "status": "open",
+      "summary": "create echoes episode_uuid though the MERGE may match nothing; add_todo prints \"provenance: episode\" (create.py:204-225, add_todo.py:105-106) (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py:204-211,225; src/menhir/mcp/tools/ops/add_todo.py:105-106) [P2]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F05",
+      "status": "open",
+      "summary": "repo-level close_todo/delete_todo take no namespace (todo_repository_read.py:19-58) (src/menhir/infrastructure/todo_repository_read.py:19-58 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:246-258; src/menhir/mcp/tools/ops/close_todo.py:49; src/menhir/core/backend_protocol_todos.py:121-123,143-145) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F06",
+      "status": "open",
+      "summary": "empty query matches all open todos; None query raises (src/menhir/infrastructure/todo_repository_search.py:43-56; src/menhir/infrastructure/todo_repository_core.py:52-57 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:194-204,222) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F07",
+      "status": "open",
+      "summary": "concurrent supersede can yield two successors; get_todo LIMIT 1 over dup uuids (src/menhir/infrastructure/todo_repository_lifecycle.py:173-188, :246-251; src/menhir/infrastructure/todo_repository_read.py:198) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F08",
+      "status": "open",
+      "summary": "create is four non-transactional statements, CREATE edges not idempotent (todo_repository_create.py:153-244) (src/menhir/infrastructure/todo_repository_create.py:153-244 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py:141-166,170-203,205-211,212) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F09",
+      "status": "open",
+      "summary": "`source` stored unscrubbed (create.py:146-166) (src/menhir/infrastructure/todo_repository_create.py:146-147, :166, :177, :206) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F10",
+      "status": "open",
+      "summary": "stray _ARTIFACT_* constants and import-time assert in todo core (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:71-89; src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py:44-51, :53-105; src/menhir/infrastructure/todo_repository.py:46-75) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F11",
+      "status": "open",
+      "summary": "close_stale_todos dry-run selects content for every stale row without LIMIT (search.py:119-131) (src/menhir/infrastructure/todo_repository_search.py:119-131 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:202-212; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:217-233) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F12",
+      "status": "open",
+      "summary": "get_todo docstring says list_todos truncates content; query returns full n.content (read.py:101,146-149) (src/menhir/infrastructure/todo_repository_read.py:146-149, :100-101) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F13",
+      "status": "open",
+      "summary": "resolve/reopen refusal collapses causes; Falkor _age_days returns 0 on corrupt date (src/menhir/infrastructure/todo_repository_lifecycle.py:116-122; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:92-100 | src/menhir/mcp/tools/ops/resolve_todo.py:68-73; src/menhir/mcp/tools/ops/reopen_todo.py:64-69;...) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F14",
+      "status": "open",
+      "summary": "Falkor CREATED_FROM episode match has no namespace predicate (todos_and_artifacts_todo_create.py:204-211) (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py:204-211) [P3]; related #1295, #1294"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F15",
+      "status": "open",
+      "summary": "Falkor accepts status \"superseded\" but supersede writes status 'closed' (lifecycle.py:114, read.py:28), so that status never matches (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:28-29; src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py:114; src/menhir/mcp/tools/ops/list_todos.py:11-12,43-47) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F16",
+      "status": "open",
+      "summary": "add_todo echoes raw text[:80] instead of scrubbed content (add_todo.py:90-92) (src/menhir/mcp/tools/ops/add_todo.py:90-92) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18/F17",
+      "status": "open",
+      "summary": "Falkor link whitelist, scan cap and stopwords diverge from the domain/Neo4j todo contract; `mentions` is unsupported on Falkor (known gap #1294) (src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py:24-29, :44, :47-59; src/menhir/infrastructure/todo_repository_create.py:230-239 | src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py:263-265;...) [P2]; duplicate of #1294; related #1295"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "5caa4f0b-a1f7-4868-8ad3-85633e5a4e18",
+  "reviewed_at": "2026-12-16T07:53:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.3.5 at c49df407. Lanes (S4.3.5-L1, S4.3.5-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.3.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S4.3.5-L1] Both facades compose their mixins and are decorated entry points (todo_repository.py:78-91, todos_and_artifacts.py:108-117) [S4.3.5-L2] All nine tools registered in OPS_TOOLS (`__init__.py:66-75`) with NAMESPACED scope and oauth scopes. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F09, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F15, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S4.3.5-L1] Facade-to-mixin wiring is direct composition with no setting translation in these files [S4.3.5-L2] Tools obtain backend via `get_backend()` and call protocol methods; registration in OPS_TOOLS observed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F10, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S4.3.5-L2] Resolve/reopen/link require `scope='PERSISTENT'` and `structure_role IS NULL` memories (lifecycle:67-68, read:270-271). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S4.3.5-L1] No erasing_ops/erase check on todo reads feeding inbound memory names (#4)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F05, F14, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S4.3.5-L1] Age uses server `datetime()` (todo_repository_core.py:17); future created_at yields negative age, never stale/closed [S4.3.5-L2] close_stale uses `created_at <= cutoff` (now minus days) and stale flag is `age > stale_after`; future-dated rows are not treated as stale/closable in lane code. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

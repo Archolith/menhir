@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.erasure_fence import release_memory, seal_memory
+from menhir.infrastructure.publish_fence import read_copy_epoch
 from tests._erasure_canary import all_hits, graph_hits, new_canary
 from tests.test_erasure_rebuild_p0_scrub_online import _adapter_and_coordinator, _u
 
@@ -72,7 +73,7 @@ def test_cf327_capture_while_an_erase_holds_the_fence_is_refused(test_neo4j_repo
     try:
         out = adapter.create_raw_capture_entity(
             episode_uuid=q, name="raw", content=canary, namespace=ns,
-            session_id="s", user_id="u", source="test",
+            session_id="s", user_id="u", source="test", read_epoch=read_copy_epoch(repo, ns)
         )
         assert out is None
         assert _raw_captures(repo, q) == 0
@@ -119,7 +120,7 @@ def test_cf327_capture_of_a_live_episode_still_links_mentions(test_neo4j_repo, t
     adapter, _coord, _db = _adapter_and_coordinator(repo, tmp_path)
     out = adapter.create_raw_capture_entity(
         episode_uuid=q, name="raw", content=canary, namespace=ns,
-        session_id="s", user_id="u", source="test",
+        session_id="s", user_id="u", source="test", read_epoch=read_copy_epoch(repo, ns)
     )
     assert out
     rows = repo.execute(

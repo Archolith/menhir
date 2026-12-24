@@ -2,11 +2,12 @@
   "schema": 1,
   "id": "S2.3.5",
   "title": "Experience counters and Metric write saga",
-  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga. It also owns the sidecar folds that feed the counters: src/menhir/infrastructure/telemetry/recall_store_folds.py.",
+  "responsibility": "Fold failure events and belief revisions into supersedable :Metric counters through a journaled, receipt-chained cross-store saga. It also owns the sidecar folds that feed the counters: src/menhir/infrastructure/telemetry/recall_store_folds.py. It also owns the dormant one-time Metric migration batch store (src/menhir/infrastructure/migration_batches.py, no production caller): SHA-checked dry-run, approve, applied and reversed state transitions over a frozen target manifest.",
   "parent": "S2.3",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/metric_receipts.py",
+    "src/menhir/infrastructure/migration_batches.py",
     "src/menhir/infrastructure/quantstate_repository.py",
     "src/menhir/infrastructure/telemetry/recall_store_folds.py",
     "src/menhir/services/failure_counter_bridge.py",
@@ -17,8 +18,11 @@
     "src/menhir/services/metric_write_coordinator_saga.py"
   ],
   "watches": [
+    "src/menhir/clock.py",
     "src/menhir/config/settings_model.py",
     "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/merge_delta.py",
+    "src/menhir/domain/merge_snapshot.py",
     "src/menhir/infrastructure/falkor_schema.py",
     "src/menhir/infrastructure/memory_graph_adapter_views.py",
     "src/menhir/infrastructure/schema.py",

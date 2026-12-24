@@ -29,6 +29,9 @@ async def link_memory_to_todo(
         relation: `mentions` (the memory talks about this todo) or `addresses`
                   (the memory is work on this todo). Neither moves status --
                   closing is `resolve_todo`, which writes its own edge.
+        namespace: Leave empty unless you work in one namespace. When set (a
+                   pinned client always has it set), the TODO must be in that
+                   namespace or the shared default namespace.
 
     Returns:
         Confirmation, or the reason it was refused.
@@ -63,6 +66,9 @@ class LinkMemoryToTodoTool(BaseTextTool):
             )
 
         backend = self.get_backend()
+        # The read rule, on purpose (#941): the edge runs from the memory to the todo and sets
+        # nothing on the todo, and the repository lets a memory point at a shared default-silo
+        # todo. The todo must be the caller's own or shared, never another client's.
         refusal = await foreign_object_refusal(
             uuid=todo_uuid,
             namespace=namespace,

@@ -147,6 +147,53 @@ class BackendRecallMixin:
         }
         return await self._request("recall_timeline", params)
 
+    async def get_entity_profile(
+        self,
+        *,
+        subject: str,
+        namespace: str | None = None,
+        changes: str = "latest",
+    ) -> dict[str, Any]:
+        return await self._request(
+            "get_entity_profile",
+            {"subject": subject, "namespace": namespace, "changes": changes},
+        )
+
+    async def list_entities(
+        self,
+        *,
+        namespace: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "list_entities",
+            {"namespace": namespace, "kind": kind, "limit": int(limit), "cursor": cursor},
+        )
+
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"limit": int(limit)}
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("list_merge_proposals", payload)
+
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"limit": int(limit)}
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("list_split_suggestions", payload)
+
     async def view_entropy(
         self,
         *,
@@ -176,10 +223,12 @@ class BackendRecallMixin:
         namespace: str | None = None,
         include_warden_status: bool = False,
         exclude_todo_uuids: list[str] | set[str] | None = None,
+        update_access: bool = True,
     ) -> dict[str, Any]:
         return await self._request(
             "build_context",
             {
+                **({"update_access": False} if update_access is False else {}),
                 "query": query,
                 "max_tokens": max_tokens,
                 "preset": preset,

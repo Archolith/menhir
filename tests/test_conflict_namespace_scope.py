@@ -150,8 +150,8 @@ def test_resolve_forwards_namespace_to_lookup_mutation_and_readback() -> None:
     backend = MagicMock()
     backend.list_conflict_groups = AsyncMock(side_effect=[[group], []])
     backend.resolve_conflict_group = AsyncMock(return_value={
-        "member_uuids": ["tenant-a-1", "tenant-a-2"],
-        "resolved": 2,
+        "member_uuids": ["tenant-a-1"],
+        "resolved": 1,
         "removed_uuids": [],
         "bridged_edges": 0,
     })
@@ -173,8 +173,8 @@ def test_resolve_forwards_namespace_to_lookup_mutation_and_readback() -> None:
         namespace="tenant_a",
     )
     assert backend.list_conflict_groups.await_args_list == [
-        call(status=None, limit=5000, namespace="tenant_a"),
-        call(status=None, limit=5000, namespace="tenant_a"),
+        call(status=None, limit=1, group_id="grp-mixed", namespace="tenant_a"),
+        call(status=None, limit=1, group_id="grp-mixed", namespace="tenant_a"),
     ]
 
 
@@ -516,9 +516,9 @@ def test_live_resolve_conflict_bridges_only_same_namespace_neighbors(test_neo4j_
 @pytest.mark.online
 def test_live_scan_for_conflicts_only_considers_the_callers_silo(test_neo4j_repo) -> None:
     """The scan WRITES `conflict_group_id` onto whatever it selects, so the candidate query is
-    the boundary. Asserted through the query rather than a full scan run, which would need an
+    the boundary. Asserted through that query rather than a full scan run, which would need an
     embedding provider."""
-    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.infrastructure.graph_backend import build_graph_backend
 
     for ns in ("tenant_a", "tenant_b"):
         test_neo4j_repo.execute(
@@ -528,17 +528,9 @@ def test_live_scan_for_conflicts_only_considers_the_callers_silo(test_neo4j_repo
             """,
             params={"uuid": f"scan-{ns}", "ns": ns},
         )
-    MemoryGraphAdapter(neo4j=test_neo4j_repo)  # schema/ctor parity with the other live tests
 
-    rows = test_neo4j_repo.execute(
-        """
-        MATCH (n:Entity)
-        WHERE n.scope = 'PERSISTENT' AND n.freshness <> 'GONE'
-          AND n.conflict_group_id IS NULL
-          AND coalesce(n.namespace, 'default') = $namespace
-        RETURN n.uuid AS uuid
-        """,
-        params={"namespace": "tenant_a"},
+    rows = build_graph_backend(test_neo4j_repo).find_conflict_scan_candidates(
+        limit=10, cursor=None, namespace="tenant_a"
     )
     assert [r["uuid"] for r in rows] == ["scan-tenant_a"]
 

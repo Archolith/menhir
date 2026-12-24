@@ -1,0 +1,295 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "faa5697c6a7566152933317a4825d89218989cbc",
+        "path": "src/menhir/api/server.py"
+      },
+      {
+        "blob": "ae01742f8e860d352f0493f9db41c954d526267f",
+        "path": "src/menhir/cli/__init__.py"
+      },
+      {
+        "blob": "1adead20f7ea77a57db61b084a2801300bf2d6e7",
+        "path": "src/menhir/cli/__main__.py"
+      },
+      {
+        "blob": "6a514c30d5c3b4e85e120b717b7336e742cc1aec",
+        "path": "src/menhir/cli/console.py"
+      },
+      {
+        "blob": "3f2b2374ec3f9799de2c9fb3f10326d57879f80e",
+        "path": "src/menhir/cli/serve_ops.py"
+      },
+      {
+        "blob": "949518036c3cbb1e11787dd1dd0b58af1cc857c8",
+        "path": "src/menhir/config/__init__.py"
+      },
+      {
+        "blob": "fbc7823234aba32df72d5846c570d13850d1d3fe",
+        "path": "src/menhir/core/runtime_preflight.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "d0131c699dda18d6f378790c80c29afb2ec28e03",
+        "path": "src/menhir/main.py"
+      },
+      {
+        "blob": "c95e8ef4e2971c0042dfbf5f0089de7122f97496",
+        "path": "src/menhir/operator_diagnostics.py"
+      },
+      {
+        "blob": "c12408d2c14131bf0c00d6479798e7f00f8dcdf7",
+        "path": "tests/test_cf41_console_key_privilege.py"
+      },
+      {
+        "blob": "caa893bed469fa61d0e3483697716a40d9219a16",
+        "path": "tests/test_cf42_console_scheme.py"
+      },
+      {
+        "blob": "c8fe5572a685418bf8e722851273bfe5c573be25",
+        "path": "tests/test_cli_check_output.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/__main__.py",
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/cli/cli_setup_apply.py",
+      "src/menhir/cli/cli_setup_command.py",
+      "src/menhir/cli/cli_setup_discovery.py",
+      "src/menhir/cli/cli_setup_envwrite.py",
+      "src/menhir/cli/cli_setup_falkor.py",
+      "src/menhir/cli/cli_setup_interactive.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/cli/ingest_apply.py",
+      "src/menhir/cli/ingest_plan.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/cli/ingest_replay.py",
+      "src/menhir/cli/replay_endpoint.py",
+      "src/menhir/cli/setup.py",
+      "src/menhir/cli/turn_capture.py",
+      "src/menhir/cli/up.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf41_console_key_privilege.py tests/test_cf42_console_scheme.py tests/test_cli_check_output.py [23 passed, 1 warning in 1.79s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "5e7af8267b5a26af756ec46b977b6e265f3dd4fecc5e1c76cee10fbf8a2f78a8"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F01",
+      "status": "open",
+      "summary": "diagnostics check bind_host_loopback fails for OAuth/client-token remote binds (operator_diagnostics.py:60-63,93-97) (src/menhir/operator_diagnostics.py:60-63,93-97) [P2]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F02",
+      "status": "open",
+      "summary": "`menhir diagnostics` human output labels oauth/client-token modes \"no auth (open)\" (cli/__init__.py:205) (src/menhir/cli/__init__.py:204-206) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F03",
+      "status": "open",
+      "summary": "console builds unbracketed IPv6 URL (src/menhir/cli/console.py:200,209,211) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F04",
+      "status": "open",
+      "summary": "serve probe uses AF_INET so `--host ::1` crashes (src/menhir/cli/serve_ops.py:135-148) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F05",
+      "status": "open",
+      "summary": "watchdog pid-file check-then-write race / pid reuse (serve_ops.py:290-297) (src/menhir/cli/serve_ops.py:290-297,404-407) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F06",
+      "status": "open",
+      "summary": "serve-watch restarts forever on bind-safety ValueError (serve_ops.py:373-403) (src/menhir/cli/serve_ops.py:122,373-403) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F07",
+      "status": "open",
+      "summary": "missing tests for invariants; test_cf42 enshrines unbracketed ::1 URL (tests/test_cf42_console_scheme.py:57-63; tests/test_cf41_console_key_privilege.py:63-98; tests/test_cli_check_output.py:11-35) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F08",
+      "status": "open",
+      "summary": "console cannot distinguish 401/403 from DOWN (src/menhir/cli/console.py:160-170,237-239) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F09",
+      "status": "open",
+      "summary": "whitespace-only key counted present (src/menhir/operator_diagnostics.py:60-66) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F10",
+      "status": "open",
+      "summary": "docker subprocess without timeout (src/menhir/cli/serve_ops.py:214-233) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F11",
+      "status": "open",
+      "summary": "backoff never reset (src/menhir/cli/serve_ops.py:323,396-403) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "c7b229a8-baa8-4312-8ed1-a16f048261c7/F12",
+      "status": "open",
+      "summary": "MCP warnings not folded into overall status (src/menhir/operator_diagnostics.py:266-278) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c7b229a8-baa8-4312-8ed1-a16f048261c7",
+  "reviewed_at": "2026-12-16T14:20:47Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.1 at c49df407. Lanes (S6.3.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "All sub-apps/commands registered in `__init__.py:56-76,313-314`; both entry points call `app` No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F04, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 5: watchdog singleton race defeats the stated invariant",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No record writes in owned files except pid files (finding 5) and delegated backfill No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Diagnostics expose only presence booleans/redacted URLs; console key order least-privileged (I9) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Backend selection for Neo4j management gated on `selected_graph_backend == \"neo4j\"` (I7) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Settings flow to serve/console/diagnostics observable in code paths read No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No duplicated policy beyond findings 1/9 inconsistencies noted No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory evidence produced or consumed in this lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text read feeding model/rewrite/export/recall in owned files; erasure-backfill delegates to `run_backfill` outside lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace-scoped reads/writes in owned files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time values in owned files",
+      "verdict": "not_run"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from datetime import datetime
     from menhir.infrastructure.graph_tx_types import GraphExecutor
     from menhir.infrastructure.project_identity_binding import BindingState
@@ -25,14 +25,17 @@ if TYPE_CHECKING:
         WorkArtifactIdentitySnapshot,
     )
     from menhir.domain.artifact_shape import ShapeReport
+    from menhir.domain.structured_candidate import StructuredCandidate
     from menhir.domain.typed_assertion import TypedAssertion
     from menhir.domain.work_artifact import ArtifactSourceSpec
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
     from menhir.infrastructure.evidence_publication_intents_models import (
         EpisodeArtifact,
         PublicationActivationStatus,
         PublicationIntent,
         PublicationTransition,
     )
+    from menhir.infrastructure.publish_fence import ClaimFence, GateFence
     from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 __all__ = [
@@ -86,6 +89,7 @@ class CandidateRepositoryContract(Protocol):
         notes: list[str] | None = None,
         source_confidence: float = 0.5,
         namespace: str | None = None,
+        structured: StructuredCandidate | None = None,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(
@@ -96,7 +100,9 @@ class CandidateRepositoryContract(Protocol):
         name_embedding: list[float] | None = None,
     ) -> bool: ...
 
-    def reject_candidate(self, uuid: str, *, namespace: str | None = None) -> bool: ...
+    def reject_candidate(
+        self, uuid: str, *, namespace: str | None = None, reject_token: str | None = None
+    ) -> bool: ...
 
     def list_candidates(
         self,
@@ -165,7 +171,9 @@ class TodoRepositoryContract(Protocol):
         self, memory_uuid: str, todo_uuid: str, relation: str
     ) -> dict[str, Any]: ...
 
-    def todo_inbound_links(self, todo_uuid: str) -> list[dict[str, Any]]: ...
+    def todo_inbound_links(
+        self, todo_uuid: str, *, namespaces: list[str] | None = None
+    ) -> list[dict[str, Any]]: ...
 
     def resolve_todo(self, todo_uuid: str, memory_uuid: str) -> dict[str, Any]: ...
 
@@ -192,6 +200,10 @@ class TodoRepositoryContract(Protocol):
     def get_todo(
         self, uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None: ...
+
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]: ...
 
     def search_by_query(
         self,
@@ -658,6 +670,7 @@ class TurnEvidenceRepositoryContract(Protocol):
     def list_counting_dirty_evidence_namespaces(
         self, *, perceiver_version: str, scalar_perceiver_version: str, limit: int = 200
     ) -> list[str]: ...
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]: ...
     def list_dirty_evidence_namespaces(self, *, limit: int = 200) -> list[str]: ...
     def list_scalar_dirty_evidence_namespaces(
         self, *, perceiver_version: str, limit: int = 200
@@ -691,7 +704,7 @@ class TurnEvidenceRepositoryContract(Protocol):
     def prior_version_occurrences(
         self, namespace: str, turn_ids: list[str], *, perceiver_version: str
     ) -> list[dict[str, Any]]: ...
-    def purge_namespace(self, namespace: str) -> int: ...
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int: ...
     def record_turn_evidence(
         self,
         *,
@@ -799,7 +812,8 @@ class ConsolidationRepositoryContract(Protocol):
         read_summary: str | None,
         read_base: str | None,
         source_uuids: tuple[str, ...] = (),
-        read_epoch: int | None = None,
+        read_epoch: int,
+        namespace: str | None = None,
     ) -> bool: ...
     def compress_node(
         self,
@@ -809,7 +823,7 @@ class ConsolidationRepositoryContract(Protocol):
         read_content: str | None,
         min_days_since_accessed: float,
         read_summary: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
         fence_key: str | None = None,
     ) -> bool: ...
     def count_persistent_edges(self, node_uuid: str) -> int: ...
@@ -850,15 +864,21 @@ class ConsolidationRepositoryContract(Protocol):
         limit: int = 500,
     ) -> list[dict[str, object]]: ...
     def fetch_node_freshness(self, node_uuids: list[str]) -> dict[str, str]: ...
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]: ...
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]: ...
     def fetch_session_entities(
-        self, session_id: str | None = None, max_age_hours: float = 0
+        self,
+        session_id: str | None = None,
+        max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
     def fetch_ttl_expired_session_uuids(
         self, session_id: str | None = None
     ) -> list[dict[str, Any]]: ...
     def increment_edge_weight(self, edge_uuid: str) -> bool: ...
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int: ...
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int: ...
     def list_conflict_groups(
         self,
         *,
@@ -868,6 +888,7 @@ class ConsolidationRepositoryContract(Protocol):
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]: ...
     def list_conflict_pairs(
         self, *, status: str | None = "unresolved", limit: int = 25
@@ -923,7 +944,13 @@ class ConsolidationRepositoryContract(Protocol):
     ) -> bool: ...
     def set_demote_ttl(self, node_uuids: list[str], ttl_days: int) -> list[str]: ...
     def sync_edge_counts(self) -> int: ...
-    def update_edge_facts(self, updates: list[dict[str, str]]) -> int: ...
+    def update_edge_facts(
+        self,
+        updates: list[dict[str, str]],
+        *,
+        claim: ClaimFence | None = None,
+        gate: GateFence | None = None,
+    ) -> int: ...
     def update_sharpness(self, node_uuid: str, sharpness: float) -> bool: ...
 
 
@@ -979,6 +1006,7 @@ class TypedAssertionRepositoryContract(Protocol):
         assertion_ids: list[str],
         relations: dict[str, str] | None = None,
         limit: int = 8,
+        namespace: str | None = None,
     ) -> dict[str, Any]: ...
     def head_uuids_for_source_key(self, source_key: str) -> list[dict[str, Any]]: ...
     def incompatible_identity_nodes_exist(self) -> dict[str, int]: ...
@@ -991,7 +1019,7 @@ class TypedAssertionRepositoryContract(Protocol):
     def mark_projection_complete(self, assertion_ids: list[str]) -> int: ...
     def mark_projection_repair_complete(self, repair_key: str) -> bool: ...
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]: ...
     def namespaces_for_operation(
         self, *, merge_op_id: str, absorbed_uuid: str | None = None
@@ -999,12 +1027,19 @@ class TypedAssertionRepositoryContract(Protocol):
     def namespaces_for_unmerge(
         self, *, unmerge_op_id: str, merge_op_id: str
     ) -> list[str]: ...
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]: ...
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
+    ) -> list[str]: ...
     def orphaned_assertions(
         self, *, namespaces: list[str] | None = None, limit: int = 200
     ) -> list[dict[str, Any]]: ...
     def orphaned_subject_uuids(self, *, limit: int = 200) -> list[str]: ...
     def pending_advisory_assertions(
-        self, *, namespaces: list[str] | None = None, limit: int = 200
+        self, *, namespaces: list[str] | None = None, limit: int = 200,
+        assertion_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]: ...
     def pending_projection_repairs(
         self,
@@ -1012,8 +1047,12 @@ class TypedAssertionRepositoryContract(Protocol):
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
     def purge_scalar_state_nodes(self) -> dict[str, Any]: ...
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self,
         *,
@@ -1021,7 +1060,27 @@ class TypedAssertionRepositoryContract(Protocol):
         survivor_uuid: str,
         merge_op_id: str,
         namespace: str | None = None,
+        operation_kind: str = "ENTITY_MERGE",
     ) -> dict[str, Any]: ...
+    def rebind_split_assertions(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        split_op_id: str,
+        source_keys: list[str],
+        namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+    def split_claim_state(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        split_op_id: str,
+        source_keys: list[str],
+        namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
     def reconcile_complete(
         self,
         operation_id: str,
@@ -1030,7 +1089,9 @@ class TypedAssertionRepositoryContract(Protocol):
         namespace: str | None = None,
         any_namespace: bool = False,
     ) -> bool: ...
-    def record_assertion(self, assertion: TypedAssertion) -> dict[str, Any]: ...
+    def record_assertion(
+        self, assertion: TypedAssertion, *, read_epoch: int
+    ) -> dict[str, Any]: ...
     def record_reconcile_intent(
         self,
         *,
@@ -1053,3 +1114,7 @@ class TypedAssertionRepositoryContract(Protocol):
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]: ...
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]: ...

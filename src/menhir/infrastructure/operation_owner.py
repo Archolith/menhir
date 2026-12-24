@@ -47,6 +47,9 @@ SAGA_STATEMENT_COUNTS: dict[str, int] = {
     "ENTITY_MERGE": 1,
     "ENTITY_UNMERGE": 1,
     "LEGACY_ENTITY_UNMERGE": 1,
+    # Unit 3a: one bounded mutation statement each, like the merge/unmerge kinds.
+    "ENTITY_SPLIT": 1,
+    "ENTITY_SPLIT_UNDO": 1,
     "ENTITY_DELETE": 1,
     "SESSION_TTL_DELETE": 1,
     "DECAY_DELETE": 1,

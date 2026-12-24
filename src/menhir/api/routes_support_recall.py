@@ -6,7 +6,7 @@ Part of menhir.api.routes_support; re-exported by that facade.
 from __future__ import annotations
 
 from typing import Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 from menhir.domain.recall import (
     MAX_EXPLICIT_RECALL_RESULTS, VerifierEvidence, normalize_source_memory_sources,
 )
@@ -61,9 +61,24 @@ class RecallTemporalFact(BaseModel):
     is_current_belief: bool = True
     temporal_role: str = "current_belief"
     said_at: str | None = None
+    # What was stated since, when a value this fact states has changed: "rare coins owned: later 37".
+    later_value: str | None = None
+
+
+class ValueChangeResponse(BaseModel):
+    """A value the text states, and the one stated since. It does not say that the text is wrong."""
+
+    subject: str
+    name: str
+    old_value: str
+    old_date: str
+    new_value: str
+    new_date: str
+    rank: int = 1  # 1 = closest to the question.
 
 
 class RecallMemory(BaseModel):
+    warden_label: str | None = None  # includes future for explicit future cutoffs
     verifier_evidence: list[VerifierEvidence] = Field(default_factory=list)
     needs_review: bool = False
     review_reason: str | None = None
@@ -93,6 +108,8 @@ class RecallMemory(BaseModel):
     # Who recorded this item (said_by user|agent|mixed|unknown, sources, first_seen_at,
     # turn_evidence_ids); omitted when not resolved.
     provenance: dict[str, object] | None = None
+    # Values this memory's text states that have changed since; omitted when there are none.
+    changed_values: list[ValueChangeResponse] | None = None
 
 
 class ScalarAuthorityContributorResponse(BaseModel):
@@ -130,7 +147,7 @@ class ScalarAuthorityVerdictResponse(BaseModel):
     view_uuid: str | None = None
     has_foundation: bool
     contributors: list[ScalarAuthorityContributorResponse] = Field(default_factory=list)
-    contributors_total: int = 0
+    contributors_total: int | None = 0
     contributors_truncated: bool = False
     next_offset: int | None = None
     basis: str | None = None
@@ -139,6 +156,14 @@ class ScalarAuthorityVerdictResponse(BaseModel):
     count_actions: str | None = None
     count_items: str | None = None
     newer_approximate: list[NewerApproximateValueResponse] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_unavailable_total(self, serialize: SerializerFunctionWrapHandler):
+        """Keep the explicit unavailable signal on the otherwise exclude-none REST response."""
+        data = serialize(self)
+        if self.contributors_total is None:
+            data["contributors_total"] = None
+        return data
 
 
 class SourceMemoryResponse(BaseModel):
@@ -153,6 +178,48 @@ class SourceMemoryResponse(BaseModel):
     rank: int | None = None
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
+    changed_values: list[ValueChangeResponse] | None = None
+
+
+class CompactProfileRelationResponse(BaseModel):
+    """One current relation in a compact entity profile (mirrors ``compact_payload``)."""
+
+    kind: str
+    label: str
+    other_name: str
+    to_self: bool
+    holder_is_self_entity: bool
+
+
+class CompactProfileStateResponse(BaseModel):
+    """One current typed value in a compact entity profile."""
+
+    attribute: str
+    value: Any = None
+    change_kind: str | None = None
+    changed_at: str | None = None
+    previous_value: Any = None
+
+
+class CompactProfileFactResponse(BaseModel):
+    """One current fact (and the text it replaced) in a compact entity profile."""
+
+    text: str
+    replaced_text: str | None = None
+
+
+class CompactProfileResponse(BaseModel):
+    """Compact projection of one recalled entity, mirroring ``compact_payload`` keys."""
+
+    uuid: str
+    name: str
+    kind: str | None = None
+    names: list[str] = Field(default_factory=list)
+    relations: list[CompactProfileRelationResponse] = Field(default_factory=list)
+    state: list[CompactProfileStateResponse] = Field(default_factory=list)
+    facts: list[CompactProfileFactResponse] = Field(default_factory=list)
+    disputed: bool = False
+    state_incomplete: bool = False
 
 
 class RecallResponse(BaseModel):
@@ -167,6 +234,10 @@ class RecallResponse(BaseModel):
     authority_layer: list[ScalarAuthorityVerdictResponse] | None = None
     source_memories: list[SourceMemoryResponse] | None = None
     query_hint: str | None = None
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL); None when the flag is off
+    # or nothing was built, so it is omitted from the exclude-none response exactly like the
+    # other optional sections.
+    entity_profiles: list[CompactProfileResponse] | None = None
 
 
 class RecallHistoryRequest(BaseModel):
@@ -249,3 +320,169 @@ class RecallTimelineResponse(BaseModel):
     histories: list[RecallTimelineHistoryResponse] = Field(default_factory=list)
     note: str | None = None
     time_basis: str = "recorded"
+
+
+class EntityProfileRequest(BaseModel):
+    subject: str = Field(min_length=1)
+    namespace: str | None = None
+    changes: str = Field(default="latest", pattern="^(latest|all)$")
+
+
+class EntityProfileValueChangeResponse(BaseModel):
+    kind: str
+    previous_value: Any = None
+    changed_at: str | None = None
+    said_at: str | None = None
+    learned_at: str | None = None
+    assertion_id: str = ""
+
+
+class EntityProfilePastFactResponse(BaseModel):
+    uuid: str
+    text: str
+    relation: str | None = None
+    source_uuid: str
+    source_name: str | None = None
+    target_uuid: str
+    target_name: str | None = None
+    kind: str
+    by_uuid: str | None = None
+    by_text: str | None = None
+    changed_at: str | None = None
+    said_at: str | None = None
+    learned_at: str | None = None
+    tier: str | None = None
+    attribution: str | None = None
+
+
+class EntityProfileFactResponse(BaseModel):
+    uuid: str
+    text: str
+    relation: str | None = None
+    source_uuid: str
+    source_name: str | None = None
+    target_uuid: str
+    target_name: str | None = None
+    valid_at: str | None = None
+    tier: str | None = None
+    disputed: bool = False
+    replaces: list[EntityProfilePastFactResponse] = Field(default_factory=list)
+    attribution: str | None = None
+
+
+class EntityProfileDisputeResponse(BaseModel):
+    kept_uuid: str
+    kept_text: str
+    cause_uuid: str
+    cause_text: str
+    kept_by: str | None = None
+    tier: str | None = None
+
+
+class EntityProfileNameCountResponse(BaseModel):
+    name: str
+    count: int
+
+
+class EntityProfileValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    value: Any = None
+    since: str | None = None
+    since_said_at: str | None = None
+    evidence_tier: str
+    basis: str
+    tier: str | None = None
+    changes: list[EntityProfileValueChangeResponse] = Field(default_factory=list)
+
+
+class EntityProfileEndedValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    last_value: Any = None
+    ended_at: str | None = None
+    ended_said_at: str | None = None
+    tier: str | None = None
+    changes: list[EntityProfileValueChangeResponse] = Field(default_factory=list)
+
+
+class EntityProfileDisputedValueResponse(BaseModel):
+    attribute: str
+    scope: str
+    value_kind: str
+    unit: str
+    values: list[Any] = Field(default_factory=list)
+    tier: str | None = None
+
+
+class EntityProfileIdentityResponse(BaseModel):
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    flagged_names: list[str] = Field(default_factory=list)
+    proposed_merges: list[str] = Field(default_factory=list)
+
+
+class EntityProfileRelationResponse(BaseModel):
+    kind: str
+    role: str | None = None
+    label: str
+    holder_is_self_entity: bool
+    other_uuid: str
+    other_name: str
+    to_self: bool
+    current: bool
+    source: str
+    fact_uuid: str
+    raw: str
+    since: str | None = None
+    until: str | None = None
+    attribution: str | None = None
+    episodes: list[str] = Field(default_factory=list)
+
+
+class EntityProfileResponse(BaseModel):
+    uuid: str
+    name: str
+    kind: str | None = None
+    is_self: bool = False
+    names: list[EntityProfileNameCountResponse] = Field(default_factory=list)
+    facts: list[EntityProfileFactResponse] = Field(default_factory=list)
+    past_facts: list[EntityProfilePastFactResponse] = Field(default_factory=list)
+    values: list[EntityProfileValueResponse] = Field(default_factory=list)
+    ended_values: list[EntityProfileEndedValueResponse] = Field(default_factory=list)
+    disputed_facts: list[EntityProfileDisputeResponse] = Field(default_factory=list)
+    disputed_values: list[EntityProfileDisputedValueResponse] = Field(default_factory=list)
+    relations: list[EntityProfileRelationResponse] = Field(default_factory=list)
+    mention_count: int = 0
+    first_seen: str | None = None
+    last_seen: str | None = None
+    state_incomplete: bool = False
+    truncated: list[str] = Field(default_factory=list)
+    identity: EntityProfileIdentityResponse | None = None
+    names_sampled: bool | None = None
+
+
+class ListEntitiesRequest(BaseModel):
+    namespace: str | None = None
+    kind: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+    cursor: str | None = None
+
+
+class ListEntitiesEntityResponse(BaseModel):
+    uuid: str
+    name: str
+    entity_kind: str | None = None
+    is_self: bool = False
+    mention_count: int = 0
+    last_seen: str | None = None
+
+
+class ListEntitiesResponse(BaseModel):
+    entities: list[ListEntitiesEntityResponse] = Field(default_factory=list)
+    next_cursor: str | None = None

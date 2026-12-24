@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.infrastructure.episode_repository import EpisodeRepository
 from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
 from menhir.services.typed_scalar_perception import (
@@ -596,19 +597,24 @@ class _FakeAdapter:
         self.calls.append("fetch")
         return list(self._entities)
 
-    def record_typed_assertion(self, assertion):
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
+    def record_typed_assertion(self, assertion, *, read_epoch):
         self.calls.append("record")
         self.recorded.append(assertion)
         real = (assertion.subject_uuid in self.self_uuids
                 or any(e["uuid"] == assertion.subject_uuid for e in self._entities))
         return {"assertion_id": f"a{len(self.recorded)}", "binding_pending": not real, "created": True}
 
-    def pending_advisory_assertions(self, *, namespaces=None, limit=200):
+    def pending_advisory_assertions(self, *, namespaces=None, limit=200, assertion_ids=None):
         self.calls.append("pending")
         self.pending_namespaces = namespaces
         rows = self._pending
         if namespaces is not None:
             rows = [r for r in rows if r.get("namespace") in namespaces]
+        if assertion_ids is not None:
+            rows = [r for r in rows if r["assertion_id"] in assertion_ids]
         return list(rows)
 
     def mark_binding_repair_attempted(self, assertion_ids, *, at):
@@ -636,7 +642,7 @@ def test_activation_runs_and_verifies_before_first_record():
     svc = _FakeService()
     coord = TypedScalarPerceptionService(adapter, svc)
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
-    out = coord.perceive_and_persist(eps, _llm([_row()]), k=1, threshold=1.0)
+    out = coord.perceive_and_persist(eps, _llm([_row()]), k=1, threshold=1.0, read_epoch=0)
 
     assert out["committed"] == 1 and out["bound"] == 1
     assert adapter.calls[0] == "activate"                      # activate is first
@@ -650,8 +656,8 @@ def test_activation_is_run_once_across_calls():
     adapter = _FakeAdapter(entities=[{"uuid": "ent-user", "name": "user"}])
     coord = TypedScalarPerceptionService(adapter, _FakeService())
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
-    coord.perceive_and_persist(eps, _llm([_row()]), k=1)
-    coord.perceive_and_persist(eps, _llm([_row()]), k=1)
+    coord.perceive_and_persist(eps, _llm([_row()]), k=1, read_epoch=0)
+    coord.perceive_and_persist(eps, _llm([_row()]), k=1, read_epoch=0)
     assert adapter.calls.count("activate") == 1               # activated once per service instance
 
 
@@ -663,7 +669,7 @@ def test_legacy_store_refuses_and_records_nothing():
     coord = TypedScalarPerceptionService(adapter, _FakeService())
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
     with pytest.raises(ScalarStateActivationError):
-        coord.perceive_and_persist(eps, _llm([_row()]), k=1)
+        coord.perceive_and_persist(eps, _llm([_row()]), k=1, read_epoch=0)
     assert adapter.recorded == [] and "record" not in adapter.calls
 
 
@@ -673,7 +679,7 @@ def test_unready_schema_fails_closed_and_records_nothing():
     coord = TypedScalarPerceptionService(adapter, _FakeService())
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
     with pytest.raises(ScalarStateNotActivatedError):
-        coord.perceive_and_persist(eps, _llm([_row()]), k=1)
+        coord.perceive_and_persist(eps, _llm([_row()]), k=1, read_epoch=0)
     assert adapter.recorded == [] and "record" not in adapter.calls
 
 
@@ -686,7 +692,7 @@ def test_invalid_k_fails_closed_before_activation(bad_k):
     coord = TypedScalarPerceptionService(adapter, _FakeService())
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
     with pytest.raises(ValueError):
-        coord.perceive_and_persist(eps, _llm([_row()]), k=bad_k)
+        coord.perceive_and_persist(eps, _llm([_row()]), k=bad_k, read_epoch=0)
     assert adapter.calls == [] and adapter.recorded == []
 
 
@@ -696,7 +702,7 @@ def test_invalid_threshold_fails_closed():
     coord = TypedScalarPerceptionService(adapter, _FakeService())
     eps = [_Ep(uuid="ep-1", content="I wake at 07:30 every day.")]
     with pytest.raises(ValueError):
-        coord.perceive_and_persist(eps, _llm([_row()]), k=1, threshold=0.0)
+        coord.perceive_and_persist(eps, _llm([_row()]), k=1, threshold=0.0, read_epoch=0)
     assert adapter.recorded == []
 
 

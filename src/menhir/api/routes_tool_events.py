@@ -33,7 +33,7 @@ async def record_tool_event(request: Request, body: ToolEventRequest) -> ToolEve
     if adapter is None or not hasattr(adapter, "record_file_event"):
         raise HTTPException(status_code=503, detail="tool-event capture unavailable")
     # Derive only the structural scope from project_root. Artifact repository identity is separate.
-    project = body.project
+    project = (body.project or "").strip() or None
     if project is None and body.project_root:
         import os as _os
         project = _os.path.basename(body.project_root.rstrip("/\\")) or None
@@ -84,6 +84,8 @@ async def record_tool_event(request: Request, body: ToolEventRequest) -> ToolEve
     return ToolEventResponse(
         accepted=True, event_type=body.event_type, operation=body.operation,
         matched=int(result.get("matched", 0)), marked_dirty=bool(result.get("marked_dirty", False)),
+        project_fallback_used=bool(result.get("project_fallback_used", False)),
+        matched_project=result.get("matched_project"),
         artifact_reconciliation=reconciliation,
     )
 
@@ -94,7 +96,11 @@ async def tool_events_dirty(request: Request, project: str | None = None) -> dic
     _require_tier("readonly")
     runtime_ctx = _require_runtime_context(request)
     adapter = getattr(runtime_ctx.built, "graph_adapter", None)
-    if adapter is None or not hasattr(adapter, "list_dirty_files"):
+    if (
+        adapter is None
+        or not callable(getattr(adapter, "list_dirty_files", None))
+        or not callable(getattr(adapter, "stale_anchored_memories", None))
+    ):
         raise HTTPException(status_code=503, detail="tool-event diagnostics unavailable")
     dirty = await asyncio.to_thread(adapter.list_dirty_files, project=project)
     resolved_namespace = _resolve_namespace(request, None)

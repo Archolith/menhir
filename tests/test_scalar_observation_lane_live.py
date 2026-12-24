@@ -18,6 +18,7 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def _mk(raw, *, ns, entity, span, embedding):
         stated_span=span, span_start=0, span_end=len(span), episode_uuid=ep,
         valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
         evidence_tier="agent", perceiver_version="v1", namespace=ns,
-    ))
+    ), read_epoch=0)
     aid = res["assertion_id"]
     raw.execute("MATCH (a:TypedAssertion {assertion_id:$id}) SET a.name_embedding = $emb",
                 {"id": aid, "emb": embedding})
@@ -104,7 +105,7 @@ def test_fetch_current_scalar_view_for_slot_resolves_by_slot(lane, test_neo4j_re
     ent = f"ent-{uuidlib.uuid4().hex[:8]}"
     views.record_scalar_state(
         subject="user", subject_uuid=ent, attribute="owned", scope="", value_kind="count", unit="",
-        value=37, valid_at="2026-07-02T00:00:00+00:00", namespace=ns)
+        value=37, valid_at="2026-07-02T00:00:00+00:00", namespace=ns, read_epoch=NEW_TEXT)
 
     hit = views.fetch_current_scalar_view_for_slot(
         subject_uuid=ent, attribute="owned", scope="", value_kind="count", unit="", namespace=ns)
@@ -139,7 +140,7 @@ def test_foundation_gate_agent_tier_view_is_not_a_foundation(lane, test_neo4j_re
         subject_uuid=ent, subject_display="user", attribute="owned", scope="", value_kind="count",
         unit="", operation="absolute", value=20, stated_span=span, span_start=0, span_end=len(span),
         episode_uuid=ep, valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
-        evidence_tier="agent", perceiver_version="v1", namespace=ns))
+        evidence_tier="agent", perceiver_version="v1", namespace=ns), read_epoch=0)
 
     svc = ScalarStateService(repo, ViewRepository(test_neo4j_repo))
     authority = svc.current_authority(ent, namespace=ns, as_of=datetime.now(timezone.utc))

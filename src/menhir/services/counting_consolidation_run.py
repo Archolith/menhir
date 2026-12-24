@@ -20,7 +20,7 @@ from menhir.services.counting_consolidation_core import (
 )
 from menhir.services.counting_consolidation_decide import _DecideContext, _decide_and_rebuild
 from menhir.services.counting_consolidation_rebuild import (
-    reversion_carried, _rebuild_subjects, _rebuild_page,
+    reversion_carried, _rebuild_subjects, _rebuild_page, _rebuild_owed_namespaces,
 )
 
 def build_counting_context(
@@ -72,9 +72,12 @@ def run_counting_consolidation(
     call_budget: int | None,
     embed: Callable[[str], list[float] | None] | None,
     config: CountingConsolidationConfig,
+    rebuilds_failed: set[tuple[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Run the counting lane over turns the scalar lane has finished, sharing the run's budget."""
+    """Run the counting lane over turns the scalar lane has finished, sharing the run's budget.
+    `rebuilds_failed` carries in the flag sweep's failures, which this lane may still rebuild."""
 
+    from menhir.infrastructure.publish_fence import CopyFenced
     from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
     from menhir.infrastructure.typed_assertion_repository import ScalarStateActivationError
     from menhir.services.typed_scalar_perception import (
@@ -99,7 +102,10 @@ def run_counting_consolidation(
     failed = 0
     busy = 0
     fenced = 0
+    erase_refused = 0
     batches = 0
+    #: (namespace, subject) whose latest rebuild in this pass did not complete.
+    rebuilds_failed = set() if rebuilds_failed is None else rebuilds_failed
     targets: list[str] = []
     #: listed only because rows wait for a decision (no new turns).
     pending_only: set[str] = set()
@@ -124,10 +130,17 @@ def run_counting_consolidation(
         service = None
 
     if service is not None:
+        run_id = uuid4().hex
         # Listed here, after the scalar phase, so turns scalars finished this pass are counted now.
         if namespaces is not None:
             targets = list(dict.fromkeys(namespaces))
         else:
+            # Before the budgeted loop: these cost no model calls, so a spent budget or a full
+            # dirty list must not hold them back.
+            _rebuild_owed_namespaces(
+                graph_adapter, state_service, run_id=run_id, limit=config.max_namespaces,
+                lease_seconds=config.lease_seconds, history=config.scalar_history_enabled,
+                failed=rebuilds_failed)
             targets = graph_adapter.list_counting_dirty_namespaces(
                 perceiver_version=perceiver_version,
                 scalar_perceiver_version=config.scalar_perceiver_version,
@@ -146,7 +159,6 @@ def run_counting_consolidation(
                     pending = []
                 pending_only = set(pending) - set(targets)
                 targets = list(dict.fromkeys(targets + pending))[:config.max_namespaces]
-        run_id = uuid4().hex
         for namespace in targets:
             if call_budget is not None and counting_llm.calls >= call_budget:
                 break
@@ -183,7 +195,7 @@ def run_counting_consolidation(
                 perceiver_version=perceiver_version, run_id=run_id, incarnation=incarnation,
                 epoch=epoch, fence=_fence, history=config.scalar_history_enabled, tally=decided,
                 llm=counting_llm, call_budget=call_budget, embed=embed,
-                embed_version=config.embed_version)
+                embed_version=config.embed_version, rebuilds_failed=rebuilds_failed)
             try:
                 # Create-only: a marker left at False by a failed re-enable sweep must stay so the
                 # sweep retries; only a completed sweep flips it.
@@ -193,10 +205,16 @@ def run_counting_consolidation(
                 if owed:
                     # An earlier owner retired these subjects' rows and stopped before rebuilding.
                     owed -= _rebuild_subjects(state_service, namespace, owed,
-                                              history=config.scalar_history_enabled)
+                                              history=config.scalar_history_enabled,
+                                              failed=rebuilds_failed)
                 while True:
                     if call_budget is not None and counting_llm.calls >= call_budget:
                         break
+                    # ADR 0028: read before the page. `gate.epoch` is the namespace's erasure
+                    # epoch, not the claim's `epoch`. An open erase also skips the sweeps below.
+                    gate = graph_adapter.read_gate_fence(namespace)
+                    if gate.erasing_ops > 0:
+                        raise CopyFenced("erasing_ops")
                     rows = graph_adapter.load_next_counting_batch(
                         namespace,
                         perceiver_version=perceiver_version,
@@ -233,6 +251,7 @@ def run_counting_consolidation(
                         perception = service.perceive_and_persist(
                             episodes,
                             counting_llm,
+                            read_epoch=gate.epoch,
                             k=k,
                             threshold=threshold,
                             namespace=namespace,
@@ -279,7 +298,8 @@ def run_counting_consolidation(
                     # One rebuild per subject, after retire, so no View counts old and new together.
                     owed -= _rebuild_page(graph_adapter, state_service, namespace,
                                           retired_subjects, page_rows,
-                                          history=config.scalar_history_enabled)
+                                          history=config.scalar_history_enabled,
+                                          failed=rebuilds_failed)
                     if match and episodes:
                         # Rows were stored undecided (they fold as uncertain); decide them now.
                         # A crash before the decision leaves them undecided for the undecided
@@ -344,6 +364,11 @@ def run_counting_consolidation(
             except CountingFenceLost as exc:
                 fenced += 1
                 logger.warning("counting: namespace %s fenced; stopping it: %s", namespace, exc)
+            except CopyFenced as exc:
+                # The cursor stays behind the refused page; the next scheduler run retries it.
+                erase_refused += 1
+                logger.info("counting: namespace %s refused by an erase (%s); cursor left as last "
+                            "advanced", namespace, exc.reason)
             except Exception:
                 failed += 1
                 logger.exception("counting: namespace %s failed; cursor left as last advanced",
@@ -365,6 +390,8 @@ def run_counting_consolidation(
         "counting_namespaces_failed": failed,
         "counting_namespaces_busy": busy,
         "counting_namespaces_fenced": fenced,
+        "counting_namespaces_erase_refused": erase_refused,
+        "counting_rebuilds_failed": len(rebuilds_failed),
         "counting_batches": batches,
         "counting_occurrences_stored": occurrences_stored,
         "counting_evidence_rows": evidence_rows,

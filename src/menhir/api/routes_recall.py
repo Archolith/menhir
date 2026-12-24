@@ -9,10 +9,11 @@ import asyncio
 from typing import Any, Annotated
 from fastapi import HTTPException, Query, Request
 from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.temporal import InvalidTemporalCutoff
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from .routes_support import (
-    RecallHistoryRequest, RecallHistoryResponse, RecallMemory, RecallRequest, RecallResponse, RecallTimelineRequest, RecallTimelineResponse, SourceMemoryResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_namespace,
+    EntityProfileRequest, EntityProfileResponse, ListEntitiesRequest, ListEntitiesResponse, RecallHistoryRequest, RecallHistoryResponse, RecallMemory, RecallRequest, RecallResponse, RecallTimelineRequest, RecallTimelineResponse, SourceMemoryResponse, _get_backend, _require_runtime_context, _require_tier, _resolve_namespace,
 )
 from menhir.api.routes_core import logger, router
 
@@ -20,16 +21,20 @@ def _log_api_recall_query(body: Any, result: dict[str, Any], resolved_namespace:
     """Opt-in recall query log for POST /api/recall; never raises."""
     try:
         from menhir.config import MemorySettings
+        from menhir.core.request_context import get_request_session
         from menhir.mcp.telemetry import telemetry_store
 
         settings = MemorySettings.from_env()
         if not settings.telemetry_record_recall_queries:
             return
+        session = get_request_session()
         rows = [m for m in (result.get("results") or []) if isinstance(m, dict)]
         telemetry_store.record_recall_query(
             query=body.query,
             token=None,
             operation="api_recall",
+            client_id=session.client_id if session else "",
+            session_id=session.session_id if session else "",
             namespace=resolved_namespace,
             preset=str(result.get("preset") or body.preset),
             limit=body.limit,
@@ -78,7 +83,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
             namespace=resolved_namespace,
             **recall_kwargs,
         )
-    except InvalidQueryPresetError as exc:
+    except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _log_api_recall_query(body, result, resolved_namespace)
     return RecallResponse(
@@ -94,6 +99,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                     "Verify the source before asserting this memory as current truth."
                     if m.get("needs_review") is True else None
                 ),
+                warden_label=m.get("warden_label"),
                 status=m.get("status"),
                 artifact_status=m.get("artifact_status"),
                 superseded_by=m.get("superseded_by"),
@@ -120,6 +126,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                 is_superseded_view=bool(m.get("is_superseded_view")),
                 is_scalar_authority=bool(m.get("is_scalar_authority")),
                 temporal_facts=m.get("temporal_facts") or [],
+                changed_values=m.get("changed_values") or None,
                 provenance=(
                     m.get("provenance")
                     if provenance_label(m.get("provenance")) is not None
@@ -134,8 +141,12 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
         warden_notice=result.get("warden_notice"),
         trace=result.get("trace"),
         authority_layer=result.get("authority_layer"),
-        source_memories=result.get("source_memories"),
+        source_memories=[
+            {**sm, "changed_values": sm.get("changed_values") or None}
+            for sm in result["source_memories"]
+        ] if result.get("source_memories") is not None else None,
         query_hint=result.get("query_hint"),
+        entity_profiles=result.get("entity_profiles"),
     )
 
 
@@ -163,6 +174,7 @@ async def recall_history(request: Request, body: RecallHistoryRequest) -> Recall
                 reference_time=m.get("reference_time"),
                 cosine=float(m.get("cosine") or 0.0),
                 source=m.get("source"),
+                retired=bool(m.get("retired")),
             )
             for m in result.get("memories", []) or []
         ],
@@ -210,6 +222,43 @@ async def recall_timeline(request: Request, body: RecallTimelineRequest) -> Reca
     )
 
 
+@router.post(
+    "/entities/profile",
+    response_model=EntityProfileResponse,
+    response_model_exclude_none=True,
+)
+async def get_entity_profile(request: Request, body: EntityProfileRequest) -> EntityProfileResponse:
+    backend = _get_backend(request)
+    try:
+        result = await backend.get_entity_profile(
+            subject=body.subject,
+            namespace=_resolve_namespace(request, body.namespace),
+            changes=body.changes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return EntityProfileResponse(**result)
+
+
+@router.post(
+    "/entities/list",
+    response_model=ListEntitiesResponse,
+    response_model_exclude_none=True,
+)
+async def list_entities(request: Request, body: ListEntitiesRequest) -> ListEntitiesResponse:
+    backend = _get_backend(request)
+    try:
+        result = await backend.list_entities(
+            namespace=_resolve_namespace(request, body.namespace),
+            kind=body.kind,
+            limit=body.limit,
+            cursor=body.cursor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return ListEntitiesResponse(**result)
+
+
 @router.get("/scalar-authority/{view_uuid}/contributors")
 async def scalar_authority_contributors(
     request: Request,
@@ -231,10 +280,20 @@ async def scalar_authority_contributors(
         view_uuid=view_uuid, limit=limit, offset=offset,
         namespace=stamped_namespace(resolved),
     )
+    from menhir.services.occurrence_event_time import contributor_occurrence_timing
+
+    def _public_contributor(raw: dict[str, object]) -> dict[str, object]:
+        timing = contributor_occurrence_timing(raw)
+        out = {k: v for k, v in raw.items() if k != "turn_text"}
+        for field in ("source_sentence", "event_at", "event_basis", "mentioned_at"):
+            if not out.get(field) and timing.get(field) is not None:
+                out[field] = timing[field]
+        return out
+
     payload = {
         **payload,
         "contributors": [
-            {k: v for k, v in dict(c).items() if k != "turn_text"}
+            _public_contributor(dict(c))
             for c in (payload.get("contributors") or [])
         ],
     }
