@@ -30,6 +30,7 @@ than experiments and are not listed.
 | Verifier sync | `verifier_sync_enabled` / `MENHIR_VERIFIER_SYNC_ENABLED` | opt-in; see "Warden profiles" below | — |
 | Consolidation audit | `personal_memory_consolidation_audit_enabled` / `MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED` | opt-in diagnostics | — |
 | Recall audit | `personal_memory_recall_audit_enabled` / `MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED` | opt-in diagnostics | — |
+| Hiding a replaced value learned from a user message in recall | `HIDE_THROUGH_USER_TURN` in `src/menhir/domain/scalar_view_suppression.py` (a constant, no env) | off until the rules for hiding are settled; scalar View authority hides only memories whose value names the mentioning episode itself | #1672 |
 | Automatic deletion (TTL sweep, decay, orphan episodes) | `auto_delete_mode` / `MENHIR_AUTO_DELETE_MODE` | `off`; `propose` records `delete_proposal` rows; `on` deletes | — |
 
 ## Removed 2026-10-28 and 2026-10-29 (#399)

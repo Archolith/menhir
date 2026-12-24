@@ -40,11 +40,11 @@ __all__ = [
     "plan_view_suppression",
 ]
 
-#: May a memory be hidden when only the user's turn links it to the replaced value? Off until the rules
+#: May recall hide a memory that only the user's turn links to the replaced value? Off until the rules
 #: for hiding are settled (#1672): nothing here checks that the question is about the replaced value, so
 #: "how many bikes do I own now?" would hide an old memory about coins. Every value read from a user's
-#: message is linked this way, and before #1252's lookup fix none of them was ever found, so off keeps
-#: recall as it was. The gate is applied last, so the audit trail still shows what it held back.
+#: message is linked this way, and before #1252's lookup fix none of them was ever found. While this is
+#: off recall does not look for them, so it answers as it did.
 HIDE_THROUGH_USER_TURN = False
 
 
@@ -121,9 +121,8 @@ def plan_view_suppression(
     ``provenance_rows`` each describe one superseded predecessor: {candidate_uuid (its source
     episode), subject_uuid, attribute, scope, value_kind, unit, view_value, view_valid_at,
     evidence_tier, view_current, is_sole_current, stale_value, stale_valid_at,
-    is_replaced_value_memory, through_user_turn}. Only rows whose ``candidate_uuid`` is actually
-    present in ``candidate_uuids`` are considered. A row not marked ``is_replaced_value_memory`` stays
-    advisory, and so does a ``through_user_turn`` row while ``HIDE_THROUGH_USER_TURN`` is off.
+    is_replaced_value_memory}. Only rows whose ``candidate_uuid`` is actually present in
+    ``candidate_uuids`` are considered. A row not marked ``is_replaced_value_memory`` stays advisory.
 
     ``query_subjects`` are the subjects the question is about, resolved without these rows (#1253).
     When it is empty the question does not say, and the subject gate accepts the row's own subject.
@@ -147,10 +146,6 @@ def plan_view_suppression(
             d = AuthorityDecision(
                 AuthorityOutcome.ADVISORY, "candidate",
                 "the memory is not shown to be about the replaced value")
-        if d.suppress and row.get("through_user_turn") and not HIDE_THROUGH_USER_TURN:
-            d = AuthorityDecision(
-                AuthorityOutcome.ADVISORY, "user_turn",
-                "hiding through a user turn is off until its rules are settled (#1672)")
         decisions.append(SuppressionDecision(
             candidate_uuid=cand, slot_attribute=view.attribute,
             outcome=d.outcome.value, gate=d.gate, reason=d.reason,

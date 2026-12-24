@@ -273,14 +273,15 @@ class TimelineReplayMixin:
         return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str]
+        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True,
     ) -> list[dict[str, Any]]:
         from menhir.infrastructure.typed_assertion_repository import (
             TypedAssertionRepository,
         )
 
         return TypedAssertionRepository(self._store).suppressible_provenance(
-            namespace=namespace, candidate_uuids=candidate_uuids
+            namespace=namespace, candidate_uuids=candidate_uuids,
+            through_user_turns=through_user_turns,
         )
 
     def find_conflict_scan_candidates(

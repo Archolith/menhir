@@ -517,7 +517,7 @@ async def test_recall_drops_only_the_memory_that_holds_the_replaced_value(
     }
     seen: list = []
 
-    def provenance(*, namespace, candidate_uuids):
+    def provenance(*, namespace, candidate_uuids, through_user_turns):
         seen.append(namespace)
         return [{**row, "candidate_uuid": uuid} for uuid in candidate_uuids]
 

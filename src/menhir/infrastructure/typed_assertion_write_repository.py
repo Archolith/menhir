@@ -71,11 +71,10 @@ def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], 
 
 
 def _suppression_source_ids(dialect: CypherDialect) -> str:
-    """Turn each visible ``(epi, n)`` into ``(n, source_id, through_user_turn)``.
+    """Turn each visible ``(epi, n)`` into ``(n, source_id, by_turn)``: the ids that name its source.
 
-    ``source_id`` is an id an assertion can name the memory's source by; ``through_user_turn`` says it
-    is the turn's id rather than the uuid of the episode that mentions ``n``.
-
+    ``by_turn`` says the id is the user turn's, not that of the episode that mentions ``n``. Each
+    episode is resolved once, however many memories it mentions.
     The assertion's own gate checks the turn's ErasureMarker, which is keyed on the same id.
     Nullable ids are projected to scalars first; Falkor may read a property of an absent node.
     """
@@ -84,20 +83,22 @@ def _suppression_source_ids(dialect: CypherDialect) -> str:
         "epi", "t", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
     )
     return f"""
+            WITH epi, collect(DISTINCT n) AS mentioned
             OPTIONAL MATCH (q:Episodic)
             WHERE q.resolved_episode_uuid = epi.uuid AND q.evidence_projection_of IS NOT NULL
               AND {receipt_scope} AND {scalar_episode_visible("q")}
-            WITH epi, n, q.uuid AS receipt_uuid, q.evidence_projection_of AS receipt_turn_id
+            WITH epi, mentioned, q.uuid AS receipt_uuid, q.evidence_projection_of AS receipt_turn_id
             OPTIONAL MATCH (_receipt_marker:ErasureMarker)
             WHERE _receipt_marker.subject_uuid = receipt_uuid
-            WITH epi, n, coalesce(epi.evidence_projection_of,
+            WITH epi, mentioned, coalesce(epi.evidence_projection_of,
                  CASE WHEN _receipt_marker IS NULL THEN receipt_turn_id END) AS turn_id
             OPTIONAL MATCH (t:TurnEvidence)
             WHERE t.turn_id = turn_id AND {turn_scope} AND {scalar_row_visible("t")}
               AND NOT {stored_memory_retired_cypher("t")}
-            WITH n, epi.uuid AS episode_id, t.turn_id AS live_turn_id
+            WITH mentioned, epi.uuid AS episode_id, t.turn_id AS live_turn_id
+            UNWIND mentioned AS n
             UNWIND [episode_id, live_turn_id] AS source_id
-            WITH DISTINCT n, source_id, source_id <> episode_id AS through_user_turn
+            WITH DISTINCT n, source_id, source_id <> episode_id AS by_turn
             WHERE source_id IS NOT NULL
             """
 
@@ -586,7 +587,7 @@ class TypedAssertionWriteMixin:
         return bool(rows and int(rows[0].get("completed", 0) or 0))
 
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str]
+        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True,
     ) -> list[dict[str, Any]]:
         """Deterministic provenance for Step-7 View suppression (read-only, no fuzzy matching).
 
@@ -602,8 +603,9 @@ class TypedAssertionWriteMixin:
         * the uuid of the MENTIONS episode itself (legacy and direct ingest).
 
         `ADMITTED_ON` is not followed: it also links an agent's own memory to the turn it cites.
-        ``through_user_turn`` marks a row that took the first way. This read only reports the link;
-        whether such a row may hide a memory is `HIDE_THROUGH_USER_TURN` in `scalar_view_suppression`.
+        ``through_user_turns=False`` leaves the first way out; recall passes `HIDE_THROUGH_USER_TURN`
+        (`scalar_view_suppression`). A reading of a turn that was since withdrawn or re-read is no
+        longer what the user said, so a superseded assertion counts only when it names the episode.
 
         Provenance link is SLOT IDENTITY among grounded typed assertions, joined to the candidate via
         that shared episode -- NOT a `SUPERSEDES` edge, and NOT text/slot matching on the entity.
@@ -625,6 +627,7 @@ class TypedAssertionWriteMixin:
         if not candidate_uuids:
             return []
         dialect = dialect_for(self._neo4j)
+        episode_only = "WITH n, epi.uuid AS source_id, false AS by_turn"
         rows = self._execute(
             f"""
             MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity)
@@ -633,13 +636,14 @@ class TypedAssertionWriteMixin:
               AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
             {scalar_erasure_gate("epi", "epi, n")}
             {scalar_erasure_gate("n", "epi, n")}
-            {_suppression_source_ids(dialect)}
+            {_suppression_source_ids(dialect) if through_user_turns else episode_only}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {scalar_assertion_visible("c")}
               AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = source_id
-            {scalar_assertion_erasure_gate("c", "n, c, through_user_turn")}
-            {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c, through_user_turn")}
+              AND NOT (by_turn AND coalesce(c.superseded, false))
+            {scalar_assertion_erasure_gate("c", "n, c")}
+            {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
             CALL {{
                 WITH c
                 MATCH (v:Entity {{view_kind: 'scalar_state',
@@ -656,7 +660,7 @@ class TypedAssertionWriteMixin:
                        count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
                                            THEN v END) AS eligible_view_count
             }}
-            WITH n, c, through_user_turn, view_count, eligible_view_count
+            WITH n, c, view_count, eligible_view_count
             WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
@@ -697,7 +701,6 @@ class TypedAssertionWriteMixin:
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
                    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
                    true AS view_current, (view_count = 1) AS is_sole_current,
-                   through_user_turn AS through_user_turn,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
             params={

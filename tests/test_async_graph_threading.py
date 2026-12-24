@@ -161,7 +161,7 @@ async def test_finish_in_thread_reports_when_the_loop_is_closing() -> None:
 async def test_provenance_read_runs_off_loop() -> None:
     calls = []
 
-    def fetch(*, namespace, candidate_uuids):
+    def fetch(*, namespace, candidate_uuids, through_user_turns):
         calls.append((get_ident(), namespace, candidate_uuids))
         return []
 

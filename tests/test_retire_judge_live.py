@@ -406,6 +406,20 @@ def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
     assert jenv.nominated() == {}
 
 
+def test_scalar_replaced_needs_a_later_value(jenv):
+    """The current value can be the older one, when a newer reading of another episode was withdrawn."""
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute("MATCH (a:TypedAssertion {episode_uuid:$e}) SET a.superseded = true, "
+                      "a.valid_at = datetime('2026-08-01T00:00:00Z')", {"e": ids["stale_ep"]})
+    assert jenv.nominated() == {}
+
+
+def test_scalar_replaced_reads_the_summary_too(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.summary = 'user owns 20 rare coins and a house in Reno'")
+    assert jenv.nominated() == {}
+
+
 def _seed_scalar(env: _Env) -> dict[str, str]:
     ids = {"subj": f"{env.tag}-subj", "stale_ep": f"{env.tag}-ep-stale",
            "curr_ep": f"{env.tag}-ep-curr", "stale_mem": f"{env.tag}-mem-stale",

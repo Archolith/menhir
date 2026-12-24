@@ -439,8 +439,8 @@ class RecallFrontierMixin:
         source, the episode that MENTIONS it or the user turn that episode was projected from, and
         returns suppression in that SAME entity space. A shared source does not show that
         a candidate is about the slot, so its own text is checked too, and the question's subject is
-        resolved from the question (#568, #1253). A memory linked only through a user turn is never
-        hidden for now (`HIDE_THROUGH_USER_TURN`, #1672). Read-only; never mutates the graph."""
+        resolved from the question (#568, #1253). Memories linked only through a user turn
+        are left out for now (`HIDE_THROUGH_USER_TURN`, #1672). Read-only; never mutates the graph."""
         from menhir.domain.scalar_view_authority import QueryIntent
         from menhir.domain.scalar_view_suppression import (
             HIDE_THROUGH_USER_TURN,
@@ -468,7 +468,7 @@ class RecallFrontierMixin:
             return frozenset()
         rows = await asyncio.to_thread(
             backend.suppressible_provenance,
-            namespace=namespace, candidate_uuids=uuids
+            namespace=namespace, candidate_uuids=uuids, through_user_turns=HIDE_THROUGH_USER_TURN,
         )
         _audit.audit("provenance", "fetched", namespace=namespace,
                      details={"row_count": len(rows),
@@ -483,11 +483,7 @@ class RecallFrontierMixin:
             str(c["uuid"]): " ".join(str(c[key]) for key in ("name", "content") if c.get(key))
             for c in candidate_inputs
         }
-        # Rows the user-turn switch holds back must not decide whom the question is about either.
-        displays = {
-            str(r.get("subject_uuid")): str(r.get("subject_display") or "")
-            for r in rows if HIDE_THROUGH_USER_TURN or not r.get("through_user_turn")
-        }
+        displays = {str(r.get("subject_uuid")): str(r.get("subject_display") or "") for r in rows}
         rows = await asyncio.to_thread(mark_replaced_value_rows, query, rows, texts)
         plan = plan_view_suppression(
             query, rows, uuids,

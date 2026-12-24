@@ -23,6 +23,7 @@ from menhir.domain.retire_judge import (
     vote,
 )
 from menhir.domain.secret_scrub import detect_secrets
+from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
 from menhir.services.replaced_value_match import mark_replaced_value_rows, same_stored_value
@@ -78,6 +79,13 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
+def _was_replaced(row: dict[str, Any]) -> bool:
+    """Whether the current value is a later and a different one, which the lookup does not promise."""
+    old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["view_valid_at"])
+    return (old_at is not None and new_at is not None and old_at < new_at
+            and not same_stored_value(row["stale_value"], row["view_value"]))
+
+
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
     """The provenance rows whose memory says nothing but a value that has since been replaced.
 
@@ -87,7 +95,7 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
-        if row["is_replaced_value_memory"] and not same_stored_value(row["stale_value"], row["view_value"])
+        if row["is_replaced_value_memory"] and _was_replaced(row)
     ]
 
 
@@ -146,8 +154,8 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
-        # The name can say who the memory is about, so match on both, as recall does.
-        texts[uuid] = f"{row.get('name') or ''} {_text(row)}".strip()
+        # The name can say who the memory is about, and the summary can say more than the content.
+        texts[uuid] = " ".join(dict.fromkeys(str(row[k]) for k in ("name", "content", "summary") if row.get(k)))
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]

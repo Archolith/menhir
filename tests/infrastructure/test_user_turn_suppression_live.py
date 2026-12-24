@@ -112,7 +112,6 @@ def test_the_lookup_finds_the_replaced_value(store: Any, ns: str) -> None:
         namespace=ns, candidate_uuids=[ns + name for name in (OLD, NEW, OTHER)])
     old = next(row for row in rows if row["candidate_uuid"] == ns + OLD)
     assert (old["stale_value"], old["view_value"], old["evidence_tier"]) == ("20", "37", "agent")
-    assert all(row["through_user_turn"] is True for row in rows)
 
 
 @pytest.mark.parametrize("question", [
@@ -140,26 +139,3 @@ def test_retire_lists_only_the_memory_that_states_the_old_value(store: Any, ns: 
              for c in nominate(build_graph_backend(store), ns, limit=100)}
     assert "scalar_replaced" in found[OLD]
     assert not any("scalar_replaced" in signals for name, signals in found.items() if name != OLD)
-
-
-async def test_a_held_back_row_does_not_decide_whom_the_question_is_about(store: Any, ns: str) -> None:
-    """Dad's job came from a user message. It must not change what a directly linked value does."""
-    question = "Where does dad work now?"
-    direct = {"uuid": ns + "direct", "name": "user works at Acme"}
-    rows = [
-        {"candidate_uuid": uuid, "subject_uuid": subject, "subject_display": display, "through_user_turn": turn,
-         "stale_span": f"works at {old}", "attribute": "work_place", "scope": "", "value_kind": "status",
-         "unit": "", "view_value": '"Initech"', "view_valid_at": "2026-02-01T00:00:00Z",
-         "evidence_tier": "agent", "view_current": True, "is_sole_current": True,
-         "stale_value": json.dumps(old), "stale_valid_at": "2026-01-01T00:00:00Z"}
-        for uuid, subject, display, old, turn in (
-            (direct["uuid"], "s-user", "user", "Acme", False), (ns + "dad", "s-dad", "dad", "Globex", True))
-    ]
-    memories = [direct, {"uuid": ns + "dad", "name": "dad works at Globex"}]
-
-    async def hidden(found: list[dict[str, Any]]) -> frozenset[str]:
-        backend = SimpleNamespace(suppressible_provenance=lambda **_: found)
-        service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=backend))
-        return await RecallFrontierMixin._plan_view_authority_suppression(service, question, ns, memories)
-
-    assert await hidden(rows) == await hidden(rows[:1]) == {direct["uuid"]}
