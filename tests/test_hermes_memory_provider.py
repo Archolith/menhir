@@ -220,6 +220,25 @@ class HermesMenhirProviderTests(unittest.TestCase):
         self.assertEqual(opener.calls[0][0].get_header("X-menhir-client-name"), "hermes")
         self.assertFalse(opener.calls[0][2]["include_superseded"])
 
+    def test_a_changed_value_reaches_the_agent_with_its_dates(self):
+        self._init()
+        change = {"subject": "user", "name": "rare coins owned", "old_value": "20", "old_date": "2026-01-01",
+                  "new_value": "37", "new_date": "2026-02-01", "rank": 1}
+        self.provider._opener = _Opener({
+            "results": [{"uuid": "m1", "content": "user owns 20 rare coins", "changed_values": [change],
+                         "temporal_facts": [{"fact": "user owns 20 rare coins", "later_value": "37"}]},
+                        {"uuid": "m2", "content": "x", "changed_values": None, "temporal_facts": [
+                            {"fact": "x", "later_value": None}]}],
+            "source_memories": [{"uuid": "t", "content": "I own 20 rare coins", "changed_values": [change]}],
+        })
+        result = json.loads(self.provider.handle_tool_call("menhir_recall", {"query": "coins", "limit": 3}))
+        shown = [{key: value for key, value in change.items() if key not in ("subject", "rank")}]
+        self.assertEqual(result["results"][0]["changed_values"], shown)
+        self.assertEqual(result["results"][0]["temporal_facts"][0]["later_value"], "37")
+        self.assertEqual(result["source_memories"][0]["changed_values"], shown)
+        self.assertNotIn("changed_values", result["results"][1])
+        self.assertNotIn("later_value", result["results"][1]["temporal_facts"][0])
+
     def test_large_recall_result_remains_bounded_valid_json(self):
         self._init()
         self.provider._opener = _Opener({

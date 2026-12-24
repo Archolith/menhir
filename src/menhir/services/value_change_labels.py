@@ -15,7 +15,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import perf_counter
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
 from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
@@ -303,8 +303,15 @@ def attach_value_changes(
     return LabelledRecall(labelled, sources if source_memories is not None else None)
 
 
+class ChangedValueReader(Protocol):
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str], memory_uuids: Collection[str],
+        assertion_ids: Collection[str],
+    ) -> dict[str, list[dict[str, Any]]]: ...
+
+
 async def label_recall(
-    service: Any,
+    reader: ChangedValueReader | None,
     query: str,
     results: list[ScoredMemory],
     source_memories: tuple[SourceMemory, ...] | None,
@@ -318,16 +325,15 @@ async def label_recall(
     """Label the text about to be returned. Gives back both sections and a note when the check failed.
 
     A failure returns the recall unlabelled. A question about a past date gets no later values: they
-    are not part of its answer. The graph's own marks still order the text without the scalar lane.
+    are not part of its answer. Without a ``reader`` the graph's own marks still order the text.
     """
     started = perf_counter()
     try:
-        backend = getattr(service.graph_adapter, "backend", None)
         rows: Mapping[str, Sequence[Mapping[str, Any]]] = {}
         sources = change_sources(results, source_memories, fact_rows)
-        if sources and backend is not None and service.scalar_view_authority_enabled and temporal.cutoff is None:
+        if sources and reader is not None and temporal.cutoff is None:
             rows = await asyncio.to_thread(
-                backend.changed_values, namespace=namespace, episode_uuids=sources.episode_uuids,
+                reader.changed_values, namespace=namespace, episode_uuids=sources.episode_uuids,
                 memory_uuids=sources.memory_uuids, assertion_ids=sources.assertion_ids,
             )
         # The text checks are CPU work; keep them off the event loop like the read.

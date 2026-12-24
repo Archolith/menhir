@@ -87,6 +87,7 @@ def _compact_memory_item(row: dict[str, object], *, tag: str) -> dict[str, objec
     }
     if row.get("similarity") is not None:
         item["similarity"] = row.get("similarity")
+    item.update(changed_value_labels(row.get("changed_values")))
     if provenance_label(row.get("provenance")) is not None:  # non-user items only
         item["provenance"] = row.get("provenance")
     # Stale-anchor advisory: pass through when the recall service labeled this item.

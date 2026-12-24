@@ -172,6 +172,18 @@ def _write_config(hermes_home: str, values: dict[str, Any]) -> None:
             temp_path.unlink(missing_ok=True)
 
 
+def _changed_values(item: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+    """Values the item's text states that have changed since, each with the later one, if there are any."""
+    changes = item.get("changed_values")
+    if not isinstance(changes, list) or not changes:
+        return {}
+    return {"changed_values": [
+        {key: str(change[key])[:80] for key in ("name", "old_value", "old_date", "new_value", "new_date")
+         if change.get(key) is not None}
+        for change in changes[:3] if isinstance(change, dict)
+    ]}
+
+
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"name": name, "description": description,
             "parameters": {"type": "object", "properties": properties, "required": required,
@@ -519,10 +531,12 @@ class MenhirMemoryProvider(MemoryProvider):
                     if isinstance(facts, list):
                         memories[-1]["temporal_facts"] = [
                             {key: str(fact[key])[:200] for key in ("fact", "valid_at", "invalid_at",
-                                                                     "temporal_role", "is_current_belief")
-                             if key in fact}
+                                                                     "temporal_role", "is_current_belief",
+                                                                     "later_value")
+                             if fact.get(key) is not None}
                             for fact in facts[:3] if isinstance(fact, dict)
                         ]
+                    memories[-1].update(_changed_values(item))
                 # Authority verdicts carry current scalar values; retain them ahead of rank scores.
                 authority = response.get("authority_layer")
                 authority_summary = [
@@ -536,8 +550,9 @@ class MenhirMemoryProvider(MemoryProvider):
                 # dropping that section hides recent writes from every later Hermes conversation.
                 sources = response.get("source_memories")
                 source_summary = [
-                    {key: str(item[key])[:800 if key == "content" else 250]
-                     for key in ("uuid", "content", "reference_time", "source") if item.get(key) is not None}
+                    {**{key: str(item[key])[:800 if key == "content" else 250]
+                        for key in ("uuid", "content", "reference_time", "source") if item.get(key) is not None},
+                     **_changed_values(item)}
                     for item in sources[:limit] if isinstance(item, dict)
                 ] if isinstance(sources, list) else []
                 output = {

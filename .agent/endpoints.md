@@ -70,9 +70,15 @@ Public REST:
   - `/api/stats`
   - `POST /api/recall` — ranked memories plus structured scalar authority. Each result includes
     `temporal_facts`; `valid_at`/`invalid_at` are source/world time, while
-    `created_at`/`expired_at` are Menhir belief time. Set `include_invalidated=true` when a consumer
-    needs superseded source-time evidence for previous/later/changed comparisons; this enriches
-    already-selected memories and does not add invalidated candidates. When event-history authority
+    `created_at`/`expired_at` are Menhir belief time. Up to two superseded facts are included by
+    default, after the current ones and only in slots those leave free. Set `include_invalidated=true`
+    when a consumer needs all superseded source-time evidence for previous/later/changed comparisons;
+    this enriches already-selected memories and does not add invalidated candidates. A result or a
+    source memory whose text states a value that has changed since carries `changed_values`
+    (`subject`, `name`, `old_value`, `old_date`, `new_value`, `new_date`, `rank`; at most three
+    changes per recall, the ones closest to the question), and the fact that states it carries
+    `later_value`. Both are null otherwise, and for an `as_of` question.
+    `MENHIR_RECALL_CHANGE_LABELS_ENABLED=false` returns the output from before. When event-history authority
     is enabled (default off) and a namespace is present, may also attach `event_authority_layer` (removed 2026-10-28) (a
     structured first-person latest/predecessor verdict; see the Event-history surface section below).
   - `/api/turn-evidence` (agent tier) — selective `:TurnEvidence` capture (ADR 0001); see `data_models.md` and `architecture.md`. A write an erase forbids answers 410 (`code: erased`, never retry) or, while the erase runs, 503 with `Retry-After: 5` (`code: erase_in_progress`); both carry a `reason` (ADR 0028)
@@ -654,6 +660,8 @@ Search memories by semantic similarity. Returns ranked results with relevance sc
 - **`file_context`** (str, optional): File path whose structural neighborhood should inject linked semantic candidates.
 - **`file_context_project`** (str, optional): Optional project disambiguation for `file_context`.
 - **`trace`** (bool, optional): Observe-only diagnostics. On the default fused path, records BM25 and cosine ranks without changing returned ordering; failures are warnings, not recall failures.
+- **`include_invalidated`** (bool, optional): Attach every superseded fact of the returned memories. By default at most two are shown, after the current ones.
+- `changed_values` on a result or a source memory lists, as sentences, values its text states that have changed since: `user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb`. It says what was stated when, not that the memory is wrong. Within a memory, lines and facts that still hold come first.
 - Returns compact JSON with top results, short summaries, a compact score breakdown (`sim`, `adj`, `rec`, `prom`), and explicit `retrieval_score`, `retrieval_score_kind`, and `relevance_basis`. Legacy `relevance` is retained for compatibility. It reports rank position, not how well a memory matches the query, and `relevance_basis=rank_score_threshold_not_similarity` says so.
 
 ### `recall_history`

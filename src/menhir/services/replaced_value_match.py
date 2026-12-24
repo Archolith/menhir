@@ -326,8 +326,8 @@ def _about_someone_else(text: str, row: Mapping[str, Any], memory_name: str | No
     if _SELF_SUBJECT_RE.search(text):
         return bool(_REPORTS_RE.search(text) and (
             others or _THIRD_PERSON_RE.search(text)
-            or any(not any(_same_word(_token_stem(name), stem, prefix=False) for stem in known)
-                   for name in _NAME_RE.findall(text)[1:])))
+            or any(not any(_same_word(_token_stem(name.group()), stem, prefix=False) for stem in known)
+                   for name in _NAME_RE.finditer(text) if name.group().lower() not in SELF_TOKENS | {"the"})))
     if others or _THIRD_PERSON_RE.search(text) or _other_name(text, known):
         return True
     if _SELF_MENTION_RE.search(text):

@@ -141,7 +141,7 @@ async def recall_memories(
         file_context: Optional file path — boosts memories linked to this file and its structural neighbors. Accepts absolute or relative paths.
         file_context_project: Optional project name for file_context disambiguation. Auto-detected if omitted.
         namespace: Optional silo to scope this operation to. Empty = default/global behavior.
-        include_invalidated: When True, also return superseded/historical beliefs (expired facts). Default False = current beliefs only.
+        include_invalidated: When True, a memory's facts include every superseded one. Default False = current facts first, then at most two superseded ones, labelled as such.
         compact: True to drop per-item explainability (breakdown sub-scores, type) and candidates_evaluated, keeping only the decision-relevant fields (name, scope, score, relevance, summary, uuid), and return at most 5 source memories of 1000 chars each by default; an explicit source_memory_limit sets the count cap. None defers to the MENHIR_RECALL_COMPACT env default (off).
         trace: Include available retrieval diagnostics, not additional source text.
         include_warden_status: Include detailed Warden execution diagnostics (default false). Brief incomplete-check notices remain visible.
@@ -206,8 +206,13 @@ class RecallMemoriesTool(BaseJsonTool):
         by default. Use get_provenance(node_uuid=...) on an entity/View result
         to inspect linked source excerpts.
 
-        include_invalidated=true retains superseded fact edges attached to
-        returned results; it does not search all historical episodes.
+        changed_values, on a result or a source memory, lists a value its text
+        states and the later one, with both dates. Use the later value for now and
+        the earlier one for back then. later_value marks the fact it belongs to.
+
+        Up to two superseded facts are shown by default, after the current ones.
+        include_invalidated=true retains all of them on returned results; it does
+        not search all historical episodes.
         compact=true omits per-item type/breakdown and candidates_evaluated, and
         returns at most 5 source memories by default without enabling the lane
         when disabled, and cuts each to 1000 chars, ending cut entries with "…" and

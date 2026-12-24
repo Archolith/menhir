@@ -1613,10 +1613,12 @@ async def _run_recall(
         facet_active_warning, *adjacency_notes,
     ) if n) or None
 
+    # Later values come from the scalar lane; with it off, only the graph's own marks are used (#1672).
+    change_reader = getattr(service.graph_adapter, "backend", None) if service.scalar_view_authority_enabled else None
     if not candidates:
         if tuning.enable_change_labels and source_memories:
             _, source_memories, change_note = await label_recall(
-                service, query, [], source_memories, [], namespace=scalar_scope,
+                change_reader, query, [], source_memories, [], namespace=scalar_scope,
                 temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
             )
             shared_note = " | ".join(n for n in (shared_note, change_note) if n) or None
@@ -1921,7 +1923,7 @@ async def _run_recall(
     # --- Later values of what the text states (POST-RANK, label-only, #1672) ---
     if tuning.enable_change_labels:
         top_results, source_memories, change_note = await label_recall(
-            service, query, top_results, source_memories, fact_rows, namespace=scalar_scope,
+            change_reader, query, top_results, source_memories, fact_rows, namespace=scalar_scope,
             temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
         )
         if change_note:

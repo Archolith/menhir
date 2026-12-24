@@ -1,0 +1,295 @@
+"""Recall labels a stated value that has changed since, and never removes or misreads a memory (#1672)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, replace
+from datetime import datetime, timezone
+
+import pytest
+
+from menhir.api.routes_support_recall import RecallMemory, SourceMemoryResponse
+from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
+from menhir.domain.retrieval_trace_models import RelevanceBreakdown
+from menhir.domain.temporal import RecallTemporalContext
+from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, value_change_label
+from menhir.mcp.formatters import _compact_memory_item, _compact_scored_item
+from menhir.mcp.tools.recall.recall_memories import _with_change_labels
+from menhir.services.recall_policies import _build_temporal_facts, label_and_collapse_self_tiers
+from menhir.services.replaced_value_match import states_changed_value, value_changed
+from menhir.services.value_change_labels import (
+    FAILED_NOTE,
+    change_sources,
+    current_lines_first,
+    label_recall,
+)
+from tests.test_replaced_value_match import CATS, RUN, START, VEGETARIAN, WORK, _row
+
+NOW = RecallTemporalContext(now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+COINS_LABEL = "user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb"
+
+
+def _stored(row: dict, current: str, **over) -> dict:
+    """A row of ``changed_values``: the slot's current value is the View's own text."""
+    return {**row, "current_value": current, "current_display": None, "current_basis": None,
+            "current_valid_at": "2026-07-20T00:00:00Z", **over}
+
+
+def _coins(old: int = 20, new: int = 37, what: str = "rare coins", **over) -> dict:
+    return _stored(
+        _row("count", old, new, attribute=what.replace(" ", "_") + "_owned", unit="", span=f"I own {old} {what}",
+             stale_valid_at="2026-01-01T00:00:00Z"),
+        str(new), **{"current_valid_at": "2026-02-01T00:00:00Z", **over})
+
+
+def _breakdown() -> RelevanceBreakdown:
+    return RelevanceBreakdown(
+        semantic_similarity=.5, adjacency_bonus=0., recency_bonus=0., prominence_bonus=0., conflict_bonus=0.,
+        type_boost=0., preset="KNOWLEDGE", alpha=.2, beta=.1, gamma=.1, delta=0.)
+
+
+def _memory(uuid: str, content: str, *, name: str = "note", facts: tuple[str, ...] = (), **over) -> ScoredMemory:
+    return ScoredMemory(
+        uuid=uuid, name=name, content=content, scope="PERSISTENT", memory_type="SEMANTIC", final_score=.5,
+        breakdown=_breakdown(), temporal_facts=tuple(_fact(text) for text in facts), **over)
+
+
+def _fact(text: str, role: str = "current_belief") -> TemporalFact:
+    return TemporalFact(fact=text, valid_at=None, invalid_at=None, created_at=None, expired_at=None,
+                        is_current_belief=role == "current_belief", temporal_role=role)
+
+
+def _edge(node: str, fact: str, day: int = 1, *, expired: str | None = None, episodes: tuple[str, ...] = ()) -> dict:
+    return {"node_uuid": node, "fact": fact, "valid_at": None, "invalid_at": expired,
+            "created_at": f"2026-01-{day:02d}T00:00:00Z", "expired_at": expired, "episodes": list(episodes)}
+
+
+class _Reader:
+    def __init__(self, rows: dict[str, list[dict]] | Exception) -> None:
+        self.rows, self.calls = rows, []
+
+    def changed_values(self, **asked):
+        self.calls.append(asked)
+        if isinstance(self.rows, Exception):
+            raise self.rows
+        return self.rows
+
+
+async def _label(query, results, sources=None, facts=(), *, rows=None, reader="rows", temporal=NOW, similarity=None):
+    return await label_recall(
+        _Reader(rows or {}) if reader == "rows" else reader, query, results, sources, list(facts), namespace="team",
+        temporal=temporal, slot_similarity=similarity or {}, phases={})
+
+
+def _source(uuid: str, content: str) -> SourceMemory:
+    return SourceMemory(uuid=uuid, content=content, reference_time="2026-01-01", cosine=.8, source=None)
+
+
+# --- What gets a label ------------------------------------------------------------------------------------
+
+ENGINEERS = _stored(_row("count", 4, 5, attribute="engineers_led", unit="",
+                         span="I lead a team of 4 engineers"), "5")
+SAUCE = _stored(_row("status", "Sweet Baby Ray's", "Stubb's", attribute="bbq_sauce", unit="",
+                     span="my go-to BBQ sauce is Sweet Baby Ray's"), "Stubb's")
+SHELF = _stored(_row("status", "above my bed", "in the hall", attribute="shelf_location", unit="",
+                     span="I put the shelf above my bed"), "in the hall")
+
+
+@pytest.mark.parametrize(("text", "row"), [
+    ("user owns 20 rare coins", _coins()),
+    ("The user now has 20 rare coins, most of them silver, and keeps them in a safe.", _coins()),
+    ("I own 20 rare coins. Dana is a nurse. Priya owns 20 rare coins.", _coins()),
+    ("the user leads a team of four engineers and enjoys it", ENGINEERS),
+    ("user prefers Sweet Baby Ray's as BBQ sauce", SAUCE),
+    ("user keeps the shelf above the user's bed", SHELF),
+    ("The user and Dana own 3 cats", _stored(CATS, "4")),
+    ("user works at Acme with Dana", _stored(WORK, "Globex")),
+    ("user is vegetarian", _stored(VEGETARIAN, "false")),
+    ("user runs three times a week", _stored(RUN, "5")),
+    ("user starts work at 9:00 am", _stored(START, "10:00")),
+    ("user weighs 82 kg", _stored(_row(), "78")),
+])
+def test_a_text_that_states_the_old_value_is_labelled(text, row):
+    assert value_changed(row) and states_changed_value(text, row)
+
+
+@pytest.mark.parametrize(("text", "name", "row"), [
+    # Someone else's value.
+    ("Priya owns 20 rare coins", None, _coins()),
+    ("owns 20 rare coins", "Priya", _coins()),
+    ("user's sister owns 20 rare coins", None, _coins()),
+    ("user says Priya owns 20 rare coins", None, _coins()),
+    ("her brother has 20 rare coins", None, _coins()),
+    ("user's brothers own 20 rare coins", None, _coins()),
+    ("Dana works at Acme", "Dana", _stored({**WORK, "stale_span": "Dana and I work at Acme"}, "Globex")),
+    # Something else.
+    ("user has 3 dogs", None, _stored(CATS, "4")),
+    ("user waited 20 minutes", None, _coins()),
+    ("Dana is a nurse", "Dana", _coins()),
+    ("user wants to visit Acme park", None, _stored({**WORK, "stale_span": "I started at Acme"}, "Globex")),
+    # The current value, alone or beside the old one.
+    ("user owns 37 rare coins", None, _coins()),
+    ("user went from 20 to 37 rare coins", None, _coins()),
+    ("", None, _coins()),
+])
+def test_a_text_about_someone_or_something_else_is_not_labelled(text, name, row):
+    assert not states_changed_value(text, row, memory_name=name)
+
+
+@pytest.mark.parametrize(("over", "why"), [
+    ({"current_value": "20.0"}, "the same number"),
+    ({"current_valid_at": "2025-12-01T00:00:00Z"}, "the current value is the older one"),
+    ({"current_valid_at": "2026-01-01T00:00:00Z"}, "said at the same moment"),
+    ({"current_basis": "counted"}, "at least seven that were mentioned replaces nothing"),
+    ({"current_value": None}, "no current value"),
+])
+async def test_no_label_without_a_later_and_different_value(over, why):
+    results, _, note = await _label(
+        "coins?", [_memory("m", "user owns 20 rare coins")], rows={"m": [_coins(**over)]})
+    assert (results[0].changed_values, note) == ((), None), why
+
+
+def test_the_label_states_the_change_and_no_verdict():
+    change = ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01")
+    assert change.label == COINS_LABEL == value_change_label(asdict(change))
+    assert change.mark == "[later 37]"
+    assert replace(change, new_date="2027-02-01").label.endswith("later 37 on 1 Feb 2027")
+    same_day = replace(change, old_date="2026-01-01 09:30", new_date="2026-01-01 18:05")
+    assert same_day.label == "user's rare coins owned: 20 on 1 Jan 2026 09:30, later 37 on 1 Jan 18:05"
+
+
+# --- Labelling a recall -------------------------------------------------------------------------------------
+
+async def test_every_text_that_states_the_change_carries_it():
+    memories = [_memory("old", "user owns 20 rare coins", facts=("user owns 20 rare coins",)),
+                _memory("new", "user owns 37 rare coins"), _memory("job", "Dana is a nurse")]
+    message = _source("turn", "I own 20 rare coins")
+    results, sources, note = await _label(
+        "How many bikes do I own?", memories, (message,),
+        rows={uuid: [_coins()] for uuid in ("old", "new", "job", "turn")})
+    assert note is None
+    assert [[c.label for c in m.changed_values] for m in results] == [[COINS_LABEL], [], []]
+    assert [c.label for c in sources[0].changed_values] == [COINS_LABEL]
+    assert results[0].temporal_facts[0].later_value == "37"
+    assert [m.content for m in results] == [m.content for m in memories]
+
+
+async def test_only_the_three_changes_closest_to_the_question_are_labelled():
+    things = ("stamps", "clocks", "rare coins", "maps", "rings")
+    rows = [_coins(what=thing, subject_uuid="me") for thing in things]
+    memories = [_memory(thing, f"user owns 20 {thing}") for thing in things]
+    results, _, _ = await _label(
+        "How many rare coins and maps?", memories, rows={t: [r] for t, r in zip(things, rows, strict=True)},
+        similarity={("me", "rings_owned", "", "count", ""): .15})
+    labelled = {m.uuid: m.changed_values[0].rank for m in results if m.changed_values}
+    assert len(labelled) == MAX_LABELLED_CHANGES == 3
+    assert labelled == {"rare coins": 1, "rings": 2, "maps": 3} or labelled == {"rare coins": 1, "maps": 3, "rings": 2}
+
+
+async def test_a_value_said_twice_is_one_change_dated_from_the_last_time():
+    again = _coins(stale_valid_at="2026-01-20T00:00:00Z")
+    results, _, _ = await _label("coins?", [_memory("m", "user owns 20 rare coins")], rows={"m": [_coins(), again]})
+    (change,) = results[0].changed_values
+    assert (change.old_date, change.new_date) == ("2026-01-20", "2026-02-01")
+
+
+async def test_a_question_about_a_past_date_gets_no_later_value():
+    past = RecallTemporalContext.capture("2026-01-15")
+    reader = _Reader({"m": [_coins()]})
+    results, _, note = await _label("coins?", [_memory("m", "user owns 20 rare coins")], reader=reader, temporal=past)
+    assert (results[0].changed_values, note, reader.calls) == ((), None, [])
+
+
+@pytest.mark.parametrize("reader", [None, _Reader({})])
+async def test_the_graphs_own_marks_order_the_text_without_stored_values(reader):
+    old, new = "user owns 20 rare coins", "user owns 37 rare coins"
+    memory = _memory("m", f"{old}\n{new}", facts=(new,))
+    edges = [_edge("m", old, 1, expired="2026-02-01T00:00:00Z"), _edge("m", new, 2)]
+    results, _, note = await _label("coins?", [memory], facts=edges, reader=reader)
+    assert (results[0].content, results[0].changed_values, note) == (f"{new}\n{old}", (), None)
+
+
+async def test_a_failed_lookup_returns_the_recall_unlabelled_and_says_so():
+    memories = [_memory("m", "user owns 20 rare coins")]
+    results, sources, note = await _label("coins?", memories, reader=_Reader(RuntimeError("down")))
+    assert (results, sources, note) == (memories, None, FAILED_NOTE)
+
+
+def test_a_memory_is_looked_up_by_the_messages_that_stated_its_lines():
+    memory = _memory("m", "fact one\nfact two", facts=("fact three",))
+    edges = [_edge("m", f"fact {n}", episodes=(f"ep-{n}",)) for n in ("one", "two", "three")]
+    known = change_sources([memory], (_source("turn", "hi"),), edges)
+    assert (known.episode_uuids, known.memory_uuids) == (("turn", "ep-one", "ep-two", "ep-three"), ())
+    # A line that is no stored fact can only be traced through the episodes that mention the memory.
+    summary = change_sources([replace(memory, content="a summary")], None, edges)
+    assert summary.memory_uuids == ("m",)
+    assert change_sources([_memory("v", "x", view_kind="scalar_state")], None, []) == change_sources([], None, [])
+    assert change_sources([replace(memory, memory_type="OBSERVATION")], None, []).assertion_ids == ("m",)
+
+
+# --- Order inside a memory, and the fact slots ---------------------------------------------------------------
+
+def test_current_lines_come_first_and_no_line_is_dropped():
+    assert current_lines_first("old\nnew\nother", {"old"}) == "new\nother\nold"
+    assert current_lines_first("old  text\n\nnew", {"old text"}) == "\nnew\nold  text"
+    for unchanged in ("old", "old\nolder", "new", "", None):
+        assert current_lines_first(unchanged, {"old", "older"}) == unchanged
+
+
+async def test_a_summary_sentence_keeps_its_place():
+    text = "user owns 20 rare coins\nThey are in a safe."
+    results, _, _ = await _label("coins?", [_memory("m", text)], rows={"m": [_coins()]})
+    assert results[0].content == text and results[0].changed_values[0].lines == (0,)
+
+
+def _shown(edges, **options):
+    return [(f.fact, f.temporal_role) for f in _build_temporal_facts(edges, **options).get("m", ())]
+
+
+def test_replaced_facts_fill_only_the_slots_that_current_facts_leave():
+    gone = "2026-03-01T00:00:00Z"
+    replaced = [_edge("m", f"old {i}", 20 + i, expired=gone) for i in range(3)]
+    current = [_edge("m", f"now {i}", 1 + i) for i in range(6)]
+    default = {"include_invalidated": False, "replaced_last": True}
+    assert [f for f, _ in _shown(replaced + current, **default)] == [f"now {i}" for i in (5, 4, 3, 2, 1)]
+    assert _shown(replaced + current[:1], **default) == [
+        ("now 0", "current_belief"), ("old 2", "superseded_belief"), ("old 1", "superseded_belief")]
+    assert [f for f, _ in _shown(replaced + current[:4], **default)][-1] == "old 2"
+    # Labels off: the output from before.
+    assert _shown(replaced + current[:1], include_invalidated=False) == [("now 0", "current_belief")]
+    # Asked for replaced facts: the same five as before, those that still hold first.
+    asked = _shown(replaced + current, replaced_last=True)
+    assert sorted(asked) == sorted(_shown(replaced + current))
+    assert [role for _, role in asked] == ["current_belief"] * 2 + ["superseded_belief"] * 3
+
+
+def test_a_current_inferred_fact_is_not_dropped_for_a_replaced_anchored_one():
+    old, new = _fact("user owns 20 rare coins", "superseded_belief"), _fact("user owns 37 rare coins")
+    anchored, inferred = replace(_memory("a", ""), temporal_facts=(old,)), replace(_memory("i", ""), temporal_facts=(new,))
+    shown = label_and_collapse_self_tiers([anchored, inferred], anchored_uuid="a", inferred_uuid="i")
+    assert shown[1].temporal_facts == (new,)
+
+
+# --- What callers receive --------------------------------------------------------------------------------------
+
+def test_the_tool_shows_sentences_and_only_when_something_changed():
+    change = ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01")
+    fact = replace(_fact("user owns 20 rare coins"), later_value="37")
+    memory = replace(_memory("m", "user owns 20 rare coins"), changed_values=(change,), temporal_facts=(fact,))
+    for compact in (False, True):
+        item = _compact_scored_item(memory, compact=compact)
+        assert item["changed_values"] == [COINS_LABEL]
+        assert "changed_values" not in _compact_scored_item(_memory("m", "x"), compact=compact)
+    assert _compact_scored_item(memory)["temporal_facts"][0]["later_value"] == "37"
+    entry = asdict(replace(_source("turn", "I own 20 rare coins"), changed_values=(change,)))
+    assert _with_change_labels(entry)["changed_values"] == [COINS_LABEL]
+    assert "changed_values" not in _with_change_labels(asdict(_source("turn", "hi")))
+    startup = _compact_memory_item({"uuid": "m", "changed_values": [asdict(change)]}, tag="relevant")
+    assert startup["changed_values"] == [COINS_LABEL]
+    assert "changed_values" not in _compact_memory_item({"uuid": "m", "changed_values": []}, tag="recent")
+
+
+def test_the_rest_response_carries_the_fields():
+    change = asdict(ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01"))
+    source = SourceMemoryResponse(**{**asdict(_source("turn", "x")), "changed_values": [change]})
+    assert source.changed_values[0].new_value == "37"
+    assert RecallMemory.model_fields["changed_values"].default is None

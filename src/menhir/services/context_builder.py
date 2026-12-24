@@ -397,19 +397,8 @@ def _empty_context_message(result: RecallResult, *, truncated: bool) -> str:
     return "Memory: nothing relevant found for this query."
 
 
-def _memory_blocks(
-    idx: int, mem: ScoredMemory, *, include_scores: bool, view: _LabelView, spelled: Collection[int],
-) -> tuple[str, ...]:
-    """One ranked memory as the blocks that must be packed together: its entry, and any stale advisory."""
-    # A blank line separates entries in the packed context; the hook trims there, so a
-    # memory's own blank lines are collapsed or a cut could drop its advisory (#873).
-    name = _BLANK_LINES.sub("\n", mem.name or "")
-    content = _BLANK_LINES.sub("\n", mem.content or "")
-    if mem.changed_values:
-        content = "\n".join(
-            line + view.marks(mem.changed_values, spelled, i)
-            for i, line in enumerate(line for line in content.splitlines() if line.strip()))
-
+def _name_markers(mem: ScoredMemory) -> list[str]:
+    """What the entry says about the memory in brackets, right after its name."""
     # Build verdict markers: append inline after name when features that produce
     # them are active. Markers only activate when their gates are on (warden_label
     # needs enable_warden_gate; is_superseded_view needs include_superseded).
@@ -432,7 +421,58 @@ def _memory_blocks(
     provenance_marker = provenance_label(mem.provenance)
     if provenance_marker:
         markers.append(provenance_marker)
+    return markers
 
+
+def _stale_advisory(mem: ScoredMemory) -> str | None:
+    stale_info = mem.stale_anchor_info
+    if stale_info is None or not stale_info.get("stale_anchor"):
+        return None
+    stale_path = stale_info.get("path") or "unknown"
+    verification = stale_info.get("stale_verification")
+    if verification and isinstance(verification, dict):
+        v_outcome = str(verification.get("outcome") or "")
+        if v_outcome == "still_valid":
+            advisory_line = (
+                f"{STALE_ADVISORY_PREFIX} {stale_path} changed after "
+                f"this memory, but it was later verified against the "
+                f"current file. Use with normal caution."
+            )
+        elif v_outcome == "outdated":
+            advisory_line = (
+                f"{STALE_ADVISORY_PREFIX} {stale_path} — this memory "
+                f"was verified against the current file and appears "
+                f"outdated. Do not rely on it. Update or supersede it."
+            )
+        else:
+            advisory_line = (
+                f"{STALE_ADVISORY_PREFIX} {stale_path} changed after "
+                f"this memory was anchored. Before relying, inspect "
+                f"the current file. If outdated, update or supersede it."
+            )
+    else:
+        advisory_line = (
+            f"{STALE_ADVISORY_PREFIX} {stale_path} changed after this "
+            f"memory was anchored. Before relying on this memory, inspect "
+            f"the current file. If outdated, update or supersede it."
+        )
+    return _one_block(advisory_line)
+
+
+def _memory_blocks(
+    idx: int, mem: ScoredMemory, *, include_scores: bool, view: _LabelView, spelled: Collection[int],
+) -> tuple[str, ...]:
+    """One ranked memory as the blocks that must be packed together: its entry, and any stale advisory."""
+    # A blank line separates entries in the packed context; the hook trims there, so a
+    # memory's own blank lines are collapsed or a cut could drop its advisory (#873).
+    name = _BLANK_LINES.sub("\n", mem.name or "")
+    content = _BLANK_LINES.sub("\n", mem.content or "")
+    if mem.changed_values:
+        content = "\n".join(
+            line + view.marks(mem.changed_values, spelled, i)
+            for i, line in enumerate(line for line in content.splitlines() if line.strip()))
+
+    markers = _name_markers(mem)
     if markers:
         name_with_markers = f"{name} ({', '.join(markers)})"
     else:
@@ -458,42 +498,43 @@ def _memory_blocks(
     # verifier evidence included), so the hook's cut at blank lines cannot split it.
     line = _one_block(line)
 
-    # Stale-anchor advisory: atomic with the memory line.
-    # If the memory is stale, check memory + advisory combined budget.
-    # Never include a stale memory without its advisory.
-    stale_info = mem.stale_anchor_info
-    is_stale = stale_info is not None and stale_info.get("stale_anchor")
-    if is_stale:
-        stale_path = stale_info.get("path") or "unknown"
-        verification = stale_info.get("stale_verification")
-        if verification and isinstance(verification, dict):
-            v_outcome = str(verification.get("outcome") or "")
-            if v_outcome == "still_valid":
-                advisory_line = (
-                    f"{STALE_ADVISORY_PREFIX} {stale_path} changed after "
-                    f"this memory, but it was later verified against the "
-                    f"current file. Use with normal caution."
-                )
-            elif v_outcome == "outdated":
-                advisory_line = (
-                    f"{STALE_ADVISORY_PREFIX} {stale_path} — this memory "
-                    f"was verified against the current file and appears "
-                    f"outdated. Do not rely on it. Update or supersede it."
-                )
-            else:
-                advisory_line = (
-                    f"{STALE_ADVISORY_PREFIX} {stale_path} changed after "
-                    f"this memory was anchored. Before relying, inspect "
-                    f"the current file. If outdated, update or supersede it."
-                )
+    # Never include a stale memory without its advisory: the two are packed together.
+    advisory = _stale_advisory(mem)
+    return (line, advisory) if advisory else (line,)
+
+
+def _pack_profiles(recall_result: RecallResult, budget: _ContextBudget) -> set[tuple[str, str]]:
+    """Entity profiles are supplementary: they come after the memories, the source block, the hint and
+    the memory/search note, and use only leftover budget, so a profile can never displace source text.
+    A profile that does not fit changes nothing else -- not the packed lines, not the `truncated` flag --
+    and the next profile is still tried."""
+    shown: set[tuple[str, str]] = set()
+    for profile in recall_result.entity_profiles or ():
+        was_truncated = budget.truncated
+        if budget.offer(_one_block(render_profile_line(profile))):
+            shown.add(("profile", str(profile.get("uuid"))))
         else:
-            advisory_line = (
-                f"{STALE_ADVISORY_PREFIX} {stale_path} changed after this "
-                f"memory was anchored. Before relying on this memory, inspect "
-                f"the current file. If outdated, update or supersede it."
-            )
-        return line, _one_block(advisory_line)
-    return (line,)
+            budget.truncated = was_truncated
+    return shown
+
+
+def _pack_sources(
+    recall_result: RecallResult, budget: _ContextBudget, view: _LabelView, spelled: Collection[int],
+) -> set[tuple[str, str]]:
+    """Source-memory lane (additive): the session's most similar raw episode memories (up to the limit)
+    with their own time, packed AFTER the ranked list so it supplements rather than displaces relevance
+    order. Sources are admitted one at a time by rank within what is left of the budget (P7), not
+    all-or-nothing. A per-request knob-off (or lane failure) adds no lines and preserves the context
+    byte-for-byte."""
+    sources = recall_result.source_memories
+    if not sources:
+        return set()
+    block, _, admitted = _pack_source_memories(
+        sources, budget.limit - budget.used - budget.reserved, budget.source_cost, view, spelled)
+    packed = block is not None and budget.offer(block)
+    if len(admitted) < len(sources):
+        budget.truncated = True
+    return {("source", str(i)) for i in admitted} if packed else set()
 
 
 def _pack_entries(
@@ -521,24 +562,7 @@ def _pack_entries(
             spelled |= {change.rank for change in mem.changed_values if change.rank <= view.changes}
             shown.add(("memory", str(idx)))
 
-    # Source-memory lane (additive):
-    # the session's most similar raw episode memories (up to the limit) with their own time, packed AFTER the
-    # ranked list so it supplements rather than displaces relevance order. Sources are
-    # admitted one at a time by rank within what is left of the budget (P7), not
-    # all-or-nothing. A per-request knob-off (or lane failure) adds no lines and
-    # preserves the context byte-for-byte.
-    if recall_result.source_memories:
-        source_block, _, admitted = _pack_source_memories(
-            recall_result.source_memories,
-            budget.limit - budget.used - budget.reserved,
-            budget.source_cost,
-            view,
-            spelled,
-        )
-        if source_block is not None and budget.offer(source_block):
-            shown |= {("source", str(i)) for i in admitted}
-        if len(admitted) < len(recall_result.source_memories):
-            budget.truncated = True
+    shown |= _pack_sources(recall_result, budget, view, spelled)
 
     # When a hint is the only primary block, place it after the abstention.
     if hint_admitted and hint_only and len(budget.lines) == 1:
@@ -557,23 +581,14 @@ def _pack_entries(
         if note and budget.offer(_one_block(f"Memory note: {note}")):
             shown.add(("note", ""))
 
-    # Entity profiles are supplementary: they come after the memories, the source
-    # block, the hint and the memory/search note, and use only leftover budget, so a
-    # profile can never displace source text. A profile that does not fit changes
-    # nothing else -- not the packed lines, not the `truncated` flag -- and the next
-    # profile is still tried.
     if memory_ids:
-        for profile in recall_result.entity_profiles or ():
-            was_truncated = budget.truncated
-            if budget.offer(_one_block(render_profile_line(profile))):
-                shown.add(("profile", str(profile.get("uuid"))))
-            else:
-                budget.truncated = was_truncated
+        shown |= _pack_profiles(recall_result, budget)
     return memory_ids, frozenset(shown)
 
 
 def _pack_with_labels(
-    recall_result: RecallResult, memories: Sequence[ScoredMemory], budget: _ContextBudget, **options: Any,
+    recall_result: RecallResult, memories: Sequence[ScoredMemory], budget: _ContextBudget,
+    *, include_scores: bool, hint_line: str | None, hint_admitted: bool, hint_only: bool,
 ) -> tuple[_ContextBudget, list[str]]:
     """Pack with the change labels, unless they would cost an entry that fits without them (#1672).
 
@@ -583,7 +598,10 @@ def _pack_with_labels(
     """
     def attempt(view: _LabelView) -> tuple[_ContextBudget, list[str], frozenset[tuple[str, str]]]:
         trial = replace(budget, lines=list(budget.lines))
-        ids, shown = _pack_entries(recall_result, memories, trial, view=view, **options)
+        ids, shown = _pack_entries(
+            recall_result, memories, trial, view=view, include_scores=include_scores,
+            hint_line=hint_line, hint_admitted=hint_admitted, hint_only=hint_only,
+        )
         return trial, ids, shown
 
     full = attempt(_LabelView())

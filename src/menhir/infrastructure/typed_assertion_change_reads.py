@@ -22,6 +22,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.replaced_value_cypher import REPLACED_VALUE_FIELDS, replaced_value_match_cypher
 from menhir.infrastructure.scalar_read_guards import (
     scalar_assertion_erasure_gate,
     scalar_assertion_visible,
@@ -29,10 +30,6 @@ from menhir.infrastructure.scalar_read_guards import (
     scalar_episode_visible,
     scalar_erasure_gate,
     scalar_row_visible,
-)
-from menhir.infrastructure.typed_assertion_write_repository import (
-    REPLACED_VALUE_FIELDS,
-    replaced_value_match_cypher,
 )
 
 __all__ = ["TypedAssertionChangeReadMixin"]
@@ -47,7 +44,7 @@ class TypedAssertionChangeReadMixin:
 
     _neo4j: Any
 
-    def _execute(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    def _execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         raise NotImplementedError  # TypedAssertionWriteMixin provides it.
 
     def changed_values(
