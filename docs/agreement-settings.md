@@ -42,7 +42,7 @@ scheduled pass uses the 300-call budget.
 | Scalar threshold | 1.0 | 2/3 | 2/3 |
 | Reconcile attribute / scope / subject | off | on (fixed) | on |
 | Scalar lane | off | on | on (env) |
-| Scalar View authority (effective only while the lane is on; since 2026-12-24 it hides no older fact) | off | on | on (env) |
+| Scalar View authority (effective only while the lane is on; it hides no older fact) | off | on | on (env) |
 | Chat model | global | global | set by env |
 
 The 2/3 profile was not imported from the bench silently. The owner chose it on 2026-09-28

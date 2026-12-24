@@ -80,14 +80,25 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
-#: A memory that says what used to be is not out of date. A plain "-ed" word counts as past unless "is",
-#: "are" or "am" makes it a state ("is retired"). Reading too much as past only leaves a memory unlisted.
-_TELLS_THE_PAST_RE = re.compile(
-    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|went|ran|drove|rode|kept"
-    r"|paid|spent|slept|ate|drank|taught|sold|bought|got|held|led|left|made|sat|wore|wrote"
-    r"|(?<!\bis )(?<!\bare )(?<!\bam )[a-z]+ed)\b",
+_PAST_RE = re.compile(
+    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|ha(?:s|ve) (?:been|[a-z]+ed))\b",
     re.IGNORECASE,
 )
+_PRESENT_RE = re.compile(r"\b(?:is|are|am|has|have|does|do)(?:n[\'\u2019]t)?\b", re.IGNORECASE)
+
+
+def _says_it_is_so_now(text: str, subject: str) -> bool:
+    """Whether the memory speaks of the present, so a newer value can put it out of date.
+
+    "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
+    asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
+    Anything else counts as history, which only leaves the memory without this signal.
+    """
+    if _PAST_RE.search(text):
+        return False
+    who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
+    verb = rf"\b(?:{who})\s+(?:(?:currently|now|still|also|usually|always|only)\s+)*[a-z]+s\b"
+    return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
 
 
 def _was_replaced(row: dict[str, Any]) -> bool:
@@ -103,11 +114,11 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     A row only shows that the memory and the old value share a source, and one message can mention
     many things. There is no question here, hence the empty one.
     """
-    texts = {uuid: text for uuid, text in texts.items() if not _TELLS_THE_PAST_RE.search(text)}
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
         if row["is_replaced_value_memory"] and _was_replaced(row)
+        and _says_it_is_so_now(texts[row["candidate_uuid"]], row["subject_display"])
     ]
 
 
@@ -225,7 +236,7 @@ def gather_evidence(
                 "replacing_value",
                 f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} "
                 f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
-                f"{scalar.get('stale_span')} (valid {scalar.get('stale_valid_at')}).",
+                f"{scalar.get('stale_span') or scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")
