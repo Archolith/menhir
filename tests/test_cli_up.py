@@ -550,6 +550,7 @@ def test_up_check_probes_a_copy_of_an_existing_falkor_store(
 
     assert result.exit_code == 0, result.output
     assert store.read_bytes() == b"stored graph"
+    assert owner.lock_path.exists() is busy
     [(path, content)] = probed
     assert content == b"stored graph"
     # A store in use is probed in place: the real probe stops at the lock and reports it.

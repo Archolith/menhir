@@ -9,6 +9,7 @@ capability instead of a stack trace.
 from __future__ import annotations
 
 import io
+import shutil
 import subprocess
 import tempfile
 import time
@@ -313,9 +314,15 @@ def _collect_capabilities(settings: object, *, check: bool, backend: str) -> obj
     with tempfile.TemporaryDirectory(prefix="menhir-check-") as scratch:
         probe_path = Path(scratch) / store_path.name
         if store_path.exists():
+            source = FalkorLiteRepository(store_path)
             try:
-                with FalkorLiteRepository(store_path).frozen_snapshot_copy(probe_path):
-                    pass
+                if source.lock_path.exists():
+                    with source.frozen_snapshot_copy(probe_path):
+                        pass
+                else:
+                    # Every owner creates the lock file before opening the store, so none has it
+                    # open; taking the lock here would leave a new file behind.
+                    shutil.copyfile(store_path, probe_path)
             except FalkorStoreBusy:
                 # A running server owns the store: the real probe stops at the same lock and
                 # reports it, without opening the store.
