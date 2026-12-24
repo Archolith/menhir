@@ -34,7 +34,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts`, and previously saved Recall Lab and Extraction Lab runs | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace (saved lab runs: by namespace only) |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid |
-| Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; `graph_operations` is not reached |
+| Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item (see below) |
 | Usage, registries, leases, queues | `llm_usage_events` (tokens, model, may hold prompt text in error fields), client and session registries, scheduler leases, pending actions, `erasure_subjects` | Sidecar SQLite | Never pruned | `llm_usage_events` by episode via erasure; the rest has no removal path |
 | OAuth and client state | `client_tokens.db` (SHA-256 token hashes), `menhir_oauth_as.db` (OAuth clients, auth codes, refresh tokens), signing key | OAuth directory | Auth codes 120 s; refresh tokens 30 days; stale unused clients 24 h; revoked clients stay | `revoke_client` (soft) |
 | `.env` | API keys and secrets | See above | Until you remove it | Delete the file |
@@ -83,8 +83,10 @@ namespace delete and unmerge do not depend on either switch.
   namespace erase and the turn-evidence purge on both engines do the same.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
-  namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, and the
-  namespace's check notes, read markers and merge rebind records. It refuses
+  namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, the check notes
+  that carry the namespace, and the read markers and merge rebind records. It counts the check
+  notes that carry the namespace in its preview, in `deleted` and against `max_nodes`; older notes
+  written without a namespace are deleted with their memory but are not counted. It refuses
   `default` and the shared structure group, and `max_nodes` is a blast-radius guard, not a backup.
   Use `dry_run=true` first; it lists the counts per label.
 - **`list_namespace_memories(namespace="default", kind="memory")`** and
@@ -185,6 +187,17 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   Snapshots of completed deletes and TTL deletes are cleared after the diagnostic retention window.
   Merge snapshots are kept until the merged item is erased, because unmerge needs them. Journal
   rows themselves are kept; after these purges they hold ids and request metadata, not memory text.
+- **A single-memory erase keeps saved search queries and recall notes.** A saved search query
+  (`recall_query_log.query`) is keyed by the namespace the recall ran in and its session, not by
+  the memory, so only erasing that namespace (`delete_namespace`) scrubs the query text; its ids,
+  scores and hash stay. An operator-written recall note (`recall_receipts.reason`) is keyed by
+  session only and carries no namespace, so no erase reaches it. Current versions do not keep
+  these notes: the store clears them as they are written, and its upgrade cleared older ones.
+- A namespace erase does not reach history text that is stored only under the uuid of an item
+  that is already gone.
+- A check note names the memory it was written about. When that memory was merged into another
+  memory, the note still names the merged-away memory, so deleting the surviving memory leaves
+  the note.
 - `merge_audit`, `llm_usage_events`, the registries and `erasure_subjects` are never pruned.
   Erased ids stay in `erasure_subjects` permanently.
 - **Saved lab runs.** Recall Lab and Extraction Lab do not save new runs. Runs saved by an older

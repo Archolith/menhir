@@ -227,6 +227,15 @@ The invariant does not cover:
    or a retry. Two operator scripts keep it: `repair_embedding_dimensions`, which only
    recomputes the vector of a fact that is still there, and `replay_fold_flags`, which refuses
    the production graph.
+8. **A stored request that cannot be read is never replayed.** No graph or sidecar work runs from it;
+   the row moves to `NEEDS_REVIEW` and the fence stays closed.
+9. **An operator finishes such a row by naming its memory or namespace.** The name is checked against
+   the row's own columns and recorded subjects; a name that does not match changes nothing.
+10. **A memory erase finished by name reports `stored_request_damaged`.**
+11. **Gaps seen by the first attempt are stored before the step that would lose them.**
+    `twin_missing`, `unknown_provenance` and `unfenced_inflight` are stored first, so a later attempt
+    still reports them.
+12. **An attempt that removed or hid derived data answers `erased`**, never `nothing_to_erase`.
 
 Three related fixes complete the behavior but are not part of the admission:
 

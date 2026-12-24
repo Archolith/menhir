@@ -67,6 +67,7 @@ def test_erased_with_derived_counts_mentions_non_reversible_merges(monkeypatch):
         monkeypatch,
         {
             "reason": "erased",
+            "graph_deleted": 1,
             "purged": {"memory_revisions.old_value": 1},
             "derived": {"entities_deleted": 1, "merge_audits_tombstoned": 3},
         },

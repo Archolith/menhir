@@ -22,7 +22,9 @@ from menhir.infrastructure.graph_operations_graph_step import (
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 
 _ERASURE_KIND = "EXPLICIT_ERASURE"
-_NAMESPACE_TARGET_PREFIX = "erasure:namespace:"
+#: The ``target_key`` prefix of a namespace erase row.
+NAMESPACE_KEY_PREFIX = "erasure:namespace:"
+_NAMESPACE_TARGET_PREFIX = NAMESPACE_KEY_PREFIX
 
 
 class NamespaceEraseUnfinishedError(GraphOperationError):
@@ -39,7 +41,8 @@ def refuse_memory_prepare(
     """Refuse the PREPARE of a memory erase whose namespace has an unfinished erase."""
     if operation_kind != _ERASURE_KIND or target_key is not None:
         return
-    keys = _request(request_json).get("namespace_keys")
+    request = _request(request_json)
+    keys = request.get("namespace_keys") if request is not None else None
     if not isinstance(keys, list):
         return
     blocking = _unfinished_namespace_erase(conn, keys)
@@ -63,7 +66,7 @@ def refuse_memory_claim(
         ).fetchone()
     if row is None or row[0] != _ERASURE_KIND or row[1] is not None:
         return
-    request = _request(row[2])
+    request = _request(row[2]) or {}
     stored = request.get("namespace_keys")
     keys: list[Any] | None = stored if isinstance(stored, list) else list(looked_up or []) or None
     if keys is None and request.get("caller_namespace") is not None:
@@ -91,25 +94,62 @@ def _unfinished_namespace_erase(
     for row in rows:
         if row[3] is not None and not graph_step_record_is_invalid(row[3]):
             continue
-        if wanted is None or wanted & _covered(row[1], _request(row[2])):
+        covered = _covered(conn, str(row[0]), row[1], row[2])
+        if wanted is None or covered is None or wanted & covered:
             return str(row[0])
     return None
 
 
-def _covered(target_key: object, request: Mapping[str, Any]) -> set[str]:
-    """The namespaces a namespace erase deletes from: its group, and its scope when readable."""
-    covered = {normalize_namespace(str(target_key)[len(_NAMESPACE_TARGET_PREFIX):])}
+def _covered(
+    conn: sqlite3.Connection, op_id: str, target_key: object, raw_request: object
+) -> set[str] | None:
+    """The namespaces a namespace erase deletes from: its group, and its scope when readable.
+
+    A damaged stored request has lost its scope, so the NAMESPACE subjects the erase recorded
+    stand in for it. With none recorded the scope is unknown, so None means the erase covers
+    every namespace.
+    """
+    group = normalize_namespace(str(target_key)[len(_NAMESPACE_TARGET_PREFIX):])
+    request = _request(raw_request)
+    if request is None or _wrong_scope_type(request):
+        recorded = _recorded_namespaces(conn, op_id)
+        return {group} | recorded if recorded else None
+    covered = {group}
     scoped = request.get("scoped_namespace")
     if isinstance(scoped, str):
         covered.add(normalize_namespace(scoped))
     return covered
 
 
-def _request(raw: object) -> dict[str, Any]:
+def _wrong_scope_type(request: Mapping[str, Any]) -> bool:
+    """True when ``scoped_namespace`` is absent or is neither a string nor null."""
+    if "scoped_namespace" not in request:
+        return True  # every release wrote it, so its absence is damage
+    scoped = request["scoped_namespace"]
+    return scoped is not None and not isinstance(scoped, str)
+
+
+def _recorded_namespaces(conn: sqlite3.Connection, op_id: str) -> set[str]:
+    """The normalized NAMESPACE subjects recorded for ``op_id``; empty when none are known."""
+    try:
+        with lenient_text(conn):
+            rows = conn.execute(
+                "SELECT subject_value FROM erasure_subjects "
+                "WHERE op_id = ? AND subject_type = 'NAMESPACE'",
+                (op_id,),
+            ).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc).lower():
+            raise
+        return set()
+    return {normalize_namespace(value) for (value,) in rows if isinstance(value, str)}
+
+
+def _request(raw: object) -> dict[str, Any] | None:
     if not isinstance(raw, (str, bytes)):
-        return {}
+        return None
     try:
         request = json.loads(raw)
     except (ValueError, RecursionError):
-        return {}
-    return request if isinstance(request, dict) else {}
+        return None
+    return request if isinstance(request, dict) else None

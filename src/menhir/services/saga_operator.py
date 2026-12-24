@@ -16,8 +16,10 @@ from typing import TYPE_CHECKING, Any
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations_graph_step import graph_step_record_is_invalid
 from menhir.infrastructure.graph_operations_model import GraphOperationError
+from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.infrastructure.telemetry.helpers import connect_telemetry_db
+from menhir.services.erasure_request import EraseName
 from menhir.services.saga_reconcile_outcomes import (
     REPLAYED,
     SKIPPED,
@@ -304,11 +306,113 @@ _UNRECORDED_ERASE_REFUSAL_UNKNOWN_N = (
     "re-run with --include-newer to delete them as well"
 )
 
-
 _DAMAGED_RECORD_WARNING = (
     "this erase's graph-step record is damaged: --apply repeats the graph delete, unless the purge had "
     "already finished, and always reports the erase as incomplete"
 )
+
+_NAME_MISMATCH_REFUSAL = (
+    "the name given does not match this erase row: a memory row takes --memory (its target) and a "
+    "namespace erase row takes --namespace"
+)
+_DAMAGED_MEMORY_NAME_NEEDED = (
+    "this erase's stored request is damaged: re-run with --memory UUID to finish it"
+)
+_DAMAGED_NAMESPACE_NAME_NEEDED = (
+    "this erase's stored request is damaged: re-run with --namespace NAME to finish it"
+)
+_NAMED_MEMORY_UNSCOPED_WARNING = (
+    "the matching name resolves to no single namespace, so this finish is not limited to one namespace"
+)
+
+
+def _erase_name(memory: str | None, namespace: str | None) -> EraseName | None:
+    """The operator's supplied name, or None when neither option was given."""
+    if not memory and not namespace:
+        return None
+    return EraseName(memory=memory or None, namespace=namespace or None)
+
+
+def _supports_named(handler: object) -> bool:
+    return callable(getattr(handler, "check_name", None))
+
+
+def _is_namespace_row(row: Mapping[str, Any]) -> bool:
+    target = row.get("target_key")
+    return isinstance(target, str) and target.startswith(NAMESPACE_KEY_PREFIX)
+
+
+def _named_memory_is_unscoped(handler: object, op_id: str) -> bool:
+    check = getattr(handler, "named_memory_is_unscoped", None)
+    return bool(check(op_id)) if callable(check) else False
+
+
+def _erase_name_check(
+    handler: ErasureCoordinator,
+    op_id: str,
+    row: Mapping[str, Any],
+    named: EraseName | None,
+    *,
+    apply: bool,
+    context: dict[str, Any],
+) -> tuple[str | None, dict[str, Any] | None]:
+    """``(name_warning, refusal)`` from the handler's check of the name the operator gave."""
+    if not _supports_named(handler):
+        return None, None
+    try:
+        damaged, matches = handler.check_name(row, named)
+    except Exception as exc:  # noqa: BLE001
+        return None, _refuse(f"name check failed: {type(exc).__name__}", **context)
+    if named is not None and not matches:
+        return None, _refuse(_NAME_MISMATCH_REFUSAL, **context)
+    if damaged and named is None:
+        needed = (
+            _DAMAGED_NAMESPACE_NAME_NEEDED
+            if _is_namespace_row(row)
+            else _DAMAGED_MEMORY_NAME_NEEDED
+        )
+        if apply:
+            return None, _refuse(needed, **context)
+        return needed, None
+    if damaged and named is not None and named.memory and not apply:
+        if _named_memory_is_unscoped(handler, op_id):
+            return _NAMED_MEMORY_UNSCOPED_WARNING, None
+    return None, None
+
+
+def _finish_erasure_dry_run(
+    handler: ErasureCoordinator,
+    op_id: str,
+    row: Mapping[str, Any],
+    named: EraseName | None,
+    *,
+    context: dict[str, Any],
+    subjects_total: int,
+    graph_step_finished: bool | None,
+    unrecorded_members: int | None,
+    namespace_without_record: bool,
+    name_warning: str | None,
+) -> dict[str, Any]:
+    """Classify the quarantined row and report what a real finish would do."""
+    try:
+        if named is not None and _supports_named(handler):
+            outcome, diag = handler.classify_prepared_row(row, named=named)
+        else:
+            outcome, diag = handler.classify_prepared_row(row)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"classification failed: {type(exc).__name__}", **context)
+    return _dry_run_result(
+        context,
+        outcome=outcome,
+        diag=diag,
+        subjects_total=subjects_total,
+        graph_step_finished=graph_step_finished,
+        unrecorded_members=unrecorded_members,
+        newer_members=_newer_members(handler, op_id),
+        namespace_without_record=namespace_without_record,
+        record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+        name_warning=name_warning,
+    )
 
 
 def _count_recorded_subjects(handler: ErasureCoordinator, op_id: str) -> tuple[int, str | None]:
@@ -407,6 +511,8 @@ def complete_erasure(
     by: str,
     apply: bool = False,
     include_newer: bool = False,
+    memory: str | None = None,
+    namespace: str | None = None,
 ) -> dict[str, Any]:
     """Finish a quarantined EXPLICIT_ERASURE by running the live-replay recovery for its row.
 
@@ -417,6 +523,8 @@ def complete_erasure(
     A namespace erase whose graph step is not durably recorded would, on replay, delete the whole
     namespace partition including memories stored since. ``include_newer`` acknowledges that and
     allows the finish; without it such a row is refused.
+
+    ``memory`` or ``namespace`` names the row's target when its stored request is damaged.
     """
     if not (by or "").strip():
         return _refuse("--by is required")
@@ -431,6 +539,12 @@ def complete_erasure(
     if not hasattr(handler, "replay_prepared_row"):
         return _refuse(f"no handler with replay_prepared_row for kind {ERASURE_KIND!r}", **context)
 
+    named = _erase_name(memory, namespace)
+    name_warning, name_refusal = _erase_name_check(
+        handler, op_id, row, named, apply=apply, context=context
+    )
+    if name_refusal is not None:
+        return name_refusal
     subjects_total, unusable = _count_recorded_subjects(handler, op_id)
     if unusable is not None:
         return _refuse(unusable, **context)
@@ -454,21 +568,19 @@ def complete_erasure(
             by=by,
             replace_invalid_record=graph_step_record_is_invalid(row.get("erasure_graph_step")),
             include_newer=include_newer,
+            named=named,
         )
-    try:
-        outcome, diag = handler.classify_prepared_row(row)
-    except Exception as exc:  # noqa: BLE001
-        return _refuse(f"classification failed: {type(exc).__name__}", **context)
-    return _dry_run_result(
-        context,
-        outcome=outcome,
-        diag=diag,
+    return _finish_erasure_dry_run(
+        handler,
+        op_id,
+        row,
+        named,
+        context=context,
         subjects_total=subjects_total,
         graph_step_finished=graph_step_finished,
         unrecorded_members=unrecorded_members,
-        newer_members=_newer_members(handler, op_id),
         namespace_without_record=namespace_without_record,
-        record_damaged=graph_step_record_is_invalid(row.get("erasure_graph_step")),
+        name_warning=name_warning,
     )
 
 
@@ -483,6 +595,7 @@ def _dry_run_result(
     newer_members: int | None,
     namespace_without_record: bool,
     record_damaged: bool,
+    name_warning: str | None = None,
 ) -> dict[str, Any]:
     """The dry-run result dict, with the damaged-record and membership warnings that apply."""
     result: dict[str, Any] = {
@@ -502,7 +615,9 @@ def _dry_run_result(
     if graph_step_finished is not None and unrecorded_members is None:
         warning = f"{_UNREADABLE_MEMBERSHIP_REFUSAL}; --apply will refuse"
     damaged = _DAMAGED_RECORD_WARNING if record_damaged else None
-    warnings = [w for w in (damaged, warning, _newer_warning(newer_members)) if w]
+    warnings = [
+        w for w in (damaged, name_warning, warning, _newer_warning(newer_members)) if w
+    ]
     if warnings:
         result["warning"] = "; ".join(warnings)
     return result
@@ -524,6 +639,7 @@ def _apply_complete_erasure(
     by: str,
     replace_invalid_record: bool = False,
     include_newer: bool = False,
+    named: EraseName | None = None,
 ) -> dict[str, Any]:
     """Claim the quarantined row, replay it, and quarantine it again if the replay raises."""
     token = oo.new_claim_token()
@@ -535,6 +651,8 @@ def _apply_complete_erasure(
     options = {"replace_invalid_record": True} if replace_invalid_record else {}
     if include_newer:
         options["include_newer"] = True
+    if named is not None and _supports_named(handler):
+        options["named"] = named
     try:
         outcome, diag = handler.replay_prepared_row(
             journal.get(op_id) or {}, owner_token=token, **options

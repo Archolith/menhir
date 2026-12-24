@@ -634,7 +634,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                  edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
                  entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             FOREACH (h IN orphan_heads | DETACH DELETE h)
-            {receipt_clause("edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids")}
+            {receipt_clause("edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids", "derived_unknown_provenance")}
             RETURN assertions_deleted, memory_touched, repairs,
                    size([h IN orphan_heads WHERE h IS NOT NULL]) AS heads_deleted,
                    dependent_views_retired, dependent_views_scrubbed,
