@@ -21,7 +21,7 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 pytestmark = pytest.mark.online
 
 NAMED = {"named-stamped", "named-group-only"}
-DEFAULT = {"default-stamped", "default-empty", "default-group-only", "no-owner"}
+DEFAULT = {"default-stamped", "default-empty", "default-group-only", "default-over-group", "no-owner"}
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -61,6 +61,7 @@ def named(store: Any) -> str:
                     ("default-stamped", "default", ""),
                     ("default-empty", "", ""),
                     ("default-group-only", None, ""),
+                    ("default-over-group", "default", ns),
                     ("no-owner", None, None),
                 )
             ],

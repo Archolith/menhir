@@ -240,10 +240,10 @@ class TemporalRepository:
     ) -> list[dict[str, Any]]:
         """Return open TEMPORAL nodes whose target_date is within ±window_days of today.
 
-        ``namespace`` is opt-in, matching the sibling ``TodoRepository.list_todos``: omitting it
-        lists every silo. The shared namespace predicate decides membership: a reminder with no
+        ``namespace`` is opt-in: omitting it lists every silo, as in ``TodoRepository.list_todos``.
+        The shared namespace predicate decides membership: a reminder with no
         namespace property belongs to its ``group_id``, and one with neither reads as ``default``
-        rather than being stranded. A blank scope means the default silo.
+        rather than being stranded. A blank scope means the default silo here, not every silo.
         """
         safe_window = max(1, min(window_days, 365))
         # CF-44: unbounded before. Every returned row becomes a line in the hook block, so the
