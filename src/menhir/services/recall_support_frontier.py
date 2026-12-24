@@ -439,7 +439,8 @@ class RecallFrontierMixin:
         source, the episode that MENTIONS it or the user turn that episode was projected from, and
         returns suppression in that SAME entity space. A shared source does not show that
         a candidate is about the slot, so its own text is checked too, and the question's subject is
-        resolved from the question (#568, #1253). Read-only; never mutates the graph."""
+        resolved from the question (#568, #1253). A memory linked only through a user turn is never
+        hidden for now (`HIDE_THROUGH_USER_TURN`, #1672). Read-only; never mutates the graph."""
         from menhir.domain.scalar_view_authority import QueryIntent
         from menhir.domain.scalar_view_suppression import (
             authority_query_intent,

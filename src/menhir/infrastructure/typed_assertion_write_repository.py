@@ -71,7 +71,10 @@ def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], 
 
 
 def _suppression_source_ids(dialect: CypherDialect) -> str:
-    """Turn each visible ``(epi, n)`` into ``(n, source_id)``: the ids an assertion can name it by.
+    """Turn each visible ``(epi, n)`` into ``(n, source_id, through_user_turn)``.
+
+    ``source_id`` is an id an assertion can name the memory's source by; ``through_user_turn`` says it
+    is the turn's id rather than the uuid of the episode that mentions ``n``.
 
     The assertion's own gate checks the turn's ErasureMarker, which is keyed on the same id.
     Nullable ids are projected to scalars first; Falkor may read a property of an absent node.
@@ -94,7 +97,8 @@ def _suppression_source_ids(dialect: CypherDialect) -> str:
               AND NOT {stored_memory_retired_cypher("t")}
             WITH n, epi.uuid AS episode_id, t.turn_id AS live_turn_id
             UNWIND [episode_id, live_turn_id] AS source_id
-            WITH DISTINCT n, source_id WHERE source_id IS NOT NULL
+            WITH DISTINCT n, source_id, source_id <> episode_id AS through_user_turn
+            WHERE source_id IS NOT NULL
             """
 
 
@@ -598,6 +602,8 @@ class TypedAssertionWriteMixin:
         * the uuid of the MENTIONS episode itself (legacy and direct ingest).
 
         `ADMITTED_ON` is not followed: it also links an agent's own memory to the turn it cites.
+        ``through_user_turn`` marks a row that took the first way. This read only reports the link;
+        whether such a row may hide a memory is `HIDE_THROUGH_USER_TURN` in `scalar_view_suppression`.
 
         Provenance link is SLOT IDENTITY among grounded typed assertions, joined to the candidate via
         that shared episode -- NOT a `SUPERSEDES` edge, and NOT text/slot matching on the entity.
@@ -632,8 +638,8 @@ class TypedAssertionWriteMixin:
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {scalar_assertion_visible("c")}
               AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = source_id
-            {scalar_assertion_erasure_gate("c", "n, c")}
-            {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
+            {scalar_assertion_erasure_gate("c", "n, c, through_user_turn")}
+            {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c, through_user_turn")}
             CALL {{
                 WITH c
                 MATCH (v:Entity {{view_kind: 'scalar_state',
@@ -650,7 +656,7 @@ class TypedAssertionWriteMixin:
                        count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
                                            THEN v END) AS eligible_view_count
             }}
-            WITH n, c, view_count, eligible_view_count
+            WITH n, c, through_user_turn, view_count, eligible_view_count
             WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
@@ -691,6 +697,7 @@ class TypedAssertionWriteMixin:
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
                    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
                    true AS view_current, (view_count = 1) AS is_sole_current,
+                   through_user_turn AS through_user_turn,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
             params={

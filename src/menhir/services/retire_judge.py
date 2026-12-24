@@ -25,6 +25,7 @@ from menhir.domain.retire_judge import (
 from menhir.domain.secret_scrub import detect_secrets
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
+from menhir.services.replaced_value_match import mark_replaced_value_rows
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,17 @@ def _text(row: dict[str, Any]) -> str:
         if isinstance(value, str) and value.strip():
             return value
     return ""
+
+
+def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
+    """The provenance rows for these memories, less those a user turn links to an unrelated memory.
+
+    A turn is the source of everything its message mentioned, so such a row also needs a memory that
+    says nothing but the replaced value. There is no question here, hence the empty one.
+    """
+    rows = mark_replaced_value_rows(
+        "", backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts)), texts)
+    return [r for r in rows if r["is_replaced_value_memory"] or not r.get("through_user_turn")]
 
 
 def nominate(
@@ -136,7 +148,7 @@ def nominate(
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in backend.suppressible_provenance(namespace=ns, candidate_uuids=chunk):
+        for prov in _replaced_value_rows(backend, ns, {u: candidates[u]["content"] for u in chunk}):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue

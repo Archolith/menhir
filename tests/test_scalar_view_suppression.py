@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from menhir.domain import scalar_view_suppression
 from menhir.domain.scalar_view_authority import QueryIntent
 from menhir.domain.scalar_view_suppression import (
     authority_query_intent,
@@ -50,6 +51,22 @@ def test_current_query_suppresses_provenance_linked_candidate():
     assert plan.intent is QueryIntent.CURRENT_STATE
     assert plan.suppressed_uuids == frozenset({"ep-stale"}) and plan.any_suppressed
     assert plan.decisions[0].outcome == "suppress" and plan.decisions[0].gate == "pass"
+
+
+def test_a_memory_linked_only_through_a_user_turn_stays(monkeypatch):
+    rows = [_row(through_user_turn=True)]
+    plan = plan_view_suppression("How many coins do I own now?", rows, {"ep-stale"})
+    assert not plan.any_suppressed
+    assert (plan.decisions[0].outcome, plan.decisions[0].gate) == ("advisory", "user_turn")
+
+    monkeypatch.setattr(scalar_view_suppression, "HIDE_THROUGH_USER_TURN", True)
+    assert plan_view_suppression("How many coins do I own now?", rows, {"ep-stale"}).any_suppressed
+
+
+def test_the_user_turn_gate_does_not_mask_another_reason():
+    plan = plan_view_suppression(
+        "How many coins do I own now?", [_row(through_user_turn=True, stale_value=37)], {"ep-stale"})
+    assert plan.decisions[0].gate == "overlap"
 
 
 def test_historical_query_suppresses_nothing():

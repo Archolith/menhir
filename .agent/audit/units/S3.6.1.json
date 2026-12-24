@@ -43,6 +43,7 @@
     "tests/domain/test_temporal_intent.py",
     "tests/infrastructure/test_falkor_operation_matrix_parity.py",
     "tests/infrastructure/test_suppression_turn_source_live.py",
+    "tests/infrastructure/test_user_turn_suppression_live.py",
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
     "tests/test_history_intent_current_advisory.py",
@@ -87,7 +88,7 @@
     },
     {
       "id": "I9",
-      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). An unmarked row stays advisory; rows for absent candidates are ignored."
+      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). A row linked only through the user turn (through_user_turn) stays advisory while HIDE_THROUGH_USER_TURN is off (#1672). An unmarked row stays advisory; rows for absent candidates are ignored."
     },
     {
       "id": "I10",

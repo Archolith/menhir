@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 
+from menhir.domain import scalar_view_suppression
 from menhir.domain.scalar_view_suppression import plan_view_suppression
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.graph_backend import build_graph_backend
@@ -118,6 +119,7 @@ def test_turn_grounded_assertion_reaches_the_memory_once(store: Store, twin: boo
     (row,) = _seed(store, twin=twin).rows()
     assert (row["stale_value"], row["view_value"]) == ("20", "37")
     assert row["candidate_uuid"].endswith("-memory") and row["is_sole_current"] is True
+    assert row["through_user_turn"] is True
 
 
 def test_two_mentioning_episodes_of_one_turn_give_one_row(store: Store) -> None:
@@ -127,8 +129,11 @@ def test_two_mentioning_episodes_of_one_turn_give_one_row(store: Store) -> None:
     assert len(g.rows()) == 1
 
 
-def test_only_the_memory_of_the_old_value_is_hidden(store: Store) -> None:
+def test_only_the_memory_of_the_old_value_would_be_hidden(
+    store: Store, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The link covers everything the message named; the memory's own text decides."""
+    monkeypatch.setattr(scalar_view_suppression, "HIDE_THROUGH_USER_TURN", True)
     g = _seed(store)
     rows = g.rows("memory", "other")
     assert {row["candidate_uuid"] for row in rows} == {g.id("memory"), g.id("other")}
@@ -164,7 +169,8 @@ def test_an_assertion_naming_the_episode_itself_needs_no_turn(store: Store, chan
     g = _seed(store)
     g.run("MATCH (a:TypedAssertion {assertion_id: $tag + '-old-a'}) SET a.episode_uuid = $tag + '-twin'")
     g.run(change)
-    assert len(g.rows()) == 1
+    (row,) = g.rows()
+    assert row["through_user_turn"] is False
 
 
 def test_an_agent_memory_admitted_on_the_turn_is_not_the_turn(store: Store) -> None:
