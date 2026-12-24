@@ -352,14 +352,33 @@ def test_affected_tests_lists_suite_fallbacks_with_file_and_stack_root() -> None
                project="p1", path="src/app.py,web/src/x.ts,web/src/y.ts")
 
     assert (
-        "No specific tests selected for these changed files; run the full suite of "
-        "their stack:" in out
+        "No runnable test was selected in the stack of these changed files; run its full suite:"
+        in out
     )
     assert "  web/src/x.ts (stack root: web)" in out
     assert "  web/src/y.ts (stack root: web)" in out
     assert "No test runner known for:" not in out
     assert "Commands (one per stack root):" in out
     assert out.index("web/src/x.ts (stack root: web)") < out.index("Commands (one per stack root):")
+
+
+def test_affected_tests_names_changed_tests_that_forced_a_suite_apart() -> None:
+    data = _affected_tests(
+        changed_files=["src/app.py", "tests/helpers.py"],
+        test_command="pytest", test_commands=["pytest"],
+        suite_fallbacks=[
+            {
+                "stack_root": ".", "runner": "pytest", "command": "pytest",
+                "changed_files": ["tests/helpers.py"], "reason": "changed_test_not_selected",
+            },
+        ],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,tests/helpers.py")
+
+    assert "The selected tests do not run these changed test files" in out
+    assert "  tests/helpers.py (stack root: .)" in out
+    assert "No runnable test was selected" not in out
 
 
 def test_affected_tests_lists_files_with_no_known_runner() -> None:
@@ -372,7 +391,7 @@ def test_affected_tests_lists_files_with_no_known_runner() -> None:
 
     assert "No test runner known for:" in out
     assert "  ui/widget.ts" in out
-    assert "No specific tests selected for these changed files" not in out
+    assert "No runnable test was selected" not in out
 
 
 def test_no_affected_tests_lists_files_with_no_known_runner() -> None:
@@ -396,7 +415,7 @@ def test_affected_tests_omits_fallback_sections_when_absent_or_empty(extra: dict
     out = _run(_backend(_projects(), data), query_type="affected_tests",
                project="p1", path="src/app.py")
 
-    assert "No specific tests selected for these changed files" not in out
+    assert "No runnable test was selected" not in out
     assert "No test runner known for:" not in out
 
 

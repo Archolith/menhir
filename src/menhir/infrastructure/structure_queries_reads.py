@@ -246,7 +246,7 @@ class StructureReadMixin:
             selected, changed_stacks, forced
         )
         test_commands, test_cmd = self._emitted_commands(
-            commands, fallback_commands, project_stacks
+            commands, fallback_commands, fallbacks, project_stacks
         )
 
         return {
@@ -374,10 +374,11 @@ class StructureReadMixin:
 
         F12: the project's own node `.` stands for every suite the scan stamped. F11: an
         unindexed path is already reported in `unindexed_paths`, so it gets no stack of its own;
-        only an old graph -- no stamps anywhere -- falls back by extension for it (#912).
+        only an old graph -- no stamps anywhere -- falls back by extension for it (#912), and
+        its `.` means `pytest`, as when no path is named.
         """
-        if path == "." and project_stacks:
-            return sorted(project_stacks)
+        if path == ".":
+            return sorted(project_stacks) or [(".", "pytest")]
         if stamp is None and not old_graph:
             return None
         stack = StructureReadMixin._changed_stack(path, stamp)
@@ -454,13 +455,13 @@ class StructureReadMixin:
         """Selected commands kept, suite commands to add, and their `suite_fallbacks` entries.
 
         A stack a changed test file forced (F10) loses its narrower selected command: the suite
-        it now runs covers that file too. Every other stack keeps the command it selected.
+        it now runs covers that file too, and its entry names only the files that forced it.
+        Every other stack keeps the command it selected.
         """
         suites: dict[tuple[str, str], list[str]] = {}
         for stack, paths in changed_stacks.items():
-            if stack in selected and stack not in forced:
-                continue
-            suites.setdefault(stack, []).extend(paths)
+            if stack not in selected:
+                suites.setdefault(stack, []).extend(paths)
         for stack, paths in forced.items():
             suites.setdefault(stack, []).extend(paths)
         commands = [
@@ -477,6 +478,11 @@ class StructureReadMixin:
                     "runner": runner,
                     "command": command,
                     "changed_files": sorted(set(paths)),
+                    "reason": (
+                        "changed_test_not_selected"
+                        if (root, runner) in selected
+                        else "no_test_in_stack"
+                    ),
                 }
             )
         return commands, fallback_commands, fallbacks
@@ -485,6 +491,7 @@ class StructureReadMixin:
         self,
         commands: list[str],
         fallback_commands: list[str],
+        fallbacks: list[dict[str, Any]],
         project_stacks: set[tuple[str, str]],
     ) -> tuple[list[str], str]:
         """The commands to return and their joined block.
@@ -495,7 +502,14 @@ class StructureReadMixin:
         """
         note = "  # no specific tests found — run full suite"
         emitted = list(commands) + list(fallback_commands)
-        notes = [""] * len(commands) + [note] * len(fallback_commands)
+        notes = [""] * len(commands)
+        for entry in fallbacks:
+            if entry["reason"] == "changed_test_not_selected":
+                notes.append("  # a changed test file was not selected — run full suite")
+            elif commands:
+                notes.append("  # no tests selected in this stack — run full suite")
+            else:
+                notes.append(note)
         if not emitted and project_stacks:
             emitted = self._suite_commands(project_stacks)
             notes = [note] * len(emitted)

@@ -768,12 +768,14 @@ def test_other_changed_stacks_run_their_suite_beside_a_selected_test() -> None:
             "runner": "go test",
             "command": "cd svc && go test ./...",
             "changed_files": ["svc/a.go"],
+            "reason": "no_test_in_stack",
         },
         {
             "stack_root": "web",
             "runner": "npx vitest run",
             "command": "cd web && npx vitest run",
             "changed_files": ["web/src/x.ts"],
+            "reason": "no_test_in_stack",
         },
     ]
 
@@ -922,7 +924,7 @@ def test_a_stack_root_holding_a_note_separator_still_parses_in_bash() -> None:
 
     assert result["test_command"] == (
         "(cd 'x  # y' && pytest tests/test_a.py)\n"
-        "(cd web && npx vitest run)  # no specific tests found — run full suite"
+        "(cd web && npx vitest run)  # no tests selected in this stack — run full suite"
     )
     check = subprocess.run(
         [bash, "-n"], input=result["test_command"].encode("utf-8"), capture_output=True
@@ -964,14 +966,15 @@ def test_a_changed_test_outside_the_selection_runs_its_stacks_suite() -> None:
     ]
     assert result["test_command"] == (
         "(cd api && pytest tests/test_a.py)\n"
-        "(cd web && npx vitest run)  # no specific tests found — run full suite"
+        "(cd web && npx vitest run)  # a changed test file was not selected — run full suite"
     )
     assert result["suite_fallbacks"] == [
         {
             "stack_root": "web",
             "runner": "npx vitest run",
             "command": "cd web && npx vitest run",
-            "changed_files": ["web/__tests__/foo.ts", "web/src/a.ts"],
+            "changed_files": ["web/__tests__/foo.ts"],  # `web/src/a.ts` has a selected test
+            "reason": "changed_test_not_selected",
         }
     ]
 
@@ -1098,6 +1101,15 @@ def test_the_project_path_means_the_projects_own_suites() -> None:
         "pytest  # no specific tests found — run full suite\n"
         "(cd web && npx vitest run)  # no specific tests found — run full suite"
     )
+    assert result["no_runner_files"] == []
+
+
+def test_the_project_path_in_an_unstamped_project_keeps_pytest() -> None:
+    """An old graph has no suites to list, so `.` runs what naming no path runs."""
+    neo = _StackedGraph(_blast_script([], {}, []), {".": ("", "", "project")})
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests("mono", ["."])
+
+    assert result["test_commands"] == ["pytest"]
     assert result["no_runner_files"] == []
 
 

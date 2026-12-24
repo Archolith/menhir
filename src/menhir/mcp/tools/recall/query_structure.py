@@ -804,14 +804,19 @@ def _append_selector_warnings(data: dict, lines: list[str]) -> None:
 
 
 def _append_selector_fallbacks_and_commands(data: dict, lines: list[str]) -> None:
-    # #912: stacks whose changed files selected no test still need their full suite.
+    # #912: a stack with a changed file but no selected test still needs its full suite.
     fallbacks = data.get("suite_fallbacks") or []
-    if fallbacks:
-        lines.append(
-            "\nNo specific tests selected for these changed files; run the full suite of "
-            "their stack:"
-        )
-        for fb in fallbacks:
+    forced = [fb for fb in fallbacks if fb.get("reason") == "changed_test_not_selected"]
+    unselected = [fb for fb in fallbacks if fb not in forced]
+    for heading, entries in (
+        ("No runnable test was selected in the stack of these changed files; run its full suite:",
+         unselected),
+        ("The selected tests do not run these changed test files; run the full suite of their "
+         "stack:", forced),
+    ):
+        if entries:
+            lines.append(f"\n{heading}")
+        for fb in entries:
             root = fb.get("stack_root", ".")
             for path in fb.get("changed_files") or []:
                 lines.append(f"  {path} (stack root: {root})")
