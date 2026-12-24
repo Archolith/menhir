@@ -18,7 +18,10 @@ hurt:
    suppress things it was asked about, and under a namespace filter the far endpoint of an edge is
    never among the candidates. If the suppression state cannot be read, this **refuses to export at
    all**: the one failure mode worse than no export is an export of content someone asked to have
-   erased.
+   erased. An erase can also start underneath the export, so the graph's per-namespace erasure
+   fences are read twice -- before the suppression record and again after every graph and sidecar read,
+   before the manifest -- and an active in-scope fence in either reading, a moved epoch, or a
+   failed fence read refuses the export.
 2. **It must state its own coverage.** 34% of sidecar content rows carry NULL in their only key
    column and are unreachable by any subject set. `count_unaddressable_content` already measures
    that, so the manifest reports it rather than the export quietly inheriting it. Owner ruling
@@ -55,6 +58,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 
 logger = logging.getLogger(__name__)
@@ -182,6 +186,66 @@ def _read_suppression_state(db_path: Path) -> SuppressionState:
     )
 
 
+_FenceReading = dict[str, tuple[bool, int]]
+
+
+def _reduce_fence_rows(rows: list[dict[str, Any]]) -> _FenceReading:
+    """Reduce fence rows to ``{namespace_key: (erasing_any, epoch_sum)}``.
+
+    Duplicate rows for one key collapse: any active row makes the key active, epochs sum. A key
+    absent from a reading is idle at epoch 0, which is how a newly appearing fence row is seen.
+    """
+    reduced: _FenceReading = {}
+    for row in rows:
+        key = str(row.get("namespace_key") or "")
+        erasing = bool(row.get("erasing"))
+        epoch = int(row.get("erasure_epoch") or 0)
+        was_erasing, was_epoch = reduced.get(key, (False, 0))
+        reduced[key] = (was_erasing or erasing, was_epoch + epoch)
+    return reduced
+
+
+def _read_fence_states(backend: GraphBackend) -> _FenceReading:
+    """Read and reduce the graph's erasure fences. A failed read REFUSES, never reads as empty."""
+    try:
+        rows = backend.erasure_fence_states()
+    except Exception as exc:
+        raise ExportRefused(
+            "cannot read erasure fence state, so this export cannot prove no erase is in "
+            f"progress ({type(exc).__name__})"
+        ) from exc
+    return _reduce_fence_rows(list(rows or ()))
+
+
+def _fence_refusal(namespace: str | None) -> ExportRefused:
+    """Refusal message. It names no namespace beyond the optional filter."""
+    scope = "" if namespace is None else f" for namespace {normalize_namespace(namespace)!r}"
+    return ExportRefused(f"an erase is in progress{scope}; try again once it has finished")
+
+
+def _in_scope(key: str, scope_key: str | None) -> bool:
+    return scope_key is None or key == scope_key
+
+
+def _check_fence_active(reading: _FenceReading, namespace: str | None) -> None:
+    scope_key = None if namespace is None else normalize_namespace(namespace)
+    for key, (erasing, _epoch) in reading.items():
+        if erasing and _in_scope(key, scope_key):
+            raise _fence_refusal(namespace)
+
+
+def _check_fence_epochs(
+    before: _FenceReading, after: _FenceReading, namespace: str | None
+) -> None:
+    """Refuse when an in-scope key's epoch moved, comparing over the union of keys."""
+    scope_key = None if namespace is None else normalize_namespace(namespace)
+    for key in set(before) | set(after):
+        if not _in_scope(key, scope_key):
+            continue
+        if before.get(key, (False, 0))[1] != after.get(key, (False, 0))[1]:
+            raise _fence_refusal(namespace)
+
+
 def export_subject_data(
     neo4j,
     *,
@@ -206,7 +270,13 @@ def export_subject_data(
         excluded_properties=sorted(EXCLUDED_PROPERTIES), namespace_filter=namespace
     )
 
-    # (1) Suppression first, read WHOLE. Nothing is read from the graph until this holds.
+    # Fence reading 1 comes BEFORE the suppression read: an erase that finishes between the two
+    # then moves the epoch and refuses, instead of leaving a stale suppression set in use.
+    backend = build_graph_backend(neo4j)
+    fences_before = _read_fence_states(backend)
+    _check_fence_active(fences_before, namespace)
+
+    # (1) Suppression, read WHOLE. No subject data is read from the graph until this holds.
     suppression = _read_suppression_state(db_path)
     coverage.suppressed_namespaces = sorted(suppression.namespaces)
     if namespace is not None and namespace in suppression.namespaces:
@@ -217,7 +287,9 @@ def export_subject_data(
 
     wrote_anything = False
     try:
-        manifest = _export(build_graph_backend(neo4j), out, db_path, namespace, suppression, coverage)
+        manifest = _export(
+            backend, out, db_path, namespace, suppression, coverage, fences_before
+        )
         wrote_anything = True
         return manifest
     except Exception:
@@ -228,7 +300,15 @@ def export_subject_data(
         raise
 
 
-def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppression, coverage) -> dict[str, Any]:
+def _export(
+    backend: GraphBackend,
+    out: Path,
+    db_path: Path,
+    namespace: str | None,
+    suppression: SuppressionState,
+    coverage: ExportCoverage,
+    fences_before: _FenceReading,
+) -> dict[str, Any]:
     # (2) Graph nodes. Every label, whole. Structural rows are counted separately rather than
     #     dropped -- a silent omission is the failure this export exists to avoid.
     node_rows = backend.subject_export_nodes(namespace)
@@ -300,6 +380,12 @@ def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppress
     coverage.unaddressable_rows = unaddressable
     coverage.unaddressable_total = sum(unaddressable.values())
     coverage.omitted_sidecar_tables = omitted
+
+    # Fence reading 2, after every graph and sidecar read and BEFORE the manifest is written: an
+    # erase that started, or an epoch that moved, during the export refuses the bundle.
+    fences_after = _read_fence_states(backend)
+    _check_fence_active(fences_after, namespace)
+    _check_fence_epochs(fences_before, fences_after, namespace)
 
     coverage.notes = [
         "Embeddings are excluded: derived vectors, recomputable from the exported text.",

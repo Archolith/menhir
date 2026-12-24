@@ -540,6 +540,9 @@
     "driver": 7,
     "query": 7
   },
+  "src/menhir/infrastructure/explorer_reads.py": {
+    "query": 8
+  },
   "src/menhir/infrastructure/facet_graph_reader.py": {
     "query": 1
   },
@@ -594,7 +597,7 @@
     "query": 3
   },
   "src/menhir/infrastructure/falkor_backend/explorer.py": {
-    "query": 15
+    "query": 10
   },
   "src/menhir/infrastructure/falkor_backend/exports_reads.py": {
     "query": 6
@@ -806,7 +809,7 @@
     "query": 12
   },
   "src/menhir/infrastructure/neo4j_backend/explorer.py": {
-    "query": 15
+    "query": 10
   },
   "src/menhir/infrastructure/neo4j_backend/pending_reads.py": {
     "query": 6
@@ -1001,7 +1004,7 @@
     "driver": 6
   },
   "src/menhir/infrastructure/withheld_memory.py": {
-    "query": 3
+    "query": 4
   },
   "src/menhir/infrastructure/work_artifact_repository.py": {
     "driver": 9,

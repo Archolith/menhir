@@ -175,8 +175,12 @@ class ConsolidationMixin:
         self,
         session_id: str | None = None,
         max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]:
-        return self._consolidation.fetch_session_entities(session_id, max_age_hours)
+        return self._consolidation.fetch_session_entities(
+            session_id, max_age_hours, leave_out_erasing=leave_out_erasing
+        )
 
     def count_persistent_edges(self, node_uuid: str) -> int:
         return self._consolidation.count_persistent_edges(node_uuid)

@@ -30,6 +30,8 @@ from menhir.explorer.explorer_app_core import (
 from menhir.explorer.explorer_app_helpers import (
     _recent_episodes, _queued_episodes, _failed_episodes, _recovered_episodes, _successful_episodes, _recent_sessions, _flagged_nodes, _candidates, _search_entities, _node_detail, _session_detail, _graph_elements, _session_graph_elements, _feature_report, _reveal, _redact_detail, _redact_session, _redact_graph_elements, _runtime_recall_service, _runtime_llm, _recall_lab_store, _extraction_lab_store, _require_explorer_readonly, _require_explorer_agent, _request_graph_backend,
 )
+from menhir.mcp.withheld import withheld_fields
+
 
 def create_explorer_router() -> Any:
     """Create an APIRouter with all explorer routes for mounting onto an app.
@@ -295,6 +297,8 @@ def create_explorer_router() -> Any:
         if detail is None:
             raise HTTPException(status_code=404, detail="Node not found")
         detail = _redact_detail(detail, reveal=_reveal(request))
+        if detail.get("withheld"):
+            detail = {**detail, **withheld_fields(detail["withheld"])}
         return TEMPLATES.TemplateResponse(request, "_detail.html", {"detail": detail})
 
     @router.get("/explorer/partials/session/{session_id}", response_class=HTMLResponse)
@@ -307,10 +311,14 @@ def create_explorer_router() -> Any:
 
     @router.get("/explorer/api/graph/{uuid}", response_class=JSONResponse)
     async def graph_api(request: Request, uuid: str, depth: int = Query(default=1, ge=1, le=2)) -> JSONResponse:
-        if await asyncio.to_thread(_node_detail, _request_graph_backend(request), uuid) is None:
+        detail = await asyncio.to_thread(_node_detail, _request_graph_backend(request), uuid)
+        if detail is None:
             raise HTTPException(status_code=404, detail="Node not found")
         elements = await asyncio.to_thread(_graph_elements, _request_graph_backend(request), uuid, depth)
-        return JSONResponse({"elements": _redact_graph_elements(elements, reveal=_reveal(request))})
+        payload: dict[str, Any] = {"elements": _redact_graph_elements(elements, reveal=_reveal(request))}
+        if detail.get("withheld"):
+            payload |= withheld_fields(detail["withheld"])
+        return JSONResponse(payload)
 
     @router.get("/explorer/api/session/{session_id}", response_class=JSONResponse)
     async def session_graph_api(request: Request, session_id: str) -> JSONResponse:

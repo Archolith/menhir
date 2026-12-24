@@ -12,6 +12,7 @@ from menhir.infrastructure.cypher import (
     Cypher,
     memory_timestamp_cypher,
 )
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.consolidation_queries_core import (
     automatic_lifecycle_protection_cypher,
@@ -31,10 +32,15 @@ class SessionMixin:
         self,
         session_id: str | None = None,
         max_age_hours: float = 0,
+        *,
+        leave_out_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         """Fetch SESSION-scoped Entity nodes eligible for consolidation.
 
         Includes ttl_expires for observability; the expiry decision is DB-side only.
+        ``leave_out_erasing`` drops rows covered by an erasure marker or active
+        namespace fence in the same statement before ordering. It defaults to
+        False because lifecycle consolidation must not lose a row that may expire.
         """
 
         params: dict[str, Any] = {}
@@ -43,14 +49,17 @@ class SessionMixin:
         if max_age_hours > 0:
             params["max_age_hours"] = max_age_hours
 
-        query = (Cypher()
+        builder = (Cypher()
             .match("(n:Entity)")
             .where("n.scope = 'SESSION'", lifecycle_mutation_protection_cypher("n"))
             .where_if(session_id is not None, "n.session_id = $session_id")
             .where_if(
                 max_age_hours > 0,
                 f"{memory_timestamp_cypher('n.created_at')} < datetime() - duration({{hours: $max_age_hours}})",
-            )
+            ))
+        if leave_out_erasing:
+            builder.raw(row_erasure_gate_cypher("n", "n"))
+        query = (builder
             .return_raw("""n.uuid AS uuid,
        n.name AS name,
        n.content AS content,
