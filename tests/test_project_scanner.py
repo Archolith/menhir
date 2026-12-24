@@ -797,3 +797,25 @@ class TestRootOnlyArtifactDirs:
 
         assert "src/myproject/logs/writer.py" in indexed
         assert "src/myproject/results/model.py" in indexed
+
+
+def test_the_symbol_cap_keeps_every_test_link(tmp_path: Path, monkeypatch) -> None:
+    """#1487: tests lose their functions first, never their node, imports or test links."""
+    for name in ("alpha", "beta", "gamma"):
+        (tmp_path / f"{name}.py").write_text(f"def {name}_one(): pass\ndef {name}_two(): pass\n")
+        (tmp_path / f"test_{name}.py").write_text(
+            f"from {name} import {name}_one\ndef test_{name}(): {name}_one()\n"
+        )
+    monkeypatch.setattr("menhir.infrastructure.project_scanner._MAX_SYMBOLS", 7)
+
+    scan = ProjectScanner().scan(tmp_path)
+
+    assert len(scan.files) == 6 and not scan.partial_index
+    assert {(e.test_path, e.source_path) for e in scan.test_edges} == {
+        (f"test_{name}.py", f"{name}.py") for name in ("alpha", "beta", "gamma")
+    }
+    assert len(scan.imports) == 3
+    # 6 source symbols, then the first test by path; the choice must not follow walk order.
+    assert {s.file_path for s in scan.symbols} == {"alpha.py", "beta.py", "gamma.py", "test_alpha.py"}
+    assert scan.truncated_symbol_files == ["test_beta.py", "test_gamma.py"]
+    assert {c.caller_path.split("::")[0] for c in scan.call_edges} == {"test_alpha.py"}

@@ -670,6 +670,13 @@ def _format_blast_radius(data: dict, project: str) -> str:
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
 
+    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
+    if left_out:
+        lines.append(
+            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
+            "calls from them may not be listed. The file and test lists do include those files."
+        )
+
     memories = data.get("related_memories", [])
     if memories:
         more = (
@@ -788,11 +795,16 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
     symbols = data.get("symbols", [])
     truncated = data.get("truncated", False)
     scope = path if path else project
+    if not symbols and truncated:
+        return (
+            f"The functions and classes in {scope} are not indexed: a symbol cap was reached. "
+            "Read the file. Its imports and tests are indexed."
+        )
     if not symbols:
         return f"No symbols found for {scope}.{neg}"
     lines = [
         f"Symbols in {scope} ({len(symbols)})"
-        + (" [TRUNCATED — per-file cap hit]" if truncated else "")
+        + (" [TRUNCATED: a symbol cap was reached]" if truncated else "")
         + ":"
     ]
     for s in symbols:

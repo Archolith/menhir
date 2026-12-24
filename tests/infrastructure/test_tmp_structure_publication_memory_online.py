@@ -29,13 +29,15 @@ def _operators(plan) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("files", "chunk", "budget"),
-    [(200, None, 60), (1000, None, 90), (1000, 2000, 90), (2000, 2000, 90), (3300, 2000, 120), (5000, 2000, 150)],
+    ("files", "symbols", "chunk", "budget"),
+    [
+        (2000, 18_700, None, 150), (2000, 18_700, 2000, 150), (3280, 26_000, 2000, 150),
+        (5000, 26_000, 2000, 200), (3280, 42_000, 2000, 200),
+    ],
 )
-def test_publication_heap(graph, monkeypatch, capfd, files, chunk, budget):
+def test_publication_heap(graph, monkeypatch, capfd, files, symbols, chunk, budget):
     repo, adapter, name, root, claim = graph
     adapter.bootstrap_phase_one()
-    monkeypatch.setattr(gateb, "_MAX_KEY_FILES", files)
     monkeypatch.setattr(StructureWritesMixin, "_rows_per_statement", chunk)
     probe = Neo4jRepository(uri=repo.uri, database="neo4j", user="neo4j", password=repo.password)
     peak, stop, lines = [0], threading.Event(), []
@@ -88,7 +90,9 @@ def test_publication_heap(graph, monkeypatch, capfd, files, chunk, budget):
             peak[0], started = 0, time.monotonic()
             deadline[0] = started + budget
             try:
-                adapter.write_project_structure(gateb._project_at_the_cap(name, root, claim, token), "s", "u")
+                adapter.write_project_structure(
+                    gateb._large_project(name, root, claim, token, files=files, symbols=symbols), "s", "u"
+                )
             except Exception as error:  # noqa: BLE001
                 failure = f"{type(error).__name__} {str(error)[:160]}"
             lines.append(f"schema={schema} {time.monotonic() - started:.1f}s peak={peak[0] / 2**20:.0f}MB {failure}")
@@ -101,4 +105,4 @@ def test_publication_heap(graph, monkeypatch, capfd, files, chunk, budget):
         thread.join(5)
         with capfd.disabled():
             for line in lines:
-                print(f"HEAP files={files} chunk={chunk} {line}", file=sys.stderr, flush=True)
+                print(f"HEAP files={files} symbols={symbols} chunk={chunk} {line}", file=sys.stderr, flush=True)

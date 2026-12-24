@@ -353,9 +353,9 @@ def test_keep_sets_are_per_relationship_type() -> None:
     keeps = {}
     for query, params in _derived_prunes(neo):
         rel = "TESTS" if "[r:TESTS]" in query else "IMPORTS"
-        keeps.setdefault(rel, params["keep"])
-    assert keeps["TESTS"] == [["tests/test_a.py", "a.py"]]
-    assert keeps["IMPORTS"] == [["a.py", "b.py"]]
+        keeps.setdefault(rel, {s["path"]: s["keep"] for s in params["sources"] if s["keep"]})
+    assert keeps["TESTS"] == {"tests/test_a.py": ["a.py"]}
+    assert keeps["IMPORTS"] == {"a.py": ["b.py"]}
 
 
 def test_the_prune_is_identity_keyed_and_bounded_to_scanned_targets() -> None:
@@ -799,3 +799,34 @@ def test_a_test_list_from_a_complete_index_has_no_warning() -> None:
     out = _selected({"known": True, "partial_index": False})
 
     assert "INCOMPLETE" not in out and "UNVERIFIED" not in out and "full suite" not in out
+
+
+def _limited(files_symbols_truncated: int) -> str:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    return _format_blast_radius({
+        "changed": ["a.py"], "directly_affected": [], "transitively_affected": [],
+        "affected_tests": [], "cross_project_refs": [],
+        "coverage": {"known": True, "files_symbols_truncated": files_symbols_truncated},
+    }, "p")
+
+
+def test_missing_function_callers_are_said_when_a_symbol_cap_was_reached() -> None:
+    assert "Functions in 7 files are missing or cut short" in _limited(7)
+    assert "symbol cap" not in _limited(0)
+
+
+def test_a_file_without_indexed_symbols_is_not_reported_as_having_none() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_symbols
+
+    assert "not indexed" in _format_symbols({"symbols": [], "truncated": True}, "tests/test_a.py", "p")
+    assert "No symbols found" in _format_symbols({"symbols": [], "truncated": False}, "tests/test_a.py", "p")
+
+
+def test_a_rewritten_file_loses_a_stale_truncation_mark() -> None:
+    neo = _Recording()
+    writer = StructureGraphWriter(neo4j=neo)
+    writer._write_symbols([], ["b.py"], "p", project_id="pid-1", session_id="s", user_id="u",
+                          now="t", changed_paths={"a.py", "b.py"})
+    marks = [p["marks"] for _q, p in neo.calls if "marks" in p]
+    assert marks == [[{"path": "a.py", "truncated": False}, {"path": "b.py", "truncated": True}]]

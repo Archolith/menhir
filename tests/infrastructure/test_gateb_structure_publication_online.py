@@ -17,6 +17,7 @@ from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
 from menhir.infrastructure.project_scanner import (
     _MAX_KEY_FILES,
+    _MAX_SYMBOLS,
     CallEdge,
     FileEntry,
     ImportEdge,
@@ -628,40 +629,45 @@ def test_project_completion_cardinality_failure_rolls_back(graph, monkeypatch, c
     assert _state(repo, name) == before
 
 
-def _project_at_the_cap(name: str, root: str, claim: IdentityClaim, generation: int) -> ProjectScanResult:
-    """A scan as large as the file cap allows, at menhir's own 13 symbols and 13 calls per file."""
-    half = _MAX_KEY_FILES // 2
+def _large_project(
+    name: str, root: str, claim: IdentityClaim, generation: int, *, files: int, symbols: int
+) -> ProjectScanResult:
+    """Half source, half tests, with menhir's own 13 symbols and 13 calls in each file that has any."""
+    half = files // 2
     sources = [f"src/pkg{i // 50}/m{i}.py" for i in range(half)]
     tests = [f"tests/pkg{i // 50}/test_m{i}.py" for i in range(half)]
-    symbols = [
-        SymbolEntry(path, f"f{n}", "function", n + 1, f"def f{n}(value: int, flag: bool = False) -> int",
-                    "Return the value for the caller.", "")
-        for path in sources + tests for n in range(13)
-    ]
-    files = [FileEntry(rel_path=p, file_mtime=1.0) for p in sources]
-    files += [FileEntry(rel_path=p, role="test", file_mtime=1.0) for p in tests]
+    with_symbols = (sources + tests)[:symbols // 13]
+    entries = [FileEntry(rel_path=p, file_mtime=1.0) for p in sources]
+    entries += [FileEntry(rel_path=p, role="test", file_mtime=1.0) for p in tests]
     return ProjectScanResult(
-        name=name, root_path=root, stack="python", description="fixture", files=files,
-        symbols=symbols,
+        name=name, root_path=root, stack="python", description="fixture", files=entries,
+        symbols=[
+            SymbolEntry(path, f"f{n}", "function", n + 1,
+                        f"def f{n}(value: int, flag: bool = False) -> int",
+                        "Return the value for the caller.", "")
+            for path in with_symbols for n in range(13)
+        ],
         imports=[ImportEdge(t, s) for t, s in zip(tests, sources, strict=True)]
         + [ImportEdge(sources[i], sources[(i + k) % half]) for i in range(half) for k in (1, 7, 49)],
         call_edges=[
             CallEdge(f"{path}::f{n}", f"{path}::f{(n + 1) % 13}")
-            for path in sources + tests for n in range(13)
+            for path in with_symbols for n in range(13)
         ],
-        files_discovered=len(files), files_eligible=len(files), files_indexed=len(files),
+        truncated_symbol_files=(sources + tests)[symbols // 13:],
+        files_discovered=files, files_eligible=files, files_indexed=files,
         scan_fingerprint=f"cap-{generation}", project_id=claim.project_id,
         identity_generation=claim.generation, scan_generation=generation,
     )
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize("graph", ["falkor"], indirect=True)  # neo4j: measured in the temporary file
-def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph):
+@pytest.mark.parametrize(
+    ("graph", "symbols"),
+    # The CI Neo4j has a 384 MB heap; a full symbol load needs about 1 GB (accuracy record).
+    [("neo4j", 2_600), ("falkor", _MAX_SYMBOLS)], indirect=["graph"],
+)
+def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols):
     """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""
-    import time
-    import warnings
-
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from tests._falkor_indexes import build_installed_indexes
 
@@ -670,7 +676,6 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph):
         build_installed_indexes(repo)
     else:
         adapter.bootstrap_phase_one()
-    times = []
     for schema in (None, 15):  # a first publish, then the rewrite an upgraded server does
         if schema is not None:
             repo.execute(
@@ -678,19 +683,18 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph):
                 "SET p.scanner_schema = $s", {"n": name, "s": schema},
             )
         token = adapter.begin_structure_scan(claim)
-        started = time.monotonic()
-        adapter.write_project_structure(_project_at_the_cap(name, root, claim, token), "s", "u")
-        times.append(round(time.monotonic() - started, 1))
+        adapter.write_project_structure(
+            _large_project(name, root, claim, token, files=_MAX_KEY_FILES, symbols=symbols), "s", "u"
+        )
     counts = repo.execute(
         "MATCH (n:Entity {structure_project: $n}) RETURN n.structure_role AS role, count(n) AS c",
         {"n": name},
     )
-    started = time.monotonic()
     found = StructureGraphWriter(repo).query_affected_tests(name, ["src/pkg0/m3.py"])
-    warnings.warn(f"CAP {type(repo).__name__} publish={times}s query={time.monotonic() - started:.1f}s", stacklevel=1)
 
     by_role = {row["role"]: row["c"] for row in counts}
     assert by_role["file"] == by_role["test"] == _MAX_KEY_FILES // 2
-    assert by_role["symbol"] == _MAX_KEY_FILES * 13
+    assert by_role["symbol"] == symbols // 13 * 13
     assert found["test_files"] == ["tests/pkg0/test_m3.py"]
     assert found["coverage"]["partial_index"] is False
+    assert found["coverage"]["files_symbols_truncated"] == _MAX_KEY_FILES - symbols // 13

@@ -46,7 +46,8 @@ class GraphStructureReads:
             RETURN n.files_discovered AS discovered,
                    n.files_eligible   AS eligible,
                    n.files_indexed    AS indexed,
-                   n.partial_index    AS partial
+                   n.partial_index    AS partial,
+                   n.files_symbols_truncated AS without_symbols
             """,
             {"p": project_name},
         )
@@ -60,6 +61,7 @@ class GraphStructureReads:
             "files_eligible": r.get("eligible"),
             "files_indexed": r.get("indexed"),
             "partial_index": bool(r.get("partial")),
+            "files_symbols_truncated": int(r.get("without_symbols") or 0),
         }
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:

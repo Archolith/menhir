@@ -422,6 +422,7 @@ class ProjectWriteMixin:
                 p.files_eligible = $eligible,
                 p.files_indexed = $indexed,
                 p.partial_index = $partial,
+                p.files_symbols_truncated = $without_symbols,
                 p.indexed_commit = $commit,
                 p.indexed_repository = $repository,
                 p.indexed_dirty = $dirty
@@ -432,6 +433,7 @@ class ProjectWriteMixin:
              "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
              "indexed": scan.files_indexed, "partial": scan.partial_index,
+             "without_symbols": len(scan.truncated_symbol_files),
              "commit": getattr(scan, "indexed_commit", "") or "",
              "repository": getattr(scan, "indexed_repository", "") or "",
              "dirty": bool(getattr(scan, "indexed_dirty", False))},

@@ -43,6 +43,7 @@ from menhir.infrastructure.project_scanner_core import (
     _CONFIG_NAMES,
     _ENTRYPOINT_NAMES,
     _MAX_KEY_FILES,
+    _MAX_SYMBOLS,
     _MAX_FILE_BYTES,
     SCANNER_SCHEMA_VERSION,
     _BEACON_ROOT_FILES,
@@ -125,6 +126,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _extract_call_edges,
     _extract_module_docstring,
     _extract_symbols,
+    _extract_within_budget,
     _make_symbol,
     _ElideTextLiterals,
     _signature_args,
@@ -173,6 +175,7 @@ __all__ = [
     '_MAX_CALLS_PER_SYMBOL',
     '_MAX_FILE_BYTES',
     '_MAX_KEY_FILES',
+    '_MAX_SYMBOLS',
     '_PyImport',
     '_PyModuleIndex',
     '_ROOT_ONLY_SKIP_DIRS',
@@ -197,6 +200,7 @@ __all__ = [
     '_extract_call_edges',
     '_extract_module_docstring',
     '_extract_symbols',
+    '_extract_within_budget',
     '_file_family',
     '_find_sibling_projects',
     '_first_paragraph',
@@ -467,22 +471,25 @@ class ProjectScanner:
         result.cross_project_refs = _detect_cross_project_refs(root, file_entries, project_name)
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
-        for fe in result.files:
+        def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
             if fe.rel_path.endswith(".py"):
-                syms, truncated = _extract_symbols(str(root / fe.rel_path), fe.rel_path)
-            else:
-                poly_lang = lang_for_path(fe.rel_path)
-                if poly_lang is None:
-                    continue
-                try:
-                    poly_text = _read_text_for_scan(root / fe.rel_path)
-                except OSError:
-                    continue
-                syms, truncated = extract_polyglot_symbols(poly_text, fe.rel_path, poly_lang)
-            if truncated:
-                fe.symbols_truncated = True
-                result.truncated_symbol_files.append(fe.rel_path)
-            result.symbols.extend(syms)
+                return _extract_symbols(str(root / fe.rel_path), fe.rel_path)
+            try:
+                poly_text = _read_text_for_scan(root / fe.rel_path)
+            except OSError:
+                return [], False
+            return extract_polyglot_symbols(poly_text, fe.rel_path, lang_for_path(fe.rel_path) or "")
+
+        result.symbols, without_symbols = _extract_within_budget(
+            [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
+            extract, _MAX_SYMBOLS,
+        )
+        result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
+        if without_symbols:
+            logger.warning(
+                "Symbol cap reached for project=%s: %d files keep imports and test links but "
+                "not their functions", project_name, len(without_symbols),
+            )
 
         # Build function-level call graph from extracted symbols
         if result.symbols:
@@ -499,6 +506,8 @@ class ProjectScanner:
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
             for fe in result.files:
+                if fe.rel_path in without_symbols:
+                    continue  # its callers have no node to hang an edge on
                 file_import_names = import_name_map.get(fe.rel_path, {})
                 if fe.rel_path.endswith(".py"):
                     result.call_edges.extend(

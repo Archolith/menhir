@@ -101,7 +101,6 @@ class StructureWritesMixin:
                     self._owner_params(project_name, project_id),
                 )
             symbols_to_write = symbols
-            truncated_to_mark = truncated_files
         else:
             # Incremental — only delete symbols for files that changed
             if changed_paths:
@@ -120,21 +119,26 @@ class StructureWritesMixin:
                         },
                     )
             symbols_to_write = [s for s in symbols if s.file_path in changed_paths]
-            truncated_to_mark = [t for t in truncated_files if t in changed_paths]
+
+        # Mark the files whose symbols a cap left out. A changed file that is whole again loses the
+        # mark, so its symbols are not reported as cut short for ever.
+        truncated = set(truncated_files)
+        marks = [
+            {"path": path, "truncated": path in truncated}
+            for path in sorted(truncated if changed_paths is None else changed_paths)
+        ]
+        if marks:
+            self.neo4j.execute(
+                """
+                UNWIND $marks AS mark
+                MATCH (f:Entity {structure_project: $project, structure_path: mark.path})
+                SET f.symbols_truncated = mark.truncated
+                """,
+                {"project": project_name, "marks": marks},
+            )
 
         if not symbols_to_write:
             return 0, 0
-
-        # Mark file entities that hit the per-file symbol cap
-        if truncated_to_mark:
-            self.neo4j.execute(
-                """
-                UNWIND $paths AS path
-                MATCH (f:Entity {structure_project: $project, structure_path: path})
-                SET f.symbols_truncated = true
-                """,
-                {"project": project_name, "paths": truncated_to_mark},
-            )
 
         sym_rows = [
             {

@@ -122,26 +122,32 @@ class CleanupMixin:
         """
         if rel_type not in ("IMPORTS", "TESTS"):
             raise ValueError(f"not a derived file edge: {rel_type}")
-        keep = sorted({(e["source_path"], e["target_path"]) for e in current})
-        keep_pairs = [list(pair) for pair in keep]
+        # Each source carries its own keep list: one list of every edge in the project was compared
+        # in full for each stored edge, 135 s at 5,000 files on Neo4j (#1487).
+        keep: dict[str, set[str]] = {}
+        for edge in current:
+            keep.setdefault(edge["source_path"], set()).add(edge["target_path"])
+        rows_in = [
+            {"path": path, "keep": sorted(keep.get(path, ()))}
+            for path in (scanned_paths if sources is None else sources)
+        ]
         deleted = 0
         for owner in self._owner_arms("a", project_id):
             rows = self.neo4j.execute(
                 f"""
-                UNWIND $sources AS sp
-                MATCH (a:Entity {{structure_path: sp}})
+                UNWIND $sources AS source
+                MATCH (a:Entity {{structure_path: source.path}})
                 WHERE {owner}
                 MATCH (a)-[r:{rel_type}]->(b:Entity)
-                WHERE b.structure_path IN $scanned
-                  AND NOT [a.structure_path, b.structure_path] IN $keep
+                WHERE NOT b.structure_path IN source.keep
+                  AND b.structure_path IN $scanned
                 DELETE r
                 RETURN count(*) AS deleted
                 """,
                 {
                     **self._owner_params(project_name, project_id),
-                    "sources": scanned_paths if sources is None else sources,
+                    "sources": rows_in,
                     "scanned": scanned_paths,
-                    "keep": keep_pairs,
                 },
             )
             deleted += int(rows[0].get("deleted", 0)) if rows else 0

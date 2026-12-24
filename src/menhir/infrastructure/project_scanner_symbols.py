@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import copy
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from menhir.domain.utils import symbol_structure_path
@@ -151,6 +152,32 @@ def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list
 # ---------------------------------------------------------------------------
 # Symbol extraction
 # ---------------------------------------------------------------------------
+
+
+def _extract_within_budget(
+    files: list[FileEntry],
+    extract: Callable[[FileEntry], tuple[list[SymbolEntry], bool]],
+    limit: int,
+) -> tuple[list[SymbolEntry], set[str]]:
+    """Symbols of *files* up to *limit*, source files before tests, plus the paths left out.
+
+    A file is taken whole or not at all. The first one that does not fit ends the extraction, and
+    every file without its symbols is marked `symbols_truncated`, as one over the per-file cap is.
+    """
+    found: dict[str, list[SymbolEntry]] = {}
+    left_out: set[str] = set()
+    total = 0
+    for entry in sorted(files, key=lambda f: (f.role == "test", f.rel_path)):
+        if not left_out:
+            symbols, entry.symbols_truncated = extract(entry)
+            if total + len(symbols) <= limit:
+                found[entry.rel_path] = symbols
+                total += len(symbols)
+                continue
+        entry.symbols_truncated = True
+        left_out.add(entry.rel_path)
+    return [symbol for f in files for symbol in found.get(f.rel_path, [])], left_out
+
 
 _SYMBOL_PER_FILE_CAP = 200
 _MAX_CALLS_PER_SYMBOL = 50  # max resolved calls tracked per function/method
