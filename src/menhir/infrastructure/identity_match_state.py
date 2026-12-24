@@ -1,13 +1,14 @@
 """Per-episode identity-match state: scored (extracted, candidate) results behind the flag.
 
 MENHIR_IDENTITY_MATCH (off by default) lets the candidate filter score a person mention against
-a person candidate and drop low-band candidates so the mention is kept as a new entity, with a
-merge proposal recorded on the surface. The filter runs once per (extracted node, candidate) and
-the recorder writes inside the same publish transaction, so the two halves share this per-episode
-state:
+a person candidate and drop low-band candidates so the mention is kept as a new entity. A merge
+proposal is recorded on the surface when the pair has match evidence. The filter runs once per
+(extracted node, candidate) and the recorder writes inside the same publish transaction, so the
+two halves share this per-episode state:
 
 * ``scores`` — one :class:`MatchResult` per ``(extracted uuid, candidate uuid)``;
 * ``excluded`` — the ``(extracted uuid, candidate uuid)`` pairs the filter dropped;
+* ``unsupported`` — the pairs with no match evidence, which are never proposed;
 * ``evidence`` — the candidate evidence cache, keyed by candidate uuid, so one candidate read is
   reused for every extracted node compared against it.
 
@@ -84,6 +85,8 @@ class IdentityMatchState:
     scores: dict[tuple[str, str], MatchResult] = field(default_factory=dict)
     #: ``(extracted uuid, candidate uuid)`` pairs the filter EXCLUDEd.
     excluded: set[tuple[str, str]] = field(default_factory=set)
+    #: ``(extracted uuid, candidate uuid)`` pairs with nothing in common, never proposed.
+    unsupported: set[tuple[str, str]] = field(default_factory=set)
     #: candidate uuid -> raw evidence surface strings (``None`` when the read failed).
     evidence: dict[str, list[str] | None] = field(default_factory=dict)
     #: evidence reads spent this call (bounded by ``IDENTITY_EVIDENCE_READS_PER_EPISODE``).
@@ -130,6 +133,9 @@ class IdentityMatchState:
     def exclude(self, extracted_uuid: str, candidate_uuid: str) -> None:
         self.excluded.add((extracted_uuid, candidate_uuid))
 
+    def mark_unsupported(self, extracted_uuid: str, candidate_uuid: str) -> None:
+        self.unsupported.add((extracted_uuid, candidate_uuid))
+
     def result_for(self, extracted_uuid: str, candidate_uuid: str) -> MatchResult | None:
         return self.scores.get((extracted_uuid, candidate_uuid))
 
@@ -169,7 +175,7 @@ def match_lookup_for(
 def _best_excluded_candidate(
     state: IdentityMatchState, extracted_uuid: str, owner_uuid: str
 ) -> str | None:
-    """The best-scoring EXCLUDEd candidate uuid for this node, ties by uuid ascending."""
+    """The best-scoring supported EXCLUDEd candidate uuid, ties by uuid ascending."""
     best_uuid: str | None = None
     best_score: int | None = None
     for (extracted, candidate_uuid), result in state.scores.items():
@@ -178,6 +184,8 @@ def _best_excluded_candidate(
         if candidate_uuid == owner_uuid:
             continue
         if (extracted_uuid, candidate_uuid) not in state.excluded:
+            continue
+        if (extracted_uuid, candidate_uuid) in state.unsupported:
             continue
         if (
             best_score is None
@@ -192,7 +200,7 @@ def _best_excluded_candidate(
 def _best_other_candidate(
     state: IdentityMatchState, extracted_uuid: str, owner_uuid: str
 ) -> str | None:
-    """The best-scoring scored candidate that is neither ``owner_uuid`` nor excluded."""
+    """The best-scoring supported candidate that is neither ``owner_uuid`` nor excluded."""
     best_uuid: str | None = None
     best_score: int | None = None
     for (extracted, candidate_uuid), result in state.scores.items():
@@ -201,6 +209,8 @@ def _best_other_candidate(
         if candidate_uuid == owner_uuid:
             continue
         if (extracted_uuid, candidate_uuid) in state.excluded:
+            continue
+        if (extracted_uuid, candidate_uuid) in state.unsupported:
             continue
         if (
             best_score is None
@@ -215,7 +225,7 @@ def _best_other_candidate(
 def _proposal_for(
     state: IdentityMatchState, extracted_uuid: str, resolved_uuid: str, own_uuid: str
 ) -> tuple[MatchResult | None, str | None]:
-    """The ``(result, proposed uuid)`` behind one surface.
+    """The ``(result, proposed uuid)`` behind one surface. Unsupported pairs are never proposed.
 
     * ``resolved_uuid`` is a scored candidate in ``S`` -> that result; the proposal is the
       best-scoring EXCLUDEd candidate; failing that, the best-scoring scored candidate other than
