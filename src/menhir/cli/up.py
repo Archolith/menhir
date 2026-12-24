@@ -8,10 +8,12 @@ capability instead of a stack trace.
 
 from __future__ import annotations
 
+import io
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlparse
@@ -267,20 +269,63 @@ def report_readiness(checkout: Path) -> tuple[object, bool]:
             os.environ["ENV_FILE"] = prior_env_file
 
 
-def next_step_hint(blocking: bool, *, backend: str = "neo4j") -> str:
+def next_step_hint(blocking: bool, *, backend: str = "neo4j", command: str = "menhir up") -> str:
     if blocking:
-        return "Next: fix the MISS lines above, then run 'menhir up' to start the server."
+        return f"Next: fix the MISS lines above, then run '{command}' to start the server."
     if backend == "falkor":
         return (
-            "Next: run 'menhir up' to start the server "
+            f"Next: run '{command}' to start the server "
             "(point CLI hooks and MCP clients at MENHIR_BACKEND_URL so they share the embedded runtime)."
         )
-    return "Next: run 'menhir up' to start the server (add --compose-neo4j for the bundled Neo4j)."
+    compose_suffix = "" if "--compose-neo4j" in command else " (add --compose-neo4j for the bundled Neo4j)"
+    return f"Next: run '{command}' to start the server{compose_suffix}."
+
+
+def _up_command(provider: str | None, compose_neo4j: bool) -> str:
+    """Rebuild the `menhir up` command from the options --check planned but did not save."""
+
+    parts = ["menhir up"]
+    if provider:
+        parts.append(f"--provider {provider}")
+    if compose_neo4j:
+        parts.append("--compose-neo4j")
+    return " ".join(parts)
+
+
+def _collect_capabilities(settings: object, *, check: bool, backend: str) -> object:
+    """Run preflight, keeping --check from writing to the embedded Falkor store.
+
+    Probing a missing Falkor path creates it, and closing an existing one saves it again, so
+    the probe gets a scratch path inside a temporary directory, holding a copy of the store
+    when there is one. Everything reported still uses the original *settings*.
+    """
+
+    from menhir.core import collect_runtime_capabilities
+
+    if not (check and backend == "falkor"):
+        return collect_runtime_capabilities(settings)
+
+    from menhir.infrastructure import graph_backend
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository, FalkorStoreBusy
+
+    store_path = graph_backend.resolve_falkor_db_path(settings)
+    with tempfile.TemporaryDirectory(prefix="menhir-check-") as scratch:
+        probe_path = Path(scratch) / store_path.name
+        if store_path.exists():
+            try:
+                with FalkorLiteRepository(store_path).frozen_snapshot_copy(probe_path):
+                    pass
+            except FalkorStoreBusy:
+                # A running server owns the store: the real probe stops at the same lock and
+                # reports it, without opening the store.
+                return collect_runtime_capabilities(settings)
+        return collect_runtime_capabilities(replace(settings, falkor_db_path=str(probe_path)))
 
 
 def up(
     repo: Annotated[Path | None, typer.Option(help="Menhir source checkout (default: search from cwd).")] = None,
-    check: Annotated[bool, typer.Option("--check", help="Report what would start and stop; launch nothing.")] = False,
+    check: Annotated[bool, typer.Option("--check", help="Report what would change and start, then stop; write and launch nothing.")] = False,
     provider: Annotated[str | None, typer.Option(help="Write a consistent LLM provider block into .env: local or openai.")] = None,
     compose_neo4j: Annotated[bool, typer.Option("--compose-neo4j", help="Start the root docker-compose.yml Neo4j and point .env at it.")] = False,
     wait_timeout: Annotated[float, typer.Option("--wait-timeout", help="Seconds to wait for Neo4j to answer.")] = DEFAULT_WAIT_TIMEOUT_S,
@@ -305,7 +350,7 @@ def up(
     from dotenv import load_dotenv
 
     try:
-        checkout = find_home(repo or Path.cwd(), explicit=repo is not None)
+        checkout = find_home(repo or Path.cwd(), explicit=repo is not None, create=not check)
 
         if compose_neo4j:
             from menhir.config.graph_backend_config import (
@@ -321,15 +366,24 @@ def up(
                 )
 
         # 1. env (idempotent; never overwrites a filled-in secret)
-        changes = apply_setup(
-            checkout,
-            create_env=True,
-            configure_git_hooks=False,
-            provider=provider,
-            compose_neo4j=compose_neo4j,
-        )
+        planned_env_text = ""
+        if check:
+            # --check writes nothing: plan the same updates and load the planned text.
+            from menhir.cli.cli_setup_apply import preview_env_setup
+
+            planned_env_text, changes = preview_env_setup(
+                checkout, provider=provider, compose_neo4j=compose_neo4j
+            )
+        else:
+            changes = apply_setup(
+                checkout,
+                create_env=True,
+                configure_git_hooks=False,
+                provider=provider,
+                compose_neo4j=compose_neo4j,
+            )
         for change in changes:
-            typer.echo(f"[env] {change}")
+            typer.echo(f"[env] would change: {change}" if check else f"[env] {change}")
         from menhir.config.graph_backend_config import resolve_env_file
 
         # Pin resolved absolute ENV_FILE before loading configuration so no subsequent loader
@@ -338,10 +392,13 @@ def up(
         prior_env_file = os.environ.get("ENV_FILE")
         os.environ["ENV_FILE"] = str(resolved_env)
         try:
-            load_dotenv(resolved_env, override=False)
+            if check:
+                # The planned text, not the file: on a fresh checkout .env does not exist yet.
+                load_dotenv(stream=io.StringIO(planned_env_text), override=False)
+            else:
+                load_dotenv(resolved_env, override=False)
 
             from menhir.config import MemorySettings
-            from menhir.core import collect_runtime_capabilities
             from menhir.core.runtime_preflight import probe_neo4j
             from menhir.infrastructure import graph_backend
 
@@ -354,7 +411,9 @@ def up(
                         "--compose-neo4j only applies to MENHIR_GRAPH_BACKEND=neo4j; "
                         "embedded FalkorDBLite needs no Neo4j container."
                     )
-                typer.echo(f"[falkor] embedded store: {graph_backend.resolve_falkor_db_path(settings)}")
+                store_path = graph_backend.resolve_falkor_db_path(settings)
+                would_create = " (would be created)" if check and not store_path.exists() else ""
+                typer.echo(f"[falkor] embedded store: {store_path}{would_create}")
             else:
                 # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
                 if compose_neo4j:
@@ -387,12 +446,13 @@ def up(
                         typer.echo("[neo4j] not answering yet", err=True)
 
             # 4. preflight + tier report
-            capabilities = collect_runtime_capabilities(settings)
+            capabilities = _collect_capabilities(settings, check=check, backend=backend)
             typer.echo(render_report(tier_report(capabilities, settings), capabilities.startup_mode, backend=backend))
             degraded = cannot_enrich(capabilities) and not allow_degraded
             blocking = cannot_start(capabilities) or degraded
             if check:
-                typer.echo(next_step_hint(blocking, backend=backend))
+                command = _up_command(provider, compose_neo4j)
+                typer.echo(next_step_hint(blocking, backend=backend, command=command))
                 raise typer.Exit(1 if blocking else 0)
             if blocking:
                 message = "menhir up: fix the MISS lines above and re-run."

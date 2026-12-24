@@ -19,7 +19,7 @@ from menhir.cli.cli_setup_core import (
 from menhir.cli.cli_setup_discovery import (
     is_checkout, _run_git, _git_hooks_path, _is_managed_hooks_path, _claude_settings_path, _claude_hooks_installed,
 )
-from menhir.cli.cli_setup_envwrite import upsert_env_keys, _GENERATED_ENV_HEADER
+from menhir.cli.cli_setup_envwrite import upsert_env_keys, plan_env_text, _GENERATED_ENV_HEADER
 from menhir.cli.cli_setup_falkor import _falkor_platform_note
 
 def inspect_setup(
@@ -89,23 +89,15 @@ def apply_setup(
     """Apply safe checkout setup and return a list of changes made."""
     changes: list[str] = []
 
-    provider = provider.strip().lower() if provider else None
-    if provider is not None and provider not in SETUP_PROVIDERS:
-        raise SetupError(f"--provider must be one of {', '.join(SETUP_PROVIDERS)}.")
     env_path = resolve_env_file(repo)
-    backend = backend.strip().lower() if backend else None
-    try:
-        effective_backend = resolve_effective_backend(explicit_backend=backend, env_path=env_path)
-        validate_backend_options(
-            effective_backend=effective_backend,
-            explicit_backend=backend,
-            compose_neo4j=compose_neo4j,
-            falkor_path=falkor_path,
-            create_env=create_env,
-            provider=provider,
-        )
-    except ValueError as exc:
-        raise SetupError(str(exc)) from exc
+    provider, backend = _validated_env_options(
+        env_path,
+        provider=provider,
+        backend=backend,
+        compose_neo4j=compose_neo4j,
+        falkor_path=falkor_path,
+        create_env=create_env,
+    )
 
     if backend == "falkor":
         platform_note = _falkor_platform_note()
@@ -148,25 +140,14 @@ def apply_setup(
             env_path.chmod(0o600)
             changes.append(f"created {env_path}")
             changes.extend(_restrict_secret_file(env_path))
-        env_updates: dict[str, str | None] = {}
-        if compose_neo4j:
-            env_updates.update(COMPOSE_NEO4J_KEYS)
-        if provider is not None:
-            env_updates.update(_PROVIDER_KEYS[provider])
-        if backend is not None:
-            env_updates["MENHIR_GRAPH_BACKEND"] = backend
-        if env_updates:
-            changes.extend(upsert_env_keys(env_path, env_updates))
-        if resolved_falkor_path is not None:
-            changes.extend(
-                upsert_env_keys(
-                    env_path,
-                    {"MENHIR_FALKOR_PATH": str(resolved_falkor_path)},
-                    preserve_nonempty=not explicit_falkor_path,
-                )
-            )
-        if provider is not None:
-            changes.extend(upsert_env_keys(env_path, _PROVIDER_DEFAULTS[provider], preserve_nonempty=True))
+        for updates, preserve_nonempty in _env_update_steps(
+            provider,
+            backend=backend,
+            compose_neo4j=compose_neo4j,
+            resolved_falkor_path=resolved_falkor_path,
+            explicit_falkor_path=explicit_falkor_path,
+        ):
+            changes.extend(upsert_env_keys(env_path, updates, preserve_nonempty=preserve_nonempty))
 
     if configure_git_hooks and not checkout:
         # Nothing to hook: a pip install has no working tree. Reported rather than skipped
@@ -208,3 +189,105 @@ def apply_setup(
             changes.append("enabled turn capture (UserPromptSubmit) for counts and current values")
 
     return changes
+
+
+def preview_env_setup(
+    repo: Path, *, provider: str | None = None, compose_neo4j: bool = False,
+) -> tuple[str, list[str]]:
+    """Return the `.env` text and changes setup would apply, writing nothing to disk."""
+
+    env_path = resolve_env_file(repo)
+    provider, _ = _validated_env_options(
+        env_path,
+        provider=provider,
+        backend=None,
+        compose_neo4j=compose_neo4j,
+        falkor_path=None,
+        create_env=True,
+    )
+    text, changes = _planned_env_text(repo, env_path)
+    for updates, preserve_nonempty in _env_update_steps(
+        provider,
+        backend=None,
+        compose_neo4j=compose_neo4j,
+        resolved_falkor_path=None,
+        explicit_falkor_path=False,
+    ):
+        text, step_changes = plan_env_text(text, updates, preserve_nonempty=preserve_nonempty)
+        changes.extend(step_changes)
+    return text, changes
+
+
+def _planned_env_text(repo: Path, env_path: Path) -> tuple[str, list[str]]:
+    """Return the `.env` text setup starts from and the `created` change when it is new."""
+
+    if env_path.exists():
+        return env_path.read_text(encoding="utf-8"), []
+    env_example = repo / ".env.example"
+    if not env_example.is_file() and is_checkout(repo):
+        raise SetupError(f"Missing environment template: {env_example}")
+    text = (
+        env_example.read_text(encoding="utf-8")
+        if env_example.is_file()
+        else _GENERATED_ENV_HEADER
+    )
+    return text, [f"created {env_path}"]
+
+
+def _validated_env_options(
+    env_path: Path,
+    *,
+    provider: str | None,
+    backend: str | None,
+    compose_neo4j: bool,
+    falkor_path: str | None,
+    create_env: bool,
+) -> tuple[str | None, str | None]:
+    """Validate provider and backend options; return the normalized ``(provider, backend)``."""
+
+    provider = provider.strip().lower() if provider else None
+    if provider is not None and provider not in SETUP_PROVIDERS:
+        raise SetupError(f"--provider must be one of {', '.join(SETUP_PROVIDERS)}.")
+    backend = backend.strip().lower() if backend else None
+    try:
+        effective_backend = resolve_effective_backend(explicit_backend=backend, env_path=env_path)
+        validate_backend_options(
+            effective_backend=effective_backend,
+            explicit_backend=backend,
+            compose_neo4j=compose_neo4j,
+            falkor_path=falkor_path,
+            create_env=create_env,
+            provider=provider,
+        )
+    except ValueError as exc:
+        raise SetupError(str(exc)) from exc
+    return provider, backend
+
+
+def _env_update_steps(
+    provider: str | None,
+    *,
+    backend: str | None,
+    compose_neo4j: bool,
+    resolved_falkor_path: Path | None,
+    explicit_falkor_path: bool,
+) -> list[tuple[dict[str, str | None], bool]]:
+    """Return the ordered ``(updates, preserve_nonempty)`` `.env` steps setup applies."""
+
+    steps: list[tuple[dict[str, str | None], bool]] = []
+    env_updates: dict[str, str | None] = {}
+    if compose_neo4j:
+        env_updates.update(COMPOSE_NEO4J_KEYS)
+    if provider is not None:
+        env_updates.update(_PROVIDER_KEYS[provider])
+    if backend is not None:
+        env_updates["MENHIR_GRAPH_BACKEND"] = backend
+    if env_updates:
+        steps.append((env_updates, False))
+    if resolved_falkor_path is not None:
+        steps.append(
+            ({"MENHIR_FALKOR_PATH": str(resolved_falkor_path)}, not explicit_falkor_path)
+        )
+    if provider is not None:
+        steps.append((_PROVIDER_DEFAULTS[provider], True))
+    return steps

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from urllib.parse import ParseResult
 
 from menhir.config.loopback import _LOOPBACK_HOSTS as _LOOPBACK_HOSTS, is_loopback_host
 
@@ -44,11 +45,20 @@ def _parse_float(raw: str, *, env_var: str, minimum: float | None = None) -> flo
     return value
 
 
-def _getenv(primary: str, *aliases: str, default: str) -> str:
-    """Return the first set env var from primary then aliases, else default."""
+def _getenv(primary: str, *aliases: str, default: str, keep_empty: bool = False) -> str:
+    """Return the first non-blank set env var from primary then aliases, else default.
+
+    keep_empty exists because an empty value in the OAuth scope lists / allowed
+    algorithms / trusted proxy peers removes a privilege (CF-102, see ``_as_tuple``
+    in config/oauth.py), so a default must not restore it. It also keeps an empty
+    MENHIR_AUTO_MERGE_MODE / MENHIR_AUTO_DELETE_MODE: the blank is rejected by the
+    parser, so both auto switches fail closed.
+    """
     for key in (primary, *aliases):
         val = os.getenv(key)
-        if val is not None:
+        if val is None:
+            continue
+        if keep_empty or val.strip():
             return val
     return default
 
@@ -197,6 +207,27 @@ def assert_bind_safe(settings: object, *, host: str | None = None) -> None:
 #: Stand-in for a URI that cannot be parsed well enough to prove it carries no credential.
 UNPARSEABLE_URI = "[unparseable-uri]"
 
+#: Schemes whose addresses have no legitimate `@` outside the authority.
+_NEO4J_BOLT_SCHEMES = frozenset(
+    {"neo4j", "neo4j+s", "neo4j+ssc", "bolt", "bolt+s", "bolt+ssc"}
+)
+
+
+def _authority_may_be_truncated(parsed: ParseResult) -> bool:
+    """Whether an ``@`` outside the authority may be the end of a password.
+
+    A `/`, `?` or `#` in the password ends the authority before the `@`, so
+    `neo4j://admin:pa/ss@host` parses as authority `admin:pa`.
+    """
+    if parsed.scheme.lower() in _NEO4J_BOLT_SCHEMES:
+        return True
+    try:
+        _ = parsed.port  # urlparse validates the port only on attribute access
+    except ValueError:
+        return True
+    # `admin:/ss@host`: the password starts with the delimiter, so the port reads as empty.
+    return parsed.netloc.endswith(":")
+
 
 def redact_uri_credentials(uri: str | None) -> str:
     """Strip userinfo from a URI so the value is safe to disclose to a caller or write to a log.
@@ -208,13 +239,19 @@ def redact_uri_credentials(uri: str | None) -> str:
     Unconditional by design: this is NOT gated on ``MENHIR_PRIVACY_REDACT``. That toggle governs
     display of memory *content*; a credential must never be disclosed regardless of its setting.
 
-    A URI with no userinfo is returned byte-for-byte, so the common case never mangles the
-    operator's exact string. Only when an ``@`` appears in the authority is the URI rebuilt, and
-    a URI we cannot rebuild safely degrades to ``UNPARSEABLE_URI`` rather than passing through --
-    a value we cannot parse is a value we cannot prove is credential-free. The same holds for a
-    URI that carries an ``@`` outside the authority while its authority has an unreadable or empty port:
-    a delimiter in the password truncates the authority before the ``@``, so the credential is
-    not in ``netloc`` and cannot be stripped.
+    A URI with no ``@`` anywhere is returned byte-for-byte, so the common case never mangles the
+    operator's exact string. Only when an ``@`` appears is the URI rebuilt, and a URI we cannot
+    rebuild safely degrades to ``UNPARSEABLE_URI`` rather than passing through -- a value we
+    cannot parse is a value we cannot prove is credential-free. That covers a value with an ``@``
+    and no authority at all (``admin:pass@host``, where ``admin`` parses as the scheme), a
+    ``neo4j``/``bolt`` address (either with ``+s`` or ``+ssc``) whose ``@`` sits outside the
+    authority, userinfo that was present while an ``@`` is still left in the path, params, query
+    or fragment, and an authority whose port is unreadable or empty: a delimiter in the password
+    truncates the authority before the ``@``, so the credential is not in ``netloc`` and cannot
+    be stripped.
+
+    One limit remains: ``https://tok/en@host`` has the same shape as the legitimate
+    ``https://host/path@x``, so it is returned unchanged.
     """
     from urllib.parse import urlparse, urlunparse
 
@@ -225,21 +262,17 @@ def redact_uri_credentials(uri: str | None) -> str:
     except ValueError:
         return UNPARSEABLE_URI
 
-    # `netloc` is the authority only, so an `@` in a path or query cannot be mistaken for
-    # userinfo. No `@` means there is nothing to strip and nothing to rebuild -- unless the URI
-    # carries an `@` elsewhere AND its authority has an unreadable port: a `/`, `?` or `#` in the
-    # password truncates the authority before the `@`, so `admin:pa/ss@host` parses as authority
-    # `admin:pa` and the credential would pass through verbatim.
-    if "@" not in parsed.netloc:
-        if "@" in uri:
-            try:
-                _ = parsed.port  # urlparse validates the port only on access
-            except ValueError:
-                return UNPARSEABLE_URI
-            # `admin:/ss@host`: the password starts with the delimiter, so the port reads as empty.
-            if parsed.netloc.endswith(":"):
-                return UNPARSEABLE_URI
+    # No `@` anywhere means there is no credential separator to find: keep the exact string.
+    if "@" not in uri:
         return uri
+
+    # `admin:pass@host` parses as scheme `admin` with an empty authority, so the password sits
+    # in the path and there is no authority to strip it from.
+    if not parsed.netloc:
+        return UNPARSEABLE_URI
+
+    if "@" not in parsed.netloc:
+        return UNPARSEABLE_URI if _authority_may_be_truncated(parsed) else uri
 
     try:
         host = parsed.hostname or ""
@@ -248,6 +281,11 @@ def redact_uri_credentials(uri: str | None) -> str:
         # urlparse defers validation: a malformed port raises on attribute access, not on parse.
         return UNPARSEABLE_URI
     if not host:
+        return UNPARSEABLE_URI
+
+    # Userinfo was present, but another `@` is left in a component the rebuild keeps, so the
+    # redacted value would still disclose part of the credential.
+    if any("@" in part for part in (parsed.path, parsed.params, parsed.query, parsed.fragment)):
         return UNPARSEABLE_URI
 
     # `hostname` strips the brackets from an IPv6 literal; without them the rebuilt authority

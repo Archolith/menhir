@@ -16,7 +16,7 @@ from menhir.infrastructure.graph_backend import GraphBackend
 
 BATCH = 500
 _TEXT_FIELDS = (
-    "content", "summary", "name", "text", "diff", "body",
+    "content", "summary", "name", "text", "diff", "body", "kind", "type",
     "stated_span", "subject_display", "value", "value_json", "metadata", "note", "ref", "fact",
 )
 
@@ -40,8 +40,10 @@ class ScanReport:
 
 
 def _memory_type(row: dict[str, Any]) -> str:
-    if row.get("type"):
-        return str(row["type"])
+    stored = row.get("type")
+    # A stored type holding a credential is never echoed into the report; use the label instead.
+    if stored and not detect_secrets(str(stored)):
+        return str(stored)
     labels = [label for label in (row.get("labels") or []) if label != "Entity"]
     return str(labels[0]) if labels else "Entity"
 

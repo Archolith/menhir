@@ -345,10 +345,12 @@ class MemorySettingsEnvMixin:
                 default=cls.saga_reconcile_startup_mode,
             ).strip().lower(),
             auto_merge_mode=_parse_auto_mutation_mode(
-                "MENHIR_AUTO_MERGE_MODE", _getenv("MENHIR_AUTO_MERGE_MODE", default=cls.auto_merge_mode)
+                "MENHIR_AUTO_MERGE_MODE",
+                _getenv("MENHIR_AUTO_MERGE_MODE", default=cls.auto_merge_mode, keep_empty=True),
             ),
             auto_delete_mode=_parse_auto_mutation_mode(
-                "MENHIR_AUTO_DELETE_MODE", _getenv("MENHIR_AUTO_DELETE_MODE", default=cls.auto_delete_mode)
+                "MENHIR_AUTO_DELETE_MODE",
+                _getenv("MENHIR_AUTO_DELETE_MODE", default=cls.auto_delete_mode, keep_empty=True),
             ),
             oauth_enabled=parse_bool_env(_getenv("MENHIR_OAUTH_ENABLED", default=str(cls.oauth_enabled))),
             oauth_public_base_url=_getenv("MENHIR_PUBLIC_BASE_URL", default=cls.oauth_public_base_url).rstrip("/"),
@@ -365,16 +367,32 @@ class MemorySettingsEnvMixin:
                 _getenv("MENHIR_OAUTH_AS_ENABLED", default=str(cls.oauth_as_enabled))
             ),
             oauth_scopes_supported=parse_csv_env(
-                _getenv("MENHIR_OAUTH_SCOPES_SUPPORTED", default=",".join(cls.oauth_scopes_supported))
+                _getenv(
+                    "MENHIR_OAUTH_SCOPES_SUPPORTED",
+                    default=",".join(cls.oauth_scopes_supported),
+                    keep_empty=True,
+                )
             ),
             oauth_read_scopes=parse_csv_env(
-                _getenv("MENHIR_OAUTH_READ_SCOPES", default=",".join(cls.oauth_read_scopes))
+                _getenv(
+                    "MENHIR_OAUTH_READ_SCOPES",
+                    default=",".join(cls.oauth_read_scopes),
+                    keep_empty=True,
+                )
             ),
             oauth_write_scopes=parse_csv_env(
-                _getenv("MENHIR_OAUTH_WRITE_SCOPES", default=",".join(cls.oauth_write_scopes))
+                _getenv(
+                    "MENHIR_OAUTH_WRITE_SCOPES",
+                    default=",".join(cls.oauth_write_scopes),
+                    keep_empty=True,
+                )
             ),
             oauth_admin_scopes=parse_csv_env(
-                _getenv("MENHIR_OAUTH_ADMIN_SCOPES", default=",".join(cls.oauth_admin_scopes))
+                _getenv(
+                    "MENHIR_OAUTH_ADMIN_SCOPES",
+                    default=",".join(cls.oauth_admin_scopes),
+                    keep_empty=True,
+                )
             ),
             oauth_jwks_cache_ttl_s=_parse_int(
                 _getenv("MENHIR_OAUTH_JWKS_CACHE_TTL_S", default=str(cls.oauth_jwks_cache_ttl_s)),
@@ -389,7 +407,11 @@ class MemorySettingsEnvMixin:
                 env_var="MENHIR_OAUTH_CLOCK_SKEW_S",
             ),
             oauth_allowed_algorithms=parse_csv_env(
-                _getenv("MENHIR_OAUTH_ALLOWED_ALGORITHMS", default=",".join(cls.oauth_allowed_algorithms))
+                _getenv(
+                    "MENHIR_OAUTH_ALLOWED_ALGORITHMS",
+                    default=",".join(cls.oauth_allowed_algorithms),
+                    keep_empty=True,
+                )
             ),
             oauth_as_dir=_getenv("MENHIR_OAUTH_AS_DIR", default=cls.oauth_as_dir).strip(),
             oauth_signing_key_path=_getenv(
@@ -472,7 +494,11 @@ class MemorySettingsEnvMixin:
                 _getenv("MENHIR_TRUSTED_PROXY", default=str(cls.trusted_proxy))
             ),
             trusted_proxy_peers=parse_csv_env(
-                _getenv("MENHIR_TRUSTED_PROXY_PEERS", default=",".join(cls.trusted_proxy_peers))
+                _getenv(
+                    "MENHIR_TRUSTED_PROXY_PEERS",
+                    default=",".join(cls.trusted_proxy_peers),
+                    keep_empty=True,
+                )
             ),
             backend_url=_getenv("MENHIR_BACKEND_URL", default=cls.backend_url),
             mcp_client_user_id=_getenv("MENHIR_MCP_CLIENT_USER_ID", default=cls.mcp_client_user_id),

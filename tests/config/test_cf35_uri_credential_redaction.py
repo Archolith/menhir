@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from menhir.config import redact_uri_credentials
+from menhir.config import redact_uri_credentials, redact_uri_for_display
 from menhir.config.settings_helpers import UNPARSEABLE_URI
 
 CANARY = "s3cr3t-pw"
@@ -96,13 +96,59 @@ def test_delimiter_in_password_fails_closed_rather_than_passing_through(
         "http://host/path?contact=a@b.com",
         "http://host:8080/v1?contact=a@b.com",
         "https://host/@scope/pkg",
-        "bolt://[::1]:7687/x@y",
         # A bad port with no `@` anywhere is not a credential and stays byte-for-byte.
         "http://host:99999/v1",
     ],
 )
 def test_at_outside_authority_with_readable_port_passes_through_byte_for_byte(raw: str) -> None:
     assert redact_uri_credentials(raw) == raw
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # A delimiter in the password truncates the authority before the `@`, so the credential
+        # lands in the path and is not in `netloc` to be stripped. A neo4j/bolt address has no
+        # legitimate `@` outside the authority.
+        "neo4j://admin:p@a/ss@host",
+        "neo4j://admin:123/ss@host",
+        "neo4j://ad/min:pw@host",
+        "neo4j+s://ad/min:pw@host",
+        # Userinfo was stripped off the authority, but an `@` is still left in the query.
+        "neo4j://admin:p@a?ss@host",
+        # No authority at all: `admin` parses as the scheme and the password sits in the path.
+        "admin:pass@host:7687",
+        "admin:pa/ss@host:7687",
+    ],
+)
+def test_malformed_addresses_fail_closed_in_both_redactors(raw: str) -> None:
+    """Both entry points must refuse the value: degrading keeps the credential fragment out."""
+    assert redact_uri_credentials(raw) == UNPARSEABLE_URI
+    assert redact_uri_for_display(raw) == UNPARSEABLE_URI
+
+
+@pytest.mark.unit
+def test_bolt_address_with_a_path_and_an_at_fails_closed() -> None:
+    """Moved out of the pass-through case above: a path has no use in a bolt address, so an `@`
+    there is a credential fragment the authority parse cannot account for."""
+    raw = "bolt://[::1]:7687/x@y"
+    assert redact_uri_credentials(raw) == UNPARSEABLE_URI
+    assert redact_uri_for_display(raw) == UNPARSEABLE_URI
+
+
+@pytest.mark.unit
+def test_scheme_less_host_and_port_passes_through_byte_for_byte() -> None:
+    """`localhost:7687` parses as scheme `localhost`; with no `@` there is nothing to redact."""
+    assert redact_uri_credentials("localhost:7687") == "localhost:7687"
+
+
+@pytest.mark.unit
+def test_the_one_documented_limit_is_returned_unchanged() -> None:
+    """Pins the known limit: `https://tok/en@host` has the same shape as the legitimate
+    `https://host/path@x`, so neither can be distinguished and both pass through."""
+    assert redact_uri_credentials("https://host/path@x") == "https://host/path@x"
+    assert redact_uri_credentials("https://tok/en@host") == "https://tok/en@host"
 
 
 @pytest.mark.unit

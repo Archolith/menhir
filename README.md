@@ -408,8 +408,8 @@ Run from a source checkout it uses that checkout; otherwise `MENHIR_STATE_DIR`. 
 extraction or embedding row is a MISS, `menhir up` stops instead of serving a server that cannot
 enrich anything: paste your `OPENAI_API_KEY` (or point `LOCAL_LLM_*` at your model server or a
 hosted gateway such as OpenRouter) and run it again. `--allow-degraded` serves anyway, with new
-memories queued until the model is reachable. `menhir up --check` does everything except start
-Neo4j or the server. `menhir up` ends in
+memories queued until the model is reachable. `menhir up --check` prints the same report,
+including the `.env` changes it would make, and writes and starts nothing. `menhir up` ends in
 `menhir serve`, which runs in the foreground until interrupted -- background it yourself when
 scripting (`nohup menhir up --compose-neo4j > up.log 2>&1 &`).
 
