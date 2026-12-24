@@ -181,6 +181,7 @@ def _episodes(store: GraphExecutor, node_uuid: str) -> list[dict[str, Any]]:
         "                uuid: e.uuid,\n"
         "                name: coalesce(e.name, e.uuid),\n"
         "                labels: labels(e),\n"
+        "                session_id: e.session_id,\n"
         "                created_at: toString(e.created_at)\n"
         "            })[0..10] AS episodes"
     )

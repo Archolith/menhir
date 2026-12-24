@@ -260,6 +260,17 @@ def test_node_detail_relation_reads_apply_the_erasure_row_gates(engine: _Engine)
 
 @pytest.mark.unit
 @pytest.mark.parametrize("engine", _ENGINES)
+def test_node_detail_reads_the_session_of_each_episode(engine: _Engine) -> None:
+    """The detail page prints each episode's session and falls back to "no-session"."""
+    store = _DetailStore(node_rows=[_node_row()])
+    engine(store).node_detail("node-1")
+
+    episode_query = next(query for query in store.queries if "AS episodes" in query)
+    assert "session_id: e.session_id" in episode_query
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("engine", _ENGINES)
 def test_node_detail_returns_none_when_the_node_is_missing(engine: _Engine) -> None:
     store = _DetailStore()
     assert engine(store).node_detail("node-1") is None

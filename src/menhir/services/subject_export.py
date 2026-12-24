@@ -21,7 +21,8 @@ hurt:
    erased. An erase can also start underneath the export, so the graph's per-namespace erasure
    fences are read twice -- before the suppression record and again after every graph and sidecar read,
    before the manifest -- and an active in-scope fence in either reading, a moved epoch, or a
-   failed fence read refuses the export.
+   failed fence read refuses the export. The bundle is built in a staging folder beside the output
+   folder and moved in only when complete, so a refusal leaves the output folder as it was.
 2. **It must state its own coverage.** 34% of sidecar content rows carry NULL in their only key
    column and are unreachable by any subject set. `count_unaddressable_content` already measures
    that, so the manifest reports it rather than the export quietly inheriting it. Owner ruling
@@ -53,6 +54,7 @@ import json
 import logging
 import shutil
 import sqlite3
+import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,6 +72,7 @@ logger = logging.getLogger(__name__)
 EXCLUDED_PROPERTIES: frozenset[str] = frozenset(
     {"name_embedding", "content_embedding", "fact_embedding"}
 )
+_MANIFEST = "manifest.json"
 
 class ExportRefused(Exception):
     """Raised when the export cannot prove it is safe to read. Never a partial bundle."""
@@ -257,12 +260,17 @@ def export_subject_data(
 
     Args:
         neo4j: the selected graph backend or a compatible graph repository.
-        output_dir: directory the bundle is written to. Created if absent.
+        output_dir: directory the bundle is written to. Created if absent; left as it was when
+            the export refuses or a read fails.
         telemetry_db_path: sidecar path. Defaults to the configured telemetry DB.
         namespace: optional project-scope filter. NOT a subject boundary; see the module docstring.
+            A blank value means the default namespace; only None exports everything.
     """
     from menhir.infrastructure.telemetry import default_telemetry_db_path
 
+    # Resolved once: the graph reads treat a blank filter as "no filter", so a blank value passed
+    # through would export namespaces whose fences were never checked.
+    namespace = None if namespace is None else normalize_namespace(namespace)
     out = Path(output_dir)
     db_path = Path(telemetry_db_path) if telemetry_db_path else Path(default_telemetry_db_path())
 
@@ -285,19 +293,40 @@ def export_subject_data(
             "content that erasure is withholding"
         )
 
-    wrote_anything = False
+    # A bundle without a manifest still LOOKS like a record, so nothing reaches the output folder
+    # until every read and the second fence check have passed.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{out.name}.partial-", dir=out.parent))
     try:
         manifest = _export(
-            backend, out, db_path, namespace, suppression, coverage, fences_before
+            backend, staging, db_path, namespace, suppression, coverage, fences_before
         )
-        wrote_anything = True
-        return manifest
-    except Exception:
-        # A bundle without a manifest still LOOKS like a record. If any stage failed, leave nothing
-        # behind rather than a directory a reader could mistake for a complete export.
-        if not wrote_anything and out.exists():
-            shutil.rmtree(out, ignore_errors=True)
-        raise
+        _publish_bundle(staging, out)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    logger.info(
+        "subject export written to %s: %d nodes, %d relationships, %d sidecar rows",
+        out,
+        manifest["graph_nodes"],
+        manifest["graph_relationships"],
+        manifest["sidecar_rows_total"],
+    )
+    return manifest
+
+
+def _publish_bundle(staging: Path, out: Path) -> None:
+    """Move a complete bundle into ``out``; other files already there are kept.
+
+    An earlier manifest goes first and the new one arrives last, so a move that stops partway
+    leaves a folder with no manifest rather than one that describes the wrong files.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / _MANIFEST
+    manifest.unlink(missing_ok=True)
+    for path in staging.iterdir():
+        if path.name != _MANIFEST:
+            path.replace(out / path.name)
+    (staging / _MANIFEST).replace(manifest)
 
 
 def _export(
@@ -427,12 +456,8 @@ def _export(
         "withheld_node_uuids": withheld,
         "coverage": asdict(coverage),
     }
-    (out / "manifest.json").write_text(
+    (out / _MANIFEST).write_text(
         json.dumps(manifest, indent=2, default=str), encoding="utf-8"
-    )
-    logger.info(
-        "subject export written to %s: %d nodes, %d relationships, %d sidecar rows",
-        out, node_count, rel_count, manifest["sidecar_rows_total"],
     )
     return manifest
 
