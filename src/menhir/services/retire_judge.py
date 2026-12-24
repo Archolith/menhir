@@ -80,12 +80,6 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
-def _without_the_user(rows: list[dict[str, Any]], namespace: str) -> list[dict[str, Any]]:
-    """Every message mentions the user, so the node that stands for them is never a stale memory."""
-    own = {self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace)}
-    return [row for row in rows if str(row["uuid"]) not in own]
-
-
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
     old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
@@ -109,7 +103,10 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     A row only shows that the memory and the old value share a source, and one message can mention
     many things. There is no question here, hence the empty one. This only nominates: "user won 3
     trophies" stays true when the count is 5, and the judge, who reads the memory, tells that apart.
+    Every message mentions the user, so the node that stands for them is left out.
     """
+    own = {self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace)}
+    texts = {uuid: text for uuid, text in texts.items() if uuid not in own}
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
@@ -142,7 +139,7 @@ def nominate(
     texts: dict[str, str] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
-    for row in _without_the_user(rows, ns):
+    for row in rows:
         uuid = str(row["uuid"])
         pair = {str(u) for u in (row.get("pair_uuids") or [uuid])}
         if pair & seen_pairs:
@@ -226,13 +223,14 @@ def gather_evidence(
 
         scalar = cand.get("scalar")
         if scalar:
+            said = _clip(_withhold(str(scalar.get("stale_span") or scalar.get("stale_value"))))
             # A duration's display already carries its unit (27:30).
             unit = "" if scalar.get("value_kind") == "duration" else scalar.get("unit") or ""
             add(
                 "replacing_value",
                 f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {unit} "
                 f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
-                f"{_clip(_withhold(str(scalar.get('stale_span') or scalar.get('stale_value'))))} (valid {scalar.get('stale_valid_at')}).",
+                f"{said} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")

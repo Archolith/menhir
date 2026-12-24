@@ -429,15 +429,18 @@ def test_the_judge_sees_the_words_that_got_a_memory_listed(jenv):
     assert "user owns 20 rare coins" in jenv.nominated()[ids["stale_mem"]]["content"]
 
 
-def test_the_node_for_the_user_is_never_nominated(jenv):
+def test_the_node_for_the_user_never_counts_as_replaced(jenv):
     """Every message mentions it, so any old value the user stated would point at it."""
     ids = _seed_scalar(jenv)
     for own in (self_uuid_for_namespace(jenv.ns), inferred_self_uuid_for_namespace(jenv.ns)):
         jenv.repo.execute(
             "MATCH (e:Episodic {uuid:$e}) CREATE (e)-[:MENTIONS]->(:Entity {uuid:$u, group_id:$ns, namespace:$ns, "
-            "test_tag:$tag, name:'user', summary:'user owns 20 rare coins', last_accessed: datetime('2020-01-01')})",
+            "test_tag:$tag, name:'user', summary:'user owns 20 rare coins'})",
             {"e": ids["stale_ep"], "u": own, "ns": jenv.ns, "tag": jenv.tag})
     assert list(jenv.nominated()) == [ids["stale_mem"]]
+    # It is still checked for the rest: a credential stored on it must be reported.
+    jenv.set(own, "n.summary = $s", s=f"key {AWS_KEY}")
+    assert jenv.nominated()[own]["signals"] == ["secret_hit"]
 
 
 def test_scalar_replaced_follows_the_view_not_the_last_stated_value(jenv):
