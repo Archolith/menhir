@@ -466,6 +466,15 @@ COPIERS: tuple[CopierEntry, ...] = (
         "(memory_queries_derived._derived_entity_write) is registered",
     ),
     CopierEntry(
+        _I + "view_erase_blank", "blank_view_text",
+        "the dependent View's own kept properties, with its text emptied", Gate.EXEMPT,
+        "erase path renderer: emits the shared keep-list SET that blanks every erased dependent "
+        "View (the emptied text properties written as '', the node's own kept properties "
+        "re-assigned, no text copied from evidence); the callers (memory_queries_erasure, "
+        "memory_queries_namespace_erase, turn_evidence_repository_purge and "
+        "falkor_backend._turn_evidence_cypher_purge) are registered",
+    ),
+    CopierEntry(
         _I + "memory_queries_namespace_erase", "NamespaceEraseMixin.scrub_merge_audit_for_episodes",
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",

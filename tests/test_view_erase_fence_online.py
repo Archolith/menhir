@@ -91,7 +91,8 @@ def _values(case: SimpleNamespace, subject: str, *, current: bool = True) -> lis
         "MATCH (n:Entity {view_kind: 'scalar_state', view_subject_uuid: $u}) "
         f"{where}RETURN n.ss_value AS value",
         params={"u": subject})
-    return [int(float(r["value"])) for r in rows]
+    # A blanked View keeps no ss_value, so its rows have nothing to read.
+    return [int(float(r["value"])) for r in rows if r["value"] is not None]
 
 
 def _views(case: SimpleNamespace) -> list[tuple[str, str, str, str]]:

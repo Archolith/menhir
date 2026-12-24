@@ -9,9 +9,36 @@ from collections.abc import Sequence
 from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+from menhir.infrastructure.view_erase_blank import (
+    blank_view_text,
+    scalar_view_kind_predicate,
+    view_anchored_on_erased_assertion,
+)
+
+
+def _erased_assertion_condition(assertion: str, *, dialect: CypherDialect) -> str:
+    """Cypher predicate true for a :TypedAssertion this single-memory erase deletes.
+
+    ``assertion`` names the variable holding the assertion; ``dialect`` picks the FalkorDB
+    pattern-comprehension form of the admission lookup.
+    """
+    admitted = (
+        f"any(link IN [(ep:Episodic)-[:ADMITTED_ON]->(t:TurnEvidence) | "
+        f"{{episode:ep.uuid,turn:t.turn_id}}] WHERE link.episode = $node_uuid "
+        f"AND link.turn = {assertion}.episode_uuid)"
+        if dialect.native else f"""EXISTS {{
+                           MATCH (source_ep:Episodic {{uuid: $node_uuid}})
+                                 -[:ADMITTED_ON]->(:TurnEvidence {{turn_id: {assertion}.episode_uuid}})
+                       }}"""
+    )
+    return (
+        f"{assertion}.assertion_id = $node_uuid OR {assertion}.episode_uuid = $node_uuid "
+        f"OR {assertion}.subject_uuid = $node_uuid OR {admitted}"
+    )
 
 
 class MemoryErasureMixin(MemoryQueryBase):
@@ -226,14 +253,12 @@ class MemoryErasureMixin(MemoryQueryBase):
                                    AND coalesce(source.turn_evidence_uuid, '') <> $node_uuid
                              }"""
         )
-        admitted_assertion_from_target = (
-            'any(link IN [(ep:Episodic)-[:ADMITTED_ON]->(t:TurnEvidence) | {episode:ep.uuid,turn:t.turn_id}] '
-            'WHERE link.episode=$node_uuid AND link.turn=a.episode_uuid)'
-            if native else """EXISTS {
-                       MATCH (source_ep:Episodic {uuid: $node_uuid})
-                             -[:ADMITTED_ON]->(:TurnEvidence {turn_id: a.episode_uuid})
-                   }"""
+        admitted_assertion_from_target = _erased_assertion_condition("a", dialect=dialect)
+        # A scalar View with a provenance edge to an assertion this erase deletes (#901).
+        view_scalar_from_target = view_anchored_on_erased_assertion(
+            _erased_assertion_condition("anchor", dialect=dialect)
         )
+        scalar_kind = scalar_view_kind_predicate("repair.view.view_kind")
         event_grounded_on_target = (
             'any(source IN [(source)-[:FOUNDS|GROUNDS]->(event) | source] WHERE '
             '(source:TurnEvidence AND source.turn_id=$node_uuid) OR (source:Episodic AND source.uuid=$node_uuid))'
@@ -292,6 +317,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                       OR {evidence_mentions_view}
                       // An event timeline shows its entries' text. the events below are deleted.
                       OR {view_event_from_target}
+                      OR {view_scalar_from_target}
                   )
                 {'THEN v ELSE null END) AS dependent_views' if native else 'WITH fences, collect(DISTINCT v) AS dependent_views'}
                 WITH fences, dependent_views,
@@ -344,7 +370,9 @@ class MemoryErasureMixin(MemoryQueryBase):
                     ON CREATE SET rr.operation_id = $operation_id,
                                   rr.operation_kind = 'EVIDENCE_ERASURE',
                                   rr.view_uuid = repair.view.uuid,
-                                  rr.view_key = coalesce(repair.view.view_key, repair.view.qs_key),
+                                  rr.view_key = CASE WHEN {scalar_kind}
+                                  THEN coalesce(repair.view.view_key, repair.view.qs_key)
+                                  ELSE null END,
                                   rr.view_kind = repair.view.view_kind,
                                   rr.namespace = coalesce(
                                       repair.view.namespace, repair.view.group_id, 'default'),
@@ -352,8 +380,10 @@ class MemoryErasureMixin(MemoryQueryBase):
                                   rr.fence_generation = head(fences).generation,
                                   rr.view_subtype = repair.view.view_subtype,
                                   rr.subject_uuid = repair.view.view_subject_uuid,
-                                  rr.predicate = repair.view.view_predicate,
-                                  rr.domain = coalesce(repair.view.view_domain, ''),
+                                  rr.predicate = CASE WHEN {scalar_kind}
+                                      THEN repair.view.view_predicate ELSE null END,
+                                  rr.domain = CASE WHEN {scalar_kind}
+                                      THEN coalesce(repair.view.view_domain, '') ELSE null END,
                                   rr.source_family = repair.source_family,
                                   rr.reconstructible = repair.reconstructible,
                                   rr.remaining_evidence_count = size(
@@ -369,6 +399,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                                   END,
                                   rr.started_at = {self._erasure_clock_expression}
                 )
+                FOREACH (blanked IN dependent_views | {blank_view_text("blanked")})
                 WITH fences, dependent_views, current_views
                 CALL {{
                     WITH fences, dependent_views
@@ -394,10 +425,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             }}
             CALL {{
                 MATCH (a:TypedAssertion)
-                {'WITH a,' if native else 'WHERE'} a.assertion_id = $node_uuid
-                   OR a.episode_uuid = $node_uuid
-                   OR a.subject_uuid = $node_uuid
-                   OR {admitted_assertion_from_target}
+                {'WITH a,' if native else 'WHERE'} {admitted_assertion_from_target}
                 {'AS erasure_doomed' if native else ''}
                 WITH collect({'CASE WHEN erasure_doomed THEN a ELSE null END' if native else 'a'}) AS doomed,
                      collect(DISTINCT {'CASE WHEN erasure_doomed THEN' if native else ''} {{

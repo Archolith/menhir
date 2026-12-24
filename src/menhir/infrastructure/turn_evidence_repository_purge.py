@@ -21,6 +21,11 @@ from menhir.infrastructure.namespace_erase_members import (
     reset_namespaces_cypher,
     split_member_rows,
 )
+from menhir.infrastructure.view_erase_blank import (
+    blank_view_text,
+    scalar_view_kind_predicate,
+    view_anchored_on_erased_assertion,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.erasure_fence_attempts import FenceExecutor, FenceStore
@@ -83,6 +88,7 @@ _PURGE_SELECTION = """OPTIONAL MATCH (t:TurnEvidence)
                       MATCH (source:TurnEvidence)-[:MENTIONS]->(v)
                       WHERE source IN doomed
                   }
+                  OR __ANCHORED_VIEW__
               )
             WITH __CARRY__doomed, doomed_ids, scalar_assertions, event_assertions,
                  scalar_heads, event_heads, stale_repairs,
@@ -103,10 +109,13 @@ _PURGE_DOOMED_NODES = "doomed + scalar_assertions + event_assertions + scalar_he
 
 def purge_selection_cypher(carry: str = "f, ", ns_key: str = "f.namespace_key") -> str:
     """The Neo4j turn purge's selection (shared by the purge and the member list)."""
+    anchored_view = view_anchored_on_erased_assertion(
+        "anchor IN scalar_assertions OR anchor IN event_assertions", events=True)
     return (
         _PURGE_SELECTION
         .replace("__CARRY__", carry)
         .replace("__NSKEY__", ns_key)
+        .replace("__ANCHORED_VIEW__", anchored_view)
         .replace("__TURN_SCOPE__", tenant_scope_cypher("t"))
         .replace("__ASSERTION_SCOPE__", tenant_scope_cypher("a"))
         .replace("__EVENT_SCOPE__", tenant_scope_cypher("event"))
@@ -235,7 +244,9 @@ class TurnEvidencePurgeMixin:
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'TURN_EVIDENCE_NAMESPACE_PURGE',
                               rr.view_uuid = repair.view.uuid,
-                              rr.view_key = coalesce(repair.view.view_key, repair.view.qs_key),
+                              rr.view_key = CASE WHEN __SCALAR_KIND__
+                                  THEN coalesce(repair.view.view_key, repair.view.qs_key)
+                                  ELSE null END,
                               rr.view_kind = repair.view.view_kind,
                               rr.namespace = coalesce(
                                   repair.view.namespace, repair.view.group_id, 'default'),
@@ -243,8 +254,10 @@ class TurnEvidencePurgeMixin:
                               rr.fence_generation = f.generation,
                               rr.view_subtype = repair.view.view_subtype,
                               rr.subject_uuid = repair.view.view_subject_uuid,
-                              rr.predicate = repair.view.view_predicate,
-                              rr.domain = coalesce(repair.view.view_domain, ''),
+                              rr.predicate = CASE WHEN __SCALAR_KIND__
+                                  THEN repair.view.view_predicate ELSE null END,
+                              rr.domain = CASE WHEN __SCALAR_KIND__
+                                  THEN coalesce(repair.view.view_domain, '') ELSE null END,
                               rr.source_family = repair.source_family,
                               rr.reconstructible = repair.reconstructible,
                               rr.remaining_evidence_count = size(
@@ -260,6 +273,7 @@ class TurnEvidencePurgeMixin:
                               END,
                               rr.started_at = datetime()
             )
+            FOREACH (blanked IN dependent_views | __BLANK_VIEW__)
             WITH f, doomed, scalar_assertions, event_assertions, scalar_heads, event_heads,
                  stale_repairs, dependent_views, current_views, namespaces, view_repairs
             CALL {
@@ -300,7 +314,11 @@ class TurnEvidencePurgeMixin:
                 "f, doomed, doomed_ids, scalar_assertions, event_assertions, scalar_heads, "
                 "event_heads, stale_repairs, dependent_views, current_views, namespaces",
             ) + "\n"
-        purge_query = purge_query.replace("__SELECTION__", selection)
+        purge_query = (
+            purge_query.replace("__SELECTION__", selection)
+            .replace("__SCALAR_KIND__", scalar_view_kind_predicate("repair.view.view_kind"))
+            .replace("__BLANK_VIEW__", blank_view_text("blanked"))
+        )
         purge_params = {
             "namespace_key": namespace_key,
             "operation_id": operation_id,

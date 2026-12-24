@@ -70,7 +70,10 @@ namespace delete and unmerge do not depend on either switch.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
   text are blanked and it is flagged for re-derivation from the remaining sources. Content that
-  conflict resolution absorbed from the memory is cut out of the surviving entity.
+  conflict resolution absorbed from the memory is cut out of the surviving entity. Views built
+  from the memory stay as empty nodes: their text, values and subject names are removed from every
+  version (current, superseded and retired), including text that came from other memories. A
+  namespace erase and the turn-evidence purge on both engines do the same.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts. It refuses
@@ -122,7 +125,12 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
-- Views built from an erased memory are marked retired but stay as nodes.
+- Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
+  values and subject names are removed from every version (current, superseded and retired),
+  including text that came from other memories. A current-value or value-history View
+  (`scalar_state`, `scalar_history`) is rebuilt from what is left when consolidation runs with
+  scalar state enabled; timelines, counters and admission records are not rebuilt. Views retired
+  by erases done before this change are not yet cleaned.
 - `delete_namespace` never removes the `default` namespace (#476,
   https://github.com/Archolith/menhir/issues/476). Its data shares a graph group with the
   code-structure graph, so it is removed by id instead (`list_namespace_memories`, then
