@@ -84,9 +84,11 @@ def store(engine: str, request: pytest.FixtureRequest, tmp_path: Path) -> Iterat
         return
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
+    from tests._falkor_indexes import build_installed_indexes
 
     repo = FalkorLiteRepository(tmp_path / "erase-blank.rdb")
     try:
+        build_installed_indexes(repo)
         yield repo
     finally:
         repo.close()

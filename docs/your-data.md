@@ -130,7 +130,9 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   including text that came from other memories. A current-value or value-history View
   (`scalar_state`, `scalar_history`) is rebuilt from what is left when consolidation runs with
   scalar state enabled; timelines, counters and admission records are not rebuilt. Views retired
-  by erases done before this change are not yet cleaned.
+  by erases done before this change are not yet cleaned. One case is missed: after two
+  entities are merged, a counter of the merged-away entity that lists the erased memory only as an
+  uncertain occurrence keeps its text.
 - `delete_namespace` never removes the `default` namespace (#476,
   https://github.com/Archolith/menhir/issues/476). Its data shares a graph group with the
   code-structure graph, so it is removed by id instead (`list_namespace_memories`, then

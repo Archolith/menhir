@@ -15,8 +15,10 @@ from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
+    erased_assertion_slot_reads,
     scalar_view_kind_predicate,
     view_anchored_on_erased_assertion,
+    view_on_erased_slot,
 )
 
 
@@ -307,6 +309,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             WITH [f] AS fences
             CALL {{
                 WITH fences
+                {erased_assertion_slot_reads("fences")}
                 OPTIONAL MATCH (v:Entity)
                 {'WITH fences, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
                        OR coalesce(v.is_quantstate, false)
@@ -314,10 +317,12 @@ class MemoryErasureMixin(MemoryQueryBase):
                   AND (
                       $node_uuid IN coalesce(v.episode_uuids, [])
                       OR v.turn_evidence_uuid = $node_uuid
+                      OR v.view_subject_uuid = $node_uuid
                       OR {evidence_mentions_view}
                       // An event timeline shows its entries' text. the events below are deleted.
                       OR {view_event_from_target}
                       OR {view_scalar_from_target}
+                      OR {view_on_erased_slot()}
                   )
                 {'THEN v ELSE null END) AS dependent_views' if native else 'WITH fences, collect(DISTINCT v) AS dependent_views'}
                 WITH fences, dependent_views,

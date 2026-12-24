@@ -67,6 +67,50 @@ def view_anchored_on_erased_assertion(predicate: str, *, events: bool = False) -
     return f"any(anchor IN [(v)-[:{edges}]->({target}) | anchor] WHERE {predicate})"
 
 
+def erased_assertion_slot_reads(carry: str) -> str:
+    """Reads binding the assertion whose own id is ``$node_uuid``, for ``view_on_erased_slot``.
+
+    Binds ``erased_slots`` (that assertion, or empty) and ``slot_evidence`` (its evidence id in
+    both forms a View can store: the turn, or the episode admitted on it). ``carry`` names the
+    variables the statement carries along.
+
+    Each later read filters on a collected list, never on ``slot_source`` itself: with an index on
+    the looked-up property, FalkorDB fails the statement when that optional node is absent, which
+    is every erase of a memory that is not an assertion.
+    """
+    return f"""OPTIONAL MATCH (slot_source:TypedAssertion {{assertion_id: $node_uuid}})
+                WITH {carry}, collect(DISTINCT slot_source) AS erased_slots
+                WITH {carry}, erased_slots,
+                     [slot IN erased_slots WHERE slot.episode_uuid IS NOT NULL
+                      | slot.episode_uuid] AS slot_ids
+                OPTIONAL MATCH (slot_admitted:Episodic)-[:ADMITTED_ON]->(slot_turn:TurnEvidence)
+                WHERE slot_admitted.uuid IN slot_ids
+                WITH {carry}, erased_slots, slot_ids,
+                     collect(DISTINCT slot_turn.turn_id) AS slot_turns
+                OPTIONAL MATCH (slot_episode:Episodic)-[:ADMITTED_ON]->(slot_on:TurnEvidence)
+                WHERE slot_on.turn_id IN slot_ids
+                WITH {carry}, erased_slots, slot_ids, slot_turns,
+                     collect(DISTINCT slot_episode.uuid) AS slot_episodes
+                WITH {carry}, erased_slots,
+                     slot_ids + slot_turns + slot_episodes AS slot_evidence"""
+
+
+def view_on_erased_slot() -> str:
+    """Cypher predicate for a scalar ``(v)`` of the erased assertion's slot that shares its evidence.
+
+    A counted View draws no edge to an occurrence it only lists as uncertain, and a failed edge
+    draw leaves none at all, so the edges alone do not find every View built from an assertion.
+    """
+    return (
+        f"({scalar_view_kind_predicate('v.view_kind')} AND any(slot IN erased_slots WHERE "
+        "v.view_subject_uuid = slot.subject_uuid AND v.ss_attribute = slot.attribute "
+        "AND coalesce(v.ss_scope, '') = coalesce(slot.scope, '') "
+        "AND v.ss_kind = slot.value_kind "
+        "AND coalesce(v.ss_unit, '') = coalesce(slot.unit, '')) "
+        "AND any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN slot_evidence))"
+    )
+
+
 def blanked_property_names() -> frozenset[str]:
     """Every View property the blanking write keeps, empties or forces false."""
     return frozenset(KEPT_VIEW_PROPERTIES) | frozenset(EMPTIED_TEXT_PROPERTIES) | frozenset(

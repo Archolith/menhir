@@ -12,17 +12,21 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import NamespaceFenceLocks
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_purge import (
     purge_namespace_falkor,
 )
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
+from menhir.infrastructure.memory_queries_erasure import _erased_assertion_condition
 from menhir.infrastructure.publish_fence import NEW_TEXT
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 from menhir.infrastructure.view_erase_blank import (
     DROPPED_VIEW_PROPERTIES,
     blank_view_text,
     blanked_property_names,
+    view_anchored_on_erased_assertion,
+    view_on_erased_slot,
 )
 from menhir.infrastructure.view_models import ViewKind
 from menhir.infrastructure.view_repository import ViewRepository
@@ -202,6 +206,23 @@ def test_single_memory_erase_queues_receipts_before_blanking() -> None:
     )
 
     _assert_receipts_before_blanking(neo4j.calls[1][0])
+
+
+@pytest.mark.parametrize("store", [_Neo4j, _FalkorNeo4j], ids=["neo4j", "falkor"])
+def test_single_memory_erase_selects_views_by_edge_subject_and_slot(store: type[_Neo4j]) -> None:
+    neo4j = store([[{"namespace_keys": ["project"]}], [{"memory_touched": 1}]])
+
+    MemoryQueryRepository(neo4j).delete_memory_with_scalar_cascade(
+        "evidence-1", operation_id="erase-1"
+    )
+
+    query = next(q for q, _ in neo4j.calls if "AS dependent_views" in q)
+    selection = query[: query.index("AS dependent_views")]
+    assert view_anchored_on_erased_assertion(
+        _erased_assertion_condition("anchor", dialect=dialect_for(neo4j))
+    ) in selection
+    assert "OR v.view_subject_uuid = $node_uuid" in selection
+    assert f"OR {view_on_erased_slot()}" in selection
 
 
 def test_namespace_erase_queues_receipts_before_blanking() -> None:

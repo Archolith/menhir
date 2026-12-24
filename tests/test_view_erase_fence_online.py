@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from menhir.domain.count_match import MATCH_VERSION_SUFFIX
 from menhir.infrastructure.erasure_fence import (
     ERASURE_MARKER_LABEL,
     ErasureFenceRepository,
@@ -41,9 +42,11 @@ def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
         return
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
+    from tests._falkor_indexes import build_installed_indexes
 
     repo = FalkorLiteRepository(tmp_path / "view-erase.rdb")
     try:
+        build_installed_indexes(repo)
         yield repo
     finally:
         repo.close()
@@ -352,6 +355,109 @@ def test_both_scalar_kinds_are_rebuilt_once_after_their_newest_source_is_erased(
     rebuild()
     for kind in kinds:
         assert set(versions(kind)) == set(after[kind])
+
+
+# ------------------------------------------------------------------ Views no edge leads to
+_OTHER = "my stamps"
+
+
+def _occurrence(case: SimpleNamespace, subject: str, attribute: str, display: str) -> tuple[str, str]:
+    """An occurrence nobody decided yet, so a counted View lists it as uncertain with no edge."""
+    turn = _turn(case, f"I bought one of {display} for my {attribute}.")
+    recorded = case.adapter.record_typed_assertion(
+        replace(
+            _assertion(turn, subject, case.ns), subject_display=display, attribute=attribute,
+            operation="occurrence", value=1, stated_span=f"bought one of {display} for my {attribute}",
+            importance="notable", count_object=attribute.removesuffix("_count"),
+            perceiver_version=f"v1{MATCH_VERSION_SUFFIX}"),
+        read_epoch=case.adapter.read_gate_fence(case.ns).epoch)
+    return str(recorded["assertion_id"]), turn
+
+
+def _counted_views(case: SimpleNamespace, *, draw_edges: bool = True) -> SimpleNamespace:
+    """Uncertain-only counted Views: two slots of one subject and one of another, same namespace."""
+    subject, other = str(uuidlib.uuid4()), str(uuidlib.uuid4())
+    for node, name in ((subject, "my coins"), (other, _OTHER)):
+        case.store.execute(
+            "CREATE (:Entity {uuid: $u, name: $n, group_id: $ns, namespace: $ns})",
+            params={"u": node, "n": name, "ns": case.ns})
+    target, _ = _occurrence(case, subject, "coin_count", "my coins")
+    _occurrence(case, subject, "medal_count", "my coins")
+    _occurrence(case, other, "coin_count", _OTHER)
+    service = case.adapter.scalar_state_service(
+        scalar_history_enabled=True, counting_enabled=True, count_match=True)
+    for node in (subject, other):
+        result = service.rebuild_scalar_projections(
+            node, namespace=case.ns, history_enabled=True)
+        assert result["complete"] is True, result
+    if not draw_edges:
+        case.store.execute(
+            "MATCH (:Entity {is_view: true})-[e]->(:TypedAssertion) DELETE e", params={})
+    return SimpleNamespace(subject=subject, other=other, target=target)
+
+
+def _view_props(case: SimpleNamespace, subject: str) -> list[dict[str, Any]]:
+    rows = case.store.execute(
+        "MATCH (n:Entity {is_view: true, view_subject_uuid: $u}) RETURN properties(n) AS p",
+        params={"u": subject})
+    return [dict(r["p"]) for r in rows]
+
+
+def _state_edges(case: SimpleNamespace, subject: str) -> int:
+    rows = case.store.execute(
+        "MATCH (:Entity {view_kind: 'scalar_state', view_subject_uuid: $u})-[e]->(:TypedAssertion) "
+        "RETURN count(e) AS c", params={"u": subject})
+    return int(rows[0]["c"])
+
+
+@pytest.mark.parametrize("draw_edges", [True, False], ids=["edges", "no-edges"])
+def test_erasing_a_subject_blanks_its_views_even_with_no_edge(case, draw_edges: bool) -> None:
+    seeded = _counted_views(case, draw_edges=draw_edges)
+    assert _state_edges(case, seeded.subject) == 0
+    before = _view_props(case, seeded.subject)
+    spared = _view_props(case, seeded.other)
+    assert {p["view_kind"] for p in before} == {"scalar_state", "scalar_history"}
+    assert all("my coins" in str(p) for p in before)
+
+    assert case.eraser.erase_memory(seeded.subject)["reason"] == ERASED
+
+    after = _view_props(case, seeded.subject)
+    assert {p["uuid"] for p in after} == {p["uuid"] for p in before}
+    for props in after:
+        assert "my coins" not in str(props) and "coin count" not in str(props), props
+        assert (props["name"], props["summary"], props["content"]) == ("", "", "")
+        assert props["view_current"] is False
+    kept = _view_props(case, seeded.other)
+    assert {p["uuid"]: p["content"] for p in kept} == {p["uuid"]: p["content"] for p in spared}
+    assert all(p["view_current"] is True and _OTHER in str(p) for p in kept)
+
+
+@pytest.mark.parametrize("anchor", ["turn", "episode"])
+def test_erasing_an_uncertain_occurrence_by_id_blanks_only_its_slot(case, anchor: str) -> None:
+    seeded = _counted_views(case, draw_edges=False)
+    if anchor == "episode":
+        # The other id form: the assertion names an episode, its View the turn it was admitted on.
+        episode = str(uuidlib.uuid4())
+        case.store.execute(
+            "MATCH (a:TypedAssertion {assertion_id: $a}) "
+            "MATCH (t:TurnEvidence {turn_id: a.episode_uuid}) "
+            "CREATE (ep:Episodic {uuid: $e, group_id: $ns, namespace: $ns})-[:ADMITTED_ON]->(t) "
+            "SET a.episode_uuid = $e",
+            params={"a": seeded.target, "e": episode, "ns": case.ns})
+    before = {p["uuid"]: p for s in (seeded.subject, seeded.other) for p in _view_props(case, s)}
+    doomed = {
+        u for u, p in before.items()
+        if p["view_subject_uuid"] == seeded.subject and p["ss_attribute"] == "coin_count"}
+    assert len(doomed) == 2 and len(before) == 6
+
+    assert case.eraser.erase_memory(seeded.target)["reason"] == ERASED
+
+    after = {p["uuid"]: p for s in (seeded.subject, seeded.other) for p in _view_props(case, s)}
+    for uuid in doomed:
+        assert "my coins" not in str(after[uuid]) and "coin count" not in str(after[uuid])
+        assert after[uuid]["content"] == "" and after[uuid]["view_current"] is False
+    for uuid in set(before) - doomed:
+        assert after[uuid]["content"] == before[uuid]["content"] != ""
 
 
 # ------------------------------------------------------------------ the scalar job
