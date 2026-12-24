@@ -27,6 +27,10 @@ from menhir.mcp.tools.ops.get_episode_trace import _strip_tracebacks
 
 _TYPE_PATTERN = re.compile(r"^[A-Za-z0-9_\- ]{1,64}$")
 _BUILD_ID_CACHE: str | None = None
+_WITHHELD_MESSAGES = {
+    "erase_in_progress": "This memory's text is withheld while an erase is unfinished in its namespace.",
+    "erased": "This memory's text is withheld because the memory was erased or is being erased.",
+}
 
 
 def _resolve_build_id() -> str:
@@ -95,7 +99,7 @@ def _normalize_memory_row(row: dict[str, Any] | None, *, detail: bool = False) -
     }
     if not detail:
         return compact
-    return {
+    detail_row = {
         **compact,
         "labels": row.get("labels") or [],
         "content": row.get("content"),
@@ -129,6 +133,11 @@ def _normalize_memory_row(row: dict[str, Any] | None, *, detail: bool = False) -
         "enriched_nodes_touched": row.get("enriched_nodes_touched"),
         "enriched_edges_touched": row.get("enriched_edges_touched"),
     }
+    withheld = row.get("withheld")
+    if withheld:
+        detail_row["withheld"] = withheld
+        detail_row["withheld_message"] = _WITHHELD_MESSAGES.get(withheld, "This memory's text is withheld.")
+    return detail_row
 
 
 def _provenance_field(provenance: Any) -> dict[str, Any]:

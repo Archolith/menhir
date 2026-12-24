@@ -15,18 +15,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Find one entity or episode, optionally scoped to a namespace."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
-        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+        from menhir.infrastructure.withheld_memory import fetch_memory_row
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        where.append(tenant_scope_cypher("n"))
-        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
-        query = (
-            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
-        )
-        rows = self._store.execute(query, params=params)
-        return rows[0] if rows else None
+        return fetch_memory_row(self._store, node_uuid, namespace)
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
