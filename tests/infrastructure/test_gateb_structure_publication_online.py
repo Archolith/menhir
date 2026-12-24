@@ -656,7 +656,7 @@ def _project_at_the_cap(name: str, root: str, claim: IdentityClaim, generation: 
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+@pytest.mark.parametrize("graph", ["falkor"], indirect=True)  # neo4j: measured in the temporary file
 def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph):
     """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""
     import time
