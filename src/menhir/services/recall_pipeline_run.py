@@ -897,26 +897,11 @@ async def _run_recall(
             # subject_display as a whole word in the query ("my dad's cars" -> the `dad` View is
             # allowed). When the query subject cannot be resolved (no first-person, no named match)
             # the set is empty and the gate is OPEN (today's behavior -- do not over-restrict).
-            import re as _re
-            from menhir.services.typed_scalar_perception import SELF_TOKENS
-            _qlow = query.lower()
-            _first_person = bool(_re.search(r"\b(i|me|my|mine|myself|we|us|our)\b", _qlow))
-            query_subjects: set[str] = set()
-            if _first_person:
-                # the canonical self subject, via the identity SSOT: deterministic and I/O-free,
-                # matching what perception binds self-subject assertions to -- no DB read.
-                query_subjects.add(self_uuid_for_namespace(namespace))
-                if _inferred_self_on(service):
-                    # View gate only; event-history authority below stays anchored-only.
-                    query_subjects.add(inferred_self_uuid_for_namespace(namespace))
-            for _s_uuid, _s_disp in obs_subject_displays.items():
-                _disp = (_s_disp or "").strip().lower()
-                if not _disp:
-                    continue
-                if _first_person and _disp in SELF_TOKENS:
-                    query_subjects.add(_s_uuid)                     # a self observation (display)
-                elif _re.search(rf"\b{_re.escape(_disp)}\b", _qlow):
-                    query_subjects.add(_s_uuid)                     # a named third party in the query
+            from menhir.services.replaced_value_match import resolve_query_subjects
+            query_subjects = resolve_query_subjects(
+                # The inferred self is a View gate only; event-history authority below stays
+                # anchored-only.
+                query, namespace, obs_subject_displays, inferred_self=_inferred_self_on(service))
 
             def _effective_tier(subject_uuid: str, slot: tuple[str, str, str, str]) -> str | None:
                 if subject_uuid not in _authority_by_subject:

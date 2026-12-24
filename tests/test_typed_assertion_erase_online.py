@@ -7,9 +7,12 @@ between the page load and the record, so the erase runs inside it.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import uuid as uuidlib
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,15 +21,19 @@ import pytest
 
 from menhir.domain.typed_assertion import TypedAssertion
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository
+from menhir.infrastructure.erasure_fence_attempts import ErasureAttemptLostError
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.publish_fence import CopyFenced, GateFence
+from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.services.erasure_coordinator import ERASED, ErasureCoordinator
 from menhir.services.scalar_consolidation import (
     ScalarConsolidationConfig,
     run_scalar_consolidation,
 )
+from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = pytest.mark.online
 
@@ -282,3 +289,129 @@ def test_repair_is_refused_when_an_erase_lands_after_the_second_read(case) -> No
 
     assert _anchors(case) == set()
     assert out["refused"] == 1 and out["repaired"] == 0
+
+
+# ------------------------------------------------------------------ views rebuilt after the release
+def _two_sources(case: SimpleNamespace) -> tuple[str, str, str]:
+    """One scalar state with two sources: the newer (40) heads the View, the older (37) survives."""
+    subject = str(uuidlib.uuid4())
+    # Without its subject node an assertion stays unbound and never reaches a View.
+    case.store.execute(
+        "CREATE (:Entity {uuid: $u, name: 'my coins', group_id: $ns, namespace: $ns})",
+        params={"u": subject, "ns": case.ns})
+    turns = (_turn(case, "I own 37 coins."), _turn(case, "I own 40 coins."))
+    for turn, value, day in zip(turns, (37, 40), ("2026-07-10", "2026-07-20")):
+        recorded = case.adapter.record_typed_assertion(
+            replace(_assertion(turn, subject, case.ns), value=value,
+                    stated_span=f"I own {value} coins", valid_at=f"{day}T00:00:00+00:00"),
+            read_epoch=case.adapter.read_gate_fence(case.ns).epoch)
+        assert recorded["binding_pending"] is False
+    case.adapter.scalar_state_service().rebuild_scalar_projections(subject, namespace=case.ns)
+    assert _view_values(case, subject) == [40]
+    return subject, turns[1], turns[0]
+
+
+def _view_values(case: SimpleNamespace, subject: str) -> list[int]:
+    rows = case.store.execute(
+        "MATCH (n:Entity {view_kind: 'scalar_state', view_subject_uuid: $u}) "
+        "WHERE coalesce(n.view_current, true) RETURN n.ss_value AS value",
+        params={"u": subject})
+    return [int(float(r["value"])) for r in rows]
+
+
+def _pending_receipts(case: SimpleNamespace) -> list[dict[str, Any]]:
+    return TypedAssertionRepository(case.store).pending_projection_repairs(namespaces=[case.ns])
+
+
+def _replay(case: SimpleNamespace) -> str:
+    journal = case.eraser.journal
+    claim_for_retry(journal)
+    with contextlib.closing(sqlite3.connect(journal.db_path)) as conn:
+        [(op_id,)] = conn.execute("SELECT op_id FROM graph_operations").fetchall()
+    row = journal.get(op_id)
+    return case.eraser.replay_prepared_row(row, owner_token=row["owner_token"])[0]
+
+
+def test_a_memory_erase_rebuilds_the_view_from_the_surviving_source(case) -> None:
+    subject, erased, _ = _two_sources(case)
+
+    assert case.eraser.erase_memory(erased)["reason"] == ERASED
+
+    assert _view_values(case, subject) == [37]
+    assert _pending_receipts(case) == []
+
+
+def test_a_namespace_erase_leaves_no_current_view_and_no_pending_receipt(case) -> None:
+    subject, _, _ = _two_sources(case)
+
+    assert case.eraser.erase_namespace(case.ns)["reason"] == ERASED
+
+    assert _view_values(case, subject) == []
+    assert _pending_receipts(case) == []
+
+
+def test_a_crash_between_release_and_rebuild_is_repaired_by_the_replay(case) -> None:
+    subject, erased, _ = _two_sources(case)
+    original = case.adapter.repair_erased_projections
+
+    def crash(**_: Any) -> None:
+        raise SagaOwnershipLost("stopped before the rebuild")
+
+    case.adapter.repair_erased_projections = crash
+    with pytest.raises(SagaOwnershipLost):
+        case.eraser.erase_memory(erased)
+    assert case.adapter.read_gate_fence(case.ns).erasing_ops == 0
+    assert _pending_receipts(case) != []
+
+    case.adapter.repair_erased_projections = original
+    assert _replay(case) == "REPLAYED"
+
+    assert _view_values(case, subject) == [37]
+    assert _pending_receipts(case) == []
+
+
+def test_an_attempt_lost_before_the_release_is_repaired_by_the_replay(case, monkeypatch) -> None:
+    subject, erased, _ = _two_sources(case)
+
+    def lost(*_: Any, **__: Any) -> bool:
+        raise ErasureAttemptLostError("lost before the release")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ErasureCoordinator, "_release_attempt", lost)
+        with pytest.raises(ErasureAttemptLostError):
+            case.eraser.erase_memory(erased)
+    assert case.adapter.read_gate_fence(case.ns).erasing_ops == 1
+    assert _pending_receipts(case) != []
+
+    assert _replay(case) == "REPLAYED"
+
+    assert case.adapter.read_gate_fence(case.ns).erasing_ops == 0
+    assert _view_values(case, subject) == [37]
+    assert _pending_receipts(case) == []
+
+
+def test_a_second_erase_postpones_the_rebuild_of_the_first(case) -> None:
+    """A View written while the second erase runs would not be on that erase's member list."""
+    subject, erased, _ = _two_sources(case)
+    fence = ErasureFenceRepository(case.store)
+    original = case.adapter.repair_erased_projections
+    closed: list[int] = []
+
+    def with_second_erase(**kwargs: Any) -> Any:
+        fence.seal_namespace("op-second", case.ns)
+        closed.append(case.adapter.read_gate_fence(case.ns).erasing_ops)
+        return original(**kwargs)
+
+    case.adapter.repair_erased_projections = with_second_erase
+    try:
+        assert case.eraser.erase_memory(erased)["reason"] == ERASED
+        assert closed == [1]
+        assert _view_values(case, subject) == []
+        assert _pending_receipts(case) != []
+        assert original() == {"repaired": 0, "failed": 0}  # the scheduled job waits as well
+    finally:
+        fence.release("op-second")
+
+    assert original()["repaired"] >= 1
+    assert _view_values(case, subject) == [37]
+    assert _pending_receipts(case) == []

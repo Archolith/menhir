@@ -8,6 +8,7 @@ import pytest
 
 from menhir.infrastructure.view_models import ViewKind
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 class ExternalTestKind(ViewKind):
@@ -107,7 +108,7 @@ def test_record_dispatches_through_injected_external_kind() -> None:
         kind.name,
         subject="Alice",
         slot="finding",
-        value="resolved",
+        value="resolved", read_epoch=NEW_TEXT,
     )
 
     call = writer.call_args.kwargs
@@ -126,8 +127,8 @@ def test_registered_kind_cannot_supersede_builtin_with_same_discriminator(test_n
     kind = ExternalTestKind()
     repo = ViewRepository(test_neo4j_repo, kinds=_registry_with(kind))
     target = {"subject": "a project", "namespace": "extension-test"}
-    builtin = repo.record_timeline(**target, entries=[{"when": "2026-11-26", "what": "built-in record"}])
-    external = repo.record(kind.name, **target, slot="timeline", value="extension record")
+    builtin = repo.record_timeline(**target, entries=[{"when": "2026-11-26", "what": "built-in record"}], read_epoch=NEW_TEXT)
+    external = repo.record(kind.name, **target, slot="timeline", value="extension record", read_epoch=NEW_TEXT)
 
     assert builtin["view_key"] == "extension-test::a project::timeline"
     assert builtin["view_key"] != external["view_key"]
@@ -141,13 +142,13 @@ def test_extension_view_default_aliases_share_one_current_key(test_neo4j_repo) -
     kind = ExternalTestKind()
     repo = ViewRepository(test_neo4j_repo, kinds=_registry_with(kind))
     target = {"subject": "a project", "slot": "extension"}
-    implicit = repo.record(kind.name, **target, value="first")
+    implicit = repo.record(kind.name, **target, value="first", read_epoch=NEW_TEXT)
     assert repo.fetch_current(kind.name, **target, namespace="default")["value"] == "first"
 
-    explicit = repo.record(kind.name, **target, namespace="default", value="second")
+    explicit = repo.record(kind.name, **target, namespace="default", value="second", read_epoch=NEW_TEXT)
     assert explicit["view_key"] == implicit["view_key"]
     assert explicit["superseded"] is True
-    empty = repo.record(kind.name, **target, namespace="", value="third")
+    empty = repo.record(kind.name, **target, namespace="", value="third", read_epoch=NEW_TEXT)
     assert empty["view_key"] == implicit["view_key"]
     assert empty["superseded"] is True
     assert repo.fetch_current(kind.name, **target, namespace="default")["value"] == "third"

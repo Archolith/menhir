@@ -500,6 +500,11 @@ class IngestIntakeMixin:
                         turn_evidence_uuid=verdict.turn_evidence_uuid,
                         reason=verdict.reason,
                     )
+                except CopyFenced as fenced:  # an erase lists the telemetry silo
+                    logger.info(
+                        "Admission audit refused for session=%s namespace=agent-status: %s",
+                        session.session_id, fenced.reason,
+                    )
                 except Exception:
                     # WARNING, not DEBUG: a dropped denial is a gap in the audit trail (#604).
                     logger.warning(

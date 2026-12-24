@@ -18,7 +18,13 @@ plan (Parts A6/B, scope revision).
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Protocol
+
+from menhir.infrastructure.publish_fence import CopyFenced
+from menhir.infrastructure.view_write_repository_core import ViewWriteConflict
+
+logger = logging.getLogger(__name__)
 
 # Fields that record a node's lifecycle/namespace movement, NOT a correction of what it asserts.
 # `scope` is the SESSION->PERSISTENT promotion stamp: mechanical churn (one write per promotion,
@@ -65,17 +71,22 @@ def sync_instability_counters(
         field = str(group["field"]).strip().lower().replace(" ", "_")
         subject = f"belief:{node}"
         counter = f"{field}_revised"
-        res = coordinator.record_telemetry_absolute(
-            subject=subject,
-            counter=counter,
-            source_table="memory_revisions",
-            grouping={"node_uuid": node, "field": group["field"]},
-            cutoff_id=cutoff,
-            absolute_count=float(group["count"]),
-            row_ids=list(group.get("row_ids") or []),
-            namespace=namespace,
-            source="revision-telemetry",
-        )
+        try:
+            res = coordinator.record_telemetry_absolute(
+                subject=subject,
+                counter=counter,
+                source_table="memory_revisions",
+                grouping={"node_uuid": node, "field": group["field"]},
+                cutoff_id=cutoff,
+                absolute_count=float(group["count"]),
+                row_ids=list(group.get("row_ids") or []),
+                namespace=namespace,
+                source="revision-telemetry",
+            )
+        except (CopyFenced, ViewWriteConflict) as exc:  # nothing written; the next sync recounts
+            logger.info("instability counter %s refused (namespace=%s): %s", counter, namespace,
+                        exc.reason if isinstance(exc, CopyFenced) else type(exc).__name__)
+            continue
         res.update({"node_uuid": node, "field": field, "count": group["count"],
                     "latest_value": group.get("latest_value")})
         results.append(res)

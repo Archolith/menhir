@@ -26,6 +26,7 @@
     "src/menhir/services/recall_service.py",
     "src/menhir/services/recall_support_adjacency.py",
     "src/menhir/services/recall_support_frontier.py",
+    "src/menhir/services/replaced_value_match.py",
     "src/menhir/services/scalar_state_service.py"
   ],
   "entry_points": [
@@ -33,6 +34,7 @@
     "src/menhir/domain/scalar_view_suppression.py#plan_view_suppression",
     "src/menhir/domain/scalar_view_suppression.py#authority_query_intent",
     "src/menhir/domain/temporal_intent.py#classify_temporal_intent",
+    "src/menhir/services/replaced_value_match.py#mark_replaced_value_rows",
     "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._plan_view_authority_suppression",
     "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance"
   ],
@@ -43,6 +45,7 @@
     "tests/test_authority_requires_lane.py",
     "tests/test_counting_recall_authority_only.py",
     "tests/test_history_intent_current_advisory.py",
+    "tests/test_replaced_value_match.py",
     "tests/test_scalar_view_authority.py",
     "tests/test_scalar_view_authority_phase_d.py",
     "tests/test_scalar_view_suppression.py",
@@ -75,7 +78,7 @@
     },
     {
       "id": "I7",
-      "text": "Suppression reads are scoped to the recall namespace. The planner takes the query's subject from the provenance row itself, so the subject gate in decide_view_authority only refuses a row with no subject; it does not compare the row with a subject resolved from the query text (src/menhir/domain/scalar_view_suppression.py#plan_view_suppression, src/menhir/domain/scalar_view_authority.py:154-159)."
+      "text": "Suppression reads are scoped to the recall namespace. The question's subject is resolved from the question text, as on the injection path (resolve_query_subjects in src/menhir/services/replaced_value_match.py); a row about another subject stays advisory. When the question names no subject, the subject gate accepts the row's own subject."
     },
     {
       "id": "I8",
@@ -83,7 +86,7 @@
     },
     {
       "id": "I9",
-      "text": "Suppression is provenance-linked only: a candidate is dropped solely when it is the source episode of a superseded predecessor whose slot has a current View; rows for absent candidates are ignored."
+      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source episode holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). An unmarked row stays advisory; rows for absent candidates are ignored."
     },
     {
       "id": "I10",

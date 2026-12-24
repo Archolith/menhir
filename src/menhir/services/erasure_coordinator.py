@@ -706,8 +706,11 @@ class ErasureCoordinator:
         reasons: list[str],
         *,
         memory: bool,
-    ) -> None:
-        """Release this attempt's own fence entry; a replaced attempt stops here."""
+    ) -> bool:
+        """Release this attempt's own fence entry; a replaced attempt stops here.
+
+        True when the fence no longer lists this op, False when the release failed.
+        """
         if memory:
             # If persistence fails, leave the fence and PREPARED row for replay.
             try:
@@ -728,9 +731,26 @@ class ErasureCoordinator:
                 "erasure %s: fence release failed: %s", attempt.op_id, type(exc).__name__
             )
             reasons.append("fence_release_failed")
-            return
+            return False
         if result.attempt_lost or (attempt.sealed and not result.released):
             raise ErasureAttemptLostError("the fence no longer holds this attempt's entry")
+        return True
+
+    def _repair_erased_projections(self, op_id: str) -> None:
+        """Rebuild the Views this erase left pending, now that its fence is open.
+
+        A failure changes nothing about the erase: the receipts stay pending for the scheduler.
+        """
+        repair = getattr(self.graph_adapter, "repair_erased_projections", None)
+        if not callable(repair):
+            return
+        try:
+            repair(op_id=op_id)
+        except (SagaOwnershipRevoked, SagaOwnershipLost):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            # Type only: the text can quote the content being erased.
+            logger.warning("erasure %s: view rebuild failed: %s", op_id, type(exc).__name__)
 
     def _erase_and_verify(
         self,
@@ -864,10 +884,12 @@ class ErasureCoordinator:
         # replay, so the fence stays closed for the retry (ADR 0028 decision 6).
         if graph_step_recorded and (seal is not None or release_fence):
             if attempt is not None:
-                self._release_attempt(
+                if self._release_attempt(
                     attempt_fence, attempt, owner_token, incomplete_reasons,
                     memory=not purge.namespaces,
-                )
+                ):
+                    # Before the purge, so every later outcome is already past the rebuild.
+                    self._repair_erased_projections(op_id)
             elif (fence := self._erasure_fence()) is not None:
                 if isinstance(fence, ErasureFenceRepository) and not purge.namespaces:
                     # If persistence fails, leave the fence and PREPARED row for replay.

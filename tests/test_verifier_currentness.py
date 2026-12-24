@@ -17,6 +17,7 @@ from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
 from menhir.services.verifier_sync import VerifierContext, sync_verifiers
 from menhir.domain.recall import parse_verifier_evidence
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 def _binding(namespace: str = "conversation") -> dict:
@@ -267,7 +268,7 @@ async def test_real_graph_verifier_namespace_and_review_projection(
         uuids.extend([vid, foreign_vid])
         assert vid != foreign_vid
         assert repo.upsert_verifier(**args, namespace=ns) == vid
-        register = adapter.record_counter(subject=tag, counter="enabled", value=0, namespace=ns)
+        register = adapter.record_counter(subject=tag, counter="enabled", value=0, namespace=ns, read_epoch=NEW_TEXT)
         repo.ensure_verified_edge(register_uuid=register["uuid"], verifier_uuid=vid)
         belief, other = tag + "-belief", tag + "-other"
         uuids.extend([belief, other])

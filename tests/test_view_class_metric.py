@@ -14,6 +14,7 @@ import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.view_repository import ViewClass, ViewRepository, _label_for
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 # ----------------------------------------------------------------- unit: closed label interface
@@ -53,7 +54,7 @@ def test_metric_write_rejects_name_embedding():
     repo = ViewRepository(_RaisingNeo4j())
     with pytest.raises(ValueError, match="must not carry a name_embedding"):
         repo._write_version(view_class=ViewClass.METRIC,
-                            **_write_version_kwargs(name_embedding=[0.1, 0.2]))
+                            **_write_version_kwargs(name_embedding=[0.1, 0.2]), read_epoch=NEW_TEXT)
 
 
 @pytest.mark.unit
@@ -61,7 +62,7 @@ def test_metric_write_rejects_episode_provenance():
     repo = ViewRepository(_RaisingNeo4j())
     with pytest.raises(ValueError, match="episode provenance"):
         repo._write_version(view_class=ViewClass.METRIC,
-                            **_write_version_kwargs(episode_uuids=["ep-1"]))
+                            **_write_version_kwargs(episode_uuids=["ep-1"]), read_epoch=NEW_TEXT)
 
 
 @pytest.mark.unit
@@ -73,7 +74,7 @@ def test_record_metric_requires_receipt_op_id(bad_op_id):
     repo = ViewRepository(_RaisingNeo4j())
     with pytest.raises(ValueError, match="receipt_op_id"):
         repo.record_metric(subject="enrichment", counter="failures", value=1.0,
-                           receipt_op_id=bad_op_id, namespace="ns")
+                           receipt_op_id=bad_op_id, namespace="ns", read_epoch=NEW_TEXT)
 
 
 # ----------------------------------------------------------------- online: graph-level separation
@@ -86,9 +87,9 @@ def test_fact_and_metric_same_key_are_independent(test_neo4j_repo):
     adapter = MemoryGraphAdapter(neo4j=test_neo4j_repo)
     ns = f"vc-{uuidlib.uuid4().hex[:8]}"
 
-    adapter.record_counter(subject="user", counter="widgets", value=7.0, namespace=ns)
+    adapter.record_counter(subject="user", counter="widgets", value=7.0, namespace=ns, read_epoch=NEW_TEXT)
     adapter.record_metric(subject="user", counter="widgets", value=99.0, namespace=ns,
-                          receipt_op_id="op-abc")
+                          receipt_op_id="op-abc", read_epoch=NEW_TEXT)
 
     fact = adapter.fetch_counter(subject="user", counter="widgets", namespace=ns)
     metric = adapter.fetch_metric(subject="user", counter="widgets", namespace=ns)
@@ -110,9 +111,9 @@ def test_metric_excluded_from_fact_listings_and_recall_stamps(test_neo4j_repo):
     adapter = MemoryGraphAdapter(neo4j=test_neo4j_repo)
     ns = f"vc-{uuidlib.uuid4().hex[:8]}"
 
-    adapter.record_counter(subject="user", counter="reads", value=3.0, namespace=ns)
+    adapter.record_counter(subject="user", counter="reads", value=3.0, namespace=ns, read_epoch=NEW_TEXT)
     adapter.record_metric(subject="enrichment", counter="failures", value=11.0, namespace=ns,
-                          receipt_op_id="op-1")
+                          receipt_op_id="op-1", read_epoch=NEW_TEXT)
 
     # Generic fact listings must NOT include the Metric.
     counters = adapter.list_counters(namespace=ns)
@@ -151,7 +152,7 @@ def test_metric_projection_carries_every_required_stamp(test_neo4j_repo):
     ns = f"vc-{uuidlib.uuid4().hex[:8]}"
 
     adapter.record_metric(subject="enrichment", counter="failures", value=42.0, namespace=ns,
-                          receipt_op_id="op-stamp-1")
+                          receipt_op_id="op-stamp-1", read_epoch=NEW_TEXT)
 
     row = test_neo4j_repo.execute(
         "MATCH (n:Metric {view_key:$k}) WHERE coalesce(n.view_current, true) "

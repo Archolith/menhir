@@ -105,7 +105,7 @@ def test_job_failed_does_not_change_scheduling(monkeypatch):
 
 
 def test_only_the_listed_jobs_use_the_reserved_key():
-    """Only ``derived_rederive`` and ``erasure_retry`` return the key; other jobs never do."""
+    """Only ``derived_rederive``, ``erasure_retry`` and ``erasure_fence_orphans`` return the key."""
     users = sorted(
         str(p.relative_to(SRC)).replace("\\", "/")
         for p in SRC.rglob("*.py")
@@ -118,6 +118,7 @@ def test_only_the_listed_jobs_use_the_reserved_key():
         "services/maintenance_scheduler.py",
         "services/maintenance_scheduler_runloop.py",
         "services/scheduler_protocols.py",
+        "services/scheduler_tasks_telemetry.py",
     ]
 
 

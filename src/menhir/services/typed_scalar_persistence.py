@@ -62,6 +62,20 @@ def _rebuild_succeeded(result: Any) -> bool:
     return not bool(history.get("error"))
 
 
+def _rebuild_unless_refused(
+    rebuild: "Callable[[str], dict[str, Any]]", subject_uuid: str, source_key: str,
+    namespace: str | None,
+) -> tuple[dict[str, object] | None, bool]:
+    """(rebuild result, False), or (None, True) when the erase fence refused the rebuild."""
+    try:
+        return rebuild(subject_uuid), False
+    except CopyFenced as exc:
+        logger.info(
+            "typed-scalar rebuild refused (%s) on source_key=%s namespace=%s; "
+            "projection stays pending", exc.reason, source_key, namespace)
+        return None, True
+
+
 def _observation_embedding(
     embed: "Callable[[str], list[float] | None] | None", embed_version: str | None,
     stated_span: str | None,
@@ -98,8 +112,9 @@ def bind_and_persist_typed_scalars(
     advisory (which has no UUID-keyed View). Re-running over the same episode is a no-op at the store
     (same `assertion_key`) and at the fold (idempotent rebuild). Returns
     {persisted, bound, advisory, mismatched, rebuilt, refused, results}. `refused` counts decisions
-    the write admission dropped because their source is marked erased (ADR 0028); any other
-    ``CopyFenced`` propagates. A `mismatched` decision is one whose
+    the write admission dropped because their source is marked erased (ADR 0028), and rebuilds the
+    erase fence refused (the claim stays written, its projection marker kept); any other
+    ``CopyFenced`` from the write propagates. A `mismatched` decision is one whose
     source claim is already durably bound to a DIFFERENT entity (C.4.4): the store refuses to re-bind
     or add a second owner, and we do NOT rebuild a View for the presented entity — it is surfaced for
     observability (the merge path, not perception, owns rebinding).
@@ -224,7 +239,9 @@ def bind_and_persist_typed_scalars(
         # absent at write time) is NOT materialized here and is left for the repair pass.
         elif is_bound and not binding_pending:
             bound += 1
-            entry["rebuild"] = rebuild_scalar_state(subject_uuid)
+            entry["rebuild"], was_refused = _rebuild_unless_refused(
+                rebuild_scalar_state, subject_uuid, d.source_key, namespace)
+            refused += was_refused
             if _rebuild_succeeded(entry["rebuild"]):
                 # Clear the projection marker the record set on this newly-bound row, but ONLY
                 # after every enabled projection completes.  An incomplete history redraw stays
@@ -407,10 +424,15 @@ def repair_pending_bindings(
             results.append({"source_key": row.get("source_key"), "repaired": True,
                             "subject_uuid": subject_uuid, "namespace": row_ns, "rebuild": rebuild})
         except CopyFenced as exc:
-            # ADR 0028: nothing was written. No audit, rebuild or completion mark for this row.
+            # ADR 0028: an erase refused either the record (nothing written) or only the rebuild
+            # (the binding is written). No completion mark, so the pending marker keeps the row
+            # selectable for a later pass.
             refused += 1
-            results.append({"source_key": row.get("source_key"), "repaired": False,
-                            "reason": f"refused: {exc.reason}"})
+            entry = {"source_key": row.get("source_key"), "repaired": False,
+                     "reason": f"refused: {exc.reason}"}
+            if rebuilding:  # a refused rebuild is still owed, like one that raised
+                entry.update(subject_uuid=rebuilding, namespace=row_ns, rebuild=None)
+            results.append(entry)
             logger.info("pending-binding repair refused (%s) on source_key=%s",
                         exc.reason, row.get("source_key"))
         except Exception:  # noqa: BLE001 - one bad row must not abort the batch or block fairness

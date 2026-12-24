@@ -237,7 +237,7 @@ async def consolidate_personal_memory(
                 result["view_repairs"] = {
                     key: int(repairs.get(key) or 0)
                     for key in ("claimed", "complete", "failed", "terminal_not_rebuildable",
-                                "lost_claim")
+                                "lost_claim", "refused")
                 }
         # Refresh the shared call count here so API callers see the total work actually spent;
         # otherwise a scalar-only run reports zero calls even after consuming k samples.

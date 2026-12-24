@@ -7,11 +7,13 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.publish_fence import (
     _COPY_RECHECK_CYPHER_NATIVE,
     COPY_FLAGGED_CYPHER,
     COPY_NODE_KEY_CYPHER,
     COPY_RECHECK_CYPHER,
+    GateFence,
     fence_lock_cypher,
 )
 
@@ -48,3 +50,15 @@ def admit_copies(store: Any) -> Any:
         FenceAnswering(lambda *a, **k: store.execute(*a, **k))
     )
     return store
+
+
+class OpenGate:
+    """Base for a fake View sink: its namespaces list no erase and sit at ``EPOCH``."""
+
+    def read_gate_fence(self, namespace: str | None) -> GateFence:
+        return GateFence(epoch=EPOCH, erasing_ops=0)
+
+
+def row_namespace(row: dict[str, Any]) -> str:
+    """A fake assertion row's silo, normalized as the repository returns it."""
+    return normalize_namespace(row.get("namespace"))

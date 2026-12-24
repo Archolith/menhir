@@ -328,30 +328,63 @@ class TypedAssertionWriteMixin:
         operation_id: str | None = None,
         namespaces: list[str] | None = None,
         limit: int = 200,
+        erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None,
+        skip_erasing: bool = False,
     ) -> list[dict[str, Any]]:
         """Return durable delete->View repair work in stable FIFO order.
 
         These receipts are created in the same Neo4j transaction that removes the assertions.  They
         therefore survive the assertions they describe and make a delete/rebuild crash recoverable.
-        Scoped calls canonicalize both the allowlist and returned namespaces; a TIME_ACTIVATION
-        receipt with no namespace is resolved from its assertion, and is skipped when that assertion
-        is missing or ambiguous.
+        Scoped calls canonicalize both the allowlist and returned namespaces; unscoped calls return
+        them as stored. In both, a TIME_ACTIVATION receipt with no namespace is resolved from its
+        assertion, and is skipped when that assertion is missing or ambiguous: it is never taken to
+        mean the default silo, as a null or blank delete receipt is.
+
+        ``erase_op_id`` selects the receipts of one erase: its deletes write ``<op_id>:<suffix>``
+        operation ids, one suffix per delete.
+
+        ``skip_erasing`` leaves out receipts whose own namespace lists an erase, before the LIMIT,
+        so they cannot crowd out the others.  It is a check at read time, not a lock.
         """
         preds = ["rr.status = 'pending'"]
         params: dict[str, Any] = {"limit": int(limit)}
         if operation_id is not None:
             preds.append("rr.operation_id = $operation_id")
             params["operation_id"] = operation_id
-        namespace_projection = "rr.namespace"
-        scope_query = ""
-        if namespaces is not None:
-            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
-            namespace_projection = "namespace_key"
-            scope_query = f"""
-            OPTIONAL MATCH (source:TypedAssertion {{assertion_id: rr.operation_id}})
+        if erase_op_id is not None:
+            if not erase_op_id:
+                raise ValueError("erase_op_id must be non-blank")
+            preds.append("rr.operation_id STARTS WITH $erase_op_prefix")
+            params["erase_op_prefix"] = f"{erase_op_id}:"
+        if operation_kinds is not None:
+            preds.append("rr.operation_kind IN $operation_kinds")
+            params["operation_kinds"] = list(operation_kinds)
+        idle_query = ""
+        if skip_erasing:
+            idle_query = f"""
+            {fence_idle_match_cypher("rr", fence_var="pre")}
+            WITH rr, pre WHERE {fence_idle_cypher("pre")}
+            """
+        namespace_projection = "namespace_key"
+        resolve_claim = """
+            OPTIONAL MATCH (source:TypedAssertion {assertion_id: rr.operation_id})
             WHERE rr.operation_kind = 'TIME_ACTIVATION' AND rr.namespace IS NULL
             WITH rr, collect(source) AS claims
-            WITH rr, CASE WHEN size(claims) = 1 THEN head(claims) END AS claim
+            WITH rr, CASE WHEN size(claims) = 1 THEN head(claims) END AS claim"""
+        if namespaces is None:
+            scope_query = f"""{resolve_claim}
+            WITH rr,
+                 CASE
+                     WHEN rr.namespace IS NOT NULL THEN rr.namespace
+                     WHEN claim IS NOT NULL THEN {silo_key_cypher("claim")}
+                 END AS namespace_key
+            WHERE coalesce(rr.operation_kind, '') <> 'TIME_ACTIVATION'
+               OR namespace_key IS NOT NULL
+            """
+        else:
+            params["namespaces"] = _canonical_namespace_allowlist(namespaces)
+            scope_query = f"""{resolve_claim}
             WITH rr,
                  CASE
                      WHEN rr.namespace IS NOT NULL THEN {silo_key_cypher("rr")}
@@ -363,7 +396,7 @@ class TypedAssertionWriteMixin:
             f"""
             MATCH (rr:ScalarProjectionRepair)
             WHERE {' AND '.join(preds)}
-            {scope_query}
+            {idle_query}{scope_query}
             RETURN rr.repair_key AS repair_key, rr.operation_id AS operation_id,
                    rr.operation_kind AS operation_kind, rr.subject_uuid AS subject_uuid,
                    {namespace_projection} AS namespace, toString(rr.started_at) AS started_at
@@ -615,6 +648,8 @@ class TypedAssertionWriteMixin:
                        coalesce(a.evidence_tier, '') AS lt
             }}
             RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
+                   coalesce(c.subject_display, '') AS subject_display,
+                   coalesce(c.stated_span, '') AS stale_span,
                    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
                    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,

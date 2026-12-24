@@ -102,13 +102,20 @@ class MemoryQueryMixin:
         extra = {"attempt": attempt} if attempt is not None else {}
         result = self._memory_queries.delete_namespace_with_scalar_cascade(
             group_id, logical_namespace, operation_id=operation_id, **extra)
-        repair = self.scalar_state_service().repair_pending_deletions(
-            operation_id=operation_id, as_of=datetime.now(timezone.utc))
-        if repair["failed"]:
-            logger.warning(
-                "namespace %s deleted with %d scalar projection repair(s) pending retry",
-                namespace, len(repair["failed"]),
-            )
+        # With an attempt the erase's fence is still closed: the coordinator repairs after release.
+        if attempt is None:
+            repair = self.scalar_state_service().repair_pending_deletions(
+                operation_id=operation_id, as_of=datetime.now(timezone.utc))
+            if repair["failed"]:
+                logger.warning(
+                    "namespace %s deleted with %d scalar projection repair(s) pending retry",
+                    namespace, len(repair["failed"]),
+                )
+            if repair.get("refused"):
+                logger.info(
+                    "namespace %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", namespace, len(repair["refused"]),
+                )
         return int(result["deleted"])
 
     def flag_memory(
@@ -160,7 +167,10 @@ class MemoryQueryMixin:
         erasure fenced them); any other single-source entity is flagged instead.
         scope_namespace: the caller's namespace; bounds the cleanup when the target is gone.
         """
-        operation_id = uuidlib.uuid4().hex
+        # With an attempt the id carries its op_id, so the erase finds its repair rows after release.
+        operation_id = (
+            uuidlib.uuid4().hex if attempt is None else f"{attempt.op_id}:{uuidlib.uuid4().hex}"
+        )
         extra: dict[str, object] = {"erased_uuids": erased_uuids} if erased_uuids else {}
         if deletable_entity_uuids is not None:
             extra["deletable_entity_uuids"] = list(deletable_entity_uuids)
@@ -172,14 +182,54 @@ class MemoryQueryMixin:
             extra["scope_namespace"] = scope_namespace
         result = self._memory_queries.delete_memory_with_scalar_cascade(
             node_uuid, operation_id=operation_id, **extra)
-        repair = self.scalar_state_service().repair_pending_deletions(
-            operation_id=operation_id, as_of=datetime.now(timezone.utc))
-        if repair["failed"]:
-            logger.warning(
-                "memory %s deleted with %d scalar projection repair(s) pending retry",
-                node_uuid, len(repair["failed"]),
-            )
+        if attempt is None:
+            repair = self.scalar_state_service().repair_pending_deletions(
+                operation_id=operation_id, as_of=datetime.now(timezone.utc))
+            if repair["failed"]:
+                logger.warning(
+                    "memory %s deleted with %d scalar projection repair(s) pending retry",
+                    node_uuid, len(repair["failed"]),
+                )
+            if repair.get("refused"):
+                logger.info(
+                    "memory %s deleted with %d scalar projection repair(s) refused by another "
+                    "erase; pending retry", node_uuid, len(repair["refused"]),
+                )
         return result
+
+    def repair_erased_projections(self, *, op_id: str | None = None) -> dict[str, int]:
+        """Rebuild the scalar Views an erase left pending receipts for, after its fence opened.
+
+        With ``op_id``, that erase's receipts; without it, the pending receipts of every erase
+        (never ``TIME_ACTIVATION``, which belongs to the scalar job). A full page that repaired
+        something is followed by another; ``failed`` is the last pass's count.
+
+        A namespace that lists an erase is skipped: a View written there is not on that erase's
+        member list, so its retry would stop for an operator. The scheduled job repairs it later.
+        """
+        selection: dict[str, Any] = (
+            {"operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}
+            if op_id is None else {"erase_op_id": op_id}
+        )
+        service = self.scalar_state_service()
+        limit = 200
+        repaired = 0
+        while True:
+            result = service.repair_pending_deletions(
+                limit=limit, skip_erasing=True, **selection)
+            done = len(result["repaired"])
+            repaired += done
+            if result["examined"] < limit or not done:
+                break
+        failed = len(result["failed"])
+        if failed:
+            logger.warning(
+                "erased scalar views: %d repaired, %d still pending retry", repaired, failed)
+        refused = len(result.get("refused") or ())
+        if refused:
+            logger.info(
+                "erased scalar views: %d refused while an erase runs; still pending", refused)
+        return {"repaired": repaired, "failed": failed}
 
     def fetch_candidate_metadata(
         self, node_uuids: list[str]

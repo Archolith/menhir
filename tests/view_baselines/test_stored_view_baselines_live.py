@@ -28,6 +28,7 @@ from menhir.services.event_fold import fold_events_to_timeline
 from tests.view_baselines import corpus
 from tests.view_baselines.golden import assert_matches_golden
 from tests.view_baselines.normalize import normalize
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 pytestmark = [pytest.mark.online]
 
@@ -92,10 +93,10 @@ def populate(adapter, namespace: str, *, extras: bool = True,
         return
     fold_events_to_timeline(
         graph_adapter=adapter, subject=corpus.TIMELINE_SUBJECT, events=corpus.timeline_events(namespace),
-        namespace=namespace, source=corpus.SOURCE, embed=None)
+        namespace=namespace, source=corpus.SOURCE, embed=None, read_epoch=NEW_TEXT)
     adapter.record_counter(
         subject=corpus.COUNTER_SUBJECT, counter=corpus.COUNTER_NAME, value=corpus.COUNTER_VALUE,
-        namespace=namespace, valid_at=corpus.COUNTER_VALID_AT, source=corpus.SOURCE)
+        namespace=namespace, valid_at=corpus.COUNTER_VALID_AT, source=corpus.SOURCE, read_epoch=NEW_TEXT)
     adapter.record_admission_audit(
         subject="a0-user", namespace=namespace, requested_source="user", effective_source="agent",
         granted=False, turn_evidence_uuid=None, reason="a0-baseline")

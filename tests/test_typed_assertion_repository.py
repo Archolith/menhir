@@ -82,7 +82,7 @@ def test_pending_projection_repairs_are_bounded_and_scoped() -> None:
 
 
 @pytest.mark.unit
-def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_no_resolution() -> None:
+def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_resolves_activations() -> None:
     fake = FakeNeo4j(default=[{
         "repair_key": "r1", "operation_id": "op1", "operation_kind": "MEMORY_DELETE",
         "subject_uuid": "ent-1", "namespace": "", "started_at": "2026-07-22T00:00:00Z",
@@ -92,9 +92,13 @@ def test_pending_projection_repairs_unscoped_keeps_raw_namespace_and_no_resoluti
 
     assert rows[0]["namespace"] == ""
     query, params = fake.executed[0]
-    assert "rr.namespace AS namespace" in query
-    assert "OPTIONAL MATCH" not in query
-    assert "namespace_key" not in query
+    # A TIME_ACTIVATION receipt with no namespace takes its assertion's, or is left out; every
+    # other receipt keeps the stored value, blank included.
+    assert "WHEN rr.namespace IS NOT NULL THEN rr.namespace" in query
+    assert f"WHEN claim IS NOT NULL THEN {silo_key_cypher('claim')}" in query
+    assert "coalesce(rr.operation_kind, '') <> 'TIME_ACTIVATION'" in query
+    assert "size(claims) = 1" in query
+    assert "$namespaces" not in query
     assert params == {"limit": 200}
 
 
@@ -971,3 +975,50 @@ def test_restore_rearms_moved_rows_and_cross_subject_repeats():
     q, _ = fake.executed[-1]
     assert "count_target_id: m.assertion_id" in q
     assert "t.count_attempts = 0" in q
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_select_one_erase_by_exact_op_id_prefix() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(erase_op_id="abc")
+
+    query, params = fake.executed[0]
+    assert "rr.operation_id STARTS WITH $erase_op_prefix" in query
+    assert params == {"limit": 200, "erase_op_prefix": "abc:"}
+    # The colon keeps op ``abc`` from matching the receipts of op ``abcd``.
+    assert "abc:ffff".startswith(params["erase_op_prefix"])
+    assert not "abcd:ffff".startswith(params["erase_op_prefix"])
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_refuse_an_empty_erase_op_id() -> None:
+    fake = FakeNeo4j()
+
+    with pytest.raises(ValueError):
+        TypedAssertionRepository(fake).pending_projection_repairs(erase_op_id="")
+    assert fake.executed == []
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_filter_by_operation_kind() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(
+        operation_kinds=["MEMORY_DELETE", "NAMESPACE_DELETE"])
+
+    query, params = fake.executed[0]
+    assert "rr.operation_kind IN $operation_kinds" in query
+    assert params == {"limit": 200, "operation_kinds": ["MEMORY_DELETE", "NAMESPACE_DELETE"]}
+
+
+@pytest.mark.unit
+def test_pending_projection_repairs_skip_erasing_namespaces_before_the_limit() -> None:
+    fake = FakeNeo4j()
+
+    TypedAssertionRepository(fake).pending_projection_repairs(namespaces=["n"], skip_erasing=True)
+    TypedAssertionRepository(fake).pending_projection_repairs(namespaces=["n"])
+
+    skipping, plain = (query for query, _ in fake.executed)
+    assert skipping.index("pre.erasing_ops") < skipping.index("LIMIT $limit")
+    assert "erasing_ops" not in plain

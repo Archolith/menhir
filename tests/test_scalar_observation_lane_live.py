@@ -18,6 +18,7 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.fixture
@@ -104,7 +105,7 @@ def test_fetch_current_scalar_view_for_slot_resolves_by_slot(lane, test_neo4j_re
     ent = f"ent-{uuidlib.uuid4().hex[:8]}"
     views.record_scalar_state(
         subject="user", subject_uuid=ent, attribute="owned", scope="", value_kind="count", unit="",
-        value=37, valid_at="2026-07-02T00:00:00+00:00", namespace=ns)
+        value=37, valid_at="2026-07-02T00:00:00+00:00", namespace=ns, read_epoch=NEW_TEXT)
 
     hit = views.fetch_current_scalar_view_for_slot(
         subject_uuid=ent, attribute="owned", scope="", value_kind="count", unit="", namespace=ns)

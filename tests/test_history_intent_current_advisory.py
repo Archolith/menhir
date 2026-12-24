@@ -13,6 +13,7 @@ import pytest
 
 from menhir.domain.scalar_view_authority import QueryIntent
 from menhir.domain.scalar_view_suppression import authority_query_intent
+from menhir.domain.self_identity import self_uuid_for_namespace
 from tests.test_recall_service import (
     _build_recall_service,
     _one_observation_hit,
@@ -88,11 +89,16 @@ async def test_comparison_keeps_the_older_fact_beside_the_current_view(
     _wire(stub_graphiti_client, adapter)
     for meta in adapter.candidate_metadata:
         meta["namespace"] = "proj"  # or the namespace filter drops them before suppression runs
+    # Only a memory that says nothing but the replaced value can be dropped (#568).
+    old = "User owned 20 rare coins"
+    adapter.candidate_metadata[0].update(name=old, content=old)
+    stub_graphiti_client.search_scored_results[0] = ("entity-1", old, 0.85)
     row = {
-        "candidate_uuid": "entity-1", "subject_uuid": "self", "attribute": "owned", "scope": "",
+        "candidate_uuid": "entity-1", "subject_uuid": self_uuid_for_namespace("proj"),
+        "attribute": "owned", "scope": "",
         "value_kind": "count", "unit": "", "view_value": 37, "evidence_tier": "user",
         "view_valid_at": "2026-07-02T00:00:00+00:00", "view_current": True, "is_sole_current": True,
-        "stale_value": 20, "stale_valid_at": "2026-03-01T00:00:00+00:00",
+        "stale_value": 20, "stale_span": "I own 20 rare coins", "stale_valid_at": "2026-03-01T00:00:00+00:00",
     }
     adapter.backend = SimpleNamespace(suppressible_provenance=lambda *, namespace, candidate_uuids: [row])
     svc = _build_recall_service(stub_graphiti_client, adapter, scalar_view_authority_enabled=True)
@@ -102,6 +108,6 @@ async def test_comparison_keeps_the_older_fact_beside_the_current_view(
     names = {r.name for r in res.results}
     assert VIEW_NAME in names, "the current value is half of the answer"
     assert "Another Entity" in names, "a fact outside the suppressed slot is never touched"
-    assert ("Test Entity" in names) is kept
+    assert (old in names) is kept
     # The current View keeps the standing it had: only the drop of the older fact is withheld.
     assert [v.status for v in res.authority_layer or [] if v.kind == "current"] == ["leads"]

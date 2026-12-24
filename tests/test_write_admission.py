@@ -293,4 +293,10 @@ def test_only_the_repair_job_skips_the_flag_and_only_listed_writers_claim_new_te
             if "NEW_TEXT" in names:
                 new_text.add(path.name)
     assert repairs == {"memory_queries_rederive.py"}
-    assert new_text == {"publish_fence.py", "graph_writes.py", "episode_lifecycle_pending.py"}
+    assert new_text == {
+        "publish_fence.py", "graph_writes.py", "episode_lifecycle_pending.py",
+        # ADR 0028 View writers: the shared epoch check, and the writers whose View text is
+        # built from counts and ids rather than read from memory.
+        "view_write_repository_core.py", "memory_graph_adapter.py", "verifier_sync.py",
+        "metric_write_coordinator_reconcile.py",
+    }

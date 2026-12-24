@@ -14,6 +14,7 @@ from menhir.domain.count_decide import (
 from menhir.domain.count_match import (
     RELATED_PER_CANDIDATE, RELATED_POOL_LIMIT, related_sets, relation_needles, relation_tokens,
 )
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.counting_consolidation_core import logger
 from menhir.services.counting_consolidation_rebuild import _rebuild_incomplete, _rebuild_subject
 
@@ -185,6 +186,9 @@ def _decide_and_rebuild(
             ctx.rebuilds_failed.discard((ns, subject))
             if by_subject.get(subject):
                 ctx.graph.mark_projection_complete(by_subject[subject])
+        except CopyFenced as exc:
+            logger.info("counting: rebuild after decisions refused for %s in %s (%s); "
+                        "projection_pending left for the repair pass", subject, ns, exc.reason)
         except Exception:
             logger.exception("counting: rebuild after decisions failed for %s in %s; "
                              "projection_pending left for the repair pass", subject, ns)

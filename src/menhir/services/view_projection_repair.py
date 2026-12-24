@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.view_projection_repair import ViewProjectionRepairClaim
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,9 @@ class ViewProjectionRepairService:
         (#1254): the current and all undispatched claims are first released back to
         pending (claim-time attempt increment undone, no failure recorded), so the
         abort neither burns retry budget nor leaves the batch leased until expiry.
+
+        A rebuild the erase fence refuses (``CopyFenced``, ADR 0028) releases its claim the same
+        way and the pass goes on; the summary then counts it under ``refused``.
         """
         claim_kwargs: dict[str, Any] = {
             "owner_id": owner_id, "limit": limit, "lease_seconds": lease_seconds,
@@ -115,6 +119,16 @@ class ViewProjectionRepairService:
                 # undispatched one still leased by this pass, then surface the error.
                 self._release_claims(claims[index:])
                 raise
+            except CopyFenced as fenced:
+                self._release_claims([claim])
+                summary["refused"] = summary.get("refused", 0) + 1
+                summary["results"].append({
+                    "repair_key": claim.repair_key, "view_kind": claim.view_kind,
+                    "outcome": "refused", "detail": fenced.reason,
+                })
+                logger.info("view_projection_repair: refused %s (namespace=%s): %s; released",
+                            claim.repair_key, claim.namespace, fenced.reason)
+                continue
             if transitioned:
                 summary[outcome] += 1
             else:
@@ -196,6 +210,8 @@ class ViewProjectionRepairService:
             # the broad catch so the claim is neither failed (no retry budget burned) nor
             # completed. The claim stays leased until expiry, then is reclaimable.
             raise
+        except CopyFenced:
+            raise  # not a dispatch failure: run_pending releases the claim
         except Exception as exc:  # noqa: BLE001 - durable queue must record dispatch failures
             return "failed", f"dispatch failed: {type(exc).__name__}: {exc}"
 
