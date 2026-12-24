@@ -557,9 +557,9 @@ def test_send_observation_captures_scan_started_at_before_scan(
         order.append("time_ns")
         return 42
 
-    def fake_scan(path: object) -> object:
+    def fake_scan(path: object, **options: object) -> object:
         order.append("scan")
-        return real_scan(path)  # type: ignore[arg-type]
+        return real_scan(path, **options)  # type: ignore[arg-type]
 
     monkeypatch.setattr("menhir.cli.sync.time.time_ns", fake_time_ns)
     monkeypatch.setattr("menhir.snapshot.observation_scan.scan_observation", fake_scan)

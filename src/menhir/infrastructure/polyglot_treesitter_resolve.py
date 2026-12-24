@@ -16,6 +16,11 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 )
 
 
+# A candidate that may exist in a file past the symbol cap (#1487): it is never a call's target, and
+# beside one real match it leaves the call ambiguous. No symbol path contains a NUL.
+HIDDEN = "\0hidden"
+
+
 @dataclass(frozen=True)
 class PolyglotSymbolIndex:
     """`tl_lookup` / `method_lookup` regrouped by file, built once per scan.
@@ -37,6 +42,18 @@ class PolyglotSymbolIndex:
     static_functions: dict[str, set[str]] = field(default_factory=dict)
     file_imports: dict[str, FileImports] = field(default_factory=dict)
     package_files: dict[tuple[str, ...], list[str]] = field(default_factory=dict)
+    unindexed_files: frozenset[str] = frozenset()  # past the project symbol cap, so none stored
+
+    def find_function(self, file: str, name: str) -> str:
+        """The symbol path, "" when *file* has no such function, HIDDEN when it cannot be told."""
+        return self.functions.get(file, {}).get(name) or self._absent(file)
+
+    def find_method(self, file: str, cls: str, name: str) -> str:
+        """As `find_function`, for the method *name* of *cls*."""
+        return self.methods.get(file, {}).get((cls, name)) or self._absent(file)
+
+    def _absent(self, file: str) -> str:
+        return HIDDEN if file in self.unindexed_files else ""
 
 
 def build_symbol_index(
@@ -44,6 +61,7 @@ def build_symbol_index(
     method_lookup: dict[tuple[str, str, str], str],
     file_imports: dict[str, FileImports] | None = None,
     symbols: Iterable[SymbolEntry] | None = None,
+    unindexed_files: Iterable[str] = (),
 ) -> PolyglotSymbolIndex:
     functions: dict[str, dict[str, str]] = {}
     methods: dict[str, dict[tuple[str, str], str]] = {}
@@ -61,6 +79,7 @@ def build_symbol_index(
         _static_function_names(symbols),
         file_imports if file_imports is not None else {},
         _package_file_index(file_imports),
+        frozenset(unindexed_files),
     )
 
 
@@ -124,7 +143,7 @@ def _static_function_names(symbols: Iterable[SymbolEntry] | None) -> dict[str, s
 
 
 def _unique(paths: list[str]) -> str | None:
-    return paths[0] if paths and len(set(paths)) == 1 else None
+    return paths[0] if paths and paths[0] != HIDDEN and len(set(paths)) == 1 else None
 
 
 _DECL_NODE_TYPES = frozenset({

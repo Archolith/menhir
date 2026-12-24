@@ -140,3 +140,24 @@ To begin closing the `S8` full-haystack evaluation gap flagged above without com
 - `0a995998` (known LME gold double-count bug), `gpt4_59c863d7` (`count_object="diorama"` split), and `852ce960` (`#564`, intentionally on hold, fail-closed policy) match established Oracle behavior.
 
 **Scope caveat:** This is a 30-item stratified pilot, not a full 500-item `LongMemEval-S` headline. It validates scale resilience and closes the `#1057` session-window gap, while full-500 `LME-S` and `S4 + S5` engineering-evidence-graph benchmarking remain open.
+
+---
+
+## 8. 2026-12-24 Addendum: SpannerCG and Measured Code Graph Accuracy
+
+Google released SpannerCG, a fork of CodeGraph, on 2026-12-19. See the
+[comparison](spannercg-comparison.md). It rates `S5` AHEAD, `S7` PARITY, `S3`, `S6` and `S8` BEHIND, and
+the rest N/A. Three statements above need a correction.
+
+- **"Single-language scanner" (section 4) is out of date.** Since #1077 Menhir also reads TypeScript,
+  JavaScript, Kotlin, Java, Go, Rust, C and C++ through Tree-sitter. The 30-minute rescan still stands,
+  and accuracy outside Python has not been measured.
+- **Claim 1's "coverage-aware `affected_tests`" (section 3) holds only in part.** Menhir refuses a path
+  it never indexed. But when the 2,000-file cap dropped tests, it returned a short list with no warning.
+  On Menhir's own repository that affected 720 of 1,057 source files. The change that adds this addendum
+  raises the cap to 5,000 and adds the warning.
+- **The doubt about agent benefit now has mixed evidence.** Independent runs of SpannerCG and CodeGraph
+  show fewer tool calls, but tokens and cost went up on many tasks and down on others.
+
+Menhir's Python call links are now measured: none wrong, 64.5% found. See the
+[code graph accuracy record](../../../.agent/reference/menhir-code-graph-accuracy-record.md).

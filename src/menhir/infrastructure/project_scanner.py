@@ -43,6 +43,7 @@ from menhir.infrastructure.project_scanner_core import (
     _CONFIG_NAMES,
     _ENTRYPOINT_NAMES,
     _MAX_KEY_FILES,
+    _MAX_SYMBOLS,
     _MAX_FILE_BYTES,
     SCANNER_SCHEMA_VERSION,
     _BEACON_ROOT_FILES,
@@ -52,6 +53,7 @@ from menhir.infrastructure.project_scanner_core import (
     _MANIFEST_PATTERN,
     _DOC_EXTENSIONS,
     _BINARY_EXTENSIONS,
+    _DATA_EXTENSIONS,
     _WINDOWS_RESERVED,
     _STACK_SIGNALS,
     _KNOWN_PORTS,
@@ -116,6 +118,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _is_independent_clone,
     is_eligible_file,
     _cap_files,
+    _is_data_file,
     _SYMBOL_PER_FILE_CAP,
     _MAX_CALLS_PER_SYMBOL,
     _sym_path,
@@ -124,6 +127,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _extract_call_edges,
     _extract_module_docstring,
     _extract_symbols,
+    _extract_within_budget,
     _make_symbol,
     _ElideTextLiterals,
     _signature_args,
@@ -155,6 +159,7 @@ __all__ = [
     '_BEACON_ROOT_FILES',
     '_BEACON_ROOT_PREFIXES',
     '_BINARY_EXTENSIONS',
+    '_DATA_EXTENSIONS',
     '_CODE_EXTENSIONS',
     '_CONFIG_EXTENSIONS',
     '_CONFIG_NAMES',
@@ -171,6 +176,7 @@ __all__ = [
     '_MAX_CALLS_PER_SYMBOL',
     '_MAX_FILE_BYTES',
     '_MAX_KEY_FILES',
+    '_MAX_SYMBOLS',
     '_PyImport',
     '_PyModuleIndex',
     '_ROOT_ONLY_SKIP_DIRS',
@@ -185,6 +191,7 @@ __all__ = [
     '_build_import_name_map',
     '_build_signature',
     '_cap_files',
+    '_is_data_file',
     '_classify_file_role',
     '_detect_cross_project_refs',
     '_detect_decorator',
@@ -195,6 +202,7 @@ __all__ = [
     '_extract_call_edges',
     '_extract_module_docstring',
     '_extract_symbols',
+    '_extract_within_budget',
     '_file_family',
     '_find_sibling_projects',
     '_first_paragraph',
@@ -241,18 +249,23 @@ __all__ = [
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
-    def scan(self, root: str | Path, name: str | None = None) -> ProjectScanResult:
-        """Scan *root* under the one selection ruleset (see project_scanner_selection)."""
+    def scan(
+        self, root: str | Path, name: str | None = None, *, max_symbols: int | None = None
+    ) -> ProjectScanResult:
+        """Scan *root* under the one selection ruleset (see project_scanner_selection).
+
+        *max_symbols* lowers the symbol cap.
+        """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
         selection = _SELECTED_FILES.set({})
         try:
-            return self._scan(root, name)
+            return self._scan(root, name, max_symbols)
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None) -> ProjectScanResult:
+    def _scan(self, root: Path, name: str | None, max_symbols: int | None) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -459,22 +472,25 @@ class ProjectScanner:
         result.cross_project_refs = _detect_cross_project_refs(root, file_entries, project_name)
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
-        for fe in result.files:
+        def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
             if fe.rel_path.endswith(".py"):
-                syms, truncated = _extract_symbols(str(root / fe.rel_path), fe.rel_path)
-            else:
-                poly_lang = lang_for_path(fe.rel_path)
-                if poly_lang is None:
-                    continue
-                try:
-                    poly_text = _read_text_for_scan(root / fe.rel_path)
-                except OSError:
-                    continue
-                syms, truncated = extract_polyglot_symbols(poly_text, fe.rel_path, poly_lang)
-            if truncated:
-                fe.symbols_truncated = True
-                result.truncated_symbol_files.append(fe.rel_path)
-            result.symbols.extend(syms)
+                return _extract_symbols(str(root / fe.rel_path), fe.rel_path)
+            try:
+                poly_text = _read_text_for_scan(root / fe.rel_path)
+            except OSError:
+                return [], False
+            return extract_polyglot_symbols(poly_text, fe.rel_path, lang_for_path(fe.rel_path) or "")
+
+        result.symbols, without_symbols = _extract_within_budget(
+            [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
+            extract, _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
+        )
+        result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
+        if without_symbols:
+            logger.warning(
+                "Symbol cap reached for project=%s: %d files keep imports and test links but "
+                "not their functions", project_name, len(without_symbols),
+            )
 
         # Build function-level call graph from extracted symbols
         if result.symbols:
@@ -487,12 +503,15 @@ class ProjectScanner:
                 elif sym.kind == "method":
                     method_lookup[(sym.file_path, sym.parent, sym.name)] = path
             poly_index = build_symbol_index(
-                tl_lookup, method_lookup, poly_import_names, result.symbols
+                tl_lookup, method_lookup, poly_import_names, result.symbols,
+                without_symbols,
             )
             imports_by_src: dict[str, set[str]] = {}
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
             for fe in result.files:
+                if fe.rel_path in without_symbols:
+                    continue  # its callers have no node to hang an edge on
                 if fe.rel_path.endswith(".py"):
                     file_import_names = import_name_map.get(fe.rel_path, {})
                     result.call_edges.extend(

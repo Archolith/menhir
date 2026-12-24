@@ -6,4 +6,5 @@
 - `polyglot_treesitter_bindings.py`, `polyglot_treesitter_call_resolve.py` (new): a call gets an edge only when the language's scoping rules name one definition. Import aliases, same-package functions and parameters that hide an import are followed; a name imported from outside the repository, or whose target does not hold the definition, gets no edge. Before, the scanner picked a same-named function from any imported file.
 - `polyglot_treesitter_scope.py`, `polyglot_treesitter_fields.py` (new): names are resolved in real lexical scopes (hoisting, closures, shadowing) and field types come from the enclosing class only. A call on a local of unknown type now gets no edge.
 - `affected_tests` also covers changed test files that no selection runs, names selected tests with no known runner, and no longer adds a root `pytest` for paths missing from the index.
-- The scanner schema is now 16, so each project is scanned in full once after the update.
+- In a project past the 20,000-symbol cap, a call gets no edge when a file without stored functions could also hold the definition.
+- The scanner schema is now 17, so each project is scanned in full once after the update.

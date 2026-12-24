@@ -27,6 +27,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_fields_of
 from menhir.infrastructure.polyglot_treesitter_resolve import (
+    HIDDEN,
     PolyglotSymbolIndex,
     _unique,
     build_symbol_index,
@@ -143,16 +144,16 @@ class _CallResolver:
     def _bare_symbol(self, target: ImportTarget) -> str:
         """The exact definition a bound name names: a member of `owner`, else a function."""
         if target.owner:
-            return self.index.methods.get(target.file, {}).get((target.owner, target.name), "")
-        return self.index.functions.get(target.file, {}).get(target.name, "")
+            return self.index.find_method(target.file, target.owner, target.name)
+        return self.index.find_function(target.file, target.name)
 
     def _open_function(self, callee: str) -> str | None:
         """A top-level function of exactly one open file; a `static` C function is not open."""
         paths: list[str] = []
-        for file in self.file_imports.open_in(()):
-            if file == self.rel_path or callee in self.index.static_functions.get(file, ()):
+        for file in (self.rel_path, *self.file_imports.open_in(())):
+            if callee in self.index.static_functions.get(file, ()):
                 continue
-            sp = self.index.functions.get(file, {}).get(callee)
+            sp = self.index.find_function(file, callee)
             if sp:
                 paths.append(sp)
         return _unique(paths)
@@ -258,8 +259,8 @@ class _CallResolver:
     def _qualified_symbol(self, target: ImportTarget, callee: str) -> str:
         """The exact symbol `Q.f` names: a module's top-level function, else a method."""
         if not target.name:
-            return self.index.functions.get(target.file, {}).get(callee, "")
-        return self.index.methods.get(target.file, {}).get((target.name, callee), "")
+            return self.index.find_function(target.file, callee)
+        return self.index.find_method(target.file, target.name, callee)
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
@@ -307,12 +308,12 @@ class _CallResolver:
 
     def _typed_method(self, target: ImportTarget, typ: str, callee: str) -> str:
         """A method of the imported type: the target records the type's original name."""
-        return self.index.methods.get(target.file, {}).get((target.name or typ, callee), "")
+        return self.index.find_method(target.file, target.name or typ, callee)
 
     def _type_methods(self, typ: str, callee: str) -> str | None:
         paths: list[str] = []
         for file in (self.rel_path, *self.imported):
-            sp = self.index.methods.get(file, {}).get((typ, callee))
+            sp = self.index.find_method(file, typ, callee)
             if sp:
                 paths.append(sp)
         return _unique(paths)
@@ -321,7 +322,7 @@ class _CallResolver:
     def _exact(paths: Iterable[str]) -> str | None:
         """Across targets: one distinct path resolves, several or none do not."""
         distinct = list(dict.fromkeys(p for p in paths if p))
-        return distinct[0] if len(distinct) == 1 else None
+        return distinct[0] if len(distinct) == 1 and distinct[0] != HIDDEN else None
 
 
 def _chain(text: str) -> list[str]:

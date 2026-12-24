@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.project_scanner import (
+    SCANNER_SCHEMA_VERSION,
     FileEntry,
     ImportEdge,
     ProjectScanner,
@@ -358,9 +359,9 @@ def test_keep_sets_are_per_relationship_type() -> None:
     keeps = {}
     for query, params in _derived_prunes(neo):
         rel = "TESTS" if "[r:TESTS]" in query else "IMPORTS"
-        keeps.setdefault(rel, params["keep"])
-    assert keeps["TESTS"] == [["tests/test_a.py", "a.py"]]
-    assert keeps["IMPORTS"] == [["a.py", "b.py"]]
+        keeps.setdefault(rel, {s["path"]: s["keep"] for s in params["sources"] if s["keep"]})
+    assert keeps["TESTS"] == {"tests/test_a.py": ["a.py"]}
+    assert keeps["IMPORTS"] == {"a.py": ["b.py"]}
 
 
 def test_the_prune_is_identity_keyed_and_bounded_to_scanned_targets() -> None:
@@ -1121,3 +1122,148 @@ def test_an_unindexed_python_path_in_an_unstamped_project_keeps_pytest() -> None
     assert result["unindexed_paths"] == ["api/new.py"]
     assert result["test_commands"] == ["pytest"]
     assert result["test_command"] == "pytest  # no specific tests found — run full suite"
+
+
+def test_transitive_dependents_come_nearest_first() -> None:
+    """#1487: a shortened list must keep the closest files, not the first in the alphabet."""
+    neo = _ScriptedNeo4j(
+        _blast_script(
+            [("src/z.py", "src/a.py"), ("src/y.py", "src/z.py"), ("src/b.py", "src/y.py")],
+            {},
+            [],
+        )
+    )
+    radius = StructureGraphWriter(neo4j=neo).query_blast_radius("p", ["src/a.py"])
+
+    assert radius["directly_affected"] == ["src/z.py"]
+    assert radius["transitively_affected"] == ["src/y.py", "src/b.py"]
+
+
+def test_affected_source_files_keep_the_nearest_first_order() -> None:
+    """The selector shows only the start of this list, so a direct importer must lead it."""
+    neo = _ScriptedNeo4j(
+        _blast_script(
+            [("src/z.py", "src/a.py"), ("src/y.py", "src/z.py"), ("src/b.py", "src/y.py")],
+            {},
+            [],
+        )
+    )
+    selected = StructureGraphWriter(neo4j=neo).query_affected_tests("p", ["src/a.py"])
+    assert selected["affected_source_files"] == ["src/z.py", "src/y.py", "src/b.py"]
+
+
+def _radius(transitive: list[str]) -> dict:
+    return {
+        "changed": ["src/a.py"], "directly_affected": [], "transitively_affected": transitive,
+        "affected_tests": [], "cross_project_refs": [],
+        "coverage": {"known": True, "partial_index": False},
+    }
+
+
+def test_a_long_transitive_list_is_cut_to_the_first_20_and_counted() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    out = _format_blast_radius(_radius([f"src/m{i:03}.py" for i in range(287)]), "p")
+
+    assert "Transitively affected (287, nearest first):" in out
+    assert out.count("  <<- ") == 20
+    assert "<<- src/m019.py" in out and "src/m020.py" not in out
+    assert "... and 267 more" in out
+    assert "Total impact: 288 files" in out
+
+
+def test_a_short_transitive_list_is_shown_whole() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    out = _format_blast_radius(_radius([f"src/m{i:03}.py" for i in range(20)]), "p")
+
+    assert "Transitively affected (20):" in out
+    assert out.count("  <<- ") == 20 and "more" not in out
+
+
+def _selected(coverage: dict) -> str:
+    from menhir.mcp.tools.recall.query_structure import _format_affected_tests
+
+    return _format_affected_tests(
+        {
+            "changed_files": ["src/a.py"], "affected_source_files": [],
+            "test_files": ["tests/test_a.py"], "test_command": "pytest tests/test_a.py",
+            "test_commands": ["pytest tests/test_a.py"], "unindexed_paths": [],
+            "coverage": coverage,
+        }
+    )
+
+
+def test_a_test_list_from_a_partial_index_says_it_may_be_short() -> None:
+    """#1487: 720 of menhir's 1,057 source files got a short list with no warning."""
+    out = _selected(
+        {"known": True, "partial_index": True, "files_indexed": 2000, "files_eligible": 3281}
+    )
+
+    assert "INCOMPLETE" in out and "2000/3281 files indexed" in out
+    assert "Run the full suite" in out
+    assert "tests/test_a.py" in out
+
+
+def test_a_test_list_from_an_unverified_index_says_so() -> None:
+    assert "COVERAGE UNVERIFIED" in _selected({"known": False})
+
+
+def test_a_test_list_from_a_complete_index_has_no_warning() -> None:
+    out = _selected({"known": True, "partial_index": False})
+
+    assert "INCOMPLETE" not in out and "UNVERIFIED" not in out and "full suite" not in out
+
+
+def _limited(files_symbols_truncated: int) -> str:
+    from menhir.mcp.tools.recall.query_structure import _format_blast_radius
+
+    return _format_blast_radius({
+        "changed": ["a.py"], "directly_affected": [], "transitively_affected": [],
+        "affected_tests": [], "cross_project_refs": [],
+        "coverage": {"known": True, "files_symbols_truncated": files_symbols_truncated},
+    }, "p")
+
+
+def test_missing_function_callers_are_said_when_a_symbol_cap_was_reached() -> None:
+    assert "Functions in 7 files are missing or cut short" in _limited(7)
+    assert "symbol cap" not in _limited(0)
+
+
+def test_a_file_without_indexed_symbols_is_not_reported_as_having_none() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_context, _format_symbols
+
+    cut = {"path": "tests/test_a.py", "symbols": [], "truncated": True}
+    assert "symbol cap was reached" in _format_symbols(cut, "tests/test_a.py", "p")
+    assert "symbol cap was reached" in _format_context(cut)
+    assert "No symbols found" in _format_symbols({"symbols": [], "truncated": False}, "tests/test_a.py", "p")
+    assert "(none)" in _format_context({**cut, "truncated": False})
+
+
+def test_a_rewritten_file_loses_a_stale_truncation_mark() -> None:
+    neo = _Recording()
+    writer = StructureGraphWriter(neo4j=neo)
+    writer._write_symbols([], ["b.py"], "p", project_id="pid-1", session_id="s", user_id="u",
+                          now="t", changed_paths={"a.py", "b.py"})
+    marks = [p["marks"] for _q, p in neo.calls if "marks" in p]
+    assert marks == [[{"path": "a.py", "truncated": False}, {"path": "b.py", "truncated": True}]]
+
+
+def test_an_unchanged_file_is_rewritten_when_the_symbol_cap_takes_or_drops_it(monkeypatch) -> None:
+    """The cap is project-wide, so an edit elsewhere moves the line past files nobody touched."""
+    seen: list[set[str]] = []
+    neo = _Recording()
+    writer = StructureGraphWriter(neo4j=neo)
+    scan = _scan()
+    paths = [f.rel_path for f in scan.files]
+    let_in, pushed_out, still_out = paths[:3]
+    scan.truncated_symbol_files = [pushed_out, still_out]
+    monkeypatch.setattr(writer, "get_file_mtimes", lambda *_a: {f.rel_path: f.file_mtime for f in scan.files})
+    monkeypatch.setattr(writer, "_stored_scanner_schema", lambda *_a: SCANNER_SCHEMA_VERSION)
+    monkeypatch.setattr(writer, "stored_truncated_paths", lambda *_a: {let_in, still_out, "gone.py"})
+    monkeypatch.setattr(writer, "_increment_heat", lambda *_a: pytest.fail("nothing was edited"))
+    monkeypatch.setattr(
+        writer, "_write_symbols", lambda *_a, changed_paths, **_k: (seen.append(changed_paths), (0, 0))[1]
+    )
+    writer.write_project(scan, "s", "u")
+    assert seen == [{let_in, pushed_out}]

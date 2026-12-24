@@ -282,3 +282,37 @@ def test_call_scope_edges(files: dict[str, str], expected: list[str], tmp_path: 
 
     actual = {f"{e.caller_path}>{e.callee_path}" for e in scan.call_edges}
     assert actual == set(expected)
+
+
+CAPPED = {
+    "cpp_open_header": ({
+        "m.cpp": '#include "inc/a.hpp"\n#include "inc/b.hpp"\nvoid run() { grab(1L); }\n',
+        "inc/a.hpp": "inline void grab(int x) {}\n",
+        "inc/b.hpp": "inline void grab(long x) {}\n"}, 2),
+    "rust_glob": ({**CARGO,
+        "src/lib.rs": "mod deep;\nuse crate::deep::a::*;\nuse crate::deep::b::*;\npub fn run() { grab(); }\n",
+        "src/deep/mod.rs": "pub mod a;\npub mod b;\n",
+        "src/deep/a.rs": "fn grab() {}\n",
+        "src/deep/b.rs": "pub fn grab() {}\n"}, 2),
+    "cpp_type_method": ({
+        "m.cpp": '#include "inc/a.hpp"\n#include "inc/b.hpp"\nvoid run(two::Box x) { x.open(); }\n',
+        "inc/a.hpp": "namespace one { class Box { public: void open() {} }; }\n",
+        "inc/b.hpp": "namespace two { class Box { public: void open() {} }; }\n"}, 3),
+}
+
+
+@pytest.mark.parametrize(("files", "limit"), list(CAPPED.values()), ids=list(CAPPED))
+def test_a_file_past_the_symbol_cap_never_leaves_a_false_single_match(
+    files: dict[str, str], limit: int, tmp_path: Path
+) -> None:
+    """#1487 stores no functions for files past the cap: the match left over may be the wrong one."""
+    for rel, content in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    scan = ProjectScanner().scan(tmp_path, name="d", max_symbols=limit)
+
+    stored = {s.file_path for s in scan.symbols}
+    assert any("/a." in f for f in stored) and not any("/b." in f for f in stored)
+    assert [f"{e.caller_path}>{e.callee_path}" for e in scan.call_edges] == []

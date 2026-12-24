@@ -852,6 +852,8 @@ def _project_publication_statement(
     capture = WriteCapture()
 
     class Planner(StructureGraphWriter):
+        _rows_per_statement = None  # every step is one more subquery in the single command
+
         @property
         def _edge_clock_expression(self) -> str:
             return "$project_now"
@@ -865,6 +867,11 @@ def _project_publication_statement(
             if project_name != scan.name or project_id != scan.project_id:
                 raise ValueError("unrecognized project scanner schema read")
             return StructureGraphWriter(repository)._stored_scanner_schema(project_name, project_id)
+
+        def stored_truncated_paths(self, project_name: str, project_id: str | None) -> set[str]:
+            if project_name != scan.name or project_id != scan.project_id:
+                raise ValueError("unrecognized project truncation read")
+            return StructureGraphWriter(repository).stored_truncated_paths(project_name, project_id)
 
         def _write_edges_batch(self, *args: Any, **kwargs: Any) -> int:
             capture.edge_batch = True

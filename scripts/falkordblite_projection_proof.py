@@ -104,6 +104,8 @@ def project_publication_statement(
     capture = WriteCapture()
 
     class Planner(StructureGraphWriter):
+        _rows_per_statement = None  # one composed command, as in falkor.py
+
         def get_file_mtimes(self, project_name: str, project_id: str | None = None) -> dict[str, float]:
             if project_name != scan.name or project_id != scan.project_id:
                 raise ValueError("unrecognized project mtime read")
@@ -115,6 +117,11 @@ def project_publication_statement(
             if project_name != scan.name or project_id != scan.project_id:
                 raise ValueError("unrecognized project scanner schema read")
             return SCANNER_SCHEMA_VERSION
+
+        def stored_truncated_paths(self, project_name: str, project_id: str | None) -> set[str]:
+            if project_name != scan.name or project_id != scan.project_id:
+                raise ValueError("unrecognized project truncation read")
+            return set(scan.truncated_symbol_files)
 
         def _write_edges_batch(self, *args: Any, **kwargs: Any) -> int:
             capture.edge_batch = True

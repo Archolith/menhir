@@ -229,8 +229,7 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
 def _observation(
     path: Path, project_key: str | None, name: str | None = None, host_label: str | None = None
 ) -> None:
-    from menhir.snapshot.observation import encode_observation
-    from menhir.snapshot.observation_scan import scan_observation
+    from menhir.snapshot.observation_scan import encode_project
 
     host_label = host_label or default_host_label()
     root = path.resolve(strict=True)
@@ -243,7 +242,7 @@ def _observation(
         )
         raise typer.Exit(code=1) from exc
     try:
-        payload = encode_observation(scan_observation(root))
+        payload = encode_project(root)
     except (ValueError, OSError) as exc:
         typer.echo(f"Local observation failed: {ascii(str(exc))}", err=True)
         raise typer.Exit(code=1) from exc

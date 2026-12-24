@@ -464,6 +464,18 @@ class IndexMixin:
         value = rows[0].get("schema") if rows else None
         return int(value) if value is not None else None
 
+    def stored_truncated_paths(self, project_name: str, project_id: str | None) -> set[str]:
+        """Files stored with symbols cut short or left out by a cap."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (f:Entity {structure_project: $name, symbols_truncated: true})
+            WHERE f.structure_project_id = $project_id AND f.structure_path IS NOT NULL
+            RETURN f.structure_path AS truncated_path
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        return {str(row["truncated_path"]) for row in rows if row.get("truncated_path")}
+
     def get_file_mtimes(
         self, project_name: str, project_id: str | None = None
     ) -> dict[str, float]:

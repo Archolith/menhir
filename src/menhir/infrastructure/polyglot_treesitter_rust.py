@@ -789,11 +789,11 @@ class _RustCallResolver(_CallResolver):
         self, typ: str, callee: str, rust_scope: tuple[str, ...]
     ) -> str | None:
         paths: list[str] = []
-        own = self.index.methods.get(self.rel_path, {}).get((typ, callee))
+        own = self.index.find_method(self.rel_path, typ, callee)
         if own:
             paths.append(own)
         for file in _visible_open_files(self.file_imports, rust_scope):
-            hit = self.index.methods.get(file, {}).get((typ, callee))
+            hit = self.index.find_method(file, typ, callee)
             if hit:
                 paths.append(hit)
         return self._exact(paths)
@@ -855,8 +855,8 @@ class _RustCallResolver(_CallResolver):
 
     def _qualified_target_symbol(self, target: ImportTarget, callee: str) -> str:
         if not target.name:
-            return self.index.functions.get(target.file, {}).get(callee, "")
-        return self.index.methods.get(target.file, {}).get((target.name, callee), "")
+            return self.index.find_function(target.file, callee)
+        return self.index.find_method(target.file, target.name, callee)
 
     def _qualified_bound_call(
         self, callee: str, qualifier: str, rust_scope: tuple[str, ...]
@@ -871,16 +871,14 @@ class _RustCallResolver(_CallResolver):
     def _bound_function(self, target: ImportTarget) -> str:
         if target.owner or not target.name:
             return ""
-        return self.index.functions.get(target.file, {}).get(target.name, "")
+        return self.index.find_function(target.file, target.name)
 
     def _open_function_scoped(
         self, callee: str, rust_scope: tuple[str, ...]
     ) -> str | None:
         paths: list[str] = []
-        for file in _visible_open_files(self.file_imports, rust_scope):
-            if file == self.rel_path:
-                continue
-            hit = self.index.functions.get(file, {}).get(callee)
+        for file in (self.rel_path, *_visible_open_files(self.file_imports, rust_scope)):
+            hit = self.index.find_function(file, callee)
             if hit:
                 paths.append(hit)
         return self._exact(paths)

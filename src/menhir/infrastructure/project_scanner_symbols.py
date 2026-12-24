@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import copy
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from menhir.domain.utils import symbol_structure_path
@@ -22,6 +23,8 @@ from menhir.infrastructure.project_scanner_core import (
     _MANIFEST_PATTERN,
     _DOC_EXTENSIONS,
     _BINARY_EXTENSIONS,
+    _DATA_EXTENSIONS,
+    _STACK_SIGNALS,
 )
 from menhir.infrastructure.project_scanner_imports import _analyze_python_imports
 
@@ -99,27 +102,44 @@ def is_eligible_file(rel_path: str, role: str) -> bool:
     return True
 
 
+_STACK_MANIFESTS = frozenset(name for name, _stack in _STACK_SIGNALS)
+
+
+def _is_data_file(f: FileEntry) -> bool:
+    """True for a data file or fixture; root config and dependency manifests are not data."""
+    name = f.rel_path.rsplit("/", 1)[-1]
+    return (
+        f.role in ("file", "test")
+        and os.path.splitext(name)[1].lower() in _DATA_EXTENSIONS
+        and name not in _STACK_MANIFESTS
+        and not _MANIFEST_PATTERN.match(name)
+    )
+
+
+def _cap_order(f: FileEntry) -> tuple[int, int, str]:
+    """Which files a cap keeps first: by role, then shallow paths, then name."""
+    role_priority = {"entrypoint": 0, "file": 1, "config": 2, "test": 3}
+    priority = 5 if _is_data_file(f) else role_priority.get(f.role, 4)
+    return (priority, f.rel_path.count("/"), f.rel_path)
+
+
 def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list[FileEntry]:
-    """Cap the file list, retaining structural files ahead of tests.
+    """Cap the file list, retaining source ahead of tests and tests ahead of data files.
 
     Eligibility filtering has already removed documentation and binaries, so every file
     reaching here is structural -- there is no `is_code` term, which previously demoted any
     language absent from `_CODE_EXTENSIONS` (SQL, Vue, Svelte, C#, Ruby, PHP) below tests.
 
-    When the cap binds, tests are dropped before source and TESTS edges degrade. That is
-    deliberate and still strictly better than the inverse: retaining a test whose target was
-    dropped yields an orphan that consumes budget and can never be linked. A binding cap is
-    reported via `partial_index` rather than hidden.
+    When the cap binds, data files go first: nothing imports them, so losing one costs no edge.
+    Tests are then dropped before source and TESTS edges degrade. That is deliberate and still
+    strictly better than the inverse: retaining a test whose target was dropped yields an orphan
+    that consumes budget and can never be linked. A binding cap is reported via `partial_index`
+    rather than hidden.
     """
     if len(files) <= limit:
         return files
 
-    def sort_key(f: FileEntry) -> tuple[int, int, str]:
-        role_priority = {"entrypoint": 0, "file": 1, "config": 2, "test": 3}
-        depth = f.rel_path.count("/")
-        return (role_priority.get(f.role, 4), depth, f.rel_path)
-
-    files.sort(key=sort_key)
+    files.sort(key=_cap_order)
     kept, dropped = files[:limit], files[limit:]
     logger.warning(
         "Structure scan truncated for project=%s: %d eligible, %d indexed, %d dropped "
@@ -133,6 +153,35 @@ def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list
 # ---------------------------------------------------------------------------
 # Symbol extraction
 # ---------------------------------------------------------------------------
+
+
+def _extract_within_budget(
+    files: list[FileEntry],
+    extract: Callable[[FileEntry], tuple[list[SymbolEntry], bool]],
+    limit: int,
+) -> tuple[list[SymbolEntry], set[str]]:
+    """Symbols of *files* up to *limit*, source before tests, plus the paths left out.
+
+    The order is the file cap's (`_cap_order`), so a project that was over the old file cap keeps the
+    functions it already had.
+
+    A file is taken whole or not at all. The first one that does not fit ends the extraction, and
+    every file without its symbols is marked `symbols_truncated`, as one over the per-file cap is.
+    """
+    found: dict[str, list[SymbolEntry]] = {}
+    left_out: set[str] = set()
+    total = 0
+    for entry in sorted(files, key=_cap_order):
+        if not left_out:
+            symbols, entry.symbols_truncated = extract(entry)
+            if total + len(symbols) <= limit:
+                found[entry.rel_path] = symbols
+                total += len(symbols)
+                continue
+        entry.symbols_truncated = True
+        left_out.add(entry.rel_path)
+    return [symbol for f in files for symbol in found.get(f.rel_path, [])], left_out
+
 
 _SYMBOL_PER_FILE_CAP = 200
 _MAX_CALLS_PER_SYMBOL = 50  # max resolved calls tracked per function/method

@@ -251,9 +251,10 @@ class StructureReadMixin:
 
         return {
             "changed_files": file_paths,
-            "affected_source_files": sorted(
-                set(radius["directly_affected"]) | set(radius["transitively_affected"])
-            ),
+            # Nearest first, as the traversal returned them: the formatter shows only the start.
+            "affected_source_files": list(dict.fromkeys(
+                [*sorted(radius["directly_affected"]), *radius["transitively_affected"]]
+            )),
             "test_files": test_files,
             "test_command": test_cmd,
             "test_commands": test_commands,
