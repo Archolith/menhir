@@ -1728,9 +1728,12 @@ class StubMemoryGraphAdapter:
         created_before: object | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, object]]:
         results = []
         for group in self.conflict_groups.values():
+            if group_id is not None and group["group_id"] != group_id:
+                continue
             if include_all_members:
                 if not group.get("members"):
                     continue

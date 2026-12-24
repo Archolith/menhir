@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from menhir.config import MemorySettings
 from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.infrastructure.episode_lifecycle_processing import EpisodeProcessingMixin
 from menhir.infrastructure.episode_maintenance import EpisodeMaintenanceRepository
@@ -28,6 +29,7 @@ from menhir.mcp.resources import MemoryByUuidResource
 from menhir.mcp.tools.conflict.resolve_conflict import ResolveConflictTool
 from menhir.mcp.tools.ops.get_provenance import GetProvenanceTool
 from menhir.mcp.withheld import withheld_fields
+from menhir.services.lifecycle_service import LifecycleService
 
 pytestmark = [pytest.mark.unit]
 
@@ -347,6 +349,41 @@ def test_processing_listing_gates_before_ordering_and_limit() -> None:
         < query.index("LIMIT $limit")
     )
     assert "_episode_fence IS NULL" in query
+
+
+def _review_listing(listed: list[str], stored: list[str]) -> tuple[dict[str, Any], Mock, Mock]:
+    """Run the conflict review over one group: ``listed`` members visible, ``stored`` by id."""
+    def list_conflict_groups(*, group_id: str | None = None, **_: Any) -> list[dict[str, Any]]:
+        uuids = listed if group_id is None else stored
+        members = [{"uuid": uuid, "status": "pending_llm_review"} for uuid in uuids]
+        return [{"group_id": _GROUP_ID, "members": members}] if members else []
+
+    adapter = Mock()
+    adapter.list_conflict_groups = Mock(side_effect=list_conflict_groups)
+    adapter.resolve_conflict_group = Mock(return_value={"resolved": len(stored)})
+    llm = Mock()
+    llm.confirm_contradiction = AsyncMock(return_value=True)
+    service = LifecycleService(
+        graph_adapter=adapter, graphiti_client=Mock(), llm=llm, settings=MemorySettings()
+    )
+    return asyncio.run(service.confirm_pending_conflicts(limit=10)), adapter, llm
+
+
+def test_conflict_review_leaves_a_group_whose_other_members_are_withheld() -> None:
+    """Fails if a group cut short by an erase is cleared as a false positive."""
+    result, adapter, llm = _review_listing([_NODE_UUID], [_NODE_UUID, _OTHER_UUID])
+
+    assert result["cleared"] == 0
+    adapter.resolve_conflict_group.assert_not_called()
+    llm.confirm_contradiction.assert_not_awaited()
+
+
+def test_conflict_review_still_clears_a_group_with_one_stored_member() -> None:
+    """Fails if a real single-member group is no longer cleared."""
+    result, adapter, _ = _review_listing([_NODE_UUID], [_NODE_UUID])
+
+    assert result["cleared"] == 1
+    adapter.resolve_conflict_group.assert_called_once()
 
 
 def test_todo_inbound_links_gate_the_memory_before_returning_it() -> None:

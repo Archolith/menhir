@@ -17,10 +17,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
+from menhir.config import MemorySettings
 from menhir.domain.verbatim_skip_status import (
     VERBATIM_SKIPPED_SUBSTAGE,
     effective_processing_row,
@@ -34,6 +36,7 @@ from menhir.infrastructure.falkor_backend.consolidation import (
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.todo_repository import TodoRepository
+from menhir.services.lifecycle_service import LifecycleService
 from tests.test_erase_blanks_view_text_online import (  # noqa: F401 - fixtures
     engine,
     store,
@@ -853,6 +856,45 @@ def test_conflict_group_lookup_keeps_fenced_members_with_text_blanked(
         assert member["node_created_at"] is not None
         assert member["name"] is None
         assert member["content"] is None
+
+
+def test_conflict_review_leaves_a_mixed_group_alone_while_one_side_is_fenced(
+    case: SimpleNamespace,
+) -> None:
+    """A group spanning two silos is not cleared because an erase hides one side of it."""
+    seed = _seed_conflict_group(
+        case, namespace=case.namespace, created_at=_OLDEST
+    )
+    visible_uuid = seed.members[0]
+    case.store.execute(
+        "MATCH (n:Entity {uuid: $uuid}) SET n.namespace = $namespace, n.group_id = $namespace",
+        params={"uuid": visible_uuid, "namespace": case.other_namespace},
+    )
+    _set_fence(case, case.namespace, _active_ops())
+    before = _member_rows(case, seed.members)
+
+    listed = case.adapter.list_conflict_groups(
+        status="unresolved", limit=1, oldest_first=True, include_all_members=True
+    )
+    assert [m["uuid"] for m in listed[0]["members"]] == [visible_uuid]
+    whole = case.adapter.list_conflict_groups(
+        status=None, limit=1, group_id=seed.uuid, include_all_members=True
+    )
+    names = {str(m["uuid"]): m["name"] for m in whole[0]["members"]}
+    assert names == {visible_uuid: _SEED_NAME, seed.members[1]: None}
+
+    llm = SimpleNamespace(confirm_contradiction=AsyncMock(return_value=True))
+    service = LifecycleService(
+        graph_adapter=case.adapter,
+        graphiti_client=SimpleNamespace(),
+        llm=llm,
+        settings=MemorySettings(),
+    )
+    result = asyncio.run(service.confirm_pending_conflicts(limit=1, status="unresolved"))
+
+    assert result["cleared"] == 0
+    llm.confirm_contradiction.assert_not_awaited()
+    assert _member_rows(case, seed.members) == before
 
 
 def test_conflict_listing_limit_skips_a_fenced_newest_group(
