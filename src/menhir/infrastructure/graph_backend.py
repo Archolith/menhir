@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -176,6 +176,12 @@ class GraphBackend(ABC):
         self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "suppressible_provenance")
+
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        raise GraphOperationNotImplemented(self.name, "changed_values")
 
     def find_conflict_scan_candidates(
         self, *, limit: int, cursor: str | None, namespace: str

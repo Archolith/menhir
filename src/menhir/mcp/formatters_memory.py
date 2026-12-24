@@ -6,6 +6,7 @@ Part of menhir.mcp.formatters; re-exported by that facade.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from typing import Any
@@ -14,6 +15,7 @@ from menhir.domain.models import ProcessingState
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from menhir.domain.utils import excerpt
+from menhir.domain.value_change import ValueChange, value_change_label
 from menhir.domain.verbatim_skip_status import VERBATIM_SKIPPED_SUBSTAGE, overlay_effective_status
 from menhir.services.stale_labeling import (
     STALE_ACTION, STALE_ACTION_OUTDATED, STALE_ADVISORY, STALE_ADVISORY_OUTDATED, STALE_ADVISORY_STILL_VALID,
@@ -214,6 +216,12 @@ def _resolve_stale_advisory(stale_info: dict[str, object]) -> tuple[str, str]:
     return action, advisory
 
 
+def changed_value_labels(changes: Iterable[ValueChange | Mapping[str, object]] | None) -> dict[str, list[str]]:
+    """``{"changed_values": [...]}`` as short sentences, or nothing when no stated value changed."""
+    labels = [value_change_label(change) for change in changes or ()]
+    return {"changed_values": labels} if labels else {}
+
+
 def _with_corroborated(tf: object, fact: dict[str, object]) -> dict[str, object]:
     if _tf(tf, "corroborated"):
         fact["corroborated"] = True
@@ -228,6 +236,7 @@ def _compact_scored_item(scored: object, compact: bool = False) -> dict[str, obj
         **_memory_lifecycle_fields(scored),
         "uuid": getattr(scored, "uuid", None),
         "name": getattr(scored, "name", None),
+        **changed_value_labels(getattr(scored, "changed_values", None)),
         "scope": getattr(scored, "scope", None),
         "score": round(float(getattr(scored, "final_score", 0.0) or 0.0), 3),
         "relevance": relevance,
@@ -319,10 +328,11 @@ def _compact_scored_item(scored: object, compact: bool = False) -> dict[str, obj
 
 
 def _with_event_time(item: dict, tf: object) -> dict:
-    """Adds ``said_at`` only when set, else unchanged."""
-    said_at = _tf(tf, "said_at")
-    if said_at:
-        item["said_at"] = said_at
+    """Adds ``said_at`` and ``later_value`` only when set, else unchanged."""
+    for key in ("said_at", "later_value"):
+        value = _tf(tf, key)
+        if value:
+            item[key] = value
     return item
 
 

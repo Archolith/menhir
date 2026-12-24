@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from menhir.mcp.formatters import _compact_scored_item
+from menhir.mcp.formatters_memory import changed_value_labels
 from menhir.mcp.service_access import get_request_session
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.domain.recall import InvalidQueryPresetError
@@ -42,6 +43,14 @@ def _bound_source_memories(entries: list) -> tuple[list, bool]:
             }
             cut = True
     return kept, cut
+
+
+def _with_change_labels(entry: object) -> object:
+    """The entry with its changed values as sentences; without the field when there are none."""
+    if not isinstance(entry, dict) or "changed_values" not in entry:
+        return entry
+    rest = {key: value for key, value in entry.items() if key != "changed_values"}
+    return {**rest, **changed_value_labels(entry["changed_values"])}
 
 
 def _is_session_neighbor(entry: object) -> bool:
@@ -266,7 +275,7 @@ class RecallMemoriesTool(BaseJsonTool):
             # flag built profiles, so the flag-off / no-profile output is unchanged.
             payload["entity_profiles"] = result.get("entity_profiles")
         if result.get("source_memories"):
-            source_memories = result["source_memories"]
+            source_memories = [_with_change_labels(entry) for entry in result["source_memories"]]
             if compact:
                 cap = _COMPACT_SOURCE_MEMORY_LIMIT if source_memory_limit is None else source_memory_limit
                 payload.update(_compact_sources(source_memories, cap))

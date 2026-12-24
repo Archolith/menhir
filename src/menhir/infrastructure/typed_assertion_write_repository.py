@@ -123,6 +123,83 @@ def _structural_suppression_anchor(assertion: str) -> str:
     """
 
 
+#: What a replaced-value read returns about assertion ``c`` once `replaced_value_match_cypher` matched it.
+REPLACED_VALUE_FIELDS = """
+    c.subject_uuid AS subject_uuid,
+    coalesce(c.subject_display, '') AS subject_display,
+    coalesce(c.stated_span, '') AS stale_span,
+    c.attribute AS attribute, coalesce(c.scope, '') AS scope,
+    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
+    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
+    true AS view_current, (view_count = 1) AS is_sole_current,
+    current_value, current_display, current_valid_at, current_basis,
+    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
+"""
+
+
+def replaced_value_match_cypher(dialect: CypherDialect, *, carry: str) -> str:
+    """Keep assertion ``c`` only while its slot has one readable current View and one latest setter.
+
+    ``carry`` is the caller's own variable, kept beside ``c``. See `suppressible_provenance` for why.
+    """
+    return f"""
+            CALL {{
+                WITH c
+                MATCH (v:Entity {{view_kind: 'scalar_state',
+                                 view_subject_uuid: c.subject_uuid}})
+                WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
+                  AND {verified_memory_scope_cypher("v")}
+                  AND v.ss_attribute = c.attribute
+                  AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
+                  AND v.ss_kind = c.value_kind
+                  AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
+                  AND coalesce(v.view_current, true)
+                {scalar_erasure_lookups("v")}
+                RETURN count(DISTINCT v) AS view_count,
+                       count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
+                                           THEN v END) AS eligible_view_count,
+                       max(v.ss_value) AS current_value, max(v.ss_display) AS current_display,
+                       max(toString(v.valid_at)) AS current_valid_at,
+                       max(v['scalar_basis']) AS current_basis
+            }}
+            WITH {carry}, c, view_count, eligible_view_count,
+                 current_value, current_display, current_valid_at, current_basis
+            WHERE view_count = 1 AND eligible_view_count = 1
+            CALL {{
+                WITH c
+                CALL {{
+                    WITH c
+                    MATCH (a:TypedAssertion)
+                    WHERE {_structural_suppression_anchor("a")}
+                    {scalar_effective_by_cutoff(dialect, bindings="c, a")}
+                    WITH a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
+                            coalesce(a.assertion_id, '') DESC LIMIT 1
+                    RETURN collect(a) AS selected_anchors
+                }}
+                // Freeze the one structurally ranked winner before applying visibility.
+                // A property filter must not be pushed into the ranking on either engine.
+                WITH c, selected_anchors[0] AS a
+                WHERE a IS NOT NULL AND {scalar_assertion_visible("a")}
+                {scalar_assertion_erasure_gate("a", "c, a")}
+                {scalar_source_lookup(dialect)}
+                WITH c, a, turn, episode
+                WHERE a.value_json IS NOT NULL AND (turn IS NOT NULL OR episode IS NOT NULL)
+                CALL {{
+                    WITH c, a
+                    MATCH (peer:TypedAssertion)
+                    WHERE {_structural_suppression_anchor("peer")}
+                      AND peer.valid_at = a.valid_at
+                      AND (peer.value_json IS NULL OR peer.value_json <> a.value_json)
+                    WITH peer LIMIT 1
+                    RETURN count(peer) AS conflicting_peers
+                }}
+                WITH a, conflicting_peers WHERE conflicting_peers = 0
+                RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
+                       coalesce(a.evidence_tier, '') AS lt
+            }}
+            """
+
+
 class TypedAssertionWriteMixin:
     """Write and query durable `:TypedAssertion` nodes. Direct Neo4j CRUD, no View writes."""
 
@@ -646,67 +723,8 @@ class TypedAssertionWriteMixin:
               AND NOT (by_turn AND coalesce(c.superseded, false))
             {scalar_assertion_erasure_gate("c", "n, c")}
             {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
-            CALL {{
-                WITH c
-                MATCH (v:Entity {{view_kind: 'scalar_state',
-                                 view_subject_uuid: c.subject_uuid}})
-                WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
-                  AND {verified_memory_scope_cypher("v")}
-                  AND v.ss_attribute = c.attribute
-                  AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
-                  AND v.ss_kind = c.value_kind
-                  AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
-                  AND coalesce(v.view_current, true)
-                {scalar_erasure_lookups("v")}
-                RETURN count(DISTINCT v) AS view_count,
-                       count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
-                                           THEN v END) AS eligible_view_count,
-                       max(v.ss_value) AS current_value, max(v.ss_display) AS current_display,
-                       max(toString(v.valid_at)) AS current_valid_at
-            }}
-            WITH n, c, view_count, eligible_view_count, current_value, current_display, current_valid_at
-            WHERE view_count = 1 AND eligible_view_count = 1
-            CALL {{
-                WITH c
-                CALL {{
-                    WITH c
-                    MATCH (a:TypedAssertion)
-                    WHERE {_structural_suppression_anchor("a")}
-                    {scalar_effective_by_cutoff(dialect, bindings="c, a")}
-                    WITH a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
-                            coalesce(a.assertion_id, '') DESC LIMIT 1
-                    RETURN collect(a) AS selected_anchors
-                }}
-                // Freeze the one structurally ranked winner before applying visibility.
-                // A property filter must not be pushed into the ranking on either engine.
-                WITH c, selected_anchors[0] AS a
-                WHERE a IS NOT NULL AND {scalar_assertion_visible("a")}
-                {scalar_assertion_erasure_gate("a", "c, a")}
-                {scalar_source_lookup(dialect)}
-                WITH c, a, turn, episode
-                WHERE a.value_json IS NOT NULL AND (turn IS NOT NULL OR episode IS NOT NULL)
-                CALL {{
-                    WITH c, a
-                    MATCH (peer:TypedAssertion)
-                    WHERE {_structural_suppression_anchor("peer")}
-                      AND peer.valid_at = a.valid_at
-                      AND (peer.value_json IS NULL OR peer.value_json <> a.value_json)
-                    WITH peer LIMIT 1
-                    RETURN count(peer) AS conflicting_peers
-                }}
-                WITH a, conflicting_peers WHERE conflicting_peers = 0
-                RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
-                       coalesce(a.evidence_tier, '') AS lt
-            }}
-            RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
-                   coalesce(c.subject_display, '') AS subject_display,
-                   coalesce(c.stated_span, '') AS stale_span,
-                   c.attribute AS attribute, coalesce(c.scope, '') AS scope,
-                   c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
-                   lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
-                   true AS view_current, (view_count = 1) AS is_sole_current,
-                   current_value, current_display, current_valid_at,
-                   c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
+            {replaced_value_match_cypher(dialect, carry="n")}
+            RETURN n.uuid AS candidate_uuid, {REPLACED_VALUE_FIELDS}
             """,
             params={
                 **tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids),

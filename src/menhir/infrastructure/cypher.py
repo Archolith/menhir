@@ -478,6 +478,8 @@ FACT_TEMPORAL_FIELDS = (
     "toString(r.expired_at) AS expired_at",
     # Statement time (the episode's reference time); read by the fact-said-time knob.
     "toString(r.reference_time) AS said_at",
+    # The episodes that stated the fact; recall labels a value they gave that has changed since.
+    "r.episodes AS episodes",
 )
 
 # Menhir's own similarity/bridge links are RELATES_TO edges with no fact text. Queries that read

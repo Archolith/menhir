@@ -239,6 +239,8 @@ class MemorySettingsEnvMixin:
                 minimum=1,
                 maximum=50,
             ),
+            recall_change_labels_enabled=parse_bool_env(
+                _getenv("MENHIR_RECALL_CHANGE_LABELS_ENABLED", default=str(cls.recall_change_labels_enabled))),
             recall_rerank_enabled=parse_bool_env(_getenv("MENHIR_RECALL_RERANK_ENABLED", default=str(cls.recall_rerank_enabled))),
             recall_rerank_model_dir=_getenv("MENHIR_RECALL_RERANK_MODEL_DIR", default=cls.recall_rerank_model_dir).strip(),
             recall_rerank_auto_download=parse_bool_env(_getenv("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", default=str(cls.recall_rerank_auto_download))),
