@@ -243,18 +243,23 @@ __all__ = [
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
-    def scan(self, root: str | Path, name: str | None = None) -> ProjectScanResult:
-        """Scan *root* under the one selection ruleset (see project_scanner_selection)."""
+    def scan(
+        self, root: str | Path, name: str | None = None, *, max_files: int | None = None
+    ) -> ProjectScanResult:
+        """Scan *root* under the one selection ruleset (see project_scanner_selection).
+
+        *max_files* lowers the file cap; files dropped by it make the scan partial as usual.
+        """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
         selection = _SELECTED_FILES.set({})
         try:
-            return self._scan(root, name)
+            return self._scan(root, name, max_files)
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None) -> ProjectScanResult:
+    def _scan(self, root: Path, name: str | None, max_files: int | None) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -399,7 +404,8 @@ class ProjectScanner:
         files_discovered = len(file_entries)
         file_entries = [f for f in file_entries if is_eligible_file(f.rel_path, f.role)]
         files_eligible = len(file_entries)
-        file_entries = _cap_files(file_entries, _MAX_KEY_FILES, project=project_name)
+        limit = _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES)
+        file_entries = _cap_files(file_entries, limit, project=project_name)
         files_indexed = len(file_entries)
 
         # Build directory entries

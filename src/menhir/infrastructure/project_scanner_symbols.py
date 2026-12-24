@@ -123,9 +123,10 @@ def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list
     language absent from `_CODE_EXTENSIONS` (SQL, Vue, Svelte, C#, Ruby, PHP) below tests.
 
     When the cap binds, data files go first: nothing imports them, so losing one costs no edge.
-    Tests are then dropped before source and TESTS edges degrade. That is deliberate and still strictly better than the inverse: retaining a test whose target was
-    dropped yields an orphan that consumes budget and can never be linked. A binding cap is
-    reported via `partial_index` rather than hidden.
+    Tests are then dropped before source and TESTS edges degrade. That is deliberate and still
+    strictly better than the inverse: retaining a test whose target was dropped yields an orphan
+    that consumes budget and can never be linked. A binding cap is reported via `partial_index`
+    rather than hidden.
     """
     if len(files) <= limit:
         return files

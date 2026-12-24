@@ -139,6 +139,14 @@ class ObservationError(ValueError):
     """Safe for reporting. Do not include input values or scanner paths."""
 
 
+class ObservationTooLarge(ObservationError):
+    """A valid observation over ``MAX_OBSERVATION_BYTES``. Fewer files would fit."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__(f"observation.too_large: {size} bytes, limit {MAX_OBSERVATION_BYTES}")
+        self.size = size
+
+
 def _require(condition: bool) -> None:
     if not condition:
         raise ObservationError("observation.invalid")
@@ -359,7 +367,8 @@ def encode_observation(scan: ProjectScanResult) -> bytes:
         _validate(data)
         data["digest"] = hashlib.sha256(_canonical(data)).hexdigest()
         payload = _canonical(data)
-        _require(len(payload) <= MAX_OBSERVATION_BYTES)
+        if len(payload) > MAX_OBSERVATION_BYTES:
+            raise ObservationTooLarge(len(payload))
         return payload
     except ObservationError:
         raise

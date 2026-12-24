@@ -56,6 +56,7 @@ from uuid import uuid4
 
 import pytest
 
+from menhir.infrastructure.project_scanner import _MAX_KEY_FILES
 from tests.e2e._harness.client import stdio_session, wait_for_project_indexed
 from tests.e2e._harness.config import E2EConfig, child_environment
 from tests.e2e._harness.evidence import LaneEvidence
@@ -440,11 +441,11 @@ async def test_e2e_08_isolation(
         assert first.startswith("Scanned "), first[:400]
         await wait_for_project_indexed(client, cap_project)
 
-        # Source files outrank tests when the 2,000-file cap binds, so this existing test file
+        # Source files outrank tests when the file cap binds, so this existing test file
         # is deliberately omitted from the second scan. Its old graph node must survive.
         filler = cap_fixture.path / "src" / "cap"
         filler.mkdir(parents=True, exist_ok=True)
-        for index in range(2001):
+        for index in range(_MAX_KEY_FILES + 1):
             (filler / f"f{index:04d}.py").write_text("value = 1\n", encoding="utf-8")
         second = _text(await client.call_tool("call_tool", {
             "name": "ingest_project", "arguments": {

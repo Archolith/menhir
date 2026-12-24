@@ -725,6 +725,19 @@ def test_transitive_dependents_come_nearest_first() -> None:
     assert radius["transitively_affected"] == ["src/y.py", "src/b.py"]
 
 
+def test_affected_source_files_keep_the_nearest_first_order() -> None:
+    """The selector shows only the start of this list, so a direct importer must lead it."""
+    neo = _ScriptedNeo4j(
+        _blast_script(
+            [("src/z.py", "src/a.py"), ("src/y.py", "src/z.py"), ("src/b.py", "src/y.py")],
+            {},
+            [],
+        )
+    )
+    selected = StructureGraphWriter(neo4j=neo).query_affected_tests("p", ["src/a.py"])
+    assert selected["affected_source_files"] == ["src/z.py", "src/y.py", "src/b.py"]
+
+
 def _radius(transitive: list[str]) -> dict:
     return {
         "changed": ["src/a.py"], "directly_affected": [], "transitively_affected": transitive,

@@ -277,6 +277,9 @@ binds the handle to the authenticated caller. VALIDATED confirms the sealed JSON
 passed schema and digest checks; validation alone does not publish — the
 project key only groups uploads for quotas.
 
+An observation is at most 32 MB. When a client's scan encodes to more, it rescans under a lower
+file cap (data files dropped first, then tests, then source) and sends a partial index.
+
 `apply_project_observation` takes `upload_id` (operator tier) and applies a
 validated, sealed observation to the structure graph without reading the client
 checkout. It is idempotent per upload: repeating the call returns the stored

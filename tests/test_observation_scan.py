@@ -10,8 +10,8 @@ import pytest
 
 from menhir.infrastructure import project_scanner_core, project_scanner_selection
 from menhir.infrastructure.project_scanner import ProjectScanner
-from menhir.snapshot import observation_scan
-from menhir.snapshot.observation_scan import ObservationScanError, scan_observation
+from menhir.snapshot import observation, observation_scan
+from menhir.snapshot.observation_scan import ObservationScanError, encode_project, scan_observation
 
 
 def test_filesystem_selection_guards_fixed_reads_and_nested_repos(
@@ -254,3 +254,39 @@ def test_failed_index_is_not_a_filesystem_fallback(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(project_scanner_selection, "run_git", lambda *args: None)
     with pytest.raises(ObservationScanError, match="Git index"):
         scan_observation(tmp_path)
+
+
+def _dense_project(root: Path) -> None:
+    for index in range(20):
+        body = "\n\n".join(f"def handler_{index}_{n}(value): return value" for n in range(20))
+        (root / f"mod_{index:02d}.py").write_text(body)
+        (root / f"test_mod_{index:02d}.py").write_text(f"import mod_{index:02d}\n{body}")
+
+
+def test_an_oversized_project_is_sent_with_fewer_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1487: the file cap does not bound the bytes, and a refusal would index nothing."""
+    _dense_project(tmp_path)
+    full = len(encode_project(tmp_path))
+    monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", full * 3 // 4)
+
+    payload = encode_project(tmp_path)
+
+    assert len(payload) <= full * 3 // 4
+    scan = observation.observation_to_scan(
+        observation.decode_observation(payload), name="n", root_path="r"
+    )
+    assert scan.partial_index
+    assert scan.files_eligible == 40 and 20 <= scan.files_indexed < 40
+    # The scanner's own drop order holds: every source file is kept, only tests are gone.
+    assert sum(f.role != "test" for f in scan.files) == 20
+
+
+def test_a_project_that_cannot_fit_is_refused_by_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _dense_project(tmp_path)
+    monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", 200)
+    with pytest.raises(observation.ObservationTooLarge, match="too_large"):
+        encode_project(tmp_path)
